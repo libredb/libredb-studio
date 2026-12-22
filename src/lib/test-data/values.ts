@@ -21,11 +21,26 @@ export type TestDataRequestWriter = (
   request: { readonly rows: number; readonly unique: readonly string[] },
 ) => Promise<string>;
 
-export function inferFakerType(colName: string, colType: string): { generator: string; example: string } {
-  const name = colName.toLowerCase();
-  const type = colType.toLowerCase();
+/**
+ * The name generators each type family accepts (#3748): a name picks the generator only where its values are of the
+ * column type's kind, so `price_cents INTEGER` is written integers rather than the price generator's `701.28`, and
+ * `phone BIGINT` a number rather than `+1-555-…`. A family absent here, free text, accepts every name generator.
+ */
+const FAMILY_ACCEPTS: Readonly<Record<string, ReadonlySet<string>>> = {
+  boolean: new Set(["boolean"]),
+  integer: new Set(["integer", "age", "zipCode"]),
+  decimal: new Set(["decimal", "price", "integer", "age", "zipCode"]),
+  date: new Set(["date"]),
+  datetime: new Set(["datetime"]),
+  uuid: new Set(["uuid"]),
+  json: new Set(["json"]),
+};
 
-  // Name-based inference
+/**
+ * The generator a column's name picks, or null where no name rule matches: the column's type, not its name, then picks
+ * one (`inferFakerType`).
+ */
+function nameGenerator(name: string): { generator: string; example: string } | null {
   if (name.includes("email")) return { generator: "email", example: "user@example.com" };
   if (name.includes("phone") || name.includes("mobile") || name.includes("tel"))
     return { generator: "phone", example: "+1-555-0123" };
@@ -71,10 +86,11 @@ export function inferFakerType(colName: string, colType: string): { generator: s
   if (name.includes("age")) return { generator: "age", example: "28" };
   if (name.includes("status")) return { generator: "status", example: "active" };
   if (name.includes("gender") || name.includes("sex")) return { generator: "gender", example: "male" };
+  return null;
+}
 
-  // Type-based inference
-  if (type.includes("serial") || name === "id" || name.endsWith("_id"))
-    return { generator: "autoIncrement", example: "1" };
+/** The generator a column's type family picks: the kind of value the column holds, free text where none is known. */
+function typeGenerator(type: string): { generator: string; example: string } {
   if (type.includes("bool")) return { generator: "boolean", example: "true" };
   if (type.includes("int")) return { generator: "integer", example: "42" };
   if (type.includes("float") || type.includes("double") || type.includes("decimal") || type.includes("numeric"))
@@ -89,8 +105,22 @@ export function inferFakerType(colName: string, colType: string): { generator: s
   if (type.includes("time")) return { generator: "datetime", example: "2024-03-15 14:30:00" };
   if (type.includes("uuid")) return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
   if (type.includes("json")) return { generator: "json", example: "{}" };
-
   return { generator: "text", example: "Lorem ipsum" };
+}
+
+export function inferFakerType(colName: string, colType: string): { generator: string; example: string } {
+  const name = colName.toLowerCase();
+  const type = colType.toLowerCase();
+
+  // A name generator where the type's family accepts its values (#3748).
+  const byName = nameGenerator(name);
+  const byType = typeGenerator(type);
+  if (byName !== null && (FAMILY_ACCEPTS[byType.generator]?.has(byName.generator) ?? true)) return byName;
+
+  // An auto-increment key by its type or its name, and otherwise the type's family.
+  if (type.includes("serial") || name === "id" || name.endsWith("_id"))
+    return { generator: "autoIncrement", example: "1" };
+  return byType;
 }
 
 /** The generators whose text is a number. */

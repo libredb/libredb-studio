@@ -10,7 +10,7 @@ import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
-import { type CellChange, ResultsGridView, type ResultsGridViewProps } from "@/components/results-grid/ResultsGridView";
+import { type CellChange, ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
 import { SavedQueries, type SavedQueriesSource } from "@/components/SavedQueries";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
@@ -53,6 +53,8 @@ import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { pivotSourceStatement } from "@/lib/sql/pivot-source";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 /**
@@ -142,12 +144,26 @@ const GraphView = React.lazy(
  *
  * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
  */
-function resultGrammarOf(
-  catalog: ClientCatalog,
-  connection: DatabaseConnection | null,
-): ResultsGridViewProps["resultGrammar"] {
+function resultGrammarOf(catalog: ClientCatalog, connection: DatabaseConnection | null): SqlGrammar | null {
   if (connection === null) return NO_CONNECTION_SQL_GRAMMAR.grammar;
   return sqlTextOf(servedEngine(catalog, connection.type))?.grammar ?? null;
+}
+
+/**
+ * The statement the pivot's Generate SQL reads FROM as a derived table (#3748): the tab's `resultQuery`, read under the
+ * grammar the grid reads it under, where it is one SELECT or WITH statement (`pivotSourceStatement`); none where the
+ * statement is not known or the engine serves no SQL text, and the pivot then offers no Generate SQL.
+ *
+ * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
+ */
+function pivotSourceOf(
+  catalog: ClientCatalog,
+  connection: DatabaseConnection | null,
+  resultQuery: string | undefined,
+): string | undefined {
+  const grammar = resultGrammarOf(catalog, connection);
+  if (resultQuery === undefined || grammar === null) return undefined;
+  return pivotSourceStatement(resultQuery, grammar) ?? undefined;
 }
 
 // The saved-chart dashboard. Its module is split at the import above, along with the
@@ -242,6 +258,11 @@ interface BottomPanelProps {
    */
   withholdsExplain?: boolean;
   /**
+   * True for a shell whose host turned charts off, so neither the Charts tab nor the Dashboard tab, which draws only the
+   * charts saved from it, is drawn: the embedded workspace under `features.charts: false`. Absent in the standalone shell.
+   */
+  withholdsCharts?: boolean;
+  /**
    * Whether the Docs tab offers AI Describe, which posts to Studio's own `/api/ai/describe-schema`: true in the
    * standalone shell, false in the embedded one, whose host does not serve that route (#3739). Required, so each shell
    * decides it.
@@ -323,6 +344,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   activeConnection,
   metadata,
   withholdsExplain = false,
+  withholdsCharts = false,
   offersAiDescribe,
   historyKey,
   savedKey,
@@ -361,7 +383,9 @@ export const BottomPanel = React.memo(function BottomPanel({
     back, rather than leaving the panel on a tab the strip no longer shows.
   */
   const offersGraph = useMemo(() => hasGraphValues(result?.rows ?? [], result?.fields ?? []), [result]);
-  const mode = requestedMode === "graph" && !offersGraph ? "results" : requestedMode;
+  // A shell can withhold the two chart tabs while one of them is the open mode; it is read as Results then, too.
+  const chartModeWithheld = withholdsCharts && (requestedMode === "charts" || requestedMode === "dashboard");
+  const mode = (requestedMode === "graph" && !offersGraph) || chartModeWithheld ? "results" : requestedMode;
 
   /*
     An agent artifact is shown in ONE surface — the one the RUN's own record names,
@@ -513,7 +537,10 @@ export const BottomPanel = React.memo(function BottomPanel({
   const explainTabs =
     metadata?.capabilities.explainFormat && !withholdsExplain ? tabs : tabs.filter((tab) => tab.key !== "explain");
   // The Graph tab is offered only for a result that holds a graph value (U72); every other tab is unaffected.
-  const visibleTabs = offersGraph ? explainTabs : explainTabs.filter((tab) => tab.key !== "graph");
+  const graphTabs = offersGraph ? explainTabs : explainTabs.filter((tab) => tab.key !== "graph");
+  const visibleTabs = withholdsCharts
+    ? graphTabs.filter((tab) => tab.key !== "charts" && tab.key !== "dashboard")
+    : graphTabs;
 
   return (
     /*
@@ -688,6 +715,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                     ? undefined
                     : sqlWritingOf(servedEngine(engineCatalog, activeConnection.type))
                 }
+                // The statement the rows came from, which Generate SQL reads FROM (#3748).
+                sourceStatement={pivotSourceOf(engineCatalog, activeConnection, resultQuery)}
                 // Only where the engine says it reads SQL: on a JSON engine the generated statement
                 // replaces the reader's own request with something that cannot run.
                 offersGeneratedSql={

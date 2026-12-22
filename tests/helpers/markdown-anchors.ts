@@ -9,10 +9,11 @@
  * WebAssembly by the `comrak-wasm` package and loaded synchronously once per process, with GitHub's extensions on
  * (tables, strikethrough, autolinks, task lists and footnotes) and raw HTML kept. comrak-wasm has no option for the
  * one other, GFM's tag filter, so it is applied to comrak's HTML: a `<title>`, `<textarea>`, `<style>`, `<xmp>`,
- * `<iframe>`, `<noembed>`, `<noframes>`, `<script>` or `<plaintext>` tag is made text, as GitHub prints it, and what
- * follows it is read as usual. YAML front matter is not rendered: a first line `---` opens it and the next `---`
- * line closes it (GitHub renders it as a table, with no anchor, and a `...` line closes nothing); its lines are read
- * as blank lines, and an unclosed one is refused by file.
+ * `<iframe>`, `<noembed>`, `<noframes>`, `<script>` or `<plaintext>` tag whose name is followed by `>`, `/>`, a space,
+ * a tab, a line feed or a carriage return is made text, as GitHub prints it, and what follows it is read as usual.
+ * YAML front matter is not rendered: a first line `---` opens it and the next `---` line closes it (GitHub renders it
+ * as a table, with no anchor, and a `...` line closes nothing); its lines are read as blank lines, and an unclosed one
+ * is refused by file.
  *
  * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. A tag self-closed by `/>` (`<span/>`)
  * closes at once, as on GitHub, so it holds nothing that follows it (measured 2026-12-21). An `&` that opens no numeric
@@ -54,11 +55,17 @@
  *   anchors after it are lost (measured 2026-12-21);
  * - a `/` followed by white space before a tag's `>` (`<span/ >`) is ignored by GitHub and read as self-closing here,
  *   so the tag closes at once here, and `<plaintext/ >`, `<style/ >` and `<script/ >` hide what follows on GitHub
- *   and not here (measured 2026-12-21);
+ *   and not here, and after `<title/ >`, `<textarea/ >`, `<xmp/ >`, `<iframe/ >`, `<noembed/ >` or `<noframes/ >`
+ *   an `id` in the same HTML block is text on GitHub and an anchor here (measured 2026-12-21 and 2026-12-22);
  * - `script` followed by a non-ASCII space (`<script\u00a0x>`) inside an HTML block is a tag on GitHub, which then
  *   drops everything after it, and here the rest is read on (measured 2026-12-21);
- * - a `table` that opens inside an open HTML heading, or an `li` directly inside the heading, ends the heading on
- *   GitHub and not here (measured 2026-12-21).
+ * - a `table` that opens inside an open HTML heading, or an `li`, a `form` or a `fieldset` directly inside the
+ *   heading, ends the heading on GitHub and not here (measured 2026-12-21, and 2026-12-22 for `form` and `fieldset`);
+ * - a filtered tag name followed by a vertical tab or a form feed (`<title\vx>`) is left a tag by GFM's tag filter
+ *   and read by GitHub as a raw text element, and htmlparser2 reads a vertical tab as part of the tag name and a form
+ *   feed as white space, so what follows it is read differently (measured 2026-12-22);
+ * - an `id` or `name` value holding a numeric reference to NUL, to a surrogate or past U+10FFFF (`a&#0;b`) ends at
+ *   the reference on GitHub and holds U+FFFD in its place here (measured 2026-12-22).
  *
  * The slug is github-slugger's, but for the lower-casing, which GitHub does one code point at a time (a final `Σ` is
  * `σ`, where github-slugger's whole-string lower-casing gives `ς`): the text in lower case, every character that is
@@ -78,13 +85,24 @@ import { Parser } from "htmlparser2";
 
 initSync({ module: readFileSync(fileURLToPath(import.meta.resolve("comrak-wasm/comrak_wasm_bg.wasm"))) });
 
-/** GitHub's extensions, and raw HTML kept so its headings and attributes are read; no anchor depends on task lists. */
+/**
+ * GitHub's extensions, and raw HTML kept so its headings and attributes are read. A task list item's marker renders
+ * as a checkbox and no text, as in GitHub's rendering of a file, so an HTML heading left open over a task list reads
+ * only the text of its items.
+ */
 const OPTIONS = {
   extension: { table: true, strikethrough: true, autolink: true, tasklist: true, footnotes: true },
   render: { unsafe: true },
 };
-/** `OPTIONS` with the source position of each node, which the block reader reads. */
-const BLOCK_OPTIONS = { ...OPTIONS, render: { ...OPTIONS.render, sourcepos: true } };
+/**
+ * `OPTIONS` with the source position of each node, which the block reader reads, and an info string for each fenced
+ * code block that has none, so every fenced code block has an `info` attribute and an indented one has none.
+ */
+const BLOCK_OPTIONS = {
+  ...OPTIONS,
+  parse: { defaultInfoString: "fenced" },
+  render: { ...OPTIONS.render, sourcepos: true },
+};
 /** The tags whose `id` and `name` GitHub keeps (measured 2026-12-20); it strips any other tag with its attributes. */
 const ANCHOR_TAGS = new Set(
   (
@@ -95,13 +113,24 @@ const ANCHOR_TAGS = new Set(
 const HEADING = /^h[1-6]$/;
 const TABLE = new Set(["table"]);
 const TABLE_PARTS = new Set(["thead", "tbody", "tfoot", "tr", "td", "th"]);
-/** The tags a `p` closes on its way up to a heading it ends (measured 2026-12-21); any other tag stops it. */
+/**
+ * The tags a `p` closes on its way up to a heading it ends (measured 2026-12-21); any other tag stops it. `p` among
+ * them changes no result: an open `p` the walk passes ran the same walk below itself when it opened (the implied `p`
+ * of a stray `</p>` closes at once and is never passed), so every heading the walk reaches through it is ended already.
+ */
 const P_CLOSES = new Set("p h1 h2 h3 h4 h5 h6 tt i b u s strike big small".split(" "));
 const FRONT_MATTER_END = /^---[ \t]*$/;
-/** The opening `<` of a tag GFM's tag filter prints as text. */
+/**
+ * The opening `<` of a tag GFM's tag filter prints as text: its name is followed by `>`, `/>` or one of the four
+ * characters cmark-gfm's `cmark_isspace` counts as white space, a space, a tab, a line feed and a carriage return.
+ */
 const FILTERED_TAG =
-  /<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[ \t\n\v\f\r>]|\/>))/gi;
-/** An `&` that opens no decimal or hexadecimal reference and no named entity ending in `;`. */
+  /<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[ \t\n\r>]|\/>))/gi;
+/**
+ * An `&` that opens no decimal or hexadecimal reference and no named entity ending in `;`. It is made text after the
+ * tag filter, though the order changes no result: the filter writes only `&lt;`, a named entity this pattern leaves
+ * alone, and this pattern writes no `<`.
+ */
 const BARE_AMPERSAND = /&(?!#[0-9]|#[xX][0-9a-fA-F]|[A-Za-z][A-Za-z0-9]*;)/g;
 
 /** The number of lines the YAML front matter of `lines` takes, its two `---` lines included; 0 when it has none. */
@@ -143,6 +172,7 @@ function read(file: string, source: string): { readonly texts: string[]; readonl
   const parser = new Parser(
     {
       onopentag(name, attributes, implied) {
+        // Counted before the `p` walk, which neither reads nor changes a heading's count, so the order changes nothing.
         const parent = open.at(-1)?.heading;
         if (parent != null) parent.children++;
         if (name === "p" && !implied)
@@ -233,14 +263,12 @@ type LineKind = "prose" | "html" | "none";
 
 /**
  * The written heading text after an ATX heading's opening marks: its closing run of marks, after a space, left out,
- * so an empty heading with a closing run (`# #`) is empty.
+ * so an empty heading with a closing run (`# #`) is empty. The text matches any character, a line or paragraph
+ * separator too, which ends no Markdown line.
  */
-const ATX_HEADING = /^#{1,6}(?=[ \t]|$)[ \t]*(.*?)[ \t]*(?:(?<=[ \t])#+[ \t]*)?$/;
-/**
- * An HTML block GitHub drops: one or more comments and white space alone. A comment ends at its first `-->`, so a
- * tag between two comments on one line is not taken for comment text.
- */
-const NOT_PROSE_HTML = /^(?:[ \t]*<!--(?:(?!-->)[\s\S])*-->)+[ \t]*\r?\n?$/;
+const ATX_HEADING = /^#{1,6}(?=[ \t]|$)[ \t]*([\s\S]*?)[ \t]*(?:(?<=[ \t])#+[ \t]*)?$/;
+/** The end of a closed HTML comment: `-->`, which ends `<!-->` and `<!--->` too, or `--!>`. */
+const COMMENT_END = /--!?>$/;
 const SOURCEPOS = /^(\d+):(\d+)-(\d+):\d+$/;
 
 /** Where a block starts and ends in its source: one-based lines and the one-based byte column it starts at. */
@@ -265,6 +293,58 @@ function fromColumn(line: string, column: number): string {
 }
 
 /**
+ * The markup GitHub renders of the HTML block whose source lines are `sources`, the first at line `start`: each line
+ * with every comment and every text between tags made spaces, so its tags alone are left where the source holds them.
+ * `literal` is the block's text as comrak gives it, each line without its container's markers and indentation, so a
+ * tag that spans lines in a block quote is read whole; each of its lines is laid over the end of its source line. A
+ * block never closed at the end of a file or of its container ends in `literal` with the blank lines after it, which
+ * its source position leaves out; they hold no markup, so they are dropped.
+ * A tag GFM's tag filter prints is text, as on GitHub; an HTML comment the block never closes is refused by file and
+ * the line it opened on, since GitHub drops everything after it up to the next `-->` written as HTML, across blocks.
+ */
+function htmlMarkup(file: string, start: number, literal: string, sources: readonly string[]): string[] {
+  const parts = literal.split(/\r?\n/);
+  while (parts.length > sources.length && parts.at(-1)?.trim() === "") parts.pop();
+  if (parts.length !== sources.length)
+    throw new Error(
+      `${file}: comrak gave the HTML block on line ${start} ${parts.length} lines, its source ${sources.length}`,
+    );
+  const text = parts.join("\n");
+  // One element per UTF-16 code unit, as htmlparser2 counts its indices.
+  const kept = text.split("");
+  const lineOf = (index: number): number => start + text.slice(0, index).split("\n").length - 1;
+  const parser = new Parser(
+    {
+      ontext() {
+        kept.fill(" ", parser.startIndex, parser.endIndex + 1);
+      },
+      oncomment() {
+        const comment = text.slice(parser.startIndex, parser.endIndex + 1);
+        if (comment.startsWith("<!--") && !COMMENT_END.test(comment))
+          throw new Error(`${file}: the HTML comment opened on line ${lineOf(parser.startIndex)} is never closed`);
+        kept.fill(" ", parser.startIndex, parser.endIndex + 1);
+      },
+    },
+    { recognizeSelfClosing: true },
+  );
+  parser.end(text.replace(FILTERED_TAG, " "));
+  // A text that spans lines made spaces its line feeds too, so the lines are split where the literal splits them.
+  const markup = parts.map((part, index) => {
+    const from = parts.slice(0, index).reduce((length, previous) => length + previous.length + 1, 0);
+    return kept.slice(from, from + part.length).join("");
+  });
+  return sources.map((source, index) => {
+    const line = markup[index];
+    const written = parts[index].trimStart();
+    if (!source.endsWith(written))
+      throw new Error(`${file}: comrak's text of line ${start + index} is not the end of its source line`);
+    return source.length >= line.length
+      ? " ".repeat(source.length - line.length) + line
+      : line.slice(line.length - source.length);
+  });
+}
+
+/**
  * The block structure of `source` that a line reader needs, read from one render to comrak's CommonMark XML with the
  * source position of each block, the front matter taken as `headingTexts` takes it:
  * - `headings`, each Markdown heading (ATX or setext, in a block quote or a list item too, not an HTML `<h1>` to
@@ -272,35 +352,48 @@ function fromColumn(line: string, column: number): string {
  *   space, a setext heading's lines without the underline, each trimmed and joined by a newline; only the first line
  *   is cut at the block's column, so a later line inside a block quote keeps its `>` marker; code spans, emphasis and
  *   escapes stay as written, so a title cited with its backticks matches;
- * - `lines`, how each line, indexed from 0, is read for links: `none` for front matter, a fenced or indented code
- *   block, and an HTML block of comments alone, which GitHub drops; `html` for any other HTML block, whose Markdown
- *   GitHub does not render and whose tags it does, those inside `<pre>`, `<script>`, `<style>` and `<textarea>` and
- *   after a comment's `-->` on its line included; and `prose` for the rest.
+ * - `lines`, how each line, indexed from 0, is read for links: `none` for front matter and a fenced or indented code
+ *   block; `html` for an HTML block, whose Markdown GitHub does not render and whose tags it does, those inside
+ *   `<pre>`, `<script>`, `<style>` and `<textarea>` included; and `prose` for the rest;
+ * - `markup`, for each line of an `html` block, the line with every comment and every text between tags made spaces,
+ *   so only its tags are left, as `htmlMarkup` reads them; a comment ends at `-->`, `--!>`, `<!-->` or `<!--->`, as on
+ *   GitHub; the empty string for any other line.
  *
  * A fenced code block that is never closed is refused by file and the line it opened on, since it would hide every
- * line after it; GitHub ends it with its container. A carriage return with no line feed after it is refused by file
- * and line, since comrak ends a line there and the lines here would no longer match comrak's.
+ * line after it; GitHub ends it with its container. comrak is given a final newline when the text has none, so a
+ * last line of white space alone counts as the fence's content. An HTML comment its block never closes is refused by
+ * file and line, as `htmlMarkup` states. A carriage return with no line feed after it is refused by file and line,
+ * since comrak ends a line there and the lines here would no longer match comrak's.
+ *
+ * Known gaps, held by no tracked document:
+ * - comrak-wasm 0.0.13 (comrak 0.59.0) writes a `"` of a fence's info string into its XML unescaped, so an empty
+ *   closed fence whose info string holds a double quote followed later by `>` (`` ```html title="a"> ``) is refused as
+ *   unclosed (measured 2026-12-22);
+ * - a tag GFM's tag filter names, followed by `/`, white space and `>` (`<title/ >`), closes at once here, so a tag
+ *   after it in the same HTML block is kept in `markup`, where GitHub prints it as text or drops it (measured
+ *   2026-12-22).
  */
 export function markdownBlocks(
   file: string,
   source: string,
-): { readonly headings: readonly string[]; readonly lines: readonly LineKind[] } {
+): { readonly headings: readonly string[]; readonly lines: readonly LineKind[]; readonly markup: readonly string[] } {
   const lines = source.split(/\r?\n/);
   // A carriage return left in a line has no line feed after it: comrak ends a line there and the split does not.
   const bare = lines.findIndex((line) => line.includes("\r"));
   if (bare !== -1) throw new Error(`${file}: line ${bare + 1} holds a carriage return with no line feed`);
   const kinds: LineKind[] = lines.map(() => "prose");
+  const markup: string[] = lines.map(() => "");
   const mark = (from: number, to: number, kind: LineKind): void => {
     kinds.fill(kind, from - 1, to);
   };
   mark(1, frontMatterLength(file, lines), "none");
   const headings: string[] = [];
-  let block: { readonly name: string; readonly span: Span; text: string } | null = null;
+  let block: { readonly name: string; readonly span: Span; readonly fenced: boolean; text: string } | null = null;
   const parser = new Parser(
     {
       onopentag(name, attributes) {
         if (name === "heading" || name === "code_block" || name === "html_block")
-          block = { name, span: span(attributes.sourcepos), text: "" };
+          block = { name, span: span(attributes.sourcepos), fenced: attributes.info !== undefined, text: "" };
       },
       ontext(text) {
         if (block !== null) block.text += text;
@@ -318,14 +411,16 @@ export function markdownBlocks(
                   .join("\n")
               : atx[1],
           );
-        } else if (name === "html_block") mark(start, end, NOT_PROSE_HTML.test(block.text) ? "none" : "html");
-        else {
-          // An indented code block spans its content lines alone and a closed fence its two fence lines besides, so
-          // any other count beside the content is a fence never closed: one at the end of a file spans its opening
-          // fence besides, and one that an ending list item holds spans its opening line alone.
+        } else if (name === "html_block") {
+          mark(start, end, "html");
+          const read = htmlMarkup(file, start, block.text, lines.slice(start - 1, end));
+          markup.splice(start - 1, read.length, ...read);
+        } else {
+          // A closed fence spans its two fence lines beside its content, so any other count is a fence never closed:
+          // one at the end of a file spans its opening fence besides, and one that an ending list item holds spans its
+          // opening line alone, whatever blank lines its content holds.
           const content = block.text === "" ? 0 : block.text.split("\n").length - (block.text.endsWith("\n") ? 1 : 0);
-          const beside = end - start + 1 - content;
-          if (beside !== 0 && beside !== 2)
+          if (block.fenced && end - start + 1 - content !== 2)
             throw new Error(`${file}: the code fence opened on line ${start} is never closed`);
           mark(start, end, "none");
         }
@@ -334,6 +429,7 @@ export function markdownBlocks(
     },
     { xmlMode: true },
   );
-  parser.end(markdownToCommonmarkXml(withoutFrontMatter(file, source), BLOCK_OPTIONS));
-  return { headings, lines: kinds };
+  const text = withoutFrontMatter(file, source);
+  parser.end(markdownToCommonmarkXml(text.endsWith("\n") ? text : `${text}\n`, BLOCK_OPTIONS));
+  return { headings, lines: kinds, markup };
 }

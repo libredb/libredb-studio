@@ -862,7 +862,7 @@ export function DataImportModal({
                     value={newTableName}
                     onChange={(e) => setNewTableName(e.target.value)}
                     placeholder="imported_data"
-                    className="mt-1 bg-overlay border-hairline-strong text-xs h-9"
+                    className="mt-1 bg-overlay dark:bg-overlay border-hairline-strong text-xs h-9"
                   />
                 </div>
               ) : (
@@ -910,7 +910,7 @@ export function DataImportModal({
                           aria-label={`Target column for ${header}`}
                           value={columnMapping[header] || ""}
                           onChange={(e) => setColumnMapping((prev) => ({ ...prev, [header]: e.target.value }))}
-                          className="h-7 text-xs bg-overlay border-hairline-strong"
+                          className="h-7 text-xs bg-overlay dark:bg-overlay border-hairline-strong"
                           placeholder={header}
                         />
                       </div>

@@ -1,10 +1,11 @@
 /**
- * No core file gains an import into a provider directory (provider plugins program, FND-8).
+ * The provider directory stays gone, and no core file gains an import into it (provider plugins program, FND-8).
  *
  * The provider directory, `src/lib/db/providers/`, is gone since the legacy providers' deletion in M18a (#3204), and
- * both allowlists are empty, so this guard holds that it stays so: an import by core of a file that comes back there,
- * or an import between two of its units, fails here. The isolation ratchet's `legacyProviders.files` counter holds the
- * directory itself empty.
+ * both allowlists are empty, so this guard holds that it stays so: a file of any kind git lists there fails here, and
+ * so does an import by core of a file that comes back, or an import between two of its units. It is the one guard of
+ * the directory, so no other test names it as a layer of the source. It holds the two directories that left beside it,
+ * `src/lib/db/engine-declarations/` and `src/lib/languages/`, gone in the same way: a file of any kind there fails here.
  *
  * Core is every source file git lists under `src/`, `bin/`, `scripts/` and `vscode-extension/src/` outside
  * `src/lib/db/providers/`; the scanner is `./provider-imports/scan.ts`, whose docblock says what it reads and why.
@@ -335,6 +336,17 @@ function readRealTree(): { files: SourceText[]; listed: ReadonlySet<string> } {
 }
 
 describe("the real tree", () => {
+  test("the provider directory holds no file", () => {
+    const { listed } = readRealTree();
+    expect(listed.has("src/lib/db/factory.ts")).toBe(true);
+    expect([...listed].filter((path) => path.startsWith(`${PROVIDER_DIRECTORY}/`))).toEqual([]);
+  });
+
+  test.each(["src/lib/db/engine-declarations", "src/lib/languages"])("%s holds no file", (directory) => {
+    const { listed } = readRealTree();
+    expect([...listed].filter((path) => path.startsWith(`${directory}/`))).toEqual([]);
+  });
+
   test(
     "core imports into provider directories are exactly the allowlisted pairs",
     async () => {

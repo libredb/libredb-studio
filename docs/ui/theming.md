@@ -205,7 +205,9 @@ class list verbatim, so a key that a previous system-enabled build could have wr
 that can hand the document a `class="system"` and no palette at all.
 
 `src/app/globals.css` declares a class-based `dark` variant (`@custom-variant dark (&:where(.dark, .dark *));`), so a `dark:` utility follows the `dark` class next-themes writes rather than Tailwind's default, the operating system's colour scheme.
-A primitive's own `dark:` utility outranks a call site's class of the same state, so a call-site colour that must hold in the dark theme carries its `dark:` counterpart.
+Studio's dark theme paints a primitive with the token its call site names, and a primitive's own `dark:` utility outranks a call site's class of the same state, so a call-site class in a group the primitive's `dark:` utility also sets carries its `dark:` twin, as in `bg-panel dark:bg-panel`.
+`tests/unit/standalone-dark-variant.test.ts` reads every primitive use from the source and fails on one without its twin.
+A primitive's `dark:` utility for a state the call site does not name, such as a select's hover fill, stays the primitive's.
 
 Anything that renders differently per theme must be guarded against hydration mismatch — the
 server has no document to read, so `useEffectiveTheme()` answers `"dark"` there and the toggle

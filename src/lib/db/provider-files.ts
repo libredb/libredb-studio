@@ -30,10 +30,9 @@
  * package's engine,
  * whose record declares the directory only where Studio's own distribution ships the package, and whose open context
  * hands it as `stateDirectory`; a default root that is one of Studio's own storage files or lies in a providers
- * directory is refused there by name. This module is the only code under src/ outside the provider modules that
+ * directory is refused there by name. This module is the only code under src/ that
  * reads a declared state directory's variable, and it reads it by the declaration, never by a name of its own;
- * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches
- * `@/lib/data-dir`.
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it.
  */
 import * as path from "path";
 import { canonicalPath, directoryTreeCheck, reservedStorageCheck, storageLocation } from "@/lib/data-dir";

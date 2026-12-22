@@ -2,7 +2,7 @@
  * No per-engine table is left in `src/`: every engine is served by a provider package since M18a (#3204), so its
  * facts are in its package's manifest and core keeps no table keyed by engine id.
  *
- * A per-engine table is a module-level variable outside the provider directory whose declared type, a `satisfies` or
+ * A per-engine table is a module-level variable whose declared type, a `satisfies` or
  * `as` type in its initializer, or the type arguments of a `new` expression or a call in its initializer
  * (`new Map<DatabaseType, T>()`, `Object.freeze<Record<BundledEngineId, T>>({...})`), is a `Record`, a mapped type or
  * a `Map` keyed by `DatabaseType` or by `BundledEngineId`, or a `Map` keyed by the served record's `EngineId`, which a
@@ -19,7 +19,6 @@ import * as ts from "typescript/ast";
 import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
-const PROVIDER_DIRECTORY = "src/lib/db/providers/";
 const KEYED_BY_TYPE =
   /Record<(DatabaseType|BundledEngineId)\b|Map<(DatabaseType|BundledEngineId|EngineId)\b|in (DatabaseType|BundledEngineId)\]/;
 
@@ -33,12 +32,11 @@ interface Table {
   readonly name: string;
 }
 
-/** Every `.ts` and `.tsx` file under `src/` outside the provider directory, as repository-relative POSIX paths. */
+/** Every `.ts` and `.tsx` file under `src/`, as repository-relative POSIX paths. */
 function sourceFiles(): SourceText[] {
   return readdirSync(path.join(ROOT, "src"), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
     .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
-    .filter((file) => !file.startsWith(PROVIDER_DIRECTORY))
     .sort()
     .map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") }));
 }

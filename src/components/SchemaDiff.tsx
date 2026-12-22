@@ -549,7 +549,7 @@ export function SchemaDiffPanel({
    * reached through a helper called straight from an effect is what the React lint rules
    * forbid, and the shape they accept - settle first, then write - is also the honest one,
    * because the two callers want different things from a failure. The panel opening falls
-   * back to the explorer's copy and says so; a snapshot saves nothing at all.
+   * back to the explorer's copy and says so; a snapshot does the same and saves nothing at all.
    */
   const beginRead = useCallback(
     (conn: DatabaseConnection) => {
@@ -770,8 +770,13 @@ export function SchemaDiffPanel({
       });
   }, [connection, readTarget, beginRead]);
 
-  /** What "Current Schema" means on both sides of the diff, and in a new snapshot. */
-  const currentSchema = liveSchema ?? schema;
+  /**
+   * What "Current Schema" means on both sides of the diff, or null until this panel's read of the open connection has
+   * answered or failed (#3752). Nothing stands in for it meanwhile: the explorer's copy may still be the previous connection's, or
+   * empty while the explorer's own read is out, and a diff against either offered a migration for objects this
+   * connection may not have. A read that failed falls back to the explorer's copy, and the banner says so.
+   */
+  const currentSchema = connection !== null && readForThisConnection === null ? null : (liveSchema ?? schema);
 
   /**
    * Freeze the schema the database holds AT THIS MOMENT, not the one the panel read when
@@ -804,7 +809,20 @@ export function SchemaDiffPanel({
       // The same read that becomes "Current Schema", so the snapshot and the side it will
       // be compared against are the same instant.
       const { read, isCurrent } = beginRead(connection);
-      const { objects, scopes } = await read;
+      const { objects, scopes } = await read.catch((err) => {
+        // This read superseded whatever read of Current Schema was still out, so its failure has to say what Current
+        // Schema is now, as every other read's does, or the panel would report a read that no longer exists (#3752).
+        // Said here and not in the outer `catch`, which a refused store reaches too, after a read that answered.
+        if (isCurrent())
+          setLiveRead((prev) => ({
+            target: readTarget,
+            objects: null,
+            scopes: prev?.target === readTarget ? prev.scopes : undefined,
+            error: err instanceof Error ? err.message : String(err),
+            refused: err instanceof ScopeRefusal,
+          }));
+        throw err;
+      });
       if (!isCurrent()) {
         // Something asked for a newer read while this one was in flight - choosing a target
         // does, and so does this connection being pointed at another database while the read
@@ -1188,7 +1206,7 @@ export function SchemaDiffPanel({
         <div className="flex items-center gap-1">
           <span className="text-xs text-fg-subtle">Source</span>
           <Select value={sourceId} onValueChange={setSourceId}>
-            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill border-hairline-strong">
+            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill dark:bg-fill border-hairline-strong">
               <SelectValue placeholder="Select source" />
             </SelectTrigger>
             <SelectContent className="bg-overlay border-hairline-strong">
@@ -1223,7 +1241,7 @@ export function SchemaDiffPanel({
               }
             }}
           >
-            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill border-hairline-strong">
+            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill dark:bg-fill border-hairline-strong">
               <SelectValue placeholder="Select target" />
             </SelectTrigger>
             <SelectContent className="bg-overlay border-hairline-strong">
@@ -1272,7 +1290,10 @@ export function SchemaDiffPanel({
               value={shownScope === null ? WHOLE_CONNECTION : `${DATABASE_PREFIX}${shownScope}`}
               onValueChange={(v) => pickScope(v === WHOLE_CONNECTION ? null : v.slice(DATABASE_PREFIX.length))}
             >
-              <SelectTrigger aria-label="Scope" className="h-7 w-[150px] text-xs bg-fill border-hairline-strong">
+              <SelectTrigger
+                aria-label="Scope"
+                className="h-7 w-[150px] text-xs bg-fill dark:bg-fill border-hairline-strong"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-overlay border-hairline-strong">
@@ -1477,6 +1498,15 @@ export function SchemaDiffPanel({
               {"Current Schema was not read, so there is nothing to compare"}
             </span>
           </div>
+        ) : currentSchema === null && (sourceId === "current" || targetId === "current") ? (
+          /* This panel's read of the open connection has not answered yet (#3752): no diff and no migration is offered
+             until it does. */
+          <div className="flex-1 flex items-center justify-center text-fg-subtle gap-2">
+            <RefreshCw strokeWidth={1.5} className="w-3.5 h-3.5 animate-spin" />
+            <span className="text-xs" data-testid="schema-diff-reading-current">
+              {"Reading Current Schema..."}
+            </span>
+          </div>
         ) : showMigration && migrationSQL ? (
           <div className="flex-1 overflow-auto p-4">
             {migrationSafetyResult?.status === "summary" && (
@@ -1518,7 +1548,7 @@ export function SchemaDiffPanel({
                     onClick={() => onOpenInEditor(migrationSQL)}
                     data-testid="schema-diff-migration-open-editor"
                     // Pointer events stay on while disabled, or the title that says why would never show.
-                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs disabled:pointer-events-auto"
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge dark:hover:bg-edge text-xs disabled:pointer-events-auto"
                   >
                     <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
                     Open in Editor

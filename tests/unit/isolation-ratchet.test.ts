@@ -49,10 +49,8 @@ const REGENERATE = "run bun run isolation:baseline and commit the result";
 
 type Files = Record<string, string>;
 
-/** Two declared engines and one hand-written core file naming one of them. */
+/** One hand-written core file naming one of the engines `BUNDLED` serves. */
 const BASE: Files = {
-  "src/lib/db/engine-declarations/alpha.json": "{}\n",
-  "src/lib/db/engine-declarations/postgres.json": "{}\n",
   "src/lib/core.ts": 'export const DEFAULT = "postgres";\n',
 };
 
@@ -75,27 +73,17 @@ function tree(files: Files, bundled: readonly BundledManifest[] = []) {
   };
 }
 
-/** The tree of `base` and `extra` with the bundled manifests `bundled`, measured under `lists`, empty by default. */
-function measureFiles(
-  extra: Files,
-  lists: Lists = {},
-  base: Files = BASE,
-  bundled: readonly BundledManifest[] = [],
-): Measurement {
-  return measure(tree({ ...base, ...extra }, bundled), {
+/** The tree of `BASE` and `extra` with the bundled manifests `bundled`, measured under `lists`, empty by default. */
+function measureFiles(extra: Files, lists: Lists = {}, bundled: readonly BundledManifest[] = BUNDLED): Measurement {
+  return measure(tree({ ...BASE, ...extra }, bundled), {
     inward: lists.inward ?? [],
     exceptions: lists.exceptions ?? [],
     pathExceptions: lists.pathExceptions ?? [],
   });
 }
 
-function gate(
-  extra: Files,
-  lists: Lists = {},
-  base: Files = BASE,
-  bundled: readonly BundledManifest[] = [],
-): Baseline["counters"] {
-  return measureFiles(extra, lists, base, bundled).baseline.counters;
+function gate(extra: Files, lists: Lists = {}): Baseline["counters"] {
+  return measureFiles(extra, lists).baseline.counters;
 }
 
 /** A legacy row of the grant register, keyed as the register keys it, granting no statement language. */
@@ -132,8 +120,11 @@ function manifest(id: string, engines: readonly unknown[]): BundledManifest {
   };
 }
 
-/** The bundled set of one package serving alpha. */
-const ALPHA: readonly BundledManifest[] = [manifest("alpha", [{ id: "alpha" }])];
+/** The bundled set of two packages, serving alpha and postgres. */
+const BUNDLED: readonly BundledManifest[] = [
+  manifest("alpha", [{ id: "alpha" }]),
+  manifest("postgres", [{ id: "postgres" }]),
+];
 
 /** The committed lists, as the command line and the working tree tests measure with them. */
 const REAL_LISTS = { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, pathExceptions: PATH_EXCEPTIONS };
@@ -222,9 +213,8 @@ describe("naming an engine in hand-written core", () => {
         files: 2,
       });
     }
-    // The planted package file is measured with alpha bundled, so the id it names is an engine id.
     for (const file of ignored) {
-      expect({ file, files: gate({ [file]: line }, {}, BASE, ALPHA)["coreHandwritten.filesNamingAnEngine"] }).toEqual({
+      expect({ file, files: gate({ [file]: line })["coreHandwritten.filesNamingAnEngine"] }).toEqual({
         file,
         files: 1,
       });
@@ -241,7 +231,7 @@ describe("naming an engine in hand-written core", () => {
   });
 });
 
-describe("generated and legacy provider files", () => {
+describe("generated files", () => {
   test("a generated module counts only toward generated lines", () => {
     const after = gate({
       "src/lib/db/engine-catalog/rows.generated.ts":
@@ -254,15 +244,6 @@ describe("generated and legacy provider files", () => {
     expect(after["coreHandwritten.distinctEngineIds"]).toBe(1);
     expect(after.engineKeyedTypePositions).toBe(0);
     expect(gate({})["coreGenerated.lines"]).toBe(0);
-  });
-
-  test("a file under src/lib/db/providers counts only toward legacy provider files", () => {
-    const before = gate({});
-    const after = gate({ "src/lib/db/providers/stream/alpha.ts": 'export const ID = "alpha";\n' });
-
-    expect(after["legacyProviders.files"]).toBe(before["legacyProviders.files"] + 1);
-    const expected: Record<string, number> = { ...after, "legacyProviders.files": before["legacyProviders.files"] };
-    expect(expected).toEqual(before);
   });
 
   test("a file without a final newline counts its last line, and an empty file counts none", () => {
@@ -281,15 +262,6 @@ describe("directory and list counters", () => {
     });
 
     expect(after["agentLanguages.filesInLanguageDirs"]).toBe(2);
-  });
-
-  test("every file under src/lib/languages counts", () => {
-    expect(gate({ "src/lib/languages/kubectl/a.ts": "", "src/lib/languages/b.md": "" })["languages.files"]).toBe(2);
-  });
-
-  test("engine declarations count every json under src/lib/db/engine-declarations", () => {
-    expect(gate({})["engineDeclarations.files"]).toBe(2);
-    expect(gate({ "src/lib/db/engine-declarations/README.md": "" })["engineDeclarations.files"]).toBe(2);
   });
 
   test("provider docs in core count docs/providers/<id>.md only for an engine id", () => {
@@ -369,7 +341,7 @@ describe("the bundled set", () => {
     const file = "distribution/bundled/node_modules/@libredb/provider-broken/libredb-provider.json";
     const bundled = bundledManifests(root);
     expect(bundled.map((manifest) => manifest.file)).toEqual([file]);
-    expect(() => measureFiles({}, {}, BASE, bundled)).toThrow(`${file}: engine 0 is not an object with a string id`);
+    expect(() => measureFiles({}, {}, bundled)).toThrow(`${file}: engine 0 is not an object with a string id`);
   });
 
   test("a planted installed package the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
@@ -414,10 +386,7 @@ describe("the bundled set", () => {
       "coreHandwritten.linesNamingASingleEngineLanguage",
       "coreGenerated.lines",
       "statementLanguages.lines",
-      "legacyProviders.files",
       "agentLanguages.filesInLanguageDirs",
-      "languages.files",
-      "engineDeclarations.files",
       "providerDocsInCore",
       "providerIntegrationTestsInCore",
       "inwardImportPairs",
@@ -436,20 +405,14 @@ describe("the bundled set", () => {
 });
 
 describe("engine ids and packages", () => {
-  test("an engine id survives its move into packages", () => {
-    const moved: Files = { ...BASE };
-    delete moved["src/lib/db/engine-declarations/alpha.json"];
-    const measured = measureFiles({ "src/lib/k.ts": 'x = "alpha";\n' }, {}, moved, ALPHA);
-
-    expect(measured.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["alpha", "postgres"]);
-    expect(measured.report.engineIds).toBe(2);
-  });
-
-  /** The bundled set of one package serving alpha and beta, beta with no declaration. */
-  const PAIR: readonly BundledManifest[] = [manifest("alpha", [{ id: "alpha" }, { id: "beta" }])];
+  /** The bundled set of one package serving alpha and beta, and one serving postgres. */
+  const PAIR: readonly BundledManifest[] = [
+    manifest("alpha", [{ id: "alpha" }, { id: "beta" }]),
+    manifest("postgres", [{ id: "postgres" }]),
+  ];
 
   test("a bundled package serving two engines names both", () => {
-    const measured = measureFiles({ "src/lib/k.ts": 'x = "beta";\n' }, {}, BASE, PAIR);
+    const measured = measureFiles({ "src/lib/k.ts": 'x = "beta";\n' }, {}, PAIR);
 
     expect(measured.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(2);
     expect(measured.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["beta", "postgres"]);
@@ -458,7 +421,7 @@ describe("engine ids and packages", () => {
 
   test("a bundled manifest the ratchet cannot read, and an engine id two manifests state, are refused by name", () => {
     const file = "node_modules/@libredb/provider-gamma/libredb-provider.json";
-    const refusal = (bundled: readonly BundledManifest[]) => () => measureFiles({}, {}, BASE, bundled);
+    const refusal = (bundled: readonly BundledManifest[]) => () => measureFiles({}, {}, bundled);
 
     expect(refusal([{ file, text: "{ not json\n" }])).toThrow(`${file} is not JSON: `);
     expect(refusal([{ file, text: "[]\n" }])).toThrow(`${file} is not a JSON object`);
@@ -466,7 +429,7 @@ describe("engine ids and packages", () => {
     expect(refusal([{ file, text: '{"engines":[{"id":1}]}\n' }])).toThrow(
       `${file}: engine 0 is not an object with a string id`,
     );
-    expect(refusal([...ALPHA, manifest("gamma", [{ id: "alpha" }])])).toThrow(
+    expect(refusal([...BUNDLED, manifest("gamma", [{ id: "alpha" }])])).toThrow(
       `the engine alpha is stated twice, by node_modules/@libredb/provider-alpha/libredb-provider.json and by ${file}`,
     );
   });
@@ -497,24 +460,18 @@ describe("engine ids and packages", () => {
       "src/lib/postgresql.ts",
       "src/lib/alphaish/x.ts",
       "src/lib/Alpha.ts",
-      "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/alpha.test.ts",
       "src/lib/alpha.md",
     ];
-    // The planted package file is measured with alpha bundled, so its path names an engine id.
     const files = Object.fromEntries([...counted, ...ignored].map((file) => [file, ""]));
 
     expect(measureFiles({}).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(0);
-    expect(measureFiles(files, {}, BASE, ALPHA).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(
-      counted.length,
-    );
-    expect(measureFiles(files, {}, BASE, ALPHA).baseline.ids["coreSource.filesWithEngineInPathList"]).toEqual(
-      [...counted].sort(),
-    );
+    expect(measureFiles(files).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(counted.length);
+    expect(measureFiles(files).baseline.ids["coreSource.filesWithEngineInPathList"]).toEqual([...counted].sort());
     for (const file of ignored) {
       expect({
         file,
-        files: measureFiles({ [file]: "" }, {}, BASE, ALPHA).baseline.counters["coreSource.filesWithEngineInPath"],
+        files: measureFiles({ [file]: "" }).baseline.counters["coreSource.filesWithEngineInPath"],
       }).toEqual({
         file,
         files: 0,
@@ -805,10 +762,9 @@ describe("statement languages", () => {
   test("a line of a statement language module or a language admission module counts toward statementLanguages.lines, and toward no generated line", () => {
     const before = measureFiles({});
     const counted = [
-      "src/lib/languages/x/a.ts",
-      "src/lib/languages/x/notes.md",
-      "src/lib/languages/x/rows.generated.ts",
       "src/lib/agent/languages/x/a.ts",
+      "src/lib/agent/languages/x/notes.md",
+      "src/lib/agent/languages/x/rows.generated.ts",
       "src/lib/agent/languages/engines/client.ts",
       "src/lib/db/operations/x-admission.ts",
     ];
@@ -838,7 +794,7 @@ describe("statement languages", () => {
         lines: 0,
       });
     }
-    const handwrittenLanguage = measureFiles({ "src/lib/languages/x/a.ts": 'x = "alpha";\n' });
+    const handwrittenLanguage = measureFiles({ "src/lib/agent/languages/x/a.ts": 'x = "alpha";\n' });
     expect(handwrittenLanguage.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(2);
     expect(
       compareWithBaseline(before.baseline, measureFiles({ "src/lib/db/operations/x-admission.ts": "a\n" }).baseline),
@@ -848,8 +804,7 @@ describe("statement languages", () => {
   test("every generated core module and every statement language module is counted by exactly one line gate, and a hand-written module by none", () => {
     const counted: Record<string, string> = {
       "src/lib/db/engine-catalog/rows.generated.ts": "coreGenerated.lines",
-      "src/lib/languages/x/rows.generated.ts": LANGUAGE_LINES,
-      "src/lib/languages/x/a.ts": LANGUAGE_LINES,
+      "src/lib/agent/languages/x/rows.generated.ts": LANGUAGE_LINES,
       "src/lib/agent/languages/x/a.ts": LANGUAGE_LINES,
       "src/lib/db/operations/x-admission.ts": LANGUAGE_LINES,
     };
@@ -874,7 +829,7 @@ describe("statement languages", () => {
         .sort(),
     );
     expect(measured.baseline.counters["coreGenerated.lines"]).toBe(1);
-    expect(measured.baseline.counters[LANGUAGE_LINES]).toBe(4);
+    expect(measured.baseline.counters[LANGUAGE_LINES]).toBe(3);
   });
 
   test("a generated core module that projects no engine data is read by no counter, though a word in it reads as an engine id", () => {
@@ -920,12 +875,10 @@ describe("statement languages", () => {
       { kind: "worse", message: `${SINGLE_LANGUAGE}: baseline 0, now 2; it may only fall` },
     ]);
     for (const file of [
-      "src/lib/languages/alpharead/a.ts",
       "src/lib/agent/languages/alpharead/a.ts",
       "src/lib/agent/languages/engines/client.ts",
       "src/lib/db/operations/alpharead-admission.ts",
       "src/lib/db/engine-catalog/rows.generated.ts",
-      "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/x.test.ts",
       "tests/unit/lib/grant-register/x.test.ts",
     ]) {
@@ -952,7 +905,7 @@ describe("the language machinery report", () => {
       "src/lib/db/operations/declared-language-read.ts",
       "src/lib/db/statement-language-row.ts",
     ]);
-    expect(REPORT_COUNTERS.indexOf(MACHINERY)).toBe(REPORT_COUNTERS.indexOf("languages.lines") + 1);
+    expect(REPORT_COUNTERS.indexOf(MACHINERY)).toBe(REPORT_COUNTERS.indexOf("agentLanguages.lines") + 1);
     expect(GATE_COUNTERS as readonly string[]).not.toContain(MACHINERY);
 
     const measured = measureFiles(MODULES);
@@ -989,10 +942,7 @@ describe("direction and messages", () => {
     },
     "coreGenerated.lines": { "src/lib/x.generated.ts": "a\n" },
     "statementLanguages.lines": { "src/lib/db/operations/x-admission.ts": "a\n" },
-    "legacyProviders.files": { "src/lib/db/providers/x.ts": "" },
     "agentLanguages.filesInLanguageDirs": { "src/lib/agent/languages/sql/x.ts": "" },
-    "languages.files": { "src/lib/languages/x.ts": "" },
-    "engineDeclarations.files": { "src/lib/db/engine-declarations/mqtt.json": "{}\n" },
     providerDocsInCore: { "docs/providers/alpha.md": "" },
     providerIntegrationTestsInCore: { "tests/integration/db/alpha-provider.test.ts": "" },
     inwardImportPairs: {},
@@ -1010,13 +960,10 @@ describe("direction and messages", () => {
     (name) => {
       const files = worse[name];
       if (files === undefined) throw new Error(`no scenario raises ${name}`);
-      const before = measureFiles({}, { inward: [] }, BASE, ALPHA).baseline;
-      const after = measureFiles(
-        files,
-        { inward: name === "inwardImportPairs" ? [{ modules: ["a.ts"] }] : [] },
-        BASE,
-        ALPHA,
-      ).baseline;
+      const before = measureFiles({}, { inward: [] }).baseline;
+      const after = measureFiles(files, {
+        inward: name === "inwardImportPairs" ? [{ modules: ["a.ts"] }] : [],
+      }).baseline;
       const findings = compareWithBaseline(before, after);
       const own = findings.find((finding) => finding.message.startsWith(`${name}:`));
 
@@ -1059,7 +1006,7 @@ describe("direction and messages", () => {
   });
 
   test("a newly bundled engine moves no gate counter, and equal measurements yield nothing", () => {
-    const after = measureFiles({}, {}, BASE, [manifest("gamma", [{ id: "gamma" }])]);
+    const after = measureFiles({}, {}, [...BUNDLED, manifest("gamma", [{ id: "gamma" }])]);
 
     expect(after.report.engineIds).toBe(3);
     expect(compareWithBaseline(measureFiles({}).baseline, after.baseline)).toEqual([]);
@@ -1067,8 +1014,8 @@ describe("direction and messages", () => {
   });
 
   test("a rise and an improvement in one change are reported together", () => {
-    const before = measureFiles({ "src/lib/db/providers/x.ts": "" }).baseline;
-    const after = measureFiles({ "src/lib/languages/x.ts": "" }).baseline;
+    const before = measureFiles({ "src/lib/agent/languages/sql/x.ts": "" }).baseline;
+    const after = measureFiles({ "docs/providers/alpha.md": "" }).baseline;
 
     expect(compareWithBaseline(before, after).map((finding) => finding.kind)).toEqual(["better", "worse"]);
   });
@@ -1125,7 +1072,7 @@ describe("exceptions", () => {
     expect(twoIds.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["alpha", "postgres"]);
   });
 
-  test("an excepted line in a generated or legacy provider file excepts nothing", () => {
+  test("an excepted line in a generated file excepts nothing", () => {
     const measured = measureFiles(
       { "src/lib/storage/factory.generated.ts": `${storageLine}\n` },
       { exceptions: [{ ...storage, file: "src/lib/storage/factory.generated.ts" }] },
@@ -1322,11 +1269,8 @@ describe("the legacy-or-package forks", () => {
     }
   });
 
-  test("a fork in a legacy provider file or in the ratchet script itself is not counted", () => {
-    const measured = measureForks({
-      "src/lib/db/providers/family/route.ts": ONE_OF_EACH_FORK,
-      "scripts/isolation-ratchet.ts": ONE_OF_EACH_FORK,
-    });
+  test("a fork in the ratchet script itself is not counted", () => {
+    const measured = measureForks({ "scripts/isolation-ratchet.ts": ONE_OF_EACH_FORK });
 
     expect(forkCounts(measured)).toEqual(Object.fromEntries(FORK_COUNTERS.map((name) => [name, 0])));
   });
@@ -1410,17 +1354,17 @@ describe("the baseline file", () => {
     };
     const suffix = "; the file is generated by bun run isolation:baseline and never edited by hand";
 
-    expect(refusal(variant((copy) => delete copy.counters["languages.files"]))).toBe(
-      `${BASELINE_FILE}: counter languages.files is missing${suffix}`,
+    expect(refusal(variant((copy) => delete copy.counters["agentLanguages.filesInLanguageDirs"]))).toBe(
+      `${BASELINE_FILE}: counter agentLanguages.filesInLanguageDirs is missing${suffix}`,
     );
     expect(refusal(variant((copy) => Object.assign(copy.counters, { extra: 1 })))).toBe(
       `${BASELINE_FILE}: counter extra is not a gate counter${suffix}`,
     );
-    expect(refusal(variant((copy) => Object.assign(copy.counters, { "languages.files": "39" })))).toBe(
-      `${BASELINE_FILE}: counter languages.files is not a non-negative integer${suffix}`,
-    );
-    expect(refusal(variant((copy) => Object.assign(copy.counters, { "languages.files": -1 })))).toBe(
-      `${BASELINE_FILE}: counter languages.files is not a non-negative integer${suffix}`,
+    expect(
+      refusal(variant((copy) => Object.assign(copy.counters, { "agentLanguages.filesInLanguageDirs": "39" }))),
+    ).toBe(`${BASELINE_FILE}: counter agentLanguages.filesInLanguageDirs is not a non-negative integer${suffix}`);
+    expect(refusal(variant((copy) => Object.assign(copy.counters, { "agentLanguages.filesInLanguageDirs": -1 })))).toBe(
+      `${BASELINE_FILE}: counter agentLanguages.filesInLanguageDirs is not a non-negative integer${suffix}`,
     );
     expect(refusal(variant((copy) => delete copy.ids["coreHandwritten.engineIdsNamed"]))).toBe(
       `${BASELINE_FILE}: id list coreHandwritten.engineIdsNamed is missing${suffix}`,
@@ -1452,11 +1396,11 @@ describe("the baseline file", () => {
 
 describe("the command line", () => {
   /**
-   * The bundled set of the command line's cases: alpha, and each engine the real exceptions name, since an exception
-   * excepts only an engine's id.
+   * The bundled set of the command line's cases: alpha, and each engine the real exceptions name, postgres among them,
+   * since an exception excepts only an engine's id.
    */
   const CLI_BUNDLED: readonly BundledManifest[] = [
-    ...ALPHA,
+    manifest("alpha", [{ id: "alpha" }]),
     ...[...new Set(EXCEPTIONS.flatMap((entry) => entry.ids))].sort().map((id) => manifest(id, [{ id }])),
   ];
   function fakeIo(files: Files, committed: string | null) {
@@ -1490,7 +1434,7 @@ describe("the command line", () => {
     expect(first.out.written).toEqual([renderBaseline(measureForCli(files).baseline)]);
     expect(first.out.log).toEqual([`Wrote ${BASELINE_FILE}`]);
 
-    const better = { ...files, "src/lib/db/providers/gone.ts": "" };
+    const better = { ...files, "src/lib/agent/languages/sql/gone.ts": "" };
     const second = fakeIo(files, renderBaseline(measureForCli(better).baseline));
 
     expect(main(["--write"], second.io)).toBe(0);
@@ -1499,13 +1443,13 @@ describe("the command line", () => {
 
   test("--write refuses a measurement worse than the committed baseline and writes nothing", () => {
     const files = withExceptionLines();
-    const worse = { ...files, "src/lib/db/providers/new.ts": "" };
+    const worse = { ...files, "src/lib/agent/languages/sql/new.ts": "" };
     const { io, out } = fakeIo(worse, renderBaseline(measureForCli(files).baseline));
 
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);
     expect(out.error).toEqual([
-      "legacyProviders.files: baseline 0, now 1; it may only fall",
+      "agentLanguages.filesInLanguageDirs: baseline 0, now 1; it may only fall",
       "The baseline is not rewritten: --write never raises a counter.",
     ]);
     for (const line of out.error) expect(line).not.toContain("isolation:baseline");
@@ -1650,11 +1594,9 @@ describe("the working tree", () => {
     const coreGenerated = (file: string) =>
       ["src/", "bin/", "scripts/", "vscode-extension/src/"].some((root) => file.startsWith(root)) &&
       /\.(c|m)?(t|j)sx?$/.test(file) &&
-      !file.startsWith("src/lib/db/providers/") &&
       !NON_ENGINE_GENERATED.includes(file) &&
       path.posix.basename(file).includes(".generated.");
     const statementLanguage = (file: string) =>
-      file.startsWith("src/lib/languages/") ||
       /^src\/lib\/agent\/languages\/[^/]+\/./.test(file) ||
       /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/.test(file);
     const expected = files.filter((file) => coreGenerated(file) || statementLanguage(file)).sort();
@@ -1680,7 +1622,6 @@ describe("the working tree", () => {
     const handwrittenCore = (file: string) =>
       ["src/", "bin/", "scripts/", "vscode-extension/src/"].some((root) => file.startsWith(root)) &&
       /\.(c|m)?(t|j)sx?$/.test(file) &&
-      !file.startsWith("src/lib/db/providers/") &&
       file !== "scripts/isolation-ratchet.ts" &&
       !path.posix.basename(file).includes(".generated.");
 

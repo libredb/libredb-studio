@@ -51,7 +51,7 @@ const TYPING_PROPS = {
 } as const satisfies Record<ConnectionFieldTyping, Record<string, string | boolean>>;
 
 const LABEL_CLASS = "text-xs font-medium text-fg-muted";
-const BOX_CLASS = "h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs";
+const BOX_CLASS = "h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs";
 
 /**
  * The id a declared field hint carries, which the field's input names in `aria-describedby`:
@@ -233,7 +233,7 @@ export function ConnectionFieldControl<Field extends DrawnField>({
           placeholder={placeholder}
           aria-describedby={describedByHint(config, field)}
           className={cn(
-            "h-9 bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs",
+            "h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs",
             control.monospace === true && "font-mono",
           )}
         />

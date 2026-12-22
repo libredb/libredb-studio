@@ -11,7 +11,7 @@
  * before the operator's (`./boot`).
  *
  * This module is the only code that reads `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR`;
- * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches this one.
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it.
  *
  * Each directory is taken once per process (`providersDirectory`, `bundledProvidersDirectory`): at boot on a standalone server, right after Studio's
  * storage location (`src/instrumentation.ts`); in the VS Code backend, the bundled one at its boot

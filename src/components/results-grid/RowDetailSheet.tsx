@@ -142,7 +142,7 @@ export function RowDetailSheet({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 text-xs border-hairline-strong hover:bg-fill"
+              className="h-8 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill"
               onClick={copyAllAsJson}
             >
               {copyOutcome?.key === "__all__" && copyOutcome.copied && (

@@ -28,9 +28,9 @@ import { PASSWORD_MIN_LENGTH, type AccountAction, type AccountsController, type 
  * next to the button they pressed rather than in a toast that fades.
  */
 
-const INPUT_CLASS = "border-hairline-strong bg-panel";
+const INPUT_CLASS = "border-hairline-strong bg-panel dark:bg-panel";
 const PRIMARY_BUTTON = "bg-brand-solid text-white hover:bg-brand-solid-hover";
-const CANCEL_BUTTON = "border-hairline-strong text-fg-tertiary";
+const CANCEL_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 
 /** Every action except enabling asks for the email to be typed first. */
 type ConfirmedAction = Exclude<AccountAction, "enable">;

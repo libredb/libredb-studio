@@ -1,7 +1,8 @@
 /**
  * The lint gate runs only on the pinned Bun and holds the rules that guard an XSS sink, an un-awaited async assertion, a
  * focused test, a non-null assertion before `??` and the promise rules on the asynchronous paths, it lists each
- * react-hooks suppression, bunfig.toml cannot override its configuration, and the planted-root helper bounds a tool run.
+ * react-hooks suppression, neither bunfig.toml nor a tracked suppressions file, nested configuration or .eslintignore can
+ * override its configuration, and the planted-root helper bounds a tool run.
  *
  * Each lint case plants one violation in a throwaway root that carries the repository's own lint configuration, runs
  * `bun lint` there, and asserts the gate reports it, so a Bun upgrade that stops reporting it fails here by name.
@@ -17,10 +18,13 @@ const roots: string[] = [];
 /** The directories .oxlintrc.type-aware.json scopes its promise rules to. */
 const TYPE_AWARE_DIRECTORIES = ["src/app/api", "src/lib/db", "src/lib/storage", "src/lib/grant-register"];
 
-/** The files git tracks under a repository directory. */
+/** The configuration file names Bun 1.5.0's `bun lint` reads in a directory below the root, measured one by one. */
+const NESTED_LINT_CONFIGURATIONS = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"];
+
+/** The files git tracks under a repository directory, read NUL-separated so git quotes no path. */
 function trackedFiles(directory: string): string[] {
-  return execFileSync("git", ["ls-files", "--", directory], { cwd: REPOSITORY_ROOT, encoding: "utf8" })
-    .split("\n")
+  return execFileSync("git", ["ls-files", "-z", "--", directory], { cwd: REPOSITORY_ROOT, encoding: "utf8" })
+    .split("\0")
     .filter(Boolean);
 }
 
@@ -131,6 +135,21 @@ describe("the lint gate", () => {
     const bunfig = Bun.TOML.parse(readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8")) as object;
 
     expect(Object.keys(bunfig)).not.toContain("lint");
+  });
+
+  test("the tree tracks no suppressions file, nested lint configuration or .eslintignore, each of which turns a finding off", () => {
+    // `bun lint` drops every finding a root oxlint-suppressions.json lists, lints no file an .eslintignore in any
+    // directory names, and for a directory below the root that holds one of NESTED_LINT_CONFIGURATIONS reads that file
+    // instead of the root configuration in the run without -c, so any of them would turn a finding off while the
+    // .oxlintrc file that names the rule is unchanged.
+    const refused = trackedFiles(".").filter(
+      (file) =>
+        file === "oxlint-suppressions.json" ||
+        path.posix.basename(file) === ".eslintignore" ||
+        (file.includes("/") && NESTED_LINT_CONFIGURATIONS.includes(path.posix.basename(file))),
+    );
+
+    expect(refused).toEqual([]);
   });
 
   test("bun lint lists a react-hooks suppression, inside which the React Compiler rules report nothing", () => {

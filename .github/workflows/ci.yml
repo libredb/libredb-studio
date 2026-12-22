@@ -1068,7 +1068,8 @@ jobs:
 
       # The repository's Dockerfile with the build arguments docker-build-push.yml
       # passes, for the runner's platform alone, loaded into the local daemon and
-      # never pushed. It reads the debian image's layer cache and writes none.
+      # never pushed. It reads the layer cache inside the published main image,
+      # which docker-build-push.yml writes, and writes none.
       - name: Build the image from this commit
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1077,7 +1078,7 @@ jobs:
           push: false
           load: true
           tags: ${{ env.BASE_IMAGE }}
-          cache-from: type=gha,scope=debian
+          cache-from: type=registry,ref=ghcr.io/libredb/libredb-studio:main
           build-args: |
             JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
             ADMIN_PASSWORD_BUILD=build
@@ -1213,7 +1214,7 @@ jobs:
           push: false
           load: true
           tags: ${{ env.BASE_IMAGE }}
-          cache-from: type=gha,scope=debian
+          cache-from: type=registry,ref=ghcr.io/libredb/libredb-studio:main
           build-args: |
             JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
             ADMIN_PASSWORD_BUILD=build

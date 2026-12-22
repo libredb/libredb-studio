@@ -104,8 +104,8 @@ Studio refuses to start on any other TLS setting in the URL, and names the varia
 That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, holds a certificate under the legacy `X509 CERTIFICATE` label, or leaves a certificate block unclosed.
 A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
 So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
-Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one without a scheme such as `postgresql://` or one that holds only the four keys.
-A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host.
+Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one that starts with neither a scheme such as `postgresql://` nor `/`, or one that holds only the four keys.
+A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does a string that starts with `/`, such as `/var/run/postgresql studio`, which the driver reads as a socket directory and a database, with no keys.
 
 A compose file with its own database:
 
@@ -558,7 +558,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, the session still ends, the copy stays for that account with the unsent changes, and the sign-out says so.
-- A session that ends by itself, by expiry or because the account was disabled or deleted, clears nothing: the copy stays in that browser until the next sign-in there.
+- A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 In local mode the copy is the only one, and it stays after sign-out.
@@ -588,7 +588,12 @@ A change the server did not take shows "Changes could not be saved." above the e
 A 5xx, 401, 408 or 429 answer is sent again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal is not sent again until that collection changes.
 The server log names a refused connection write as `Connection write refused`, with the list index and the field.
 
-When `GET /api/storage/config` cannot be read and the copy was written in server mode, the pages show a message instead of the copy, since it may belong to another account.
+A page reads `GET /api/storage/config` once each time it opens, before it shows anything, and the editor takes that answer; a sign-out reads it again.
+When it cannot be read and the copy was written in server mode, the pages show a message instead of the copy, since it may belong to another account, and ask again by themselves, after 1 second and then up to every 30 seconds.
+A copy that was never used in server mode opens as in local mode.
+Until the page is loaded again, a change made in a copy opened that way is neither sent to the server nor recorded as unsaved.
+An Agent or Plan start on a connection of the user's own is refused there with a message to reload the page, since the server may hold connections the page never sent.
+When the browser refuses a step of opening the copy, such as a write to a full `localStorage`, the editor shows "This browser's saved work could not be opened." with the browser's message, sends nothing to the server, and **Reload** tries again.
 
 ## Connections whose type this Studio has no provider for
 

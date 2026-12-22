@@ -43,7 +43,6 @@ const TEXT_POSITIONS: readonly string[] = [
   "src/lib/types.ts :: QueryTab.type",
   "src/lib/types.ts :: SavedQuery.connectionType",
   "src/lib/types.ts :: SchemaSnapshot.databaseType",
-  "src/workspace/types.ts :: StudioWorkspaceProps.onTestConnection.config.type",
   "src/workspace/types.ts :: WorkspaceConnection.type",
 ];
 

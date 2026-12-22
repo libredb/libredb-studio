@@ -45,11 +45,11 @@ export function StorageOwnerNotice({
           type="button"
           variant="outline"
           size="sm"
-          className="h-6 shrink-0 border-hairline-strong px-2 text-xs"
+          className="h-6 shrink-0 border-hairline-strong dark:border-hairline-strong px-2 text-xs"
           disabled={checking}
           onClick={() => void check()}
         >
-          {hold.reason === "moved" ? "Reload" : "Check again"}
+          {hold.reason === "moved" || hold.reason === "failed" ? "Reload" : "Check again"}
         </Button>
       </div>
     );

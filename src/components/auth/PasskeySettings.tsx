@@ -54,9 +54,9 @@ import { cn } from "@/lib/utils";
 
 type View = { kind: "loading" } | { kind: "error"; message: string } | { kind: "loaded"; status: PasskeyStatus };
 
-const INPUT_CLASS = "border-hairline-strong bg-panel";
+const INPUT_CLASS = "border-hairline-strong bg-panel dark:bg-panel";
 const PRIMARY_BUTTON = "bg-brand-solid text-white hover:bg-brand-solid-hover";
-const CANCEL_BUTTON = "border-hairline-strong text-fg-tertiary";
+const CANCEL_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 const PASSWORD_LINE = "Adding or removing a passkey asks for your password. Forgot it? An admin can set a new one.";
 const TOTP_NOTICE = "Your passkeys sign you in without the authenticator code. Remove any you do not recognise.";
 const REMOVED_REMINDER =
@@ -403,7 +403,7 @@ function PasskeyRow({
           variant="outline"
           size="sm"
           aria-label={`Rename ${passkey.name}`}
-          className="border-hairline-strong"
+          className="border-hairline-strong dark:border-hairline-strong"
           onClick={onRename}
         >
           Rename
@@ -413,7 +413,7 @@ function PasskeyRow({
           variant="outline"
           size="sm"
           aria-label={`Remove ${passkey.name}`}
-          className="border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
+          className="border-hairline-strong dark:border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
           onClick={onRemove}
         >
           Remove
@@ -512,7 +512,7 @@ export function PasskeySettings({ reloadSignal, onChange }: { reloadSignal: numb
           <Button
             type="button"
             variant="outline"
-            className="justify-self-start border-hairline-strong"
+            className="justify-self-start border-hairline-strong dark:border-hairline-strong"
             onClick={() => setAdding(opening(null))}
           >
             Add passkey

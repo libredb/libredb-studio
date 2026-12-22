@@ -163,6 +163,74 @@ function CellEditor({ value, onChange, onCommit, onCancel }: CellEditorProps) {
   );
 }
 
+interface ColumnFilterProps {
+  field: string;
+  /** The column's filter text, "" for none. */
+  value: string;
+  open: boolean;
+  /** The funnel: opens this column's panel, or closes it when it is the one open. */
+  onToggle: () => void;
+  /** A typed value, "" when the input is emptied. */
+  onChange: (value: string) => void;
+  /** Escape, Enter and the clear button close the panel. */
+  onClose: () => void;
+}
+
+/**
+ * A column's filter funnel and its panel, which the grid renders beside the column's header rather than through its
+ * `header` function: the column definitions are memoized, and holding the filter state in them built new ones on
+ * every keystroke, which flexRender mounted as new component types, replacing this input each time (#3700).
+ */
+function ColumnFilter({ field, value, open, onToggle, onChange, onClose }: ColumnFilterProps) {
+  const hasFilter = value !== "";
+  return (
+    <>
+      <button
+        className={cn(
+          "shrink-0 p-0.5 rounded transition-colors",
+          hasFilter ? "text-brand" : "opacity-0 group-hover/header:opacity-100 text-fg-muted hover:text-fg-secondary",
+        )}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+        title="Filter column"
+      >
+        <Funnel strokeWidth={1.5} className="w-3 h-3" />
+      </button>
+      {open && (
+        <div
+          role="presentation"
+          className="absolute top-full left-0 mt-1 z-30 bg-overlay border border-hairline-strong rounded-lg shadow-xl p-2 w-48"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            autoFocus
+            placeholder={`Filter ${field}...`}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" || e.key === "Enter") onClose();
+            }}
+            className="w-full bg-canvas border border-hairline-strong rounded px-2 py-1 text-xs text-fg outline-none focus:border-brand-tint/30"
+          />
+          {hasFilter && (
+            <button
+              className="mt-1 text-xs text-danger hover:text-danger-bright"
+              onClick={() => {
+                onChange("");
+                onClose();
+              }}
+            >
+              {CLEAR_FILTER_LABEL}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * TanStack Table 9 does not ship every feature to every table: each one is
  * opted into here, and only the opted-in features contribute code, state slices
@@ -458,27 +526,26 @@ export function ResultsGridView({
    * a column filter on, an edit was keyed to whatever row happened to sit at the same
    * position in the unfiltered result. The engine accepted it and nothing said a word.
    *
-   * Filtering keeps the row objects themselves, so their identity is the map back. With no
-   * filter the table's data IS `result.rows`, so the two numbers are the same and the map
-   * is not built at all: it is O(rows) on the thread that draws them, and this grid
-   * advertises smooth scrolling through millions.
+   * Filtering keeps the row objects themselves, so their identity is the map back. A row
+   * that sits at its table index in `result.rows` too is answered from there, which is every
+   * row when no filter is on, as the table's data then holds the same rows at the same
+   * positions: the map is built only for the first row that does not, once per result, as it
+   * is O(rows) on the thread that draws them and this grid advertises smooth scrolling
+   * through millions.
+   *
+   * Keyed on the rows alone and not on the filter, so the column definitions, whose cells
+   * read it, are not built again on every keystroke in a filter, which mounted the filter's
+   * input again with them (#3700).
    */
-  const sourceRowIndex = useMemo(() => {
-    if (columnFilters.size === 0) return null;
-    const map = new Map<Record<string, unknown>, number>();
-    result.rows.forEach((row, index) => map.set(row, index));
-    return map;
-  }, [result.rows, columnFilters]);
-
-  /**
-   * That map, applied: the position in `result.rows` of a row the table is iterating.
-   * `tableIndex` is TanStack's own number, correct whenever no filter is on.
-   */
-  const resolveSourceIndex = useCallback(
-    (row: Record<string, unknown>, tableIndex: number): number =>
-      sourceRowIndex === null ? tableIndex : (sourceRowIndex.get(row) ?? -1),
-    [sourceRowIndex],
-  );
+  const resolveSourceIndex = useMemo(() => {
+    const sourceRows = result.rows;
+    const byRow = new Map<Record<string, unknown>, number>();
+    return (row: Record<string, unknown>, tableIndex: number): number => {
+      if (sourceRows[tableIndex] === row) return tableIndex;
+      if (byRow.size === 0) sourceRows.forEach((sourceRow, index) => byRow.set(sourceRow, index));
+      return byRow.get(row) ?? -1;
+    };
+  }, [result.rows]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -577,6 +644,16 @@ export function ResultsGridView({
     setContextCell(null);
     setViewMode(mode);
   }, []);
+
+  /** One column's filter text; "" removes that column's filter. */
+  const setFilterValue = (field: string, value: string) => {
+    setColumnFilters((current) => {
+      const next = new Map(current);
+      if (value) next.set(field, value);
+      else next.delete(field);
+      return next;
+    });
+  };
 
   const handleClearFilters = useCallback(() => {
     setColumnFilters(new Map());
@@ -756,17 +833,14 @@ export function ResultsGridView({
           ? { sortFn: numericSortFns.get(field) }
           : {}),
       header: ({ column }) => {
-        const hasFilter = columnFilters.has(field) && !!columnFilters.get(field);
         const isSensitive = effectiveMaskingEnabled && sensitiveColumns.has(field);
         const exemptReason = effectiveMaskingEnabled ? maskingExempt.get(field) : undefined;
         // The type the wire format declared for THIS result - the only source for a
         // computed column, which has no catalog entry the schema tree could answer with.
         const declaredType = declaredTypeOf(result.columnTypes, field);
+        // The filter's funnel and panel follow this in the grid's header cell, not here: see `ColumnFilter`.
         return (
-          <div
-            className="flex items-center gap-1 select-none group/header w-full"
-            ref={activeFilterCol === field ? filterPanelRef : undefined}
-          >
+          <>
             {/* The name is outside the sort control: pressing it selects the column, as a
                 spreadsheet's column letter does (the header cell's press handler). */}
             <span className="flex items-center gap-1 flex-1 min-w-0 cursor-default">
@@ -809,58 +883,7 @@ export function ResultsGridView({
               {column.getIsSorted() === "desc" && <ArrowDown strokeWidth={1.5} className="w-3 h-3" />}
               {!column.getIsSorted() && <ArrowUpDown strokeWidth={1.5} className="w-3 h-3" />}
             </button>
-            <button
-              className={cn(
-                "shrink-0 p-0.5 rounded transition-colors",
-                hasFilter
-                  ? "text-brand"
-                  : "opacity-0 group-hover/header:opacity-100 text-fg-muted hover:text-fg-secondary",
-              )}
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveFilterCol(activeFilterCol === field ? null : field);
-              }}
-              title="Filter column"
-            >
-              <Funnel strokeWidth={1.5} className="w-3 h-3" />
-            </button>
-            {activeFilterCol === field && (
-              <div
-                role="presentation"
-                className="absolute top-full left-0 mt-1 z-30 bg-overlay border border-hairline-strong rounded-lg shadow-xl p-2 w-48"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <input
-                  autoFocus
-                  placeholder={`Filter ${field}...`}
-                  value={columnFilters.get(field) || ""}
-                  onChange={(e) => {
-                    const next = new Map(columnFilters);
-                    if (e.target.value) next.set(field, e.target.value);
-                    else next.delete(field);
-                    setColumnFilters(next);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape" || e.key === "Enter") setActiveFilterCol(null);
-                  }}
-                  className="w-full bg-canvas border border-hairline-strong rounded px-2 py-1 text-xs text-fg outline-none focus:border-brand-tint/30"
-                />
-                {hasFilter && (
-                  <button
-                    className="mt-1 text-xs text-danger hover:text-danger-bright"
-                    onClick={() => {
-                      const next = new Map(columnFilters);
-                      next.delete(field);
-                      setColumnFilters(next);
-                      setActiveFilterCol(null);
-                    }}
-                  >
-                    {CLEAR_FILTER_LABEL}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          </>
         );
       },
       cell: ({ row, column, getValue }) => {
@@ -868,12 +891,12 @@ export function ResultsGridView({
         // A pending change is addressed by its position in `result.rows`, not by the one
         // the filtered table is iterating, so the lookup here and the edit `commitEdit`
         // emits both go through the map rather than through `row.index`.
-        // `row.index` only where it is provably the same number: no filter, so the table
-        // iterates `result.rows` itself. Under a filter it is the position this map exists
-        // to stop using, and falling back to it there would restore the wrong-row write in
-        // the one path that reaches the database. Filtering keeps the row objects, so a
-        // miss cannot happen, and if it ever did, -1 addresses no row and the apply
-        // refuses rather than writing somewhere.
+        // `row.index` only where `result.rows` holds this very row at that index, which is
+        // every row with no filter; the map answers the rest. Under a filter `row.index` is
+        // the position the map exists to stop using, and trusting it there would restore the
+        // wrong-row write in the one path that reaches the database. Filtering keeps the row
+        // objects, so a miss cannot happen, and if it ever did, -1 addresses no row and the
+        // apply refuses rather than writing somewhere.
         const sourceIndex = resolveSourceIndex(row.original, row.index);
         const pendingChange = getCellChange(sourceIndex, column.id);
 
@@ -987,8 +1010,6 @@ export function ResultsGridView({
     getCellChange,
     getDisplayedCellValue,
     resolveSourceIndex,
-    columnFilters,
-    activeFilterCol,
     revealedCells,
     userCanReveal,
     revealCell,
@@ -1586,7 +1607,26 @@ export function ResultsGridView({
                         : (event) => selectLine(event, { column: visibleFields.indexOf(header.column.id) })
                     }
                   >
-                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                    {header.isPlaceholder ? null : isRowDetail ? (
+                      flexRender(header.column.columnDef.header, header.getContext())
+                    ) : (
+                      <div
+                        className="flex items-center gap-1 select-none group/header w-full"
+                        ref={activeFilterCol === header.column.id ? filterPanelRef : undefined}
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        <ColumnFilter
+                          field={header.column.id}
+                          value={columnFilters.get(header.column.id) ?? ""}
+                          open={activeFilterCol === header.column.id}
+                          onToggle={() =>
+                            setActiveFilterCol(activeFilterCol === header.column.id ? null : header.column.id)
+                          }
+                          onChange={(value) => setFilterValue(header.column.id, value)}
+                          onClose={() => setActiveFilterCol(null)}
+                        />
+                      </div>
+                    )}
 
                     {/* A column pinned to one width has no handle to drag: rendering one
                         would offer a drag that `enableResizing: false` then refuses. */}

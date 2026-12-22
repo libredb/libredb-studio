@@ -75,11 +75,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       // offline-editor.spec.ts, the kafka, etcd, neo4j, milvus, qdrant and weaviate provider specs, the influxdb providers
       // spec, the oxia, databend, snowflake, spark, s3, kubernetes, rabbitmq and mqtt provider specs, the firestore dialog spec and
-      // the unknown-provider connection spec run under their own projects below, against the second server, passkey.spec.ts against the third,
+      // the unknown-provider connection spec run under their own projects below, against the second server, passkey.spec.ts,
+      // totp-enrolment-qr.spec.ts and storage-mode-read.spec.ts against the third,
       // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
       // against the sixth.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|passkey|totp-enrolment-qr|launch)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -263,9 +264,11 @@ export default defineConfig({
       // with PASSKEY_ORIGIN set; the servers above keep the default local mode, where passkeys are off
       // and the Permissions-Policy still denies publickey-credentials-get. Chromium only: the virtual
       // authenticator is a Chrome DevTools Protocol feature (e2e/helpers/virtual-authenticator.ts).
+      // totp-enrolment-qr.spec.ts needs the same account registry, and storage-mode-read.spec.ts needs store
+      // mode itself, since it reads what the editor pushes to the server's storage.
       name: "chromium-passkey",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${passkeyPort}` },
-      testMatch: /(^|\/)(passkey|totp-enrolment-qr)\.spec\.ts$/,
+      testMatch: /(^|\/)(passkey|totp-enrolment-qr|storage-mode-read)\.spec\.ts$/,
     },
     {
       // Launch sign-in needs the LAUNCH_TOKEN_* variables, an account registry for the launched person, and
