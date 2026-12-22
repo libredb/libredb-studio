@@ -14,7 +14,7 @@ const documentRow = (text: string) =>
 
 describe("sameRow", () => {
   test("holds for the same row read again, documents, nulls and big integers included", () => {
-    const read = () => ({ id: 1, doc: { tags: ["a"] }, note: null, big: 9007199254740993n, at: [2n] });
+    const read = () => ({ id: 1, doc: { tags: ["a"] }, note: null, big: BigInt("9007199254740993"), at: [BigInt(2)] });
     expect(sameRow(read(), read())).toBe(true);
   });
 
