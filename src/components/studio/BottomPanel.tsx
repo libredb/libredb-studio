@@ -870,7 +870,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                       editingEnabled={hydratedHere ? false : editingEnabled}
                       inlineEditRefusedColumns={metadata?.capabilities.inlineEditRefusedColumns}
                       maskingExemptColumns={gridExemption}
-                      pendingChanges={pendingChanges}
+                      // The tab's edits are not edits of a run's rows, not even where the two rows are equal.
+                      pendingChanges={hydratedHere ? undefined : pendingChanges}
                       onCellChange={onCellChange}
                       onApplyChanges={onApplyChanges}
                       onDiscardChanges={onDiscardChanges}

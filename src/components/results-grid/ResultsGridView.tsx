@@ -62,12 +62,18 @@ import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
+import { sameRow } from "@/lib/results/same-row";
 
 export interface CellChange {
   rowIndex: number;
   columnId: string;
   originalValue: unknown;
   newValue: string;
+  /**
+   * The row the edit was made on, set on every change the grid hands out. A change that carries it is drawn only while
+   * its place holds that row; one without it is drawn at its place, whatever row is there.
+   */
+  row?: Record<string, unknown>;
 }
 
 const CLEAR_FILTER_LABEL = "Clear filter";
@@ -579,12 +585,16 @@ export function ResultsGridView({
     return count;
   }, [columnFilters]);
 
-  // Check if a cell has a pending change
+  // The pending change of a cell: one made on the row now at its place, not on the row an earlier result had there.
   const getCellChange = useCallback(
     (rowIndex: number, columnId: string): CellChange | undefined => {
-      return pendingChanges?.find((c) => c.rowIndex === rowIndex && c.columnId === columnId);
+      return pendingChanges?.find((c) => {
+        if (c.rowIndex !== rowIndex || c.columnId !== columnId) return false;
+        const row = result.rows[rowIndex];
+        return c.row === undefined || (row !== undefined && sameRow(c.row, row));
+      });
     },
-    [pendingChanges],
+    [pendingChanges, result.rows],
   );
 
   const getDisplayedCellValue = useCallback(
@@ -1236,7 +1246,13 @@ export function ResultsGridView({
    */
   const commitEdit = (sourceIndex: number, columnId: string, originalValue: unknown) => {
     if (editValue !== String(originalValue ?? "") && onCellChange && editingEnabled) {
-      onCellChange({ rowIndex: sourceIndex, columnId, originalValue, newValue: editValue });
+      onCellChange({
+        rowIndex: sourceIndex,
+        columnId,
+        originalValue,
+        newValue: editValue,
+        row: result.rows[sourceIndex],
+      });
     }
     setEditingCell(null);
   };

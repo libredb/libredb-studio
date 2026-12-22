@@ -2116,6 +2116,7 @@ describe("ResultsGrid", () => {
         columnId: "name",
         originalValue: "Bob",
         newValue: "Robert",
+        row: mockResult.rows[1],
       });
     });
 
@@ -2164,6 +2165,42 @@ describe("ResultsGrid", () => {
 
       rerender(React.createElement(ResultsGrid, props({ ...first, rows: rows() })));
       expect(marked()).toEqual(["4"]);
+    });
+
+    test("a pending edit is drawn on the row it was made on, and on no other row that takes its place", () => {
+      const result = (rows: Record<string, unknown>[]): QueryResult => ({
+        rows,
+        fields: ["id", "name", "doc"],
+        rowCount: rows.length,
+        executionTime: 1,
+      });
+      const alice = { id: 1, name: "Alice", doc: { tags: ["a"] } };
+      const change = { rowIndex: 0, columnId: "name", originalValue: "Alice", newValue: "Alicia", row: alice };
+      const props = (rows: Record<string, unknown>[]) => ({
+        result: result(rows),
+        editingEnabled: true,
+        onCellChange: mock(() => {}),
+        pendingChanges: [change],
+      });
+      const { container, rerender } = render(React.createElement(ResultsGrid, props([alice])));
+      const drawn = () => container.querySelector("[data-desktop-grid]")!.textContent;
+      expect(drawn()).toContain("Alicia");
+
+      // The same row read again, in new objects.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, doc: { tags: ["a"] } }])));
+      expect(drawn()).toContain("Alicia");
+
+      for (const other of [
+        { ...alice, id: 77 },
+        { ...alice, doc: { tags: ["b"] } },
+        { ...alice, doc: null },
+        { id: 1, name: "Alice" },
+        { id: 1, name: "Alice", note: { tags: ["a"] } },
+      ]) {
+        rerender(React.createElement(ResultsGrid, props([other])));
+        expect(drawn()).not.toContain("Alicia");
+        expect(drawn()).toContain("Alice");
+      }
     });
 
     test("a filtered row's edit is addressed to its place in the result, not in the filter", () => {

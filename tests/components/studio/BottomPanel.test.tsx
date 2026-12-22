@@ -1656,6 +1656,20 @@ describe("BottomPanel", () => {
       expect(menu.getByTestId("export-masked").textContent).toContain("Masked columns (id)");
     });
 
+    test("the tab's pending edits are not drawn over a run's rows", () => {
+      const pendingChanges = [
+        { rowIndex: 0, columnId: "id", originalValue: 7, newValue: "9", row: ARTIFACT_RESULT.rows[0] },
+      ];
+      const { rerender } = render(
+        <BottomPanel {...(hydratedProps({ pendingChanges }) as React.ComponentProps<typeof BottomPanel>)} />,
+      );
+      expect(capturedResultsGridProps.pendingChanges).toBeUndefined();
+
+      const own = hydratedProps({ pendingChanges, agentArtifact: null });
+      rerender(<BottomPanel {...(own as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(capturedResultsGridProps.pendingChanges).toBe(pendingChanges);
+    });
+
     test("without an artifact nothing about the panel changes", () => {
       const props = hydratedProps({ agentArtifact: null });
       const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
