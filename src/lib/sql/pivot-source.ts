@@ -8,14 +8,17 @@
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { classifySelectPrefix } from "./select-prefix";
-import { splitStatements } from "./statement-splitter";
+import { countCodeStatements, splitStatements } from "./statement-splitter";
 
 /**
  * The one SELECT or WITH statement `text` holds, read under `grammar`, as the splitter hands it back (trimmed, its
- * terminator dropped), or null where the text holds no statement, more than one, or one of another kind.
+ * terminator dropped), or null where the text holds no statement, more than one, or one of another kind. A piece that
+ * holds only comments is not a statement, as the run path counts it.
  */
 export function pivotSourceStatement(text: string, grammar: SqlGrammar): string | null {
-  const statements = splitStatements(text, grammar);
+  const statements = splitStatements(text, grammar).filter(
+    (statement) => countCodeStatements(statement.sql, grammar) > 0,
+  );
   if (statements.length !== 1) return null;
   const [statement] = statements;
   return classifySelectPrefix(statement.sql, grammar) === null ? null : statement.sql;

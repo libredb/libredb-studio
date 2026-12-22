@@ -9,8 +9,7 @@
  *
  * That is how the previous sentence became false: it said there were TWO document listeners for as
  * long as that was true, `DataProfiler` added a third, and nothing noticed until a reviewer ran the
- * grep again. A sixth registration, or a fifth that moves to `document`, would make all three
- * sentences false in the same silence.
+ * grep again. A seventh registration would make all three sentences false in the same silence.
  *
  * So the grep runs here. This asserts the SITES, not the count: a bare number tells the next reader
  * nothing about which file grew a listener, and a diff that swaps one registration for another

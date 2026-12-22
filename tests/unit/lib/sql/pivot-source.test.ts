@@ -22,6 +22,11 @@ describe("pivotSourceStatement", () => {
     );
   });
 
+  test("answers the statement when a comment follows its terminator", () => {
+    expect(pivotSourceStatement("SELECT a FROM t; -- done", grammar)).toBe("SELECT a FROM t");
+    expect(pivotSourceStatement("SELECT a FROM t;\n\n-- another\n", grammar)).toBe("SELECT a FROM t");
+  });
+
   test("answers none for a text of more than one statement", () => {
     expect(pivotSourceStatement("SELECT 1; SELECT 2", grammar)).toBeNull();
   });

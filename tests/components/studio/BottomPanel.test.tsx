@@ -887,7 +887,7 @@ describe("BottomPanel", () => {
     expect(capturedPivotTableProps.sqlWriting).toBeUndefined();
   });
 
-  test("the pivot is handed the one statement that produced its rows, read under the engine's grammar (#3748)", () => {
+  test("the pivot is handed the one statement that produced its rows, read under the result's grammar (#3748)", () => {
     const sourceFor = (resultQuery: string | undefined) => {
       const props = createDefaultProps({ mode: "pivot", currentTab: { resultQuery } });
       render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);

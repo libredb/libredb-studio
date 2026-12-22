@@ -704,10 +704,10 @@ export const BottomPanel = React.memo(function BottomPanel({
                     ? undefined
                     : sqlWritingOf(servedEngine(engineCatalog, activeConnection.type))
                 }
-                // Only where the engine says it reads SQL: on a JSON engine the generated statement
-                // replaces the reader's own request with something that cannot run.
                 // The statement the rows came from, which Generate SQL reads FROM (#3748).
                 sourceStatement={pivotSourceOf(engineCatalog, activeConnection, resultQuery)}
+                // Only where the engine says it reads SQL: on a JSON engine the generated statement
+                // replaces the reader's own request with something that cannot run.
                 offersGeneratedSql={
                   metadata?.capabilities.queryLanguage === undefined
                     ? undefined
