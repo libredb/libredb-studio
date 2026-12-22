@@ -558,7 +558,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, the session still ends, the copy stays for that account with the unsent changes, and the sign-out says so.
-- A session that ends by itself, by expiry or because the account was disabled or deleted, clears nothing: the copy stays in that browser until the next sign-in there.
+- A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 In local mode the copy is the only one, and it stays after sign-out.
