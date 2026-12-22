@@ -28,6 +28,10 @@ interface Workflow {
   readonly jobs?: Readonly<Record<string, { readonly steps?: readonly Step[] }>>;
 }
 
+interface Action {
+  readonly runs?: { readonly steps?: readonly Step[] };
+}
+
 function pinnedVersion(): string {
   const { packageManager } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
     packageManager?: unknown;
@@ -63,7 +67,25 @@ function steps(): { where: string; job: readonly Step[]; index: number; step: St
   });
 }
 
+/** Every step of every composite action. */
+function actionSteps(): { where: string; step: Step }[] {
+  return actionFiles().flatMap((path) =>
+    ((parse(readFileSync(path, "utf8")) as Action).runs?.steps ?? []).map((step) => ({
+      where: `${relative(ROOT, path)}: ${step.name ?? step.uses}`,
+      step,
+    })),
+  );
+}
+
 const setupBunSteps = () => steps().filter(({ step }) => step.uses?.startsWith("oven-sh/setup-bun@"));
+
+/** A line that installs Bun with npm, in any of npm's spellings and with or without a version. */
+const NPM_BUN_INSTALL = /\bnpm\s+(?:install|i|add)\b[^\n]*\bbun\b/;
+/** The two lines a step that installs Bun with npm runs: the read on its own line, so that `sh -e` stops at it. */
+const NPM_READ_LINE = `version=$(node -p 'require("./package.json").packageManager.split("bun@")[1]')`;
+const NPM_INSTALL_LINE = `npm install -g "bun@$version"`;
+/** What names a Bun version or a Bun build in a workflow or an action, other than the packageManager read. */
+const BUN_VERSION_LITERAL = /\bbun@\d+\.\d|\bbun-v\d|\bbun-version:|\bbun-download-url:|\boven\/bun[:@]/;
 
 describe("package.json pins the Bun version", () => {
   test("packageManager is bun@<major>.<minor>.<patch>", () => {
@@ -100,23 +122,22 @@ describe("the workflows read the Bun version from package.json", () => {
     expect(unread).toEqual([]);
   });
 
-  test("every step that installs Bun with npm reads the version from package.json", () => {
-    const npmInstalls = steps().filter(({ step }) => /\bnpm install\b[^\n]*\bbun@/.test(step.run ?? ""));
+  test("every workflow or composite action step that runs npm install, i or add with a bun argument, at any version or none, is exactly the packageManager read on its own line and then npm install -g bun@$version", () => {
+    const npmInstalls = [...steps(), ...actionSteps()].filter(({ step }) => NPM_BUN_INSTALL.test(step.run ?? ""));
     expect(npmInstalls.length).toBeGreaterThan(0);
-    const literal = npmInstalls
-      .filter(({ step }) => !step.run!.includes(`require("./package.json").packageManager`))
+    const drifted = npmInstalls
+      .filter(({ step }) => step.run!.trim() !== `${NPM_READ_LINE}\n${NPM_INSTALL_LINE}`)
       .map(({ where, step }) => `${where}: ${step.run}`);
-    expect(literal).toEqual([]);
+    expect(drifted).toEqual([]);
   });
 
-  test("no workflow or composite action names a Bun version", () => {
+  test("no line of a workflow or composite action holds bun@<major>.<minor>, bun-v<digit>, bun-version:, bun-download-url: or an oven/bun image", () => {
     const literals: string[] = [];
     for (const path of [...workflowFiles().map((file) => join(WORKFLOWS, file)), ...actionFiles()]) {
       readFileSync(path, "utf8")
         .split("\n")
         .forEach((text, index) => {
-          if (/\bbun@\d+\.\d|\bbun-version:/.test(text))
-            literals.push(`${relative(ROOT, path)}:${index + 1}: ${text.trim()}`);
+          if (BUN_VERSION_LITERAL.test(text)) literals.push(`${relative(ROOT, path)}:${index + 1}: ${text.trim()}`);
         });
     }
     expect(literals).toEqual([]);
@@ -129,8 +150,9 @@ describe("the images repeat the pinned Bun version", () => {
     ["Dockerfile.alpine", "-alpine"],
     ["Dockerfile.alpine-slim", "-alpine"],
   ] as const) {
-    test(`${file} builds its deps stage on oven/bun:<packageManager>${suffix}`, () => {
-      const froms = readFileSync(join(ROOT, file), "utf8").match(/^FROM oven\/bun:\S+ AS deps$/gm) ?? [];
+    test(`${file} has exactly one FROM line on an oven/bun image, in any case and with any flags, and it is FROM oven/bun:<packageManager>${suffix} AS deps`, () => {
+      const froms =
+        readFileSync(join(ROOT, file), "utf8").match(/^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*oven\/bun\b.*$/gim) ?? [];
       expect(froms).toEqual([`FROM oven/bun:${pinnedVersion()}${suffix} AS deps`]);
     });
   }

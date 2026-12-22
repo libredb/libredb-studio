@@ -40,7 +40,7 @@ The guard reads the source before the run instead, and reports a file and a line
 
 `bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, with TypeScript 7, whose `tsc` is a native program.
 `next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
-TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client fails to start under Bun 1.5.0.
+TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client does not start under Bun (measured on Bun 1.5.0).
 So the scripts and tests that read source as a syntax tree parse it through the asynchronous client, which runs `tsc --api` as a child process, with [`scripts/typescript-syntax.mts`](../scripts/typescript-syntax.mts), whose doc comment names the shapes of TypeScript 7's trees that catch a walker out.
 The tests that resolve module names or ask the type checker read their project through [`tests/helpers/typescript-project.ts`](../tests/helpers/typescript-project.ts).
 A Node.js heap option bounds no native program, so the type check runs without one.

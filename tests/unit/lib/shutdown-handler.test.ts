@@ -821,7 +821,7 @@ describe("exitOwnerAtBoot", () => {
     }
   });
 
-  test("on Bun, NEXT_MANUAL_SIG_HANDLE true refuses the boot naming the variable and the runtime, since the drain sees no request there, and unset or empty leaves the exit to Next.js", () => {
+  test("on Bun, NEXT_MANUAL_SIG_HANDLE true refuses the boot naming the variable and the runtime, since the drain has not been verified there, and unset or empty leaves the exit to Next.js", () => {
     // This file runs under Bun, so the default reads Bun's own process.versions.
     expect(typeof process.versions.bun).toBe("string");
     const refused = ownerWith("true");

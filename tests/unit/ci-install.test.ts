@@ -40,7 +40,7 @@ afterEach(() => {
 const PINNED = "9.8.7";
 
 /**
- * A fake `bun` that answers `--version` with `version` (fails it when null), records every other
+ * A fake `bun` that answers `--version` with the line `version` (fails it when null), records every other
  * invocation and fails the first `failuresBeforeSuccess` of the invocations
  * whose arguments contain `failing` (every invocation when it is empty). `never`
  * makes those fail every time. Beside it, a workspace whose package.json holds
@@ -63,7 +63,7 @@ function stubBun(
   writeFileSync(
     join(bin, "bun"),
     `#!/usr/bin/env bash
-if [ "$*" = "--version" ]; then ${version === null ? "exit 127" : `echo ${JSON.stringify(version)}; exit 0`}; fi
+if [ "$*" = "--version" ]; then ${version === null ? "exit 127" : `printf '%b\\n' ${JSON.stringify(version)}; exit 0`}; fi
 echo "$@" >> ${JSON.stringify(log)}
 case "$*" in *${JSON.stringify(failing)}*) ;; *) exit 0 ;; esac
 calls=$(grep -cF -- ${JSON.stringify(failing)} ${JSON.stringify(log)})
@@ -189,13 +189,21 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
   });
 
   test("fails at once, installing nothing, when the Bun on PATH is not the one package.json pins", () => {
-    // What a setup-bun step that could not read package.json leaves behind: the latest Bun.
-    const stub = stubBun(0, "", { version: "9.9.0" });
+    // What a setup-bun step that could not read package.json leaves behind: the latest Bun, here a newer patch, so a
+    // comparison that accepted any patch of the pinned minor would not pass.
+    const stub = stubBun(0, "", { version: "9.8.8" });
     const result = run(stub);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout.toString()).toContain("::error::bun 9.9.0 is on PATH but package.json pins 9.8.7");
+    expect(result.stdout.toString()).toContain("::error::bun 9.8.8 is on PATH but package.json pins 9.8.7");
     expect(callCount(stub.log)).toBe(0);
     expect(callCount(stub.sleeps)).toBe(0);
+  });
+
+  test("accepts the pinned Bun when its version line ends in a carriage return, as bun.exe's does under Git Bash", () => {
+    const stub = stubBun(0, "", { version: "9.8.7\r" });
+    const result = run(stub);
+    expect(result.exitCode).toBe(0);
+    expect(calls(stub.log)).toEqual(["install --frozen-lockfile", "run bundled:install"]);
   });
 
   test("fails, installing nothing, when package.json pins no Bun in packageManager", () => {

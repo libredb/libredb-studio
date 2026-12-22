@@ -488,7 +488,7 @@ On SIGTERM or SIGINT exactly one handler ends the server, and `NEXT_MANUAL_SIG_H
 - `NEXT_MANUAL_SIG_HANDLE=true`: Next.js installs no signal handler, and Studio's shutdown handler ends the process.
 - `NEXT_MANUAL_SIG_HANDLE` unset or empty: Next.js's own handler ends the process, and Studio's handler only runs the shutdown hooks beside it.
 - Any other value: the server refuses to start with exit code 1 and a banner naming the variable.
-- `NEXT_MANUAL_SIG_HANDLE=true` with the server on Bun: the server refuses to start with exit code 1 and a banner naming the variable and the runtime, since the drain sees no request there.
+- `NEXT_MANUAL_SIG_HANDLE=true` with the server on Bun: the server refuses to start with exit code 1 and a banner naming the variable and the runtime, since the drain has not been verified there.
 
 Set the variable in the environment that starts the server, never in a `.env` file: Next.js reads it before it loads `.env` files and Studio after, so a value there would leave both handlers ending the process.
 The three images set `NEXT_MANUAL_SIG_HANDLE=true`, so Studio's handler ends a container started from one, which the Helm chart and the operator inherit; `docker run -e NEXT_MANUAL_SIG_HANDLE= ...` leaves the exit to Next.js's handler.

@@ -3,11 +3,11 @@
  *
  * TypeScript 7.1 parses only through its API: `typescript/async` starts the native compiler as a child process
  * (`tsc --api`), and each parse is a request to it. Its other client, `typescript/sync`, does not start under Bun
- * 1.5.0. `withSyntaxParser` starts one such process for its callback and stops it when the callback settles, by
- * returning or by throwing, so no process outlives the work that started it, and a parse after that is refused. A
- * parser has at most `REQUESTS_IN_FLIGHT` parses and syntax error reads in flight (a read of several files is one), and
- * starts the others as those settle, in the order they were asked for, so a batch of parses of any size holds no more
- * than that many files at once.
+ * (measured on Bun 1.5.0). `withSyntaxParser` starts one such process for its callback and stops it when the callback
+ * settles, by returning or by throwing, so no process outlives the work that started it, and a parse after that is
+ * refused. A parser has at most `REQUESTS_IN_FLIGHT` parses and syntax error reads in flight (a read of several files
+ * is one), and starts the others as those settle, in the order they were asked for, so a batch of parses of any size
+ * holds no more than that many files at once.
  *
  * A tree is the client's own copy: the parser releases the compiler's copy as soon as the tree arrives (the API keeps
  * a parsed file only while its lease is held), and the tree stays readable after the process stops. Its nodes are

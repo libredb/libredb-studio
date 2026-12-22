@@ -8,8 +8,8 @@
  *   installs no handler with it set holds for this App Router app too, as read in 16.4.6, and is not documented for
  *   it, so tests/live/shutdown-signal-live.ts must pass on every Next.js upgrade.
  *   So `NEXT_MANUAL_SIG_HANDLE=true` gives Studio the exit, and unset or empty leaves it to Next.js; any other value
- *   refuses the boot, so the owner is never in doubt, and so does `true` on Bun, where the request drain sees nothing
- *   (src/lib/shutdown-drain.ts). The variable must be set in the environment that starts the
+ *   refuses the boot, so the owner is never in doubt, and so does `true` on Bun, where the request drain has not been
+ *   verified (src/lib/shutdown-drain.ts). The variable must be set in the environment that starts the
  *   server, never in a `.env` file: Next.js reads it before it loads `.env`, and Studio reads it in `register()`
  *   after, so a `.env` value would give both handlers the exit.
  * - The drain. Where Studio owns the exit, the handler starts the request drain (src/lib/shutdown-drain.ts) at install,
@@ -138,7 +138,7 @@ export function exitOwnerAtBoot(
   if (value === "true" && typeof versions.bun === "string") {
     return refuse(`"true" on Bun ${versions.bun}`, [
       `   1. ${MANUAL_SIGNAL_HANDLING_VARIABLE}=true, with the server on Node.js: Studio's shutdown`,
-      "      handler ends it; on Bun its request drain sees no request",
+      "      handler ends it; on Bun its request drain is not verified",
       `   2. ${MANUAL_SIGNAL_HANDLING_VARIABLE} unset or empty: Next.js's handler ends it`,
     ]);
   }

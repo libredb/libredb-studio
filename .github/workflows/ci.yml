@@ -451,7 +451,12 @@ jobs:
       # no unzip. The version is package.json's `packageManager`, the one every
       # setup-bun step reads through `bun-version-file`.
       - name: Setup Bun
-        run: npm install -g "bun@$(node -p 'require("./package.json").packageManager.split("bun@")[1]')"
+        # The read stands on its own line so that `sh -e` stops the step when it
+        # fails; inside the install's argument a failed read would install the
+        # latest Bun.
+        run: |
+          version=$(node -p 'require("./package.json").packageManager.split("bun@")[1]')
+          npm install -g "bun@$version"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -906,7 +911,12 @@ jobs:
       # npm rather than oven-sh/setup-bun, at package.json's `packageManager` -
       # see the e2e job's note on unzip.
       - name: Setup Bun
-        run: npm install -g "bun@$(node -p 'require("./package.json").packageManager.split("bun@")[1]')"
+        # The read stands on its own line so that `sh -e` stops the step when it
+        # fails; inside the install's argument a failed read would install the
+        # latest Bun.
+        run: |
+          version=$(node -p 'require("./package.json").packageManager.split("bun@")[1]')
+          npm install -g "bun@$version"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
