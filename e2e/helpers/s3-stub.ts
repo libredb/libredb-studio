@@ -30,12 +30,13 @@ function bucketList(buckets: S3StubBuckets): string {
 
 /**
  * One ListObjectsV2 page, its names URL-encoded as `encoding-type=url` asks: the first `max-keys` keys and folders, in
- * key order, after the one the token names, which is the last name of the page before.
+ * key order, after the one the token names, which is the last name of the page before, URL-encoded. A client hands a
+ * token back as it got it, so the query's own encoding is on top of that one.
  */
 function objectList(objects: Readonly<Record<string, string>>, params: URLSearchParams): string {
   const prefix = params.get("prefix") ?? "";
   const delimiter = params.get("delimiter") ?? "";
-  const after = params.get("continuation-token") ?? "";
+  const after = decodeURIComponent(params.get("continuation-token") ?? "");
   /** Each name's element, in key order; a folder's is written once. */
   const entries = new Map<string, string>();
   for (const key of Object.keys(objects).toSorted()) {

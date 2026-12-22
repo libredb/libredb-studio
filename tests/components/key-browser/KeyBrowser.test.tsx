@@ -536,6 +536,7 @@ describe("KeyBrowser", () => {
       // A bucket's first click replaces the object tree with this panel, and the browser counts the next one as the
       // second of the same gesture, wherever it lands.
       fireEvent.click(screen.getByText("app:*"), { detail: 2 });
+      fireEvent.click(screen.getByTestId("key-browser-twisty"), { detail: 2 });
       expect(rows()).toEqual(["app:*@0"]);
       fireEvent.click(screen.getByText("app:*"), { detail: 1 });
       fireEvent.click(screen.getByText("app:env"), { detail: 2 });

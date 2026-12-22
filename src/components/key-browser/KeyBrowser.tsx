@@ -1316,6 +1316,8 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                     tabIndex={-1}
                     onClick={(event) => {
                       event.stopPropagation();
+                      // As on the row itself: the second click of a double-click acts on nothing.
+                      if (event.detail > 1) return;
                       toggleFolder(node);
                     }}
                     onKeyDown={(event) => event.stopPropagation()}

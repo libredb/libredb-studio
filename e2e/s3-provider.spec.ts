@@ -91,6 +91,8 @@ test.describe("S3 in the object tree, against a stub server", () => {
     stub = await startS3Stub({
       sales: { "readme.txt": "sales by quarter", "2026/q1.csv": "id,total\n1,20\n", "2026/q2.csv": "id,total\n2,30\n" },
       archive: {},
+      // One folder of more keys than one answer of the listing holds.
+      logs: Object.fromEntries(Array.from({ length: 1200 }, (_, n) => [`app/line ${String(n).padStart(4, "0")}`, "x"])),
     });
   });
 
@@ -136,6 +138,19 @@ test.describe("S3 in the object tree, against a stub server", () => {
     await expect(keys.getByText("q1.csv")).toHaveCount(0);
     // Nothing read the bucket's Source document, the click's only answer before.
     expect(stub.unanswered).toEqual([]);
+  });
+
+  test("listing all of a folder reads each of its pages once", async ({ page }) => {
+    const row = await openBuckets(page);
+    await row("logs").click();
+    const keys = page.getByTestId("key-browser");
+    await keys.getByLabel("Key prefix").fill("logs/app/");
+    await keys.getByLabel("Key prefix").press("Enter");
+    await expect(keys.getByText("line 0000", { exact: true })).toBeVisible({ timeout: 20000 });
+    await keys.getByRole("button", { name: "List all of this level" }).click();
+    await expect(keys.getByText(/Listed 1,?200\b/)).toBeVisible({ timeout: 20000 });
+    const asked = stub.requests.filter((line) => line.includes("/logs?") && line.includes("prefix=app%2F"));
+    expect(new Set(asked).size).toBe(asked.length);
   });
 
   test("the second click of a double-click on a bucket opens none of the keys drawn under it", async ({ page }) => {
