@@ -13,7 +13,12 @@
  *   @import "tailwindcss";
  *   @import "@libredb/studio/styles.css";
  *
- * Without it `var(--studio-…)` resolves to nothing, which is invalid at
+ * The entry then declares a class-based `dark` variant, as docs/EMBEDDING.md
+ * shows, so the workspace's `dark:` utilities, which that compile generates,
+ * follow the `dark` class on `<html>` rather than the operating system's colour
+ * scheme.
+ *
+ * Without the import `var(--studio-…)` resolves to nothing, which is invalid at
  * computed-value time: grounds fall back to transparent and hairlines to
  * currentColor. Standalone studio is unaffected — globals.css imports it.
  *

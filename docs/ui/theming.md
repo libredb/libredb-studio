@@ -114,8 +114,10 @@ deployments and an embedded studio needs no provider to follow along.
 @layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 @import "@libredb/studio/styles.css";
+@custom-variant dark (&:where(.dark, .dark *));
 ```
 
+The last line makes the workspace's `dark:` utilities, which the host's compile generates, follow the `dark` class rather than the operating system's colour scheme, which is Tailwind CSS's default `dark` variant.
 An import from JavaScript or TypeScript does not work: Tailwind CSS reads the stylesheet's `@source`, `@theme` and layer lines only in a stylesheet it compiles, so the host would generate none of the utilities the workspace uses.
 `dist/styles.css` opens with the layer order and `@import "@xyflow/react/dist/style.css";`, the ER diagram's base styles, which the host's bundler resolves from the package's own location.
 React Flow 13 puts those styles in the `xyflow` cascade layer, and layers rank by the order they are first named, so a host that imports Tailwind first writes the same `@layer` line before its own `@import "tailwindcss";`; without it `xyflow` ranks after `utilities`.
