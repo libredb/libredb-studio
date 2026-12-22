@@ -108,15 +108,20 @@ deployments and an embedded studio needs no provider to follow along.
 
 ### Embedding
 
-`globals.css` is not packaged, so an app consuming `@libredb/studio` must import the tokens
-itself or every `var(--studio-*)` resolves to nothing:
+`globals.css` is not packaged, so an app consuming `@libredb/studio` imports the package's stylesheet in its own Tailwind CSS entry, or every `var(--studio-*)` resolves to nothing:
 
-```ts
-import "@libredb/studio/styles.css";
+```css
+@layer theme, base, xyflow, components, utilities;
+@import "tailwindcss";
+@import "@libredb/studio/styles.css";
 ```
 
-The same import also brings the ER diagram's base styles: `dist/styles.css` starts with the layer order `@layer theme, base, xyflow, components, utilities;` and then `@import "@xyflow/react/dist/style.css";`, which the host's bundler resolves from the package's own location.
+An import from JavaScript or TypeScript does not work: Tailwind CSS reads the stylesheet's `@source`, `@theme` and layer lines only in a stylesheet it compiles, so the host would generate none of the utilities the workspace uses.
+`dist/styles.css` opens with the layer order and `@import "@xyflow/react/dist/style.css";`, the ER diagram's base styles, which the host's bundler resolves from the package's own location.
 React Flow 13 puts those styles in the `xyflow` cascade layer, and layers rank by the order they are first named, so a host that imports Tailwind first writes the same `@layer` line before its own `@import "tailwindcss";`; without it `xyflow` ranks after `utilities`.
+Then come `@source "./*.mjs";` and `@source not "./providers";`, which point the host's Tailwind CSS at the package's chunks, since its automatic source detection skips `node_modules`, and keep the provider packages out of the scan.
+Then come the studio tokens, and an `@theme inline` mapping of the shadcn/ui colour names Studio's primitives use: `bg-popover` paints `var(--popover, var(--studio-shadcn-popover))`, so a host that defines `--popover`, as a shadcn/ui app does, gives Studio's menus and dialogs its own value, and a host that does not gets Studio's.
+The stylesheet sets no unprefixed custom property, so the host's own components keep their look.
 The published JavaScript imports no stylesheet, because Node cannot load a `.css` import.
 
 ## CSS Variables

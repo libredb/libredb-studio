@@ -21,6 +21,12 @@ const ROOT = join(import.meta.dir, "..", "..");
 const LAYER_ORDER = "@layer theme, base, xyflow, components, utilities;";
 /** The line copy-theme writes after the layer order. */
 const XYFLOW_IMPORT = '@import "@xyflow/react/dist/style.css";';
+/**
+ * The lines copy-theme writes after the ER diagram's import: where the host's Tailwind CSS reads the class names of the
+ * package's chunks, and the provider packages it keeps out. They follow the `@import`, because an `@import` must
+ * precede every other statement but `@layer`.
+ */
+const CLASS_SOURCES = '@source "./*.mjs";\n@source not "./providers";';
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
   files: string[];
   exports: Record<string, unknown>;
@@ -120,7 +126,7 @@ function runCopyTheme(root: string) {
  * resolves from the package's own location.
  */
 describe("the ER diagram's stylesheet reaches hosts through styles.css, not the JavaScript", () => {
-  test("copy-theme writes the layer order, then the ER diagram's stylesheet import, then the tokens, unchanged", () => {
+  test("copy-theme writes the layer order, the ER diagram's stylesheet import, the class sources, then the tokens, unchanged", () => {
     const root = copyThemeRoot(true);
 
     const run = runCopyTheme(root);
@@ -128,7 +134,7 @@ describe("the ER diagram's stylesheet reaches hosts through styles.css, not the 
     expect(run.status).toBe(0);
     const written = readFileSync(join(root, "dist", "styles.css"), "utf8");
     const theme = readFileSync(join(ROOT, "src", "styles", "theme.css"), "utf8");
-    expect(written).toBe(`${LAYER_ORDER}\n${XYFLOW_IMPORT}\n${theme}`);
+    expect(written).toBe(`${LAYER_ORDER}\n${XYFLOW_IMPORT}\n${CLASS_SOURCES}\n${theme}`);
   });
 
   /**

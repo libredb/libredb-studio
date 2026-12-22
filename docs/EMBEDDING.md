@@ -59,7 +59,7 @@ Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagem
 The type declarations of `StudioWorkspaceProps` describe each callback.
 
 The published JavaScript imports no stylesheet.
-Import the package's stylesheet once, after Tailwind CSS, with the cascade layer order named first:
+Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:
 
 ```css
 @layer theme, base, xyflow, components, utilities;
@@ -67,6 +67,9 @@ Import the package's stylesheet once, after Tailwind CSS, with the cascade layer
 @import "@libredb/studio/styles.css";
 ```
 
+Never import it from JavaScript: its `@source` lines tell Tailwind CSS which of the package's files hold the workspace's class names, and Tailwind reads them only in a stylesheet it compiles.
+It also carries Studio's tokens, and maps the shadcn/ui colour names the workspace's menus and dialogs use to the host's own variables of those names, or to Studio's values where the host defines none.
+It sets no unprefixed custom property, so the host's own components keep their look.
 [Theming](./ui/theming.md#embedding) explains what the stylesheet carries and why the layer order matters.
 
 ## Answering the workspace on your server

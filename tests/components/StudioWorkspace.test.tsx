@@ -2,6 +2,8 @@ import "../setup-dom";
 
 import { mock } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
 import { withSqlWritingFacts } from "../helpers/package-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
@@ -576,9 +578,46 @@ describe("StudioWorkspace", () => {
     const style = document.getElementById("studio-workspace-theme");
     expect(style).not.toBeNull();
     expect(style?.textContent).toContain("[data-studio-workspace]");
-    expect(style?.textContent).toContain("--background: #09090b");
+    expect(style?.textContent).toContain("--background: var(--studio-shadcn-background);");
     unmount();
     expect(document.getElementById("studio-workspace-theme")).toBeNull();
+  });
+
+  /**
+   * The palette lives once, in src/styles/theme.css, which the package ships and standalone Studio imports: the scoped
+   * style writes no colour of its own and reads every shadcn/ui name from a `--studio-shadcn-*` token that both theme
+   * blocks declare, so a portal outside the workspace's subtree reads the same values through the package's mapping.
+   */
+  test("the scoped theme style reads the palette from the token stylesheet and writes no colour", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text.match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|lab)a?\(/gi)).toBeNull();
+    const read = [...text.matchAll(/--([a-z0-9-]+): var\(--studio-shadcn-([a-z0-9-]+)\);/g)];
+    expect(read.map(([, name, token]) => name === token)).not.toContain(false);
+    expect(read.map(([, name]) => name)).toContain("popover");
+    const theme = readFileSync(join(import.meta.dir, "..", "..", "src", "styles", "theme.css"), "utf8");
+    const declaredIn = (selector: string) => {
+      const start = theme.indexOf(`\n${selector} {`);
+      return theme.slice(start, theme.indexOf("\n}", start));
+    };
+    for (const selector of [":root", ".dark"]) {
+      const block = declaredIn(selector);
+      expect(
+        read.filter(([, , token]) => !block.includes(`--studio-shadcn-${token}:`)).map(([, name]) => name),
+      ).toEqual([]);
+    }
+  });
+
+  /**
+   * create-next-app and shadcn/ui name the host's sans-serif face `--font-sans`; Studio's own layout names it
+   * `--font-geist-sans`. The workspace follows the first one set, then the system stack.
+   */
+  test("the scoped theme style follows the host's --font-sans first, then --font-geist-sans", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text).toContain("font-family: var(--font-sans, var(--font-geist-sans, ui-sans-serif, system-ui,");
   });
 
   test("does not duplicate theme style when one already exists", () => {
