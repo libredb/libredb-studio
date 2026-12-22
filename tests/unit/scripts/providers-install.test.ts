@@ -51,6 +51,7 @@ import {
   TEST_REGISTRY_KEY,
   tarballUrl,
 } from "../../helpers/provider-install-registry";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const ADMIT_PROGRAM = path.join(REPOSITORY_ROOT, "scripts", "providers-admit.ts");
@@ -263,10 +264,11 @@ describe("the command line", () => {
       cwd: REPOSITORY_ROOT,
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 60_000,
+      timeout: 30_000,
     });
+    assertOwnExit(run, "the installer's command line");
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
-  });
+  }, 60_000);
 
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
@@ -1415,8 +1417,9 @@ describe("the catalog command, providers catalog", () => {
       cwd: REPOSITORY_ROOT,
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 60_000,
+      timeout: 30_000,
     });
+    assertOwnExit(run, "the installer's command line");
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
-  });
+  }, 60_000);
 });

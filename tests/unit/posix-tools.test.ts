@@ -9,6 +9,9 @@
  * shape.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   MISSING_POSIX_FILE_MODES,
   MISSING_UNIX_SOCKETS,
@@ -22,6 +25,7 @@ import {
   systemLookup,
   testIf,
 } from "../helpers/posix-tools";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const GIT_ROOT = "C:/Program Files/Git";
 /** What `git --exec-path` prints on Windows, verbatim shape: forward slashes, three levels deep. */
@@ -243,3 +247,33 @@ describeIfPosixShell("bash", "describeIfPosixShell", () => {
     expect(posixShell("bash")).not.toBeNull();
   });
 });
+
+test("testIf gives the test it runs the bound a caller states", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "posix-tools-bound-"));
+  try {
+    writeFileSync(
+      path.join(dir, "bound.test.ts"),
+      [
+        `import { testIf } from ${JSON.stringify(path.resolve(import.meta.dir, "../helpers/posix-tools.ts"))};`,
+        'testIf(null, "waits past its bound", () => Bun.sleep(2_000), 50);',
+        'testIf(null, "waits under the default", () => Bun.sleep(100));',
+        "",
+      ].join("\n"),
+    );
+    // Run from the planted directory, so the repository's bunfig.toml and its preloads stay out.
+    const run = Bun.spawnSync([process.execPath, "test", "./bound.test.ts"], {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 30_000,
+    });
+    assertOwnExit(run, "bun test");
+    const report = run.stderr.toString();
+    expect(run.exitCode, report).toBe(1);
+    expect(report).toContain("this test timed out after 50ms");
+    expect(report).toMatch(/^\s*1 pass$/m);
+    expect(report).toMatch(/^\s*1 fail$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

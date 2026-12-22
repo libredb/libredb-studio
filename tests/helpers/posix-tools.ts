@@ -158,10 +158,16 @@ export function describeIf(missing: string | null, title: string, body: () => vo
  *
  * The body may be async: bun awaits what it returns, so an assertion after an `await` still fails
  * the test (measured - an async body whose post-await expect fails reports as a failure here too).
+ * `timeoutMs` is the test's own bound, as the third argument of `test`; without it the file's default applies.
  */
-export function testIf(missing: string | null, title: string, body: () => void | Promise<unknown>): void {
+export function testIf(
+  missing: string | null,
+  title: string,
+  body: () => void | Promise<unknown>,
+  timeoutMs?: number,
+): void {
   if (missing === null) {
-    test(title, body);
+    test(title, body, timeoutMs);
     return;
   }
   console.warn(`posix-tools: skipping "${title}" - ${missing}`);

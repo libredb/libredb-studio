@@ -338,12 +338,13 @@ describe("planted violations fail by name", () => {
 
   test("an external engine's name planted in a real file fails by name, for every engine the repository ships", async () => {
     const file = "src/lib/db/vector/types.ts";
-    for (const word of externalEngineIds()) {
-      // oxlint-disable-next-line no-await-in-loop -- each engine's name is planted alone.
-      expect(await seamFindings([{ path: file, text: `const label = "${word}";\n${read(file)}` }])).toContain(
-        `browser-safe set: ${file} names the engine ${word}`,
-      );
-    }
+    const words = externalEngineIds();
+    expect(words.length).toBeGreaterThan(1);
+    // Each name is planted alone, in a source of its own; one call reads them all, so one parser child serves them.
+    const planted = words.map((word) => ({ path: file, text: `const label = "${word}";\n${read(file)}` }));
+    expect(await seamFindings(planted)).toEqual(
+      words.map((word) => `browser-safe set: ${file} names the engine ${word}`),
+    );
   });
 
   test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", async () => {

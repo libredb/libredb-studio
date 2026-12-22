@@ -11,7 +11,7 @@
  * (`bash --noprofile --norc -eo pipefail`), with the step's env, a scratch GITHUB_OUTPUT and
  * recording stubs first on PATH, as tests/unit/release-candidate.test.ts does.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -28,6 +28,7 @@ import { runInNewContext } from "node:vm";
 import { parse as parseYaml } from "yaml";
 import { releaseTrack } from "../../scripts/release-track.mjs";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 interface Step {
   name?: string;
@@ -75,6 +76,9 @@ function evaluate(expression: string, context: Record<string, unknown>): unknown
 }
 
 const DIST_TAG_INPUT = "${{ steps.track.outputs.npm_dist_tag }}";
+
+/** Most tests of this file run a workflow step in a shell that may run for 30 s, so the file's bound is above that. */
+setDefaultTimeout(60_000);
 
 describe("the release track in npm-publish.yml", () => {
   test("the track step runs after the version is set and before either publish", () => {
@@ -216,6 +220,7 @@ ${body}
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(child, "the step's script");
     const calls = (name: string) => {
       const file = join(root, `${name}-calls.log`);
       return existsSync(file)

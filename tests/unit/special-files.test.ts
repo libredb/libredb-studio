@@ -7,7 +7,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHILD_HARD_TIMEOUT_MS, MISSING_POSIX_SPECIAL_FILES, makeFifo, runInChild } from "../helpers/special-files";
+import {
+  CHILD_HARD_TIMEOUT_MS,
+  CHILD_TEST_TIMEOUT_MS,
+  MISSING_POSIX_SPECIAL_FILES,
+  makeFifo,
+  runInChild,
+} from "../helpers/special-files";
 import { testIf } from "../helpers/posix-tools";
 
 let scratch: string;
@@ -33,17 +39,25 @@ testIf(MISSING_POSIX_SPECIAL_FILES, "makeFifo raises mkfifo's own refusal", () =
   expect(() => makeFifo(fifo)).toThrow(`mkfifo ${fifo} failed with exit 1: `);
 });
 
-test("runInChild hands back what the child reported", async () => {
-  expect(await runInChild("report({ answer: 42 });")).toEqual({ report: { answer: 42 }, failure: null });
-});
+test(
+  "runInChild hands back what the child reported",
+  async () => {
+    expect(await runInChild("report({ answer: 42 });")).toEqual({ report: { answer: 42 }, failure: null });
+  },
+  CHILD_TEST_TIMEOUT_MS,
+);
 
-test("runInChild names the exit of a child that ended without a report, with its stderr", async () => {
-  const outcome = await runInChild('console.error("no report"); process.exit(3);');
-  expect(outcome).toEqual({
-    report: null,
-    failure: `failed with exit 3 (hard limit ${CHILD_HARD_TIMEOUT_MS} ms): no report\n`,
-  });
-});
+test(
+  "runInChild names the exit of a child that ended without a report, with its stderr",
+  async () => {
+    const outcome = await runInChild('console.error("no report"); process.exit(3);');
+    expect(outcome).toEqual({
+      report: null,
+      failure: `failed with exit 3 (hard limit ${CHILD_HARD_TIMEOUT_MS} ms): no report\n`,
+    });
+  },
+  CHILD_TEST_TIMEOUT_MS,
+);
 
 testIf(
   MISSING_POSIX_SPECIAL_FILES,
