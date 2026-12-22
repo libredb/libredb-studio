@@ -739,10 +739,30 @@ async function boundaryFindings(
   return findings.sort();
 }
 
-/** One file's runtime imports, resolved. */
-async function edges(reader: Reader, file: string, planted: Planted): Promise<string[]> {
-  const specifiers = runtimeSpecifiers(await parse(reader, file, textOf(file, planted)));
+/** One file's runtime imports in `text`, resolved. */
+async function resolvedEdges(reader: Reader, file: string, text: string): Promise<readonly string[]> {
+  const specifiers = runtimeSpecifiers(await parse(reader, file, text));
   return Promise.all(specifiers.map((specifier) => resolve(reader, specifier, file)));
+}
+
+/**
+ * Each file's runtime imports on its text as committed, resolved once. A plant changes one file, so every other file's
+ * imports are read from here instead of being parsed and resolved again on every walk; walking the whole graph again
+ * per plant is what outran a tier plant's 60 s bound on a loaded machine (#3755). A file's resolved imports depend
+ * only on its text and on the files on disk, which no plant changes. The entry is the pending result, so the walks
+ * one check runs at once share a file's read too; a walk that succeeds has awaited every read it started, so none
+ * outlives its reader, and a read that fails stays cached and fails every later walk of this file's run.
+ */
+const COMMITTED_EDGES = new Map<string, Promise<readonly string[]>>();
+
+/** One file's runtime imports, resolved: re-read when `planted` names it, else the committed ones. */
+function edges(reader: Reader, file: string, planted: Planted): Promise<readonly string[]> {
+  if (Object.hasOwn(planted, file)) return resolvedEdges(reader, file, planted[file]);
+  const cached = COMMITTED_EDGES.get(file);
+  if (cached !== undefined) return cached;
+  const found = resolvedEdges(reader, file, read(file));
+  COMMITTED_EDGES.set(file, found);
+  return found;
 }
 
 /** What `start` reaches through runtime imports anywhere in the repository, each with the chain that reaches it. */
