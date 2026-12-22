@@ -125,7 +125,9 @@ const STUDIO_SCOPED_CSS = `
 [data-studio-workspace] pre,
 [data-studio-workspace] kbd,
 [data-studio-workspace] .font-mono {
-  font-family: var(--font-geist-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace);
+  /* The host's monospace face, named --font-mono by create-next-app and shadcn/ui and --font-geist-mono by studio's
+     own layout, or the system stack */
+  font-family: var(--font-mono, var(--font-geist-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace));
 }
 `;
 

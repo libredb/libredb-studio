@@ -20,11 +20,13 @@
  *   the class names of the workspace's markup are: Tailwind's automatic source detection skips `node_modules`, so
  *   without them a host that imports this stylesheet into its Tailwind entry generates none of those utilities. A
  *   source written in an imported stylesheet resolves from that stylesheet's own folder, so `./*.mjs` names the ES
- *   module chunks at the root of `dist/`. Tailwind CSS 4.3 reads every file under that folder whatever the glob says,
- *   so the second line keeps out the provider packages under `dist/providers/` (most of the package's size, and
- *   class-like words that would each become a utility); the CommonJS duplicates and source maps it still reads carry
- *   Studio's own class names. They come after the `@import`, because an `@import` must precede every other statement
- *   but `@layer`;
+ *   module chunks at the root of `dist/`. When the package sits under the folder Tailwind's automatic source
+ *   detection scans, as in a plain npm, bun or pnpm install, naming a path in it lifts the `node_modules` ignore for
+ *   the whole folder whatever the glob says (measured on Tailwind CSS 4.0 to 4.3); with the package outside that
+ *   folder, or detection off, the glob is exact. So the second line keeps out the provider packages under
+ *   `dist/providers/` (most of the package's size, and class-like words that would each become a utility) in every
+ *   layout; the CommonJS duplicates and source maps a whole-folder scan still reads carry Studio's own class names.
+ *   They come after the `@import`, because an `@import` must precede every other statement but `@layer`;
  * - then `src/styles/theme.css`, the token stylesheet, unchanged.
  *
  * It exits 1 naming the file when `@xyflow/react/dist/style.css` does not resolve from this repository's install,

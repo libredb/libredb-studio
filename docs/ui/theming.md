@@ -120,7 +120,10 @@ An import from JavaScript or TypeScript does not work: Tailwind CSS reads the st
 `dist/styles.css` opens with the layer order and `@import "@xyflow/react/dist/style.css";`, the ER diagram's base styles, which the host's bundler resolves from the package's own location.
 React Flow 13 puts those styles in the `xyflow` cascade layer, and layers rank by the order they are first named, so a host that imports Tailwind first writes the same `@layer` line before its own `@import "tailwindcss";`; without it `xyflow` ranks after `utilities`.
 Then come `@source "./*.mjs";` and `@source not "./providers";`, which point the host's Tailwind CSS at the package's chunks, since its automatic source detection skips `node_modules`, and keep the provider packages out of the scan.
-Then come the studio tokens, and an `@theme inline` mapping of the shadcn/ui colour names Studio's primitives use: `bg-popover` paints `var(--popover, var(--studio-shadcn-popover))`, so a host that defines `--popover`, as a shadcn/ui app does, gives Studio's menus and dialogs its own value, and a host that does not gets Studio's.
+Then come the studio tokens, and an `@theme default inline` mapping of the shadcn/ui colour names Studio's primitives use: `bg-popover` paints `var(--popover, var(--studio-shadcn-popover))`.
+So the parts Radix portals to `<body>`, outside the workspace's element, read the host's `--popover` when it defines one, as a shadcn/ui app does, and Studio's value when it does not.
+Inside the workspace's element the scoped style sets these names to Studio's values, so Studio's values apply there.
+The mapping is `default`, so a theme key the host declares itself, such as its own `--color-primary`, wins wherever it stands in the entry.
 The stylesheet sets no unprefixed custom property, so the host's own components keep their look.
 The published JavaScript imports no stylesheet, because Node cannot load a `.css` import.
 

@@ -67,9 +67,11 @@ Import the package's stylesheet once, in the stylesheet that imports Tailwind CS
 @import "@libredb/studio/styles.css";
 ```
 
+The stylesheet needs Tailwind CSS 4.1 or later, because its `@source not` line is an error in 4.0.
 Never import it from JavaScript: its `@source` lines tell Tailwind CSS which of the package's files hold the workspace's class names, and Tailwind reads them only in a stylesheet it compiles.
-It also carries Studio's tokens, and maps the shadcn/ui colour names the workspace's menus and dialogs use to the host's own variables of those names, or to Studio's values where the host defines none.
-It sets no unprefixed custom property, so the host's own components keep their look.
+It also carries Studio's tokens, and maps the shadcn/ui colour names that the parts of the workspace rendered outside its own element use to the host's own variables of those names, or to Studio's values where the host defines none.
+Inside the workspace's element Studio's values apply.
+It sets no unprefixed custom property and gives way to a theme key of the same name the host declares itself, so the host's own components keep their look.
 [Theming](./ui/theming.md#embedding) explains what the stylesheet carries and why the layer order matters.
 
 ## Answering the workspace on your server

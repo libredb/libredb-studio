@@ -595,18 +595,17 @@ describe("StudioWorkspace", () => {
     expect(text.match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|lab)a?\(/gi)).toBeNull();
     const read = [...text.matchAll(/--([a-z0-9-]+): var\(--studio-shadcn-([a-z0-9-]+)\);/g)];
     expect(read.map(([, name, token]) => name === token)).not.toContain(false);
-    expect(read.map(([, name]) => name)).toContain("popover");
     const theme = readFileSync(join(import.meta.dir, "..", "..", "src", "styles", "theme.css"), "utf8");
     const declaredIn = (selector: string) => {
       const start = theme.indexOf(`\n${selector} {`);
-      return theme.slice(start, theme.indexOf("\n}", start));
+      const block = theme.slice(start, theme.indexOf("\n}", start));
+      return [...block.matchAll(/--studio-shadcn-([a-z0-9-]+):/g)].map(([, token]) => token).sort();
     };
-    for (const selector of [":root", ".dark"]) {
-      const block = declaredIn(selector);
-      expect(
-        read.filter(([, , token]) => !block.includes(`--studio-shadcn-${token}:`)).map(([, name]) => name),
-      ).toEqual([]);
-    }
+    // Both ways: every name the style reads has a token in each theme block, and every token is read, so the
+    // workspace never takes the host's value for a name the style lost.
+    const tokensRead = read.map(([, , token]) => token).sort();
+    expect(declaredIn(":root")).toContain("popover");
+    for (const selector of [":root", ".dark"]) expect(tokensRead).toEqual(declaredIn(selector));
   });
 
   /**
@@ -618,6 +617,14 @@ describe("StudioWorkspace", () => {
     const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
     unmount();
     expect(text).toContain("font-family: var(--font-sans, var(--font-geist-sans, ui-sans-serif, system-ui,");
+  });
+
+  /** The same for the monospace face: create-next-app and shadcn/ui name it `--font-mono`, Studio's layout `--font-geist-mono`. */
+  test("the scoped theme style follows the host's --font-mono first, then --font-geist-mono", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text).toContain("font-family: var(--font-mono, var(--font-geist-mono, ui-monospace, SFMono-Regular,");
   });
 
   test("does not duplicate theme style when one already exists", () => {
