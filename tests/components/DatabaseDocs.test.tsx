@@ -256,6 +256,34 @@ describe("DatabaseDocs", () => {
     });
   });
 
+  test("preserves multi-byte characters split across streamed AI description chunks", async () => {
+    const aiText = "müşteri 日本";
+    const bytes = new TextEncoder().encode(aiText);
+    globalThis.fetch = mock(() =>
+      Promise.resolve({
+        ok: true,
+        body: new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        }),
+      }),
+    ) as unknown as typeof fetch;
+
+    const user = userEvent.setup();
+    const { container, queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={emptySchema} schemaContext="" databaseType="postgres" />,
+    );
+
+    await user.click(queryByText("AI Describe")!);
+    await waitFor(() => {
+      expect(container.textContent).toContain(aiText);
+    });
+  });
+
   test("renders AI documentation containing an HTML payload as text", async () => {
     const payload = '<img src=x onerror="steal()">';
     const user = userEvent.setup();
@@ -271,20 +299,28 @@ describe("DatabaseDocs", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  test("renders AI docs markdown: h2, h3, list items, paragraphs", async () => {
+  test("draws AI docs markdown with the prose renderer: headings, one list, bold, a numbered line and a fence", async () => {
     const user = userEvent.setup();
-    const mdContent = "## Section\n### Subsection\n- Item one\n1. Numbered item\nPlain text paragraph\n";
+    const mdContent =
+      "## Section\n### Subsection\n- Item one\n- Item two\n1. **Numbered** item\nPlain text paragraph\n```sql\n- 1\n```\n";
     globalThis.fetch = mockFetchStream(mdContent) as unknown as typeof fetch;
 
-    const { queryByText, container } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
+    const { queryByText, container } = render(<DatabaseDocs offersAiDescribe schema={[]} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
     await waitFor(() => {
-      expect(container.querySelector("h2")?.textContent).toBe("Section");
-      expect(container.querySelector("h3")?.textContent).toBe("Subsection");
-      const lis = container.querySelectorAll("li");
-      expect(lis.length).toBe(2);
+      expect([...container.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
+        "Section",
+        "Subsection",
+      ]);
+      expect([...container.querySelectorAll("ul > li")].map((item) => item.textContent)).toEqual([
+        "Item one",
+        "Item two",
+      ]);
+      expect(container.querySelector("p strong")?.textContent).toBe("Numbered");
+      expect(queryByText("Plain text paragraph")).not.toBeNull();
+      expect(container.querySelector("pre")?.textContent).toBe("- 1");
     });
   });
 
@@ -689,5 +725,101 @@ describe("DatabaseDocs and a column the engine only inferred from sampled data",
     expect(url).toBe("/api/ai/describe-schema");
     expect(String(init.body)).toContain("category");
     expect(String(init.body)).not.toContain(SAMPLED_MARKER);
+  });
+});
+
+describe("DatabaseDocs and the schema it hands a model (#3833)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const capabilities = {
+    queryLanguage: "sql",
+    objectKinds: [
+      { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true },
+      { id: "index", role: "attached", label: "Index", labelPlural: "Indexes" },
+    ],
+  } as unknown as ProviderCapabilities;
+
+  const object = (name: string, extra: Partial<DetailedObject> = {}): DetailedObject => ({
+    name,
+    kind: "table",
+    path: [name],
+    columns: [{ name: "id", type: "int", nullable: false, isPrimary: true }],
+    indexes: [],
+    ...extra,
+  });
+
+  /** What AI Describe hands the host for `objects`, through the projection both shells use. */
+  async function sentFor(objects: readonly DetailedObject[]): Promise<string> {
+    const onDescribeSchema = mock(async (_input: { schemaContext: string; databaseType?: string }) => "described");
+    const { getByRole, findByText } = render(
+      <DatabaseDocs
+        offersAiDescribe
+        onDescribeSchema={onDescribeSchema}
+        schema={objects}
+        schemaContext={schemaContextOf(objects)}
+        capabilities={capabilities}
+      />,
+    );
+    await userEvent.click(getByRole("button", { name: "AI Describe" }));
+    await findByText("described");
+    return onDescribeSchema.mock.calls[0][0].schemaContext;
+  }
+
+  test("a row count is written only where it is known, and a real 0 is one", async () => {
+    const sent = await sentFor([
+      object("orders"),
+      object("drafts", { rowCount: 0 }),
+      object("users", { rowCount: 100 }),
+    ]);
+    expect(sent).toBe(
+      [
+        "Table: orders\nColumns: id (int, PK)",
+        "Table: drafts (0 rows)\nColumns: id (int, PK)",
+        "Table: users (100 rows)\nColumns: id (int, PK)",
+      ].join("\n\n"),
+    );
+  });
+
+  test("the entry shortened for length says a row count only where it is known", async () => {
+    const wide = [object("id").columns[0], { ...object("id").columns[0], type: "x".repeat(MAX_SCHEMA_CONTEXT_CHARS) }];
+    const sent = await sentFor([
+      object("orders", { columns: wide }),
+      object("drafts", { columns: wide, rowCount: 0 }),
+      object("users", { columns: wide, rowCount: 100 }),
+    ]);
+    expect(sent.split("\n\n").slice(0, 3)).toEqual([
+      "Table: orders - [2 columns omitted for length]",
+      "Table: drafts (0 rows) - [2 columns omitted for length]",
+      "Table: users (100 rows) - [2 columns omitted for length]",
+    ]);
+  });
+
+  test("an index is not sent as a table, and takes none of the 50 places", async () => {
+    const indexes = Array.from({ length: 50 }, (_, i) =>
+      object(`orders_customer_${i}`, { kind: "index", columns: [] }),
+    );
+    const sent = await sentFor([...indexes, object("orders")]);
+    expect(sent).toBe("Table: orders\nColumns: id (int, PK)");
+  });
+
+  test("a column is never called NOT NULL, because a provider's nullable: false can be read from a sample", async () => {
+    // What a document engine answers for a field its sampled documents all hold: `nullable: false` and no constraint.
+    const sent = await sentFor([
+      object("users", {
+        columns: [
+          { name: "_id", type: "string", nullable: false, isPrimary: true },
+          { name: "email", type: "string", nullable: false, isPrimary: false },
+        ],
+      }),
+    ]);
+    expect(sent).toBe("Table: users\nColumns: _id (string, PK), email (string)");
+  });
+
+  test("a sampled column and a read range stay withheld from the relations it sends", async () => {
+    const RANGE_MARKER = "a-read-range-the-model-never-sees";
+    const sent = await sentFor(sampledSchema.map((entry) => ({ ...entry, readRanges: [{ prefix: RANGE_MARKER }] })));
+    expect(sent).toBe("Table: articles (3 rows)\nColumns: category (keyword)");
   });
 });

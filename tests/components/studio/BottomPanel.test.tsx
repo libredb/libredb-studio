@@ -900,6 +900,22 @@ describe("BottomPanel", () => {
     expect(sourceFor(undefined)).toBeUndefined();
   });
 
+  test("the pivot's source statement is read under the connected engine's own grammar (#3825)", () => {
+    // `#` starts a comment with no connection, and is an operator in PostgreSQL, where the `;` after it ends a statement.
+    const resultQuery = "SELECT dept FROM employees # one; two";
+    const sourceOn = (activeConnection: unknown) => {
+      const props = createDefaultProps({ mode: "pivot", currentTab: { resultQuery }, activeConnection });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, {
+        catalog: defaultClientCatalog(),
+      });
+      const source = capturedPivotTableProps.sourceStatement;
+      cleanup();
+      return source;
+    };
+    expect(sourceOn(null)).toBe(resultQuery);
+    expect(sourceOn({ id: "pivot-g", name: "pivot", type: "postgres", createdAt: new Date(0) })).toBeUndefined();
+  });
+
   test('Docs tab renders DatabaseDocs when mode="docs"', () => {
     const props = createDefaultProps({ mode: "docs" });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);

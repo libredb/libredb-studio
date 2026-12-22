@@ -1,6 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
+import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ShieldAlert, ShieldCheck, TriangleAlert, LoaderCircle, Play, X, Info } from "lucide-react";
@@ -17,6 +18,7 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import { QUERY_SAFETY_ANALYSIS_TIMEOUT_MS } from "@/lib/llm/query-safety";
 import { cn } from "@/lib/utils";
 import { vocabularySendsToModel } from "@/lib/db/destructive-commands";
+import { knownRowCountText } from "@/lib/db/detailed-object";
 import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
@@ -276,7 +278,7 @@ export function QuerySafetyDialog({
                   ?.slice(0, 8)
                   .map((c) => `${c.name} (${c.type})`)
                   .join(", ") || "";
-              return `${t.name} (${t.rowCount || 0} rows): ${cols}`;
+              return `${t.name}${knownRowCountText(t)}: ${cols}`;
             })
             .join("\n");
         } catch {
@@ -308,18 +310,12 @@ export function QuerySafetyDialog({
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No reader");
 
-        let fullResponse = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          // A run stopped while a chunk was on its way: what it streamed is no longer shown.
-          if (signal.aborted) return;
-          if (done) break;
-          fullResponse += new TextDecoder().decode(value);
-          setRawResponse(fullResponse);
-        }
+        const fullResponse = await readTextStream(reader, setRawResponse, () => !signal.aborted);
+        // A run stopped while its answer was on its way: what it streamed is no longer shown.
+        if (fullResponse === null) return;
 
         const parsed = parseSafetyResponse(fullResponse);
-        if (parsed && !signal.aborted) {
+        if (parsed) {
           setAnalysis(parsed);
         }
       }

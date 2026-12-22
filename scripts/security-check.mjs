@@ -52,6 +52,7 @@ import { fileURLToPath } from "node:url";
 import * as ts from "typescript/ast";
 import { withSyntaxParser } from "./typescript-syntax.mts";
 import { bundledPackages } from "./bundled-set.mjs";
+import { pageLines, parseTables } from "./markdown-tables.mjs";
 
 const POSTURE = "docs/SECURITY_CONTROLS.md";
 const TEST_RUNNER = "tests/run-tests.ts";
@@ -79,7 +80,7 @@ const CONTROL_ID = /^(\d+)\.(\d+)$/;
  * for an address, so `www\.example.com` and `&#119;ww.example.com` are links. The patterns are read with each such
  * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own: a cell writes
  * the character itself, since a code span would show the reference's source. A pipe is written `\|` in a cell, in a code
- * span too, as GitHub reads it (`cells`).
+ * span too, as GitHub reads it (scripts/markdown-tables.mjs).
  *
  * These are the forms measured on GitHub with `gh api markdown -f mode=markdown`, not every way GitHub can be made to
  * link a cell. The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for
@@ -309,13 +310,15 @@ function pageLinks(text) {
 
 /**
  * Every relative link of the page outside the control table's rows, as { line, target } (`pageLinks`).
- * A link in a row is refused by TABLE, so a row is skipped here and no link is reported twice.
+ * A link in a row is refused by TABLE, so the lines of `table`'s rows are skipped here and no link is reported twice.
  */
-function proseLinks(markdown) {
+function proseLinks(markdown, table) {
   const links = [];
+  const firstRow = table.line + 2;
   pageLines(markdown).forEach((text, index) => {
-    if (/^\|\s*\d+\.\d+\s*\|/.test(text)) return;
-    for (const target of pageLinks(text)) links.push({ line: index + 1, target });
+    const line = index + 1;
+    if (line >= firstRow && line < firstRow + table.rows.length) return;
+    for (const target of pageLinks(text)) links.push({ line, target });
   });
   return links;
 }
@@ -355,51 +358,6 @@ function discoveredTestFiles(root) {
         .filter(Boolean),
     ),
   };
-}
-
-/**
- * The page's lines as GitHub reads them: a leading byte order mark dropped, and a line ended by a line feed, a carriage
- * return or the two together, so each reader of the page numbers its lines alike.
- */
-function pageLines(markdown) {
-  return markdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
-}
-
-/**
- * Splits a markdown row into trimmed cells, dropping the leading and trailing empties. A pipe with a backslash before it
- * is a pipe in its cell, in a code span too, and that backslash is dropped, as GitHub reads a table.
- */
-function cells(line) {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.replaceAll("\\|", "|").trim());
-}
-
-/**
- * Returns every markdown table as { header, rows }. A table is a run of consecutive pipe lines
- * whose second line is the delimiter row, a header and its delimiter alone being a table with no rows; anything else
- * starting with a pipe is skipped. Same shape as scripts/readme-check.mjs, deliberately - one markdown parser idiom in
- * this repository.
- */
-export function parseTables(markdown) {
-  const tables = [];
-  const lines = pageLines(markdown);
-  let block = [];
-  const flush = () => {
-    if (block.length >= 2 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
-      tables.push({ header: cells(block[0]), rows: block.slice(2).map(cells) });
-    }
-    block = [];
-  };
-  for (const line of lines) {
-    if (line.trim().startsWith("|")) block.push(line);
-    else flush();
-  }
-  flush();
-  return tables;
 }
 
 /** The control table is the one whose header is exactly the three expected columns. */
@@ -557,7 +515,7 @@ export function checkPosture({ posture, engineLayout }) {
     violations.push(`${POSTURE}: control id ${id} appears more than once among the rows and the retired ids`);
   }
 
-  for (const { line, target } of proseLinks(posture)) {
+  for (const { line, target } of proseLinks(posture, table)) {
     const rule = engineOwner(target, engineLayout);
     if (rule) {
       violations.push(
@@ -677,12 +635,22 @@ const DESCRIBE_CALL = /^(?:describe|test\.describe)(?:\.|$)/;
 const HOLDING_FORMS = new Set([...DECLARING_FORMS, "describe.each()"]);
 
 /**
- * Whether a condition is truthy, read through any parentheses, when it is a boolean, `null`, numeric, bigint or string
- * literal, and undefined for any other condition, which is read without running it.
+ * Whether a condition is truthy, when it is a boolean, `null`, numeric, bigint or string literal, read through any
+ * parentheses, `as`, `satisfies`, `!` after it and `<type>` before it, which change no value at run time; a condition
+ * not passed is falsy. Undefined for any other condition, which is not computed: `!1`, `0 || 0`, `void 0` and the name
+ * `undefined` are among those, so a describe such a constant skips still counts.
  */
 function literalTruth(condition) {
-  if (condition === undefined) return undefined;
-  if (ts.isParenthesizedExpression(condition)) return literalTruth(condition.expression);
+  if (condition === undefined) return false;
+  if (
+    ts.isParenthesizedExpression(condition) ||
+    ts.isAsExpression(condition) ||
+    ts.isSatisfiesExpression(condition) ||
+    ts.isNonNullExpression(condition) ||
+    ts.isTypeAssertion(condition)
+  ) {
+    return literalTruth(condition.expression);
+  }
   if (condition.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (condition.kind === ts.SyntaxKind.FalseKeyword || condition.kind === ts.SyntaxKind.NullKeyword) return false;
   // A numeric literal's text is its value written in decimal, `0x0` and `0.0` as `0`.
@@ -696,7 +664,7 @@ function literalTruth(condition) {
 
 /**
  * Whether a `.skipIf(cond)(...)` or `.if(cond)(...)` call never runs, because its condition is a literal
- * (`literalTruth`) that skips it: `.skipIf` skips on a truthy one and `.if` on a falsy one, as Bun does.
+ * or not passed (`literalTruth`) and skips it: `.skipIf` skips on a truthy one and `.if` on a falsy one, as Bun does.
  */
 function neverRuns(call) {
   const condition = call.expression;
@@ -710,11 +678,12 @@ function neverRuns(call) {
 
 /**
  * A call `neverRuns` holds, as a refusal names it with its condition as written, on one line: `describe.skipIf(true)`,
- * `describe.if((0))`.
+ * `describe.if((0))`, `describe.if()`.
  */
 function neverRunningForm(call) {
   const form = calleeName(call.expression).replace(/\(\)/g, "");
-  return `${form}(${call.expression.arguments[0].getText().replace(/\s+/g, " ")})`;
+  const condition = call.expression.arguments[0]?.getText() ?? "";
+  return `${form}(${condition.replace(/\s+/g, " ")})`;
 }
 
 /**

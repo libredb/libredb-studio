@@ -322,6 +322,55 @@ describe("QuerySafetyDialog", () => {
     });
   });
 
+  test("preserves multi-byte characters split inside a streamed JSON safety response", async () => {
+    const payload = JSON.stringify({
+      riskLevel: "high",
+      summary: "müşteri 日本",
+      warnings: [{ type: "drop", severity: "critical", message: "Drops müşteri data", detail: "日本 rows are lost." }],
+      affectedRows: "all",
+      cascadeEffects: "none",
+      recommendation: "Cancel",
+    });
+    const bytes = new TextEncoder().encode(payload);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (let i = 0; i < bytes.length; i += 1) {
+                controller.enqueue(bytes.slice(i, i + 1));
+              }
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    ) as unknown as typeof fetch;
+
+    try {
+      render(
+        <QuerySafetyDialog
+          isOpen={true}
+          query="DROP TABLE users;"
+          schemaContext=""
+          databaseType={STAND_IN_TYPE}
+          connectionName="prod"
+          onClose={() => {}}
+          onProceed={() => {}}
+        />,
+        { catalog: standInClientCatalog({ safetyAnalysis: true }) },
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByText("müşteri 日本")).not.toBeNull();
+        expect(screen.queryByText("Drops müşteri data")).not.toBeNull();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("shows raw response when analysis payload cannot be parsed", async () => {
     globalThis.fetch = mock(async () =>
       createStreamResponse({ chunks: ["Plain text analysis output"] }),
@@ -2292,6 +2341,49 @@ describe("QuerySafetyDialog and a column the engine only inferred from sampled d
     const argument = (onAnalyzeSafety.mock.calls[0] as unknown as [{ query: string; schemaContext: string }])[0];
     expect(argument.schemaContext).toContain("category");
     expect(argument.schemaContext).not.toContain(SAMPLED_MARKER);
+  });
+});
+
+describe("QuerySafetyDialog and the row counts it hands a model (#3833)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("a row count is written only where it is known, a real 0 is one, and a read range is not sent", async () => {
+    const onAnalyzeSafety = mock(async (_input: { query: string; schemaContext: string }) => ({
+      riskLevel: "high" as const,
+      summary: "Deletes every row.",
+      warnings: [],
+      affectedRows: "unknown",
+      cascadeEffects: "none",
+      recommendation: "Check first.",
+    }));
+    const table = (name: string, rowCount?: number) => ({
+      name,
+      kind: "table",
+      path: [name],
+      columns: [{ name: "id", type: "int", nullable: false, isPrimary: true }],
+      indexes: [],
+      readRanges: [{ prefix: "a-read-range-the-model-never-sees" }],
+      ...(rowCount === undefined ? {} : { rowCount }),
+    });
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="DELETE FROM orders"
+        schemaContext={schemaContextOf([table("orders"), table("drafts", 0), table("users", 100)])}
+        databaseType="postgres"
+        onClose={() => {}}
+        onProceed={() => {}}
+        onAnalyzeSafety={onAnalyzeSafety}
+      />,
+    );
+    await waitFor(() => {
+      expect(onAnalyzeSafety).toHaveBeenCalled();
+    });
+    expect(onAnalyzeSafety.mock.calls[0][0].schemaContext).toBe(
+      "orders: id (int)\ndrafts (0 rows): id (int)\nusers (100 rows): id (int)",
+    );
   });
 });
 

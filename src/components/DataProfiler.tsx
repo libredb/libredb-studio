@@ -1,6 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
+import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 import { useState, useEffect, useMemo } from "react";
 import { LoaderCircle, ChartColumn, X, CircleAlert, Sparkles, Lock, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ShortcutsDialog } from "@/components/ShortcutsDialog";
+import { renderProse } from "@/components/rich-text";
 
 /**
  * The null share a card draws. Read only on a column without `error`, which the route
@@ -220,18 +222,8 @@ export function DataProfiler({
         const reader = response.body?.getReader();
         if (!reader) return;
 
-        let full = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          // Nobody reads the rest of a summary the reader moved on from, so its stream is stopped.
-          if (!isCurrent()) {
-            await reader.cancel();
-            return;
-          }
-          full += new TextDecoder().decode(value);
-          setAiSummary(full);
-        }
+        // Nobody reads the rest of a summary the reader moved on from, so its stream is stopped.
+        await readTextStream(reader, setAiSummary, isCurrent);
       }
     } catch (err) {
       if (isCurrent()) setAiError(err instanceof Error ? err.message : "AI summary failed");
@@ -588,9 +580,7 @@ export function DataProfiler({
                       <span className="text-xs font-medium text-hue-cyan">AI Analysis</span>
                       {isAiLoading && <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin text-hue-cyan" />}
                     </div>
-                    {aiSummary && (
-                      <div className="text-xs text-fg-tertiary leading-relaxed whitespace-pre-wrap">{aiSummary}</div>
-                    )}
+                    {aiSummary && <div className="space-y-1 text-fg-tertiary">{renderProse(aiSummary)}</div>}
                     {aiError && <div className="text-xs text-danger leading-relaxed">{aiError}</div>}
                   </div>
                 )}

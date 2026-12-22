@@ -13,6 +13,9 @@ import type { SSHTunnelConfig } from "@/lib/types";
  * OpenSSL). The tunnel's `error` listener runs inside ssh2's `emit`, so a throw there left the listener as
  * an uncaught exception and the whole server exited; the tunnel's cleanup is run without an awaiting
  * caller when the session is lost, so a throw there was an unhandled rejection.
+ *
+ * A session lost by an error is destroyed without calling `end()` (#3812). A close by the owner, and the one
+ * after a failed loopback listener, still call it.
  */
 
 class MockSSHClient extends EventEmitter {
@@ -113,13 +116,9 @@ describe("an SSH session whose end() throws", () => {
       expect(faults).toEqual([]);
       expect(String(rejection)).toBe("Error: SSH connection error: Handshake failed: no matching cipher");
       expect(hasTunnel(connId)).toBe(false);
-      // The DISCONNECT could not be sent, so the socket is destroyed instead of being left open.
+      // The socket is destroyed instead of being left open, and no DISCONNECT is tried, so no teardown failure.
       expect(clients[clients.length - 1].destroyed).toBe(true);
-      // The teardown failure is reported, with the connection it belongs to.
-      const reported = failed.mock.calls.filter(([, error]) => String(error).includes("invalid operation"));
-      expect(reported).toHaveLength(1);
-      expect(String(reported[0][0])).toContain(connId);
-      expect(reported[0][2]).toEqual({ connectionId: connId });
+      expect(failed).not.toHaveBeenCalled();
     } finally {
       failed.mockRestore();
     }
@@ -145,10 +144,7 @@ describe("an SSH session whose end() throws", () => {
       expect(client.destroyed).toBe(true);
       const lost = warned.mock.calls.filter(([message]) => String(message).includes("bad packet length"));
       expect(lost).toHaveLength(1);
-      const reported = failed.mock.calls.filter(([, error]) => String(error).includes("invalid operation"));
-      expect(reported).toHaveLength(1);
-      expect(String(reported[0][0])).toContain(connId);
-      expect(reported[0][2]).toEqual({ connectionId: connId });
+      expect(failed).not.toHaveBeenCalled();
     } finally {
       failed.mockRestore();
       warned.mockRestore();
@@ -188,6 +184,7 @@ describe("an SSH session whose end() throws", () => {
       expect(clients[clients.length - 1].destroyed).toBe(true);
       const reported = failed.mock.calls.filter(([, error]) => String(error).includes("invalid operation"));
       expect(reported).toHaveLength(1);
+      expect(String(reported[0][0])).toContain(connId);
       expect(reported[0][2]).toEqual({ connectionId: connId });
     } finally {
       failed.mockRestore();

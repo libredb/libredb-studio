@@ -7,18 +7,13 @@ import { LLMStreamError, type LLMProviderType } from "../types";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
-// Text Encoding/Decoding
+// Text Encoding
 // ============================================================================
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
 
 export function encodeText(text: string): Uint8Array {
   return textEncoder.encode(text);
-}
-
-export function decodeText(bytes: Uint8Array): string {
-  return textDecoder.decode(bytes);
 }
 
 // ============================================================================
@@ -30,11 +25,13 @@ export function decodeText(bytes: Uint8Array): string {
  * Handles chunked responses and extracts content from delta objects
  */
 export function createSSEParser(): TransformStream<Uint8Array, Uint8Array> {
+  // One decoder for the whole response, so a character cut between two chunks stays whole.
+  const decoder = new TextDecoder();
   let buffer = "";
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      buffer += decodeText(chunk);
+      buffer += decoder.decode(chunk, { stream: true });
 
       // Process complete lines
       const lines = buffer.split("\n");
@@ -72,6 +69,8 @@ export function createSSEParser(): TransformStream<Uint8Array, Uint8Array> {
     },
 
     flush(controller) {
+      buffer += decoder.decode();
+
       // Process any remaining data in buffer
       if (buffer.trim()) {
         const trimmed = buffer.trim();

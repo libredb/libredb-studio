@@ -129,8 +129,9 @@ function refuse(problem: string, accepted: readonly string[]): undefined {
 /**
  * Who owns the exit, from `NEXT_MANUAL_SIG_HANDLE`: Studio for `true`, Next.js when it is unset or empty. Any other
  * value, and `true` on a Bun before 1.5.0, which publishes no request start for the drain, or on one whose version is
- * not exactly `x.y.z`, a canary included (`drainHoldsOnBun()` in src/lib/shutdown-drain.ts), prints a banner, exits with
- * status 1 and returns undefined. `versions` is the runtime's `process.versions`, a test seam.
+ * not exactly `x.y.z` (`drainHoldsOnBun()` in src/lib/shutdown-drain.ts), prints a banner, exits with status 1 and
+ * returns undefined. A canary counts as its core version, the only one it reports in `process.versions.bun`.
+ * `versions` is the runtime's `process.versions`, a test seam.
  */
 export function exitOwnerAtBoot(
   versions: { readonly node: string; readonly bun?: string } = process.versions,
@@ -142,7 +143,8 @@ export function exitOwnerAtBoot(
       `   1. ${MANUAL_SIGNAL_HANDLING_VARIABLE}=true, with the server on Node.js or on`,
       `      Bun ${DRAIN_MINIMUM_BUN_VERSION} or later: Studio's shutdown handler ends it; an earlier`,
       "      Bun publishes no request start for its request drain, and a",
-      "      version that is not exactly x.y.z, a canary included, is refused",
+      "      version that is not exactly x.y.z is refused; a canary counts as",
+      "      its core version",
       `   2. ${MANUAL_SIGNAL_HANDLING_VARIABLE} unset or empty: Next.js's handler ends it`,
     ]);
   }
