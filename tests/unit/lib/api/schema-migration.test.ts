@@ -1,6 +1,4 @@
-/**
- * Unit tests for Phase A pure schema-migration SQL validation, transaction-wrapper unwrapping, and strategy selection.
- */
+/** How a migration's SQL is read before it is confirmed: its bounds, its transaction wrapper, what it may not contain, and how it runs. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   assertMigrationWithinBounds,
@@ -11,7 +9,6 @@ import {
   schemaMigrationAuditReadingFor,
   validateAndUnwrapMigration,
 } from "@/lib/api/schema-migration";
-import { findEmbeddedTransactionControl, validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -45,7 +42,6 @@ describe("validateAndUnwrapMigration", () => {
     ].join("\n");
 
     const parsed = validateAndUnwrapMigration(sql, postgres);
-    expect(parsed.wrapped).toBe(true);
     expect(parsed.units.map((u) => u.sql)).toEqual([
       'CREATE TABLE "public"."users" ("id" INTEGER NOT NULL)',
       'ALTER TABLE "public"."orders" ADD COLUMN "note" TEXT',
@@ -68,7 +64,6 @@ describe("validateAndUnwrapMigration", () => {
     ].join("\n");
 
     const parsed = validateAndUnwrapMigration(sql, mssql);
-    expect(parsed.wrapped).toBe(true);
     expect(parsed.innerSql).not.toMatch(/BEGIN\s+TRANSACTION/i);
     expect(parsed.innerSql).not.toMatch(/\bCOMMIT\b/i);
     expect(parsed.units.length).toBeGreaterThanOrEqual(1);
@@ -82,14 +77,12 @@ describe("validateAndUnwrapMigration", () => {
     const sql = 'CREATE TABLE "users" ("id" INTEGER); ALTER TABLE "orders" ADD COLUMN "x" TEXT;';
 
     const pgParsed = validateAndUnwrapMigration(sql, postgres);
-    expect(pgParsed.wrapped).toBe(false);
     expect(pgParsed.units.map((u) => u.sql)).toEqual([
       'CREATE TABLE "users" ("id" INTEGER)',
       'ALTER TABLE "orders" ADD COLUMN "x" TEXT',
     ]);
 
     const sqliteParsed = validateAndUnwrapMigration(sql, sqlite);
-    expect(sqliteParsed.wrapped).toBe(false);
     expect(sqliteParsed.units.map((u) => u.sql)).toEqual([
       'CREATE TABLE "users" ("id" INTEGER)',
       'ALTER TABLE "orders" ADD COLUMN "x" TEXT',
@@ -105,7 +98,6 @@ describe("validateAndUnwrapMigration", () => {
     ].join("\n");
 
     const parsed = validateAndUnwrapMigration(sql, sqlite);
-    expect(parsed.wrapped).toBe(false);
     expect(parsed.units).toHaveLength(2);
   });
 
@@ -120,7 +112,6 @@ describe("validateAndUnwrapMigration", () => {
       "COMMIT;",
     ].join("\n");
     const pgParsed = validateAndUnwrapMigration(pgSql, postgres);
-    expect(pgParsed.wrapped).toBe(true);
     expect(pgParsed.units).toHaveLength(4);
 
     const mssql = servedEngineRecord("mssql");
@@ -138,7 +129,6 @@ describe("validateAndUnwrapMigration", () => {
       "END;",
     ].join("\n");
     const mssqlParsed = validateAndUnwrapMigration(mssqlProcSql, mssql);
-    expect(mssqlParsed.wrapped).toBe(false);
     expect(mssqlParsed.units).toHaveLength(2);
 
     const sqlite = servedEngineRecord("sqlite");
@@ -147,6 +137,53 @@ describe("validateAndUnwrapMigration", () => {
       'CREATE TRIGGER "tr_t" AFTER INSERT ON "t" BEGIN SELECT CASE WHEN NEW."id" > 0 THEN 1 ELSE 0 END; END;',
     ].join("\n");
     expect(validateAndUnwrapMigration(sqliteTrigger, sqlite).units).toHaveLength(2);
+
+    const oracleProcedure = [
+      "CREATE OR REPLACE PROCEDURE p_mig AS",
+      "BEGIN",
+      "  IF 1 = 1 THEN NULL; END IF;",
+      "  COMMIT;",
+      "END;",
+    ].join("\n");
+    expect(validateAndUnwrapMigration(oracleProcedure, servedEngineRecord("oracle")).units).toHaveLength(1);
+  });
+
+  // Each of these words is one a database takes as a plain name somewhere: a type, a column, a default, a clause.
+  test.each([
+    ["a column type", "postgres", 'ALTER TABLE "public"."t" ADD COLUMN "stage" release NOT NULL;'],
+    ["a qualified type", "postgres", 'CREATE TABLE "public"."t" ("stage" "app".commit, "next" app.savepoint);'],
+    ["a cast", "postgres", 'ALTER TABLE "t" ALTER COLUMN "stage" TYPE abort USING "stage"::text::abort;'],
+    ["an unquoted column", "postgres", "CREATE TABLE t (id INTEGER, abort TEXT, release DATE, begin DATE);"],
+    ["ON COMMIT", "postgres", 'CREATE TEMP TABLE "t" ("id" INTEGER) ON COMMIT PRESERVE ROWS;'],
+    ["ON CONFLICT", "sqlite", 'CREATE TABLE "t" ("a" INTEGER UNIQUE ON CONFLICT ROLLBACK);'],
+    ["a default", "mysql", "ALTER TABLE `t` ADD COLUMN `stage` ENUM('BEGIN','COMMIT') DEFAULT 'COMMIT';"],
+    ["bracketed names", "mssql", "CREATE TABLE [dbo].[transaction] ([commit] INT, [note] NVARCHAR(9) DEFAULT 'TRAN');"],
+    ["a CASE of a view", "postgres", 'CREATE VIEW "v" AS SELECT CASE WHEN true THEN 1 ELSE 0 END AS "flag";'],
+  ])("reads a transaction word that is not a statement as what it is: %s on %s", (_what, engineId, sql) => {
+    expect(validateAndUnwrapMigration(sql, servedEngineRecord(engineId)).units).toHaveLength(1);
+  });
+
+  test("names the transaction statement it refuses", () => {
+    for (const [engineId, sql, found] of [
+      ["postgres", "CREATE TABLE t (id INT); -- the end\nCOMMIT;", "COMMIT"],
+      ["postgres", "CREATE TABLE t (id INT); END;", "END"],
+      ["postgres", "CREATE TABLE t (id INT); PREPARE /* two */ TRANSACTION 'x';", "PREPARE TRANSACTION"],
+      ["mssql", "CREATE TABLE t (id INT)\nBEGIN TRAN\nDROP TABLE t", "TRAN"],
+    ] as const) {
+      expect(() => validateAndUnwrapMigration(sql, servedEngineRecord(engineId))).toThrow(
+        `A migration cannot contain ${found}, because Studio decides where its transaction begins and ends.`,
+      );
+    }
+  });
+
+  test("reads a migration of the largest size in time that grows with its length", () => {
+    // The first form of this check went over the statement again for each open CASE, 12 s of a blocked server.
+    const nested = `CREATE PROCEDURE x AS ${"CASE ".repeat(98_000)}${"a ".repeat(250_000)}`;
+    for (const engineId of ["mssql", "oracle", "postgres"]) {
+      const started = performance.now();
+      validateAndUnwrapMigration(nested, servedEngineRecord(engineId));
+      expect(performance.now() - started, engineId).toBeLessThan(3_000);
+    }
   });
 
   test.each([
@@ -198,36 +235,21 @@ describe("validateAndUnwrapMigration", () => {
       "mssql",
       "CREATE TABLE t1 (id INT)\nBEGIN TRANSACTION\nDROP TABLE users",
     ],
-    ["mssql newline-separated BEGIN WORK", "mssql", "CREATE TABLE t1 (id INT)\nBEGIN WORK\nDROP TABLE users"],
     [
       "mssql newline-separated START TRANSACTION",
       "mssql",
       "CREATE TABLE t1 (id INT)\nSTART TRANSACTION\nDROP TABLE users",
     ],
-    ["mssql newline-separated SAVEPOINT", "mssql", "CREATE TABLE t1 (id INT)\nSAVEPOINT s1\nDROP TABLE users"],
-    ["mssql newline-separated RELEASE", "mssql", "CREATE TABLE t1 (id INT)\nRELEASE SAVEPOINT s1"],
-    [
-      "postgres newline PREPARE TRANSACTION without semicolon",
-      "postgres",
-      "CREATE TABLE t1 (id INT)\nPREPARE TRANSACTION 'tx1'",
-    ],
-    ["postgres newline ABORT without semicolon", "postgres", "CREATE TABLE t1 (id INT)\nABORT"],
     [
       "mssql procedure batch followed by executable COMMIT after GO",
       "mssql",
       "CREATE PROCEDURE dbo.p AS SELECT 1\nGO\nCOMMIT\nDROP TABLE users",
     ],
-    [
-      "mssql CREATE VIEW with embedded COMMIT in same batch",
-      "mssql",
-      "CREATE VIEW dbo.v AS SELECT 1\nCOMMIT TRANSACTION\nDROP TABLE users",
-    ],
-    [
-      "unclosed CREATE TRIGGER procedural block fails closed",
-      "sqlite",
-      "CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO log VALUES (1); COMMIT;",
-    ],
-    ["unbalanced closing paren", "postgres", "CREATE TABLE t (id INT)); COMMIT;"],
+    ["COMMIT after an unbalanced parenthesis", "postgres", "CREATE TABLE t (id INT)); COMMIT;"],
+    ["a wrapper that holds no statement", "postgres", "BEGIN;\n;\nCOMMIT;"],
+    ["a wrapper around a separator line", "mssql", "BEGIN TRANSACTION;\nGO\nCOMMIT;"],
+    ["a separator line alone", "mssql", "GO\n"],
+    ["a separator line alone on oracle", "oracle", "/"],
   ])("rejects ambiguous or invalid migration SQL (%s on %s)", (_label, engineId, sql) => {
     const engine = servedEngineRecord(engineId);
     expect(() => validateAndUnwrapMigration(sql, engine)).toThrow(MigrationValidationError);
@@ -250,30 +272,6 @@ describe("determineMigrationStrategy", () => {
     expect(determineMigrationStrategy(mssql, "CREATE TABLE [dbo].[t] ([id] INT);", true)).toEqual({
       strategy: "transactional",
     });
-  });
-
-  test("never selects transactional execution when executable embedded transaction control remains in innerSql", () => {
-    const mssql = servedEngineRecord("mssql");
-    for (const dangerousSql of [
-      "CREATE TABLE t1 (id INT)\nCOMMIT\nDROP TABLE users",
-      "CREATE TABLE t1 (id INT)\nCOMMIT TRANSACTION\nDROP TABLE users",
-      "CREATE TABLE t1 (id INT)\nROLLBACK TRANSACTION\nDROP TABLE users",
-      "CREATE TABLE t1 (id INT)\nBEGIN TRANSACTION\nDROP TABLE users",
-      "CREATE TABLE t1 (id INT)\nSAVEPOINT s1",
-    ]) {
-      const result = determineMigrationStrategy(mssql, dangerousSql, true);
-      expect(result.strategy).toBe("sequential");
-    }
-
-    const postgres = servedEngineRecord("postgres");
-    for (const dangerousPg of [
-      "CREATE TABLE t1 (id INT)\nCOMMIT\nDROP TABLE users",
-      "CREATE TABLE t1 (id INT)\nPREPARE TRANSACTION 'x'",
-      "CREATE TABLE t1 (id INT)\nABORT",
-    ]) {
-      const result = determineMigrationStrategy(postgres, dangerousPg, true);
-      expect(result.strategy).toBe("sequential");
-    }
   });
 
   test("falls back to sequential on MySQL because DDL commits implicitly even though wrapper and tx call exist", () => {
@@ -356,67 +354,5 @@ describe("schemaMigrationAuditReadingFor", () => {
       result: "failure",
       reason: "schema_migration_outcome_unknown",
     });
-  });
-});
-
-describe("migration-sql edge branches (pure SQL grammar)", () => {
-  test("covers SQL grammar edge cases (paren depth, CASE END, PL/SQL END IF, ON COMMIT, ON CONFLICT, qualified id, empty wrapper)", () => {
-    const postgres = servedEngineRecord("postgres");
-    const oracle = servedEngineRecord("oracle");
-    const sqlite = servedEngineRecord("sqlite");
-    const mysql = servedEngineRecord("mysql");
-
-    // Parenthesized expressions (parenDepth > 0), CASE..END view, ON COMMIT PRESERVE, qualified schema.commit, ADD COLUMN abort
-    const pgComplex = [
-      "BEGIN;",
-      'CREATE TEMP TABLE "tmp_c" (id INT DEFAULT (1 + 2), commit_ts TEXT) ON COMMIT PRESERVE ROWS;',
-      'CREATE VIEW "v_c" AS SELECT CASE WHEN 1 = 1 THEN 1 ELSE 0 END AS flag;',
-      'COMMENT ON COLUMN "public"."schema".commit IS \'label\';',
-      'ALTER TABLE "public"."t" ADD COLUMN abort TEXT;',
-      "COMMIT;",
-    ].join("\n");
-    const parsedPg = validateAndUnwrapMigration(pgComplex, postgres);
-    expect(parsedPg.wrapped).toBe(true);
-    expect(findEmbeddedTransactionControl(parsedPg.innerSql, postgres.statementGrammar!)).toBeUndefined();
-
-    // Oracle PL/SQL IF .. END IF inside PROCEDURE + CASE..END
-    const oraProc = [
-      "CREATE OR REPLACE PROCEDURE p_mig AS",
-      "BEGIN",
-      "  IF 1 = 1 THEN NULL; END IF;",
-      "  SELECT CASE WHEN 1 = 1 THEN 1 END INTO v FROM dual;",
-      "  COMMIT;",
-      "END;",
-    ].join("\n");
-    expect(validateAndUnwrapMigration(oraProc, oracle).units).toHaveLength(1);
-
-    // SQLite ON CONFLICT ROLLBACK inside DDL
-    const sqliteConflict = 'CREATE TABLE "t_c" ("a" INT ON CONFLICT ROLLBACK);';
-    expect(validateAndUnwrapMigration(sqliteConflict, sqlite).units).toHaveLength(1);
-
-    // Wrapped migration whose only inner content is an empty semicolon fails cleanly (units.length === 0)
-    expect(() => validateAndUnwrapMigration("BEGIN;\n;\nCOMMIT;", postgres)).toThrow(MigrationValidationError);
-    // MSSQL wrapper / batch containing only GO separator has no executable units
-    const mssql = servedEngineRecord("mssql");
-    expect(() => validateAndUnwrapMigration("GO\n", mssql)).toThrow("No executable SQL statements found");
-    expect(() => validateAndUnwrapMigration("BEGIN TRANSACTION;\nGO;\nCOMMIT;", mssql)).toThrow(
-      MigrationValidationError,
-    );
-    expect(() => validateAndUnwrapMigration("/", oracle)).toThrow(MigrationValidationError);
-
-    // Direct findEmbeddedTransactionControl failures (unterminated span, lone CR, executable comment, empty)
-    expect(findEmbeddedTransactionControl("'unterminated", postgres.statementGrammar!)).toContain("unterminated");
-    expect(findEmbeddedTransactionControl("-- note\rCREATE TABLE t (id INT);", postgres.statementGrammar!)).toContain(
-      "carriage return",
-    );
-    expect(findEmbeddedTransactionControl("/*!40101 SELECT 1 */", mysql.statementGrammar!)).toContain(
-      "executable comments",
-    );
-    expect(findEmbeddedTransactionControl("-- only comments\n", postgres.statementGrammar!)).toContain(
-      "No executable SQL",
-    );
-
-    // ReadsSqlText false via validateAndUnwrapMigrationWith
-    expect(validateAndUnwrapMigrationWith("SELECT 1", false, null, null).ok).toBe(false);
   });
 });

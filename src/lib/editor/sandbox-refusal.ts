@@ -22,7 +22,7 @@ const MAX_SEQUENCE_WORDS = 3;
  * over whitespace and comments only. A literal, a quoted name or punctuation ends the read:
  * those are not words of the statement's verb.
  */
-function leadingWords(sql: string, grammar: SqlGrammar): string[] {
+export function leadingWords(sql: string, grammar: SqlGrammar): string[] {
   const keyword = readOperativeKeyword(sql, grammar);
   if (keyword === null) return [];
   const words = [keyword.keyword];

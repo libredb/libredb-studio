@@ -17,7 +17,7 @@
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ExecutionUnit } from "@libredb/provider-sdk/sql";
 import type { ApiErrorCode } from "@/lib/api/error-codes";
-import { findEmbeddedTransactionControl, validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
+import { type UnwrappedMigrationSql, validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
 import { type EditorScript, openEditorScript, openTransactionScript } from "@/lib/api/editor-script";
 import {
   beginInTransaction,
@@ -69,13 +69,6 @@ export class MigrationValidationError extends Error {
   }
 }
 
-/** Validated and cleanly unwrapped migration ready for confirmation gating and ordered execution. */
-export interface ParsedMigration {
-  readonly wrapped: boolean;
-  readonly innerSql: string;
-  readonly units: readonly ExecutionUnit[];
-}
-
 /** Migration transaction strategy chosen strictly from declared capabilities and runtime session state. */
 export type MigrationStrategyDecision =
   | { readonly strategy: "transactional"; readonly reason?: undefined }
@@ -84,7 +77,7 @@ export type MigrationStrategyDecision =
 /** A confirmed migration, and what it runs with. */
 export interface SchemaMigrationRun {
   readonly target: ConsoleTarget;
-  readonly parsed: ParsedMigration;
+  readonly parsed: UnwrappedMigrationSql;
   readonly strategy: MigrationStrategyDecision;
   readonly caller: TransactionCaller;
   readonly answers: PackageAnswers;
@@ -126,15 +119,19 @@ export function schemaMigrationAuditReadingFor(status: MigrationExecutionStatus)
 }
 
 /**
- * Validates SQL syntax safety, rejects ambiguous or mismatched transaction wrappers and embedded transaction
- * control (including semicolon-free batch statements), and extracts the ordered executable DDL units. Fails closed on
- * any ambiguity.
+ * The statements of `sql` as `engine` is sent them, without the transaction wrapper the generator wrote them in.
+ *
+ * @throws {MigrationValidationError} 400, for a text Studio cannot read or one that holds a transaction statement.
  */
-export function validateAndUnwrapMigration(sql: string, engine: EngineRecord): ParsedMigration {
+export function validateAndUnwrapMigration(sql: string, engine: EngineRecord): UnwrappedMigrationSql {
   const migrationEntry = engine.client.migrationDdl;
   const wrapper =
     migrationEntry !== null && migrationEntry.tableDdl === "written" ? migrationEntry.transactionWrapper : null;
-  const parsed = validateAndUnwrapMigrationWith(sql, engine.grants.readsSqlText, engine.statementGrammar, wrapper);
+  const parsed = validateAndUnwrapMigrationWith(
+    sql,
+    engine.grants.readsSqlText ? engine.statementGrammar : null,
+    wrapper,
+  );
   if (!parsed.ok) {
     throw new MigrationValidationError(parsed.error, 400);
   }
@@ -195,10 +192,6 @@ export function determineMigrationStrategy(
   }
   if (!sessionOffersTransaction) {
     return { strategy: "sequential", reason: "Connected session does not offer transaction control." };
-  }
-  const txControlIssue = findEmbeddedTransactionControl(innerSql, engine.statementGrammar);
-  if (txControlIssue !== undefined) {
-    return { strategy: "sequential", reason: txControlIssue };
   }
   const refusal = sandboxRefusal(
     innerSql,

@@ -1843,11 +1843,12 @@ describe("POST /api/db/schema-migration: outcomes the database left unclear", ()
       return { sessionState: "not-in-transaction" };
     });
     const commitDead = await confirmAndApply({ connection: inlineConnection(), sql: TWO_DDL });
-    const cDead = await parseResponseJSON<{ status: string; schemaRefreshRecommended: boolean }>(commitDead.applyRes);
+    const cDead = await parseResponseJSON<MigrationResponse>(commitDead.applyRes);
     expect(cDead.status).toBe("failed");
     expect(cDead.schemaRefreshRecommended).toBe(true);
+    expect(cDead.message).toBe("The COMMIT failed. Check the refreshed schema for whether the migration was applied.");
 
-    // 3. COMMIT answered still in-transaction -> triggers rollbackTransactionalMigration
+    // 3. COMMIT answered still in-transaction -> rolled back
     transactions.mockImplementation(async (req) => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
@@ -2575,7 +2576,7 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
     }
   });
 
-  test("executeSequential preserves appliedStatements and emits outcome audit when script.end() rejects", async () => {
+  test("the applied statements and the outcome event survive an end of the script's scope that rejects", async () => {
     openRefinement = { calls: { console: { transaction: "not-offered" } } };
     const errLog = spyOn(logger, "error").mockImplementation(() => {});
     try {

@@ -5,7 +5,7 @@ import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
-import { findEmbeddedTransactionControl, validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
+import { validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
 import type { MigrationSafetySummary } from "@/lib/schema-diff/migration-safety";
 import type { MigrationExecutionResult, UnresolvedMigrationLock } from "@/lib/schema-diff/migration-execution-types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -119,11 +119,7 @@ export function migrationConfirmationContext(params: {
   const wrapper = ddlEntry !== null && ddlEntry.tableDdl === "written" ? ddlEntry.transactionWrapper : null;
   const hasWrapper = wrapper !== null;
   const grammarSpec = sqlTextOf(engine);
-  const parsed = validateAndUnwrapMigrationWith(sql, grammarSpec !== null, grammarSpec?.grammar ?? null, wrapper);
-  const txControlIssue =
-    parsed.ok && grammarSpec !== null
-      ? findEmbeddedTransactionControl(parsed.migration.innerSql, grammarSpec.grammar)
-      : undefined;
+  const parsed = validateAndUnwrapMigrationWith(sql, grammarSpec?.grammar ?? null, wrapper);
   const implicitRefusal =
     grammarSpec === null
       ? "grammar-unavailable"
@@ -141,7 +137,6 @@ export function migrationConfirmationContext(params: {
     parsed.ok &&
     capabilities !== undefined &&
     capabilities.supportsTransactions === true &&
-    txControlIssue === undefined &&
     implicitRefusal === undefined;
 
   let strategyDescription: string;
@@ -163,10 +158,10 @@ export function migrationConfirmationContext(params: {
     strategyDescription = "Sequential statement execution (session does not offer server transactions).";
     partialApplicationRisk =
       "Statements commit individually. If a later statement fails, earlier statements remain applied.";
-  } else if (!parsed.ok || txControlIssue !== undefined) {
+  } else if (!parsed.ok) {
     strategyDescription =
       "Sequential execution or validation refusal (transaction wrapper/control check did not confirm safety).";
-    partialApplicationRisk = !parsed.ok ? parsed.error : (txControlIssue as string);
+    partialApplicationRisk = parsed.error;
   } else {
     strategyDescription = "Sequential execution (migration includes statements that commit DDL implicitly).";
     partialApplicationRisk =
