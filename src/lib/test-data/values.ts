@@ -158,8 +158,8 @@ function typeGenerator(declared: string): { generator: string; example: string }
     return { generator: "decimal", example: "3.14" };
   // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here without its precision and scale.
   // An integer avoids a fraction that a scale of 0 would round away, but it is not bounded by the
-  // precision: the generator draws up to 9999, which a narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses as out of range. Without this arm
-  // the column got `Sample text`.
+  // precision: the generator draws up to 9999, which a narrow column such as `NUMBER(1)` or
+  // `NUMBER(5,2)` refuses as out of range. Without this arm the column got `Sample text`.
   if (type.startsWith("number")) return { generator: "integer", example: "42" };
   if (type.includes("date") && !type.includes("time")) return { generator: "date", example: "2024-03-15" };
   if (type.includes("time")) return { generator: "datetime", example: "2024-03-15 14:30:00" };

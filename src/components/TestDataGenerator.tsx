@@ -126,6 +126,7 @@ function testDataInsert({
 
   // Filter out the columns the engine or the user fills in
   const cols = columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator));
+
   // The columns under a unique constraint: the primary key and every column of a unique index.
   const uniqueColumns = new Set([
     ...cols.filter((c) => c.isPrimary).map((c) => c.name),
