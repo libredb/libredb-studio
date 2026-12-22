@@ -40,7 +40,7 @@ export type RunnerOptions = {
   bunArgs: string[];
 };
 
-export const DEFAULT_COVERAGE_DIR = "coverage/raw";
+const DEFAULT_COVERAGE_DIR = "coverage/raw";
 
 /**
  * Five minutes. No single test file comes near it (the slowest in this repository

@@ -27,14 +27,14 @@ export interface EngineModule {
 }
 
 /** The repository file an `@/` specifier names, `.ts` first and then a directory's `index.ts`. */
-export function fileOf(specifier: string): string {
+function fileOf(specifier: string): string {
   const base = `src/${specifier.slice(2)}`;
   if (existsSync(join(ROOT, `${base}.ts`))) return `${base}.ts`;
   return `${base}/index.ts`;
 }
 
 /** The engine a migration DDL function module's path names, or a thrown error naming a path of no such module. */
-export function engineOfPath(path: string): string {
+function engineOfPath(path: string): string {
   const name = basename(path);
   if (name === "migration-ddl.ts") return basename(dirname(path));
   if (name.endsWith("-migration-ddl.ts")) return name.slice(0, -"-migration-ddl.ts".length);

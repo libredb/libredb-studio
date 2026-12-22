@@ -110,7 +110,7 @@ export function acmeanalysisData(
  * whose default is 50; `topics` refuses a `topic`, and `offsets` requires one, a name of lower-case letters.
  * `composedAcmereadForm` is the form as Studio composes it.
  */
-export function acmereadForm(): AgentRequestObjectForm {
+function acmereadForm(): AgentRequestObjectForm {
   return {
     kind: "json-object",
     maxCharacters: 256,

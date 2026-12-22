@@ -138,7 +138,7 @@ export async function fileUnder(key: string, password: string, id = "c1"): Promi
   await (await store()).setCollection(key, "connections", [connection(id, password)]);
 }
 
-export function adminClaims(sub = "sub-admin"): Claims {
+function adminClaims(sub = "sub-admin"): Claims {
   return { sub, preferred_username: "kitchen-admin", realm_access: { roles: ["admin"] } };
 }
 

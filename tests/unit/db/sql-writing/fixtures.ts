@@ -29,7 +29,7 @@ export const RAW_LITERALS = ["'a''b'", "'a\\'b'", "N'x'", "'open", "'a'b'"];
 export const IDENTIFIER_NAMES = ["plain", 'x"y', "a`b", "a]b", "a\\b"];
 
 /** Two digits is where a placeholder spelled by string surgery would go wrong. */
-export const PLACEHOLDER_POSITIONS = [1, 2, 10];
+const PLACEHOLDER_POSITIONS = [1, 2, 10];
 
 const TEMPORAL_VALUES: ReadonlyArray<readonly [string, "date" | "timestamp"]> = [
   ["2026-01-27", "date"],

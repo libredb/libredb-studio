@@ -17,7 +17,7 @@ export type PlantedEntry = string | { readonly name: string; readonly version: s
 export const PLANTED_VERSION = "1.0.0";
 
 /** The list's `dependencies` value for `packages`, in their order. */
-export function plantedDependencies(packages: readonly PlantedEntry[]): Record<string, string> {
+function plantedDependencies(packages: readonly PlantedEntry[]): Record<string, string> {
   return Object.fromEntries(
     packages.map((entry) => (typeof entry === "string" ? [entry, PLANTED_VERSION] : [entry.name, entry.version])),
   );
@@ -44,7 +44,7 @@ export function plantedBundledList(
 }
 
 /** The entry a planted installed package's manifest states as its `runtime.entry`, unless the manifest states one. */
-export const PLANTED_ENTRY = "dist/index.mjs";
+const PLANTED_ENTRY = "dist/index.mjs";
 
 /** The directory of the installed package `name` in a planted bundled install, relative to the root. */
 export function installedDirectory(name: string): string {

@@ -79,7 +79,7 @@ export function catalogReport(): Record<string, unknown> {
 }
 
 /** The manifest of engine `id`, its grant stating `exposable` with a review note holding `REASON_CANARY`. */
-export function grantedManifest(id: string): string {
+function grantedManifest(id: string): string {
   const value = rawManifest(id);
   const { grants } = packageRow({ name: "x", version: "1.0.0", digest: "" }, id, { exposable: true });
   (value.engines[0] as Record<string, unknown>).grants = {

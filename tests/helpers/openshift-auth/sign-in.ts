@@ -6,8 +6,8 @@ import type { FakeCluster } from "./fake-cluster";
 
 type Handler = (request: Request) => Promise<Response>;
 
-export const STUDIO = "http://localhost:3000";
-export const CALLBACK_PATH = "/api/auth/openshift/callback";
+const STUDIO = "http://localhost:3000";
+const CALLBACK_PATH = "/api/auth/openshift/callback";
 
 /** Runs the login route and the person's approval; the state cookie stays in the jar for the callback. */
 export async function approvedSignIn(

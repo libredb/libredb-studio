@@ -15,7 +15,6 @@ import { type AddressInfo, createServer as createTcpServer, type Server as NetSe
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
-import { constants, createGzip } from "node:zlib";
 import { howItFailed } from "./spawn-outcome";
 
 export interface Seen {
@@ -234,49 +233,6 @@ export function makeCertificates(): TransportCertificates {
   }
 }
 
-/** An answer of `bytes` bytes of the letter a, written in 1 MiB pieces as the socket drains. */
-export function streamingAnswer(bytes: number): Handler {
-  return (_request, response) => {
-    response.writeHead(200, { "content-type": "application/json" });
-    const piece = Buffer.alloc(1024 * 1024, 0x61);
-    let left = bytes;
-    const write = (): void => {
-      while (left > 0) {
-        const next = left >= piece.length ? piece : piece.subarray(0, left);
-        left -= next.length;
-        if (!response.write(next)) {
-          response.once("drain", write);
-          return;
-        }
-      }
-      response.end();
-    };
-    write();
-  };
-}
-
-/** A gzip stream of `bytes` zero bytes, compressed as a stream so the zeros are never held whole: about 1 MB per GiB. */
-export async function gzipOfZeros(bytes: number): Promise<Buffer> {
-  const gzip = createGzip({ level: constants.Z_BEST_COMPRESSION });
-  const parts: Buffer[] = [];
-  gzip.on("data", (part: Buffer) => parts.push(part));
-  const ended = new Promise<void>((resolve, reject) => {
-    gzip.on("end", resolve);
-    gzip.on("error", reject);
-  });
-  const zeros = Buffer.alloc(16 * 1024 * 1024);
-  for (let left = bytes; left > 0; left -= zeros.length) {
-    const piece = left >= zeros.length ? zeros : zeros.subarray(0, left);
-    if (!gzip.write(piece)) {
-      // oxlint-disable-next-line no-await-in-loop -- backpressure: one 16 MiB piece in the compressor at a time.
-      await new Promise((resolve) => gzip.once("drain", resolve));
-    }
-  }
-  gzip.end();
-  await ended;
-  return Buffer.concat(parts);
-}
-
 /** A TCP listener that counts what it accepts and never answers or closes it: a server that holds every request. */
 export function silentListener(): Promise<Listener> {
   return observe(
@@ -347,46 +303,4 @@ export function proxyListener(
     socket.on("close", decide);
   });
   return observe(server, [], "127.0.0.1").then((listener) => ({ ...listener, requests, strays }));
-}
-
-/** A listener that records each request head byte for byte, as rawHttpListener does. */
-export interface RawListener extends Listener {
-  /** Every request head received, the request line and header lines as sent, without the closing blank line. */
-  readonly heads: Buffer[];
-}
-
-/**
- * A raw node:net listener for byte-exact wire assertions (byte transport design 4): it splits what each socket sends
- * into request heads at each blank line, records every head as received, and writes back what `script` returns for
- * it, keeping the socket open, so keep-alive reuse is counted by `accepted()`. A node:http server is not used here
- * because its parsing of dot segments in a request path is not what a server receives. GET and HEAD carry no body, so
- * a blank line always ends one request.
- */
-export function rawHttpListener(
-  script: (head: Buffer, index: number) => Buffer,
-  host = "127.0.0.1",
-): Promise<RawListener> {
-  const heads: Buffer[] = [];
-  const server = createTcpServer((socket) => {
-    // A client that destroys its socket mid-answer, as truncateAt does, resets the write; that is the test's subject.
-    socket.on("error", () => {});
-    let pending = Buffer.alloc(0);
-    socket.on("data", (chunk: Buffer) => {
-      pending = Buffer.concat([pending, chunk]);
-      for (let end = pending.indexOf("\r\n\r\n"); end !== -1; end = pending.indexOf("\r\n\r\n")) {
-        const head = Buffer.from(pending.subarray(0, end));
-        pending = pending.subarray(end + 4);
-        heads.push(head);
-        const answer = script(head, heads.length - 1);
-        if (!socket.destroyed) socket.write(answer);
-      }
-    });
-  });
-  return observe(server, [], host).then((listener) => ({ ...listener, heads }));
-}
-
-/** One raw HTTP/1.1 answer: the status line, each header line as given in UTF-8, a blank line, then `body`. */
-export function rawAnswer(status: string, headerLines: readonly string[], body: Buffer | string = ""): Buffer {
-  const head = `HTTP/1.1 ${status}\r\n${headerLines.map((line) => `${line}\r\n`).join("")}\r\n`;
-  return Buffer.concat([Buffer.from(head, "utf8"), typeof body === "string" ? Buffer.from(body, "utf8") : body]);
 }

@@ -15,7 +15,7 @@ export function trackedFiles(root: string): string[] {
 }
 
 /** A glob as a whole-path matcher: `**` spans zero or more directories, `*` and `?` stay inside one. */
-export function globMatcher(glob: string): (path: string) => boolean {
+function globMatcher(glob: string): (path: string) => boolean {
   let pattern = "";
   for (let index = 0; index < glob.length; index++) {
     const char = glob[index];

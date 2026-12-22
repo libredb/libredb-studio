@@ -12,7 +12,6 @@ import { runArmStatement } from "./run-arm-statement";
 
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
 
-export const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
 export const RUN_READ_QUERY_TYPES: readonly string[] = RUN_READ_QUERY_ARM.types;
 export const RUN_READ_QUERY_ENGINES = RUN_READ_QUERY_ARM.engines;
 export const RUN_READ_QUERY_DESCRIPTION = RUN_READ_QUERY_ARM.description;

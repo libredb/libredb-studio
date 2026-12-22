@@ -92,7 +92,7 @@ function inProviderDirectory(path: string): boolean {
   return path === PROVIDER_DIRECTORY || path.startsWith(`${PROVIDER_DIRECTORY}/`);
 }
 
-export function isProviderPath(path: string): boolean {
+function isProviderPath(path: string): boolean {
   return isSourcePath(path) && inProviderDirectory(path);
 }
 

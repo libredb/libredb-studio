@@ -349,7 +349,7 @@ export function forgetEvalPostgres(): void {
 }
 
 /** The preset an eval's run on `engine` opens with; a package preset only once this process serves its engine. */
-export function evalEnginePreset(engine: EvalEngine): EvalEnginePreset {
+function evalEnginePreset(engine: EvalEngine): EvalEnginePreset {
   if (engine === "package") return packagePreset();
   return engine === "postgres" ? postgresPreset() : libredbPreset();
 }

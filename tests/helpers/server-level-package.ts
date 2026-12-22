@@ -149,7 +149,7 @@ export function serverConnection(engine: string, fields: Record<string, unknown>
 }
 
 /** `SCHEMA_MODEL` whose kind `item` states a source in SQL, which an object edit may replace. */
-export const ROUTED_MODEL: ObjectModel = Object.freeze({
+const ROUTED_MODEL: ObjectModel = Object.freeze({
   ...SCHEMA_MODEL,
   objectKinds: SCHEMA_MODEL.objectKinds.map((kind) =>
     Object.assign({}, kind, { sourceLanguage: "sql", acceptsSourceEdits: true }),
@@ -195,7 +195,7 @@ export function routedServerPackage(name: string, engine: string): SessionPackag
 }
 
 /** What a routed package's session in no database of its own answers a statement with. */
-export const NO_DATABASE_CHOSEN = "No database was chosen for this statement";
+const NO_DATABASE_CHOSEN = "No database was chosen for this statement";
 
 /** One call a routed package received: its name, the open whose handle it was called on, and its request. */
 export interface RoutedCall {
