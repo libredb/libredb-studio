@@ -247,7 +247,7 @@ export function PivotTable({
         `pivot_table_${Date.now()}.${format}`,
       );
     },
-    [pivotData, rowField, colField, effectiveValueField, aggFunction],
+    [pivotData, rowField, effectiveValueField, aggFunction],
   );
 
   // Generate SQL
