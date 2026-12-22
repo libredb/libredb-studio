@@ -191,6 +191,15 @@ const NOOP_MASKING_CONFIG: MaskingConfig = {
 const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
   "The request was answered while an object apply was in flight, so no tab was opened.";
 
+/**
+ * Which database Schema Diff's read of `target` reaches in this shell: the connection's id, because the host's
+ * `onSchemaFetch` is addressed by nothing else, and two host connections of one engine differ in nothing else the shell
+ * holds. Module-level because the panel calls it during render.
+ */
+function diffTargetKey(target: DatabaseConnection): string {
+  return target.id;
+}
+
 /** Why the import dialog ran nothing: no connection is open. Shown in the dialog, which stays open with its mapping. */
 export const IMPORT_WITHOUT_CONNECTION_SENTENCE =
   "Nothing was imported: no connection is open. Open the connection the data is meant for and import it again.";
@@ -589,9 +598,10 @@ function StudioWorkspaceView({
 
   const { sqlWriter } = conn;
   /**
-   * The writer of `connection`'s SQL through the host's `writeEngineSql` (the adapter's `sqlWriter`), in inputs of at
-   * most `SQL_WRITING_BODY_MAX_BYTES` of JSON, or undefined where the host declares none. Stable, so a host that
-   * rebuilds `onObjectsFetch` on each render does not have Schema Diff ask it for the same migration again.
+   * The writer of `connection`'s SQL through the host's `writeEngineSql` (the adapter's `sqlWriter`), or undefined where
+   * the host declares none. Its `inputBytes`, `SQL_WRITING_BODY_MAX_BYTES` of JSON, is the budget the result export's
+   * chunker splits its inputs to; Schema Diff hands its whole diff to `write`. Stable, so a host that rebuilds
+   * `onObjectsFetch` on each render does not have Schema Diff ask it for the same migration again.
    */
   const hostSqlWriter = useStableCallback((connection: DatabaseConnection): ServerSqlWriter | undefined =>
     sqlWriter === undefined
@@ -1058,7 +1068,12 @@ function StudioWorkspaceView({
     return { objects: [...(await onSchemaFetch(target.id))] };
   });
   const schemaDiffSource = useMemo<SchemaDiffSource>(
-    () => ({ connections: conn.connections, read: readSchemaForDiff, sqlWriter: hostSqlWriter }),
+    () => ({
+      connections: conn.connections,
+      read: readSchemaForDiff,
+      targetKey: diffTargetKey,
+      sqlWriter: hostSqlWriter,
+    }),
     [conn.connections, readSchemaForDiff, hostSqlWriter],
   );
 

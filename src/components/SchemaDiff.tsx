@@ -303,12 +303,19 @@ async function readLiveSchema(
  * Standalone Studio reads through its own routes (`readLiveSchema`), lists every connection the browser and the server
  * hold (`useAllConnections`) and posts a migration to its route (`httpSqlWriter`); the embedded workspace reads through
  * its host's `onSchemaFetch`, lists the host's connections and asks the host's `writeEngineSql`, because a host serves
- * none of Studio's routes. The panel's reads key on `read` and its migration on `sqlWriter`, never on this object, so
- * a source rebuilt with a new list of connections starts no read.
+ * none of Studio's routes. The panel's reads key on `read` and `targetKey` and its migration on `sqlWriter`, never on
+ * this object, so a source rebuilt with a new list of connections starts no read.
  */
 export interface SchemaDiffSource {
   readonly connections: readonly DatabaseConnection[];
   readonly read: (conn: DatabaseConnection, catalog: ClientCatalog, requested?: DiffScope) => Promise<LiveRead>;
+  /**
+   * Which database `read` would reach for `conn`, as a string two renders can compare: what every read of the open
+   * connection is keyed on and matched against. Standalone it is `readTargetKey`, over the payload `readLiveSchema`
+   * posts; embedded it is the connection's id, the only thing the host's `onSchemaFetch` is addressed by. Called during
+   * render, so it must be pure and stable.
+   */
+  readonly targetKey: (conn: DatabaseConnection, catalog: ClientCatalog) => string;
   /** The writer of `connection`'s migration, or undefined where the shell has none: the migration is then refused. */
   readonly sqlWriter: (connection: DatabaseConnection) => ServerSqlWriter | undefined;
 }
@@ -317,7 +324,7 @@ export interface SchemaDiffSource {
 export function SchemaDiff(props: SchemaDiffProps) {
   const { connections } = useAllConnections();
   const source = useMemo<SchemaDiffSource>(
-    () => ({ connections, read: readLiveSchema, sqlWriter: httpSqlWriter }),
+    () => ({ connections, read: readLiveSchema, targetKey: readTargetKey, sqlWriter: httpSqlWriter }),
     [connections],
   );
   return <SchemaDiffPanel {...props} source={source} />;
@@ -331,7 +338,7 @@ export function SchemaDiffPanel({
   source,
 }: SchemaDiffProps & { readonly source: SchemaDiffSource }) {
   const engineCatalog = useEngineCatalog();
-  const { read: readSchema, sqlWriter } = source;
+  const { read: readSchema, targetKey, sqlWriter } = source;
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
   const [targetId, setTargetId] = useState<string>("");
@@ -446,7 +453,7 @@ export function SchemaDiffPanel({
    * holding the previous database's objects made "Current Schema" mean the OTHER connection
    * until the new read landed, and for good if that read failed.
    *
-   * The target is `readTargetKey`'s answer and not the connection object, because the object
+   * The target is the source's `targetKey` answer and not the connection object, because the object
    * is the wrong keepsake twice over: held, it is a captured copy of something the host
    * rebuilds, and compared, its identity moves when nothing about the database did.
    *
@@ -483,7 +490,7 @@ export function SchemaDiffPanel({
    * another connection is a different entry and does not. What the id cannot answer is
    * whether the objects in hand came from where this connection now points.
    */
-  const readTarget = connection ? readTargetKey(connection, engineCatalog) : "";
+  const readTarget = connection ? targetKey(connection, engineCatalog) : "";
 
   /**
    * The connection object itself, for the two effects below that are keyed on `readTarget`.
@@ -547,13 +554,13 @@ export function SchemaDiffPanel({
   const beginRead = useCallback(
     (conn: DatabaseConnection) => {
       // A pick made on another connection narrows nothing here.
-      const pick = pickRef.current?.target === readTargetKey(conn, engineCatalog) ? pickRef.current : null;
+      const pick = pickRef.current?.target === targetKey(conn, engineCatalog) ? pickRef.current : null;
       return {
         read: readSchema(conn, engineCatalog, pick === null ? undefined : { container: pick.container }),
         isCurrent: reads.begin(),
       };
     },
-    [reads, engineCatalog, readSchema],
+    [reads, engineCatalog, readSchema, targetKey],
   );
 
   // Keyed on `readTarget`, not on the connection object. A host that rebuilds the object
@@ -953,12 +960,15 @@ export function SchemaDiffPanel({
   // (`migrationWrittenOnServer`): the panel hands the diff to its source's writer (`httpSqlWriter` standalone, the host's
   // `writeEngineSql` embedded) and shows the text it answered for that diff, or its refusal as one comment line, and
   // writes nothing of it in the browser. A shell with no writer refuses it with `SQL_WRITER_UNAVAILABLE_SENTENCE`.
+  // Keyed on `readTarget` and not on the connection object, for the reason the reads are: a host that rebuilds the
+  // object on each render would otherwise be asked for the same migration once per render.
   const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
   const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
   useEffect(() => {
-    if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
+    const conn = latestConnection.current;
+    if (!serverWritesMigration || !conn || !diff || !diff.hasChanges) return;
     let current = true;
-    const writer = sqlWriter(connection);
+    const writer = sqlWriter(conn);
     (writer === undefined
       ? Promise.reject(new Error(SQL_WRITER_UNAVAILABLE_SENTENCE))
       : writer.write({ form: "migration", diff })
@@ -974,7 +984,7 @@ export function SchemaDiffPanel({
     return () => {
       current = false;
     };
-  }, [serverWritesMigration, connection, diff, sqlWriter]);
+  }, [serverWritesMigration, readTarget, diff, sqlWriter]);
 
   // Generate migration SQL
   const migrationSQL = useMemo(() => {

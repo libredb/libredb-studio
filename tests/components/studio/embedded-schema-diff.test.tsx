@@ -132,21 +132,61 @@ async function migrationText(): Promise<string> {
   return text;
 }
 
-/** Renders the workspace over the two host connections, with the host's schema reads recorded in `schemaReads`. */
-async function renderWorkspace(objectsFetch: WorkspaceObjectReader, schemaReads: string[]) {
+/** What the host differs in from one case to the next: its connections and what its `onSchemaFetch` answers. */
+interface Host {
+  readonly connections?: readonly WorkspaceConnection[];
+  /** The objects of `id` on its `nth` read (1 for the first); the default answers `OBJECTS` on every read. */
+  readonly answer?: (id: string, nth: number) => DetailedObject[];
+}
+
+/**
+ * The workspace over the host's connections, with the host's schema reads recorded in `schemaReads`. Each call builds
+ * fresh callbacks, a fresh `onObjectsFetch` and a fresh connections array, as a host that rebuilds them on each of its
+ * renders does.
+ */
+function workspace(objectsFetch: WorkspaceObjectReader, schemaReads: string[], host: Host = {}) {
+  const answer = host.answer ?? ((id: string) => OBJECTS[id] ?? []);
+  return (
+    <StudioWorkspace
+      connections={(host.connections ?? [FIRST, SECOND]).map((connection) => Object.assign({}, connection))}
+      onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
+      onSchemaFetch={async (id) => {
+        schemaReads.push(id);
+        return answer(id, schemaReads.filter((read) => read === id).length);
+      }}
+      onObjectsFetch={{ ...objectsFetch }}
+    />
+  );
+}
+
+/** Renders `workspace(...)` and answers the render, for a case that renders it again. */
+async function renderWorkspace(objectsFetch: WorkspaceObjectReader, schemaReads: string[], host: Host = {}) {
+  let view: ReturnType<typeof render> | undefined;
   await act(async () => {
-    render(
-      <StudioWorkspace
-        connections={[FIRST, SECOND]}
-        onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
-        onSchemaFetch={async (id) => {
-          schemaReads.push(id);
-          return OBJECTS[id] ?? [];
-        }}
-        onObjectsFetch={objectsFetch}
-      />,
-    );
+    view = render(workspace(objectsFetch, schemaReads, host));
   });
+  if (view === undefined) throw new Error("the workspace did not render");
+  return view;
+}
+
+/** A writer that records each migration it is asked for as the connection id and the diff's tables. */
+function recordingWriter(written: string[]): WorkspaceObjectReader {
+  return {
+    ...reader,
+    writeEngineSql: async (connectionId, input) => {
+      const tables = input.form === "migration" ? input.diff.tables.map((t) => `${t.tableName} ${t.action}`) : [];
+      written.push(`${connectionId}: ${tables.join(", ")}`);
+      return { text: "-- written by the host" };
+    },
+  };
+}
+
+/** The sidebar's row of the connection named `name`. */
+function connectionRow(name: string): HTMLElement {
+  const label = screen.getByText(name, { selector: "span[title]" });
+  const row = label.closest('[role="button"]');
+  if (!(row instanceof HTMLElement)) throw new Error(`the sidebar shows no row for ${name}`);
+  return row;
 }
 
 /**
@@ -183,7 +223,11 @@ describe("the embedded workspace's Diff tab", () => {
   test("reads Current Schema and a compared connection through the host's onSchemaFetch and sends no request", async () => {
     const sent = installFetch();
     const schemaReads: string[] = [];
-    await renderWorkspace(reader, schemaReads);
+    // The first connection gains a table after the explorer's read, so Current Schema shows it only if it is the
+    // panel's own later read and not the explorer's copy.
+    await renderWorkspace(reader, schemaReads, {
+      answer: (id, nth) => (id === "p1" && nth > 1 ? [...OBJECTS.p1, table("invoices")] : (OBJECTS[id] ?? [])),
+    });
     await waitFor(() => expect(schemaReads).toContain("p1"));
     const beforeDiff = schemaReads.length;
 
@@ -203,8 +247,99 @@ describe("the embedded workspace's Diff tab", () => {
     // The pick reads the target through the host, and reads Current Schema again, as a chosen target does.
     await waitFor(() => expect(schemaReads.slice(beforeDiff)).toEqual(["p1", "p2", "p1"]));
     await screen.findByText("orders");
+    // The table only the host's later answer holds is in the diff: Current Schema is that answer.
+    await screen.findByText("invoices");
     expect(screen.queryByText(/Nothing was fetched from/)).toBeNull();
 
+    expect(sent).toEqual([]);
+  });
+
+  test("reads the open connection again when the user switches to another with a target chosen", async () => {
+    saveBaseline();
+    const sent = installFetch();
+    const schemaReads: string[] = [];
+    const written: string[] = [];
+    await renderWorkspace(recordingWriter(written), schemaReads);
+    await compareWithBaseline(schemaReads);
+    // Against the second connection's Baseline the first lacks `orders`: the migration adds it to the first.
+    await migrationText();
+    expect(written.at(-1)).toBe("p1: orders added");
+
+    await act(async () => {
+      fireEvent.click(connectionRow("DB Two"));
+    });
+
+    // Both connections are of one engine, so only their ids tell them apart: the panel reads the second one itself,
+    // beside the explorer's read, and the second holds exactly what its Baseline holds.
+    await screen.findByText("No differences found between source and target");
+    expect(schemaReads.filter((id) => id === "p2").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("SQL Migration")).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test("reads a connection the host marked skipObjectScan only once the user opens the Diff tab or picks it", async () => {
+    const sent = installFetch();
+    const schemaReads: string[] = [];
+    await renderWorkspace(reader, schemaReads, {
+      connections: [
+        { ...FIRST, skipObjectScan: true },
+        { ...SECOND, skipObjectScan: true },
+      ],
+    });
+    // The workspace has connected the first connection and drawn its panels, and read nothing of it.
+    await screen.findByText("Connected");
+    await act(async () => {});
+    expect(schemaReads).toEqual([]);
+
+    // Opening the tab and picking a target are the user's own actions, as in standalone Studio.
+    await openDiff();
+    await waitFor(() => expect(schemaReads).toEqual(["p1"]));
+    await pickTarget("DB Two");
+    await waitFor(() => expect(schemaReads).toEqual(["p1", "p2", "p1"]));
+    expect(sent).toEqual([]);
+  });
+
+  test("refuses a target whose engine the shell does not serve by name, and never asks the host to read it", async () => {
+    const sent = installFetch();
+    const schemaReads: string[] = [];
+    await renderWorkspace(reader, schemaReads, {
+      connections: [FIRST, { id: "unserved", name: "Elsewhere", type: "no-such-engine" }],
+    });
+    await openDiff();
+    await waitFor(() => expect(schemaReads).toEqual(["p1", "p1"]));
+
+    await pickTarget("Elsewhere");
+
+    const failure = await screen.findByText(/Nothing was fetched from Elsewhere/);
+    expect(failure.textContent).toContain('No provider for the connection type "no-such-engine"');
+    expect(schemaReads).not.toContain("unserved");
+    expect(sent).toEqual([]);
+  });
+
+  test("asks the host nothing again when it re-renders with fresh callbacks and connections", async () => {
+    saveBaseline();
+    const sent = installFetch();
+    const schemaReads: string[] = [];
+    const written: string[] = [];
+    const writer = recordingWriter(written);
+    const view = await renderWorkspace(writer, schemaReads);
+    await compareWithBaseline(schemaReads);
+    await migrationText();
+    const readsBefore = schemaReads.length;
+    const writtenBefore = written.length;
+
+    // Each render hands over a new onSchemaFetch, a new onObjectsFetch and a new connections array; the reads and the
+    // migration write are started inside the render's effects, so a new one would be recorded by the time act returns.
+    for (let render = 0; render < 3; render += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each render commits and runs its effects before the next.
+      await act(async () => {
+        view.rerender(workspace(writer, schemaReads));
+      });
+    }
+    await act(async () => {});
+
+    expect(schemaReads.slice(readsBefore)).toEqual([]);
+    expect(written.slice(writtenBefore)).toEqual([]);
     expect(sent).toEqual([]);
   });
 
