@@ -316,7 +316,7 @@ export async function createSSHTunnel(
   const key = poolKey(connectionId, sshConfig, remoteHost, remotePort);
 
   // Return the existing tunnel for THIS route, far end, credential and pin if one is already active.
-  // A tunnel whose SSH session ssh2 has seen end is not here: that end runs its cleanup. A session that
+  // A tunnel whose SSH session ssh2 has seen end is not here: that end closes it. A session that
   // drops without a FIN or an RST still is, and may be stale, since neither SSH nor TCP keepalive is configured.
   // A call made while the dial for this forward is still under way shares that dial.
   // Each such caller is counted as connecting through the forward until it reports its provider.
