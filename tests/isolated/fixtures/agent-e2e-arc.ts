@@ -38,7 +38,7 @@ import { ledgerFolder, localWorldAt } from "../../helpers/local-world";
 
 // An admin, because an engine that opens a host file opens it only for a trusted requester (#1523), and an arc on such
 // an engine opens on an inline connection; the other arcs read no file-access posture, so the role changes nothing there.
-export const ACTOR: AgentRunActor = { sessionId: "sess_e2e", role: "admin" };
+const ACTOR: AgentRunActor = { sessionId: "sess_e2e", role: "admin" };
 
 const OBJECTIVE = "Which order statuses dominate the orders table?";
 

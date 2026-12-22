@@ -17,7 +17,7 @@
 import { buildResultExport, type ResultExportSource } from "@/lib/export/result-export";
 
 /** One cell of every kind the DDL form infers a type from, and every escape edge of the INSERT form. */
-export const EXPORT_ROW: Readonly<Record<string, unknown>> = Object.freeze({
+const EXPORT_ROW: Readonly<Record<string, unknown>> = Object.freeze({
   txt: "it's a\\",
   int: 42,
   num: 1.5,
@@ -46,7 +46,7 @@ const NULL_ROW: Readonly<Record<string, unknown>> = Object.freeze({
  * `BARE_TYPE_FAMILY`, every word of `STANDS_ALONE` and the keys of
  * `DIALECT_BARE_SPELLING`, plus spellings that reach the other branches of the completion.
  */
-export const DECLARED_DDL_NAMES: readonly string[] = Object.freeze([
+const DECLARED_DDL_NAMES: readonly string[] = Object.freeze([
   "BIT",
   "DECIMAL(10, 2)",
   "NUMBER(10,2)",
@@ -112,7 +112,7 @@ const VECTOR_SAMPLES: readonly unknown[] = [[1.5, 2], "[1,2,3]", null, { bad: 1 
 const NON_FINITE_WORDS = ["NaN", "Infinity", "-Infinity"];
 const NON_FINITE_COLUMNS = ["double precision", "REAL", "float8", "BINARY_DOUBLE", "Nullable(Float64)", "text"];
 
-export const TYPED_CELLS: ReadonlyArray<readonly [declared: string | undefined, value: unknown]> = [
+const TYPED_CELLS: ReadonlyArray<readonly [declared: string | undefined, value: unknown]> = [
   ["integer[]", null],
   ["integer[]", undefined],
   ["integer[]", [1]],
@@ -374,7 +374,7 @@ const ORACLE_DATE_VALUES: readonly unknown[] = [
 ];
 
 /** Every arm of Oracle's date and timestamp literal, a `Date` and a text under each column shape. */
-export const ORACLE_DATE_CELLS: ReadonlyArray<readonly [declared: string | undefined, value: unknown]> =
+const ORACLE_DATE_CELLS: ReadonlyArray<readonly [declared: string | undefined, value: unknown]> =
   ORACLE_DATE_VALUES.flatMap((value) => ORACLE_DATE_COLUMNS.map((declared) => [declared, value] as const));
 
 /** The declarations whose CSV cells are numeric for one engine's wrapper and not for another's. */

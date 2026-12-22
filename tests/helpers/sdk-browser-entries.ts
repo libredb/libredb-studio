@@ -17,7 +17,7 @@
  */
 
 /** The SDK's package name, whose entries are `@libredb/provider-sdk` and `@libredb/provider-sdk/<entry>`. */
-export const SDK_PACKAGE = "@libredb/provider-sdk";
+const SDK_PACKAGE = "@libredb/provider-sdk";
 
 /** The SDK entries Studio's browser code may import, by specifier, sorted. */
 export const SDK_BROWSER_ENTRIES: readonly string[] = [

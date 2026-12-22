@@ -6,13 +6,13 @@ import { spyOn } from "bun:test";
 import { exportJWK, generateKeyPair, SignJWT, type JWSHeaderParameters, type JWTPayload } from "jose";
 
 export const BEARER_ISSUER = "https://idp.example.test/realms/libredb";
-export const BEARER_JWKS_URI = `${BEARER_ISSUER}/protocol/openid-connect/certs`;
+const BEARER_JWKS_URI = `${BEARER_ISSUER}/protocol/openid-connect/certs`;
 export const BEARER_AUDIENCE = "libredb-studio-api";
 export const WEB_CLIENT = "libredb-studio-web";
 export const NATIVE_CLIENT = "libredb-mobile";
 export const BEARER_SUBJECT = "f3b0c7d2-0000-4000-8000-000000000001";
 
-export const BEARER_ENV_KEYS = [
+const BEARER_ENV_KEYS = [
   "NEXT_PUBLIC_AUTH_PROVIDER",
   "OIDC_ISSUER",
   "OIDC_CLIENT_ID",
@@ -25,7 +25,7 @@ export const BEARER_ENV_KEYS = [
   "OIDC_ALLOWED_EMAIL_DOMAINS",
 ] as const;
 
-export const signer = await generateKeyPair("RS256");
+const signer = await generateKeyPair("RS256");
 export const rotated = await generateKeyPair("RS256");
 export const stranger = await generateKeyPair("RS256");
 export const signerJwk = { ...(await exportJWK(signer.publicKey)), kid: "k1", alg: "RS256", use: "sig" };

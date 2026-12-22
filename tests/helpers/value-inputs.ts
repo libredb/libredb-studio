@@ -20,7 +20,7 @@ export interface Input {
 }
 
 /** `module`, a repository path, without its extension or a trailing `/index`. */
-export function moduleOf(module: string): string {
+function moduleOf(module: string): string {
   return module.replace(/\.(c|m)?(t|j)sx?$/, "").replace(/\/index$/, "");
 }
 

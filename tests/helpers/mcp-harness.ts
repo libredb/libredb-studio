@@ -12,7 +12,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { AuthInfo, ClientCapabilities } from "@modelcontextprotocol/server";
 
 export const MCP_TEST_URL = "http://localhost:3000/api/mcp";
-export const MODERN_REVISION = "2026-07-28";
+const MODERN_REVISION = "2026-07-28";
 const LEGACY_REVISION = "2025-11-25";
 const TEST_CLIENT = { name: "libredb-test-client", version: "1.0.0" };
 
@@ -24,7 +24,7 @@ export interface InProcessFetch {
   settled(): Promise<void>;
 }
 
-export function inProcessFetch(serve: ServeRequest): InProcessFetch {
+function inProcessFetch(serve: ServeRequest): InProcessFetch {
   const pending = new Set<Promise<void>>();
   const requests: Request[] = [];
   return {
@@ -241,7 +241,7 @@ export interface JsonRpcMessage {
   readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
 }
 
-export async function readSseMessages(response: Response): Promise<JsonRpcMessage[]> {
+async function readSseMessages(response: Response): Promise<JsonRpcMessage[]> {
   const text = await response.text();
   const messages: JsonRpcMessage[] = [];
   for (const event of text.split(/\r?\n\r?\n/)) {

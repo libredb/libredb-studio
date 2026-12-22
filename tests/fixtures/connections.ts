@@ -1,5 +1,4 @@
 import type { DatabaseConnection } from "@/lib/types";
-import type { DeclaringConnection } from "../helpers/single-engine-fields";
 
 export const mockPostgresConnection: DatabaseConnection = {
   id: "test-pg-1",
@@ -48,20 +47,6 @@ export const mockMongoDBConnection: DatabaseConnection = {
   environment: "development",
 };
 
-export const mockOracleConnection: DeclaringConnection = {
-  id: "test-oracle-1",
-  name: "Test Oracle",
-  type: "oracle",
-  host: "localhost",
-  port: 1521,
-  user: "testuser",
-  password: "testpass",
-  database: "testdb",
-  serviceName: "XEPDB1",
-  createdAt: new Date("2025-01-01T00:00:00Z"),
-  environment: "staging",
-};
-
 /** A second PostgreSQL connection, the legacy stand-in for another connection since DuckDB's move into its package. */
 export const mockSecondPostgresConnection: DatabaseConnection = {
   id: "test-pg-2",
@@ -75,26 +60,3 @@ export const mockSecondPostgresConnection: DatabaseConnection = {
   createdAt: new Date("2025-01-01T00:00:00Z"),
   environment: "staging",
 };
-
-export const mockMSSQLConnection: DeclaringConnection = {
-  id: "test-mssql-1",
-  name: "Test MSSQL",
-  type: "mssql",
-  host: "localhost",
-  port: 1433,
-  user: "sa",
-  password: "testpass",
-  database: "testdb",
-  instanceName: "SQLEXPRESS",
-  createdAt: new Date("2025-01-01T00:00:00Z"),
-  environment: "staging",
-};
-
-export const allMockConnections: DatabaseConnection[] = [
-  mockPostgresConnection,
-  mockMySQLConnection,
-  mockSQLiteConnection,
-  mockMongoDBConnection,
-  mockOracleConnection,
-  mockMSSQLConnection,
-];

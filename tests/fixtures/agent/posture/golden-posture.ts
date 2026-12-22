@@ -23,7 +23,7 @@ import { agentPosture } from "@/lib/agent/posture";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The refusal the refused arm quotes: a sentence of the connection refusal's shape, fixed so the answer is too. */
-export const POSTURE_REFUSAL =
+const POSTURE_REFUSAL =
   "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain.";
 
 /** The arms of an engine's posture, in the order the golden file lists them. */
@@ -75,7 +75,7 @@ export function unresolvedPostureOf(arm: UnresolvedArm) {
   });
 }
 
-export function goldenPosture(): string {
+function goldenPosture(): string {
   const answers: string[] = [];
   const indexOf = (posture: ReturnType<typeof postureOf>): number => {
     const text = JSON.stringify(posture);

@@ -64,9 +64,6 @@
     "interface": true,
     "type": true
   },
-  "ignoreIssues": {
-    "tests/**": ["exports"]
-  },
   "tags": [
     "-lintignore"
   ]

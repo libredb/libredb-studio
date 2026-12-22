@@ -4,10 +4,7 @@
  * table would export them, the edit that names one, and the engine record the server's catalog composes for such a
  * package with the browser's catalog entry of it.
  *
- * - `namingDrop` names `drop` for a text that starts with `drop` and nothing for any other.
- * - `fromLegacyRow` serves a legacy row of Studio's (`DestructiveVocabulary`) as a package's reader would: the names its
- *   reader answers, filtered to the operations its language declares, `unreadable` where it answers none, its typed ask
- *   beside a named operation, and its refusal first, so a ported reader answers what the legacy row answers.
+ * `namingDrop` names `drop` for a text that starts with `drop` and nothing for any other.
  *
  * `answering` (tests/helpers/planted-redaction-readers.ts) answers the value it is given, `throwing`
  * (tests/helpers/planted-seed-checks.ts) throws it, and `counting` (tests/helpers/planted-request-readers.ts) wraps a
@@ -25,7 +22,6 @@ import type { GrammarFacts, ProviderManifest, StatementLanguageData } from "@lib
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -62,7 +58,7 @@ export const DROP_CONFIRMATION: PlantedConfirmation = Object.freeze({
 export const PLANTED_CONFIRMATION_LANGUAGE = "acmeconfirm";
 
 /** Statement language data naming `PLANTED_CONFIRMATION_FUNCTION` as its confirmation reader, with `confirmation`. */
-export function confirmationLanguageData(
+function confirmationLanguageData(
   confirmation: PlantedConfirmation = DROP_CONFIRMATION,
 ): NonNullable<StatementLanguageData> {
   return {
@@ -91,23 +87,6 @@ export function namingConfirmationReader(
 /** A reader that names `drop` for a text that starts with `drop`, and nothing for any other. */
 export function namingDrop(text: string): ConfirmationReading {
   return { kind: "operations", operations: text.startsWith("drop") ? ["drop"] : [] };
-}
-
-/**
- * The legacy row `row` served as a package's confirmation reader of a language declaring `declared`: its refusal first,
- * then `unreadable` where its reader answers none, else the names it answers that `declared` lists, in its order, once
- * each, with its typed ask beside a named one.
- */
-export function fromLegacyRow(row: DestructiveVocabulary, declared: readonly string[]): (text: string) => unknown {
-  return (text: string): ConfirmationReading => {
-    const sentence = row.refuse?.(text);
-    if (sentence !== undefined) return { kind: "refusal", sentence };
-    const named = row.read(text);
-    if (named === undefined) return { kind: "unreadable" };
-    const operations = [...new Set(named.filter((name) => declared.includes(name)))];
-    const typed = operations.length === 0 ? undefined : row.typedConfirmation?.(text);
-    return typed === undefined ? { kind: "operations", operations } : { kind: "operations", operations, typed };
-  };
 }
 
 /**

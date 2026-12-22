@@ -55,11 +55,11 @@ const readsMcpStrings = matchesAny(["src/lib/mcp/**"]);
  * A line every other file is read on: it names MCP, one of its tools, or the tool list. "MCP" is read inside a longer
  * name too (`MCP_CLAIM`, `/\bMCP\b/`), since no English word holds those letters.
  */
-export const MCP_LINE_MARKER =
+const MCP_LINE_MARKER =
   /mcp|list_connections|inspect_schema|metadata tools|\brun_[a-z]+_(?:read|query|command)\b|registerTool|listTools|tools\/list/i;
 
 /** A count of two or more before "tools", or hyphenated before "tool" ("fifteen-tool"), as a word or a numeral. */
-export const TOOL_COUNT =
+const TOOL_COUNT =
   /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty[a-z-]*|thirty[a-z-]*|\d{1,3})(?:\s+(?:read-only\s+|MCP\s+|metadata\s+|statement\s+|shared\s+)*tools|-tool(?!-))\b/i;
 
 /**

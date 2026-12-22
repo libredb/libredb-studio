@@ -299,9 +299,9 @@ export function plantedPlanFormat(): string {
 }
 
 /** The name a planted engine's manifest states its plan statement function under (`withPlan`). */
-export const PLANTED_PLAN_STATEMENT = "plantedPlanStatement";
+const PLANTED_PLAN_STATEMENT = "plantedPlanStatement";
 /** The name a planted engine's manifest states its plan renderer under (`withPlan`). */
-export const PLANTED_PLAN_RENDER = "plantedPlanRender";
+const PLANTED_PLAN_RENDER = "plantedPlanRender";
 
 /**
  * The plan functions a planted engine of `withPlan` exports, by the names its manifest states: a statement that is the
@@ -919,7 +919,7 @@ export function withHostEndpoint(
 }
 
 /** The billed compute a case's planted cloud engine states: a warehouse it names, or a host under either domain. */
-export const PLANTED_BILLED_COMPUTE = Object.freeze({
+const PLANTED_BILLED_COMPUTE = Object.freeze({
   resumedWhen: "named",
   fields: Object.freeze(["warehouse"]),
   hostDomains: Object.freeze([".acme-cloud.example", ".acme-cloud.example.cn"]),

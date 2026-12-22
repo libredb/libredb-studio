@@ -96,7 +96,7 @@ function plantedComposer(table: string): AgentCatalogComposer {
 }
 
 /** The plant's default functions, each one statement or answer of the form its slot takes. */
-export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
+const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
   catalogColumns: plantedComposer("acme_columns"),
   catalogRelations: plantedComposer("acme_relations"),
   catalogIndexes: plantedComposer("acme_indexes"),
@@ -282,7 +282,7 @@ const ESTIMATE_COLUMNS: readonly Column[] = Object.freeze([
 ]);
 
 /** The clock a planted run's deadline and context read. */
-export const plantedRunClock = (): number => 1_000;
+const plantedRunClock = (): number => 1_000;
 
 /** How a planted run differs from the plant's defaults. */
 export interface PlantedRunOptions {

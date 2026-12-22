@@ -20,7 +20,7 @@ import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target
  */
 export const GOLDEN_KEYS: readonly string[] = ["no-connection"];
 
-export const SPAN_STATEMENTS: readonly string[] = [
+const SPAN_STATEMENTS: readonly string[] = [
   "SELECT 1 # c\nFROM t",
   "SELECT a[1], [x]]y] FROM t",
   "/* a /* b */ c */ SELECT 1",
@@ -34,7 +34,7 @@ export const SPAN_STATEMENTS: readonly string[] = [
   "SELECT 1 -- x\rDROP TABLE t",
 ];
 
-export const UPDATE_TARGET_STATEMENTS: readonly string[] = [
+const UPDATE_TARGET_STATEMENTS: readonly string[] = [
   "SELECT id, note FROM products",
   "SELECT id FROM products --x",
   "SELECT id FROM products -- x",
@@ -45,7 +45,7 @@ export const UPDATE_TARGET_STATEMENTS: readonly string[] = [
   "SELECT id FROM products WHERE qty <> 5-- zz UNION SELECT id FROM zord",
 ];
 
-export const REDACTION_STATEMENTS: readonly string[] = [
+const REDACTION_STATEMENTS: readonly string[] = [
   "SELECT * FROM \"Users\" WHERE name = 'bob' AND id = 42",
   "SELECT `a`, [b] FROM t WHERE x = 'y' -- note",
   '{"collection":"users","operation":"find","filter":{"name":"bob"}}',

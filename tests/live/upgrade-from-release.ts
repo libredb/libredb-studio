@@ -557,7 +557,7 @@ export function envelopeWarnings(log: string): { v1Accepted: number; retiredInSt
 }
 
 /** The prefix of the candidate's line for a stored secret it could not read. */
-export const UNDECRYPTABLE_PREFIX = "Stored connection secrets could not be decrypted";
+const UNDECRYPTABLE_PREFIX = "Stored connection secrets could not be decrypted";
 const REFUSAL_REASONS = ["engine-unserved", "mixed", "not-text", "unbindable", "retired", "unopenable"];
 
 /** Each log line that reports a stored secret not read, or names one of the read's refusal reasons. */
