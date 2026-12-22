@@ -148,7 +148,7 @@ export interface TreeRowProps {
   readonly row: TreeRowModel;
   /** The object an object row was built from, for `status` and `rowCount`, which the model omits. */
   readonly object?: DatabaseObject;
-  /** The provider's wording, whose noun titles the count. Absent while no label is loaded. */
+  /** The provider's wording, whose noun titles the count. Absent while none is loaded and where the engine states none. */
   readonly labels?: ProviderLabels;
   /** This row holds the tree's single tab stop. */
   readonly active: boolean;

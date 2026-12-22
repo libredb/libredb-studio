@@ -269,7 +269,7 @@ const db2Caps = caps({
 });
 
 /**
- * Labels are partial for the same reason capabilities are: TableItem reads six
+ * Labels are partial for the same reason capabilities are: TableItem reads seven
  * of the fifteen. The two defaults spelled out here were the deleted base
  * provider's own, so a case that overrides one is visibly overriding it (#427).
  */

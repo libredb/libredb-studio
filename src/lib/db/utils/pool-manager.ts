@@ -14,10 +14,10 @@ export function formatRowCount(rows: number): string {
 
 /**
  * The full reported figure, which is not an exact COUNT on most engines, in the noun the provider's labels state for
- * what an object holds; "rows" while no label is loaded.
+ * what an object holds; "rows" where no label states one.
  */
 export function formatRowCountTitle(rows: number, labels?: Pick<ProviderLabels, "rowName" | "rowNamePlural">): string {
   if (!Number.isFinite(rows) || rows < 0) return "Row count unavailable";
-  const noun = labels === undefined ? "rows" : (rows === 1 ? labels.rowName : labels.rowNamePlural).toLowerCase();
+  const noun = (rows === 1 ? labels?.rowName : labels?.rowNamePlural)?.toLowerCase() ?? "rows";
   return `${rows.toLocaleString("en-US")} ${noun}, as the engine reported them, which is an estimate on most engines`;
 }
