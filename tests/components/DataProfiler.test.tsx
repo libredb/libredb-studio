@@ -3,13 +3,14 @@ import "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
-import { render, fireEvent, within, waitFor, cleanup } from "@testing-library/react";
+import { act, render, fireEvent, within, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
 import { DataProfiler } from "@/components/DataProfiler";
 import { DEFAULT_MASKING_CONFIG, saveMaskingConfig, shouldMask, type MaskingConfig } from "@/lib/data-masking";
+import type { ProfileData } from "@/lib/export/data-profile";
 import { mockPostgresConnection } from "../fixtures/connections";
 import { mockUsersTable } from "../fixtures/schemas";
 import { schemaContextOf } from "@/lib/db/detailed-object";
@@ -784,6 +785,204 @@ describe("DataProfiler", () => {
     expect(onProfile).toHaveBeenCalledTimes(1);
   });
 
+  // ── A run the reader moved on from draws nothing ─────────────────────────
+
+  /** The profile of the object at `path`, whose total names it: 4,242 for `users`, 77 for any other. */
+  const profileOf = (path: readonly string[]) => ({
+    ...mockProfileResponse,
+    tableName: path.at(-1) ?? "",
+    totalRows: path.at(-1) === "users" ? 4242 : 77,
+  });
+
+  /** Lets every promise the last answer settled run its writes. */
+  const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
+  /** An `onProfile` whose every answer waits, and the calls it got, in order, each settled by its case. */
+  function deferredProfiles() {
+    const calls: { connectionId: string; path: readonly string[]; answer: PromiseWithResolvers<ProfileData> }[] = [];
+    const onProfile = mock(
+      ({ connectionId, tablePath }: { connectionId: string; tablePath: readonly string[] }): Promise<ProfileData> => {
+        const answer = Promise.withResolvers<ProfileData>();
+        calls.push({ connectionId, path: tablePath, answer });
+        return answer.promise;
+      },
+    );
+    return { calls, onProfile };
+  }
+
+  const ORDERS = { tablePath: ["app", "orders"] };
+
+  test("a late profile of an object the reader left is not drawn under the current one, and asks no AI summary", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const onDescribeSchema = mock<(asked: { tableName: string }) => Promise<string>>(async () => "summary");
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema, ...ORDERS })} />);
+    expect(calls.map(({ path }) => path)).toEqual([["app", "users"], ORDERS.tablePath]);
+
+    calls[1]!.answer.resolve(profileOf(calls[1]!.path));
+    await settle();
+    expect(within(container).queryByText("77")).not.toBeNull();
+    calls[0]!.answer.resolve(profileOf(calls[0]!.path));
+    await settle();
+
+    expect(within(container).queryByText("77")).not.toBeNull();
+    expect(within(container).queryByText("4,242")).toBeNull();
+    expect(onDescribeSchema.mock.calls.map(([asked]) => asked.tableName)).toEqual(["app.orders"]);
+  });
+
+  test("a late refusal for an object the reader left is not drawn, and does not end the current object's loading", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, ...ORDERS })} />);
+
+    calls[0]!.answer.reject(new Error("users could not be read"));
+    await settle();
+
+    expect(within(container).queryByText("users could not be read")).toBeNull();
+    expect(within(container).queryByText("Profiling app.orders...")).not.toBeNull();
+  });
+
+  test("a connection change under an open profiler reads the new connection, and the old one's late profile is not drawn", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    const other = { ...mockPostgresConnection, id: "another-connection" };
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, connection: other })} />);
+    expect(calls.map(({ connectionId }) => connectionId)).toEqual([mockPostgresConnection.id, other.id]);
+
+    calls[1]!.answer.resolve(profileOf(ORDERS.tablePath));
+    await settle();
+    calls[0]!.answer.resolve(profileOf(calls[0]!.path));
+    await settle();
+
+    expect(within(container).queryByText("77")).not.toBeNull();
+    expect(within(container).queryByText("4,242")).toBeNull();
+  });
+
+  test("a new object for the same connection does not read the profile again", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    calls[0]!.answer.resolve(profileOf(calls[0]!.path));
+    await settle();
+
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, connection: { ...mockPostgresConnection } })} />);
+    await settle();
+
+    expect(onProfile).toHaveBeenCalledTimes(1);
+    expect(within(container).queryByText("4,242")).not.toBeNull();
+  });
+
+  test("a late answer of the built-in profile route for an object the reader left is not drawn either", async () => {
+    const late = Promise.withResolvers<void>();
+    mockGlobalFetch({
+      "/api/db/profile": async (request) => {
+        const { tablePath } = (await request.json()) as { tablePath: readonly string[] };
+        if (tablePath.at(-1) === "users") await late.promise;
+        return { ok: true, json: profileOf(tablePath) };
+      },
+      "/api/ai/describe-schema": { ok: false, status: 500, json: { error: "AI not configured" } },
+    });
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps()} />);
+    rerender(<DataProfiler {...createDefaultProps(ORDERS)} />);
+    await waitFor(() => expect(within(container).queryByText("77")).not.toBeNull());
+
+    late.resolve();
+    await settle();
+
+    expect(within(container).queryByText("77")).not.toBeNull();
+    expect(within(container).queryByText("4,242")).toBeNull();
+  });
+
+  test.each([
+    ["answer", (summary: PromiseWithResolvers<string>) => summary.resolve("The users table.")],
+    ["refusal", (summary: PromiseWithResolvers<string>) => summary.reject(new Error("The users table."))],
+  ])("a late AI summary's %s for an object the reader left is not drawn", async (_label, finish) => {
+    const onProfile = async ({ tablePath }: { tablePath: readonly string[] }) => profileOf(tablePath);
+    const summaries: PromiseWithResolvers<string>[] = [];
+    const onDescribeSchema = () => {
+      const summary = Promise.withResolvers<string>();
+      summaries.push(summary);
+      return summary.promise;
+    };
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    await settle();
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema, ...ORDERS })} />);
+    await settle();
+    expect(summaries).toHaveLength(2);
+
+    finish(summaries[0]!);
+    await settle();
+    expect(within(container).queryByText("The users table.")).toBeNull();
+    // The orders summary is still being written, so the one that ended may not end its spinner.
+    expect(container.querySelector(".animate-spin")).not.toBeNull();
+
+    summaries[1]!.resolve("The orders table.");
+    await settle();
+    expect(within(container).queryByText("The orders table.")).not.toBeNull();
+    expect(container.querySelector(".animate-spin")).toBeNull();
+  });
+
+  test("a late refusal of the built-in summary route for an object the reader left is not drawn", async () => {
+    const summaries: PromiseWithResolvers<MockFetchResponse>[] = [];
+    mockGlobalFetch({
+      "/api/ai/describe-schema": () => {
+        const summary = Promise.withResolvers<MockFetchResponse>();
+        summaries.push(summary);
+        return summary.promise;
+      },
+    });
+    const onProfile = async ({ tablePath }: { tablePath: readonly string[] }) => profileOf(tablePath);
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await settle();
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, ...ORDERS })} />);
+    await settle();
+    expect(summaries).toHaveLength(2);
+
+    summaries[0]!.resolve({ ok: false, status: 500, json: { error: "The users summary was refused." } });
+    await settle();
+    expect(within(container).queryByText("The users summary was refused.")).toBeNull();
+
+    summaries[1]!.resolve({ ok: false, status: 500, json: { error: "The orders summary was refused." } });
+    await settle();
+    expect(within(container).queryByText("The orders summary was refused.")).not.toBeNull();
+  });
+
+  test("an AI summary still streaming for an object the reader left is stopped, and none of its text is drawn", async () => {
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const cancelled = mock(() => {});
+    globalThis.fetch = mock(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: (controller) => void (stream = controller),
+            cancel: cancelled,
+          }),
+        ),
+    ) as unknown as typeof fetch;
+    const onProfile = async ({ tablePath }: { tablePath: readonly string[] }) => profileOf(tablePath);
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await settle();
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, tableSchema: null })} />);
+
+    stream!.enqueue(new TextEncoder().encode("The users table."));
+    await settle();
+
+    expect(container.textContent).not.toContain("The users table.");
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  test("a profiler closed while its profile is read is not still loading when it opens on an object it cannot read", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, isOpen: false })} />);
+    calls[0]!.answer.resolve(profileOf(calls[0]!.path));
+    await settle();
+
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, ...ORDERS, tableSchema: null })} />);
+
+    expect(container.textContent).toContain(NOT_IN_READING);
+    expect(container.textContent).not.toContain("Profiling app.orders...");
+  });
+
   // ── Platform adapters bypass fetch ───────────────────────────────────────
 
   test("uses onProfile and onDescribeSchema adapters instead of fetch when provided", async () => {
@@ -829,6 +1028,33 @@ describe("DataProfiler", () => {
     expect(describeArg.schemaContext).toContain("users");
 
     // Neither endpoint is hit when the adapters are provided
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("hands onProfile the columns of the object's schema row", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await waitFor(() => expect(within(container).queryByText("Column Profiles")).not.toBeNull());
+    const handed = (onProfile.mock.calls as unknown[][])[0]?.[0] as { columns: readonly string[] };
+    expect(handed.columns).toEqual(mockUsersTable.columns?.map((column) => column.name));
+  });
+
+  test("with offersAiSummary false draws no AI Analysis and asks no description", async () => {
+    restoreGlobalFetch();
+    const fetchSpy = mockGlobalFetch({
+      "/api/ai/describe-schema": { ok: true, json: {} },
+    });
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => "never asked");
+    const { container } = render(
+      <DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema, offersAiSummary: false })} />,
+    );
+    const view = within(container);
+    await waitFor(() => expect(view.queryByText("Column Profiles")).not.toBeNull());
+    // A tick past the profile, where the summary would have been asked.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.queryByText("AI Analysis")).toBeNull();
+    expect(onDescribeSchema).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

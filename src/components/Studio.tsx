@@ -749,7 +749,17 @@ export default function Studio() {
   // The three modal targets are ADDRESSES, not labels (#789, Task 35). A label is not
   // unique - two containers hold one `customers` on the server this was measured on -
   // so a target spelled as a name opened whichever object the flat list held first.
-  const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
+  /** What the data profiler is open on: the object's path and the id of the connection open then, or null while closed. */
+  const [profilerOpenedOn, setProfilerOpenedOn] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  // A path belongs to its connection, so the profiler closes when another one becomes the open one: the command palette
+  // opens over the profiler, and a managed refresh can withdraw the open connection. While rendering and not in an
+  // effect: the profiler's own effect would run first and ask the new connection for the old one's object, with the old
+  // one's columns, which `conn.schema` still holds until the new reading answers.
+  const openConnectionId = conn.activeConnection?.id;
+  if (profilerOpenedOn !== null && profilerOpenedOn.connectionId !== openConnectionId) setProfilerOpenedOn(null);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
   const [testDataPath, setTestDataPath] = useState<readonly string[] | null>(null);
 
@@ -965,7 +975,7 @@ export default function Studio() {
   const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the hook runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
-  const closeProfiler = useCallback(() => setProfilerPath(null), []);
+  const closeProfiler = useCallback(() => setProfilerOpenedOn(null), []);
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
   const closeTestData = useCallback(() => setTestDataPath(null), []);
   // A modal's statement runs in its object's database (#1530); an import runs in the active one.
@@ -1404,7 +1414,7 @@ export default function Studio() {
       statementsRefused,
       onGenerateSelect: (object) => handleGenerateSelect(object.path),
       onGenerateCount: (object) => handleGenerateCount(object.path),
-      onProfileObject: (object) => setProfilerPath(object.path),
+      onProfileObject: (object) => setProfilerOpenedOn({ path: object.path, connectionId: openConnectionId }),
       onGenerateCode: (object) => setCodeGenPath(object.path),
       onGenerateTestData: (object) => setTestDataPath(object.path),
       onOpenMaintenance: isAdmin ? (object) => openMaintenance("tables", object.path) : undefined,
@@ -1416,6 +1426,7 @@ export default function Studio() {
       statementsRefused,
       handleGenerateSelect,
       handleGenerateCount,
+      openConnectionId,
       openSourceTab,
       runRowAction,
       isAdmin,
@@ -1756,7 +1767,7 @@ export default function Studio() {
                           onOpenMaintenance={openMaintenance}
                           databaseType={conn.activeConnection?.type}
                           metadata={metadata}
-                          onProfileTable={(path) => setProfilerPath(path)}
+                          onProfileTable={(path) => setProfilerOpenedOn({ path, connectionId: openConnectionId })}
                           onGenerateCode={(path) => setCodeGenPath(path)}
                           onGenerateTestData={(path) => setTestDataPath(path)}
                         />
@@ -2004,7 +2015,7 @@ export default function Studio() {
         safetyCheckTypedConfirmation={queryExec.safetyCheckTypedConfirmation}
         onCloseSafety={closeSafety}
         onProceedSafety={proceedSafety}
-        profiler={{ path: profilerPath, onClose: closeProfiler, masking: profilerMasking }}
+        profiler={{ path: profilerOpenedOn?.path ?? null, onClose: closeProfiler, masking: profilerMasking }}
         showCodeGenerator
         codeGenPath={codeGenPath}
         onCloseCodeGen={closeCodeGen}

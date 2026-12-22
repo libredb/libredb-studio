@@ -2,7 +2,14 @@
 
 import { useState, useCallback, useMemo } from "react";
 import type { DatabaseConnection } from "@/lib/types";
-import type { ObjectRequestInput, SqlWritingAnswer, SqlWritingAnswerOf, SqlWritingInput } from "@/lib/db/types";
+import type {
+  ObjectProfileInput,
+  ObjectRequestInput,
+  SqlWritingAnswer,
+  SqlWritingAnswerOf,
+  SqlWritingInput,
+} from "@/lib/db/types";
+import type { ColumnProfile, ProfileData } from "@/lib/export/data-profile";
 import { answerOfForm } from "@/lib/db/sql-writing-answer";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -86,6 +93,88 @@ const UNREADABLE_SQL_ANSWER = "This host answered no SQL this workspace can read
 
 /** OURS: the host's SQL writer rejected with no `Error` sentence of its own to draw. */
 const SQL_WRITER_FAILED = "This host's SQL writer failed without a sentence.";
+
+/** OURS: the host answered no data profile of the profile's shape, so nothing is drawn and nothing quoted. */
+const UNREADABLE_PROFILE_ANSWER = "This host answered no profile this workspace can draw for this object.";
+
+/** OURS: the host's profile reader rejected with no `Error` sentence of its own to draw. */
+const PROFILE_READER_FAILED = "This host's profile reader failed without a sentence.";
+
+/**
+ * Asks the host for the data profile of one object: what its `readObjectProfile` answered for the connection
+ * `connectionId` names and `input`, the id the profiler is handed with its connection. Always rejects with an `Error`
+ * whose message is a sentence the user reads.
+ */
+type ObjectProfileReader = (connectionId: string, input: ObjectProfileInput) => Promise<ProfileData>;
+
+/** `value` as a record whose members can be read, or null. */
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** Whether `value` is a finite number. */
+const isFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** Whether `value` is a list of texts. */
+const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/**
+ * `answer` copied as one column's profile, each member read once, or null where it is not one: a text `name` and a
+ * finite `totalRows`, then each optional member, absent or undefined alike, and otherwise a finite number for a figure,
+ * a text for `type`, `minValue`, `maxValue` and `error`, and a list of texts for `sampleValues` and `warnings`.
+ */
+function columnProfileOf(answer: unknown): ColumnProfile | null {
+  const record = recordOf(answer);
+  if (record === null) return null;
+  const { name, totalRows, type, nullCount, nullPercent, distinctCount, minValue, maxValue, sampleValues } = record;
+  const { error, warnings } = record;
+  if (typeof name !== "string" || !isFigure(totalRows)) return null;
+  const column: ColumnProfile = { name, totalRows };
+  for (const [key, value] of Object.entries({ nullCount, nullPercent, distinctCount })) {
+    if (value === undefined) continue;
+    if (!isFigure(value)) return null;
+    column[key as "nullCount" | "nullPercent" | "distinctCount"] = value;
+  }
+  for (const [key, value] of Object.entries({ type, minValue, maxValue, error })) {
+    if (value === undefined) continue;
+    if (typeof value !== "string") return null;
+    column[key as "type" | "minValue" | "maxValue" | "error"] = value;
+  }
+  for (const [key, value] of Object.entries({ sampleValues, warnings })) {
+    if (value === undefined) continue;
+    if (!isTexts(value)) return null;
+    column[key as "sampleValues" | "warnings"] = [...value];
+  }
+  return column;
+}
+
+/**
+ * `answer` copied as a data profile, each member read once, or null where it is not one: a text `tableName`, a finite
+ * `totalRows`, a list of column profiles (`columnProfileOf`), and `omittedColumns`, absent or undefined, or a list of
+ * texts.
+ */
+function profileOf(answer: unknown): ProfileData | null {
+  const record = recordOf(answer);
+  if (record === null) return null;
+  const { tableName, totalRows, columns, omittedColumns } = record;
+  if (typeof tableName !== "string" || !isFigure(totalRows) || !Array.isArray(columns)) return null;
+  const copied: ColumnProfile[] = [];
+  for (const column of columns) {
+    const read = columnProfileOf(column);
+    if (read === null) return null;
+    copied.push(read);
+  }
+  if (omittedColumns !== undefined && !isTexts(omittedColumns)) return null;
+  return {
+    tableName,
+    totalRows,
+    columns: copied,
+    ...(omittedColumns === undefined ? {} : { omittedColumns: [...omittedColumns] }),
+  };
+}
 
 /**
  * Asks the host for the SQL Studio's server writes with a provider package engine's own functions: what its
@@ -662,6 +751,39 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   /**
+   * The PROFILE seam, built beside `requestWriter` and for its reasons: what the shell's profiler asks for the data
+   * profile of one object (`WorkspaceObjectReader`'s `readObjectProfile`).
+   *
+   * `undefined` when the host declared no `readObjectProfile`, which is B76's answer: the shell then offers no Profile
+   * item, rather than asking a method that is not there.
+   *
+   * BOUND, and `async`, for `requestWriter`'s reasons. The host is handed a frozen input whose path and columns are
+   * frozen copies, so it cannot write into the shell's own. The answer is copied as a data profile (`profileOf`), so the
+   * profiler draws only figures of the profile's shape and never the host's own objects; anything else rejects with
+   * `UNREADABLE_PROFILE_ANSWER`, quoting nothing. A rejection is the host's own `Error` where it carries a sentence, else
+   * `PROFILE_READER_FAILED`, so the profiler always has a sentence to draw.
+   */
+  const profileReader = useMemo<ObjectProfileReader | undefined>(() => {
+    const read = onObjectsFetch.readObjectProfile;
+    if (read === undefined) return undefined;
+    return async (connectionId, input) => {
+      const handed: ObjectProfileInput = Object.freeze({
+        path: Object.freeze([...input.path]),
+        columns: Object.freeze([...input.columns]),
+      });
+      let answer: unknown;
+      try {
+        answer = await read.call(onObjectsFetch, connectionId, handed);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(PROFILE_READER_FAILED);
+      }
+      const profile = profileOf(answer);
+      if (profile === null) throw new Error(UNREADABLE_PROFILE_ANSWER);
+      return profile;
+    };
+  }, [onObjectsFetch]);
+
+  /**
    * The SQL WRITING seam, built beside `requestWriter` and for its reasons: what the shell asks for the SQL Studio's
    * server writes with a provider package engine's own SQL writing functions (`WorkspaceObjectReader`'s
    * `writeEngineSql`), an export's chunks among them.
@@ -811,6 +933,8 @@ export function useConnectionAdapter({
     requestWriter,
     /** The host's own SQL writer, its answer held to its form, or `undefined` where it declared none. */
     sqlWriter,
+    /** The host's own profile reader, its answer held to the profile's shape, or `undefined` where it declared none. */
+    profileReader,
     schemaContext,
     clearSchema,
     /**

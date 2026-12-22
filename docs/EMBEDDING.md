@@ -66,8 +66,10 @@ So `features` has no `inlineEditing`, `transactions`, `connectionManagement` or 
 `onLoadSavedQueries` answers the host's saved queries, which the Saved tab lists when it opens and reads again after each save, with no import or delete over them.
 Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a connection's `type`, since the tab lists only the open connection's, `createdAt` and `updatedAt` as a `Date` or ISO text, and optionally a text `description` and `tags` as a list of text; a malformed answer, a throw or an answer that is no promise is drawn in the tab as a failed read.
 With either of the two the Saved tab never lists the browser's own store, which only a host that passes neither gets.
-The workspace offers no Profile item in an object's menu, because a data profile is read through Studio's own `/api/db/profile` route, which a host does not serve.
-Its Docs tab offers no AI Describe, because a schema description is written through Studio's own `/api/ai/describe-schema` route; a host seam for either would come with [#3750](https://github.com/libredb/libredb-studio/issues/3750).
+The workspace offers Profile in a relation's menu only where `onObjectsFetch` declares the optional `readObjectProfile(connectionId, input)` method, since Studio's own `/api/db/profile` route is not the host's.
+Its `input` holds the object's `path` and the names of its `columns`, frozen; `readObjectProfile`, below, answers it.
+The workspace copies the answer and draws it only where it has the profile's shape, and draws a rejection's `Error` message.
+Its Docs tab offers no AI Describe, and the profiler asks no AI summary, because a schema description is written through Studio's own `/api/ai/describe-schema` route; a host seam for it would come with [#3750](https://github.com/libredb/libredb-studio/issues/3750).
 The type declarations of `StudioWorkspaceProps` describe each callback.
 
 The History tab lists each run whose answer the workspace showed, a failed one included, kept in the browser's local storage.
@@ -142,6 +144,11 @@ It answers at most 5,000 objects from at most 1,000 listings, one per container 
 It reads each column's default as SQL text, which the migration of the Diff tab writes.
 On an engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on every call.
 It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
+`readObjectProfile(connection, input, context, options)` answers `onObjectsFetch.readObjectProfile`: the object's row count, each column's null, distinct, min and max figures, and sample values of the first five columns, read the way Studio's own profile route reads them, on the session `getOrCreateProvider` caches.
+It profiles at most 20 columns, one statement at a time, each a scan of the object, and names the rest as `omittedColumns`; an engine whose provider package writes its own requests is profiled over at most 1,000 documents and its count request.
+Every read waits on the connection's statement timeout, and `options.signal`, a request's own signal, stops the read in flight and sends no further read when it aborts.
+It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
+It has no session, no rate limit and no query event of its own, so its route belongs behind your own session and limits.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
@@ -162,6 +169,24 @@ export async function POST(request: Request) {
 ```
 
 A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` as the second argument, or the read is refused and the workspace shows no objects.
+
+The profile endpoint is one line too, with the browser's method `readObjectProfile: (connectionId, input) => post("/api/studio/profile", { connectionId, input })` added to `onObjectsFetch`:
+
+```ts
+// app/api/studio/profile/route.ts
+import { readObjectProfile } from "@libredb/studio/providers";
+import { connectionOf } from "@/lib/studio-server";
+
+export async function POST(request: Request) {
+  const { connectionId, input } = await request.json();
+  return Response.json(await readObjectProfile(connectionOf(connectionId), input, {}, { signal: request.signal }));
+}
+```
+
+The `{}` in it is the context, and it denies file access.
+A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` in its place, the context its other reads take: under `{}` an engine that refuses denied file access refuses the profile, and any other that reads the file access setting profiles on a session of its own, opened with file access denied.
+
+Every rejection's message has the connection's credentials withheld, so a route may answer it to its browser, where the workspace draws it.
 
 ## Embedded file connection boundaries
 

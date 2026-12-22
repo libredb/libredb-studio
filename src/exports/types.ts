@@ -66,6 +66,12 @@ export type { VectorColumn, VectorKind, VectorDType, SparseEncoding } from "../l
  */
 export type { DetailedObject, StoredObject } from "../lib/db/detailed-object";
 
+/**
+ * The data profile of one object, what a host's server answers with `readObjectProfile` of `@libredb/studio/providers`
+ * and the embedded workspace's `WorkspaceObjectReader.readObjectProfile` answers, and one column's figures in it.
+ */
+export type { ColumnProfile, ProfileData } from "../lib/export/data-profile";
+
 // The container-aware object model (#789)
 export type {
   ObjectRole,
@@ -85,6 +91,7 @@ export type {
   ObjectRequestForm,
   ObjectRequestColumn,
   ObjectRequestInput,
+  ObjectProfileInput,
   SqlWritingAnswer,
   SqlWritingInput,
   ObjectPartEdit,
