@@ -28,7 +28,7 @@ import {
   SHUTDOWN_HOOKS_DEADLINE_MS,
 } from "@/lib/shutdown";
 import * as drainModule from "@/lib/shutdown-drain";
-import { DRAIN_DEADLINE_MS, REQUEST_START_CHANNEL } from "@/lib/shutdown-drain";
+import { DRAIN_DEADLINE_MS, DRAIN_MINIMUM_BUN_VERSION, REQUEST_START_CHANNEL } from "@/lib/shutdown-drain";
 import {
   exitOwnerAtBoot,
   installShutdownHandler,
@@ -821,16 +821,38 @@ describe("exitOwnerAtBoot", () => {
     }
   });
 
-  test("on Bun, NEXT_MANUAL_SIG_HANDLE true refuses the boot naming the variable and the runtime, since the drain has not been verified there, and unset or empty leaves the exit to Next.js", () => {
-    // This file runs under Bun, so the default reads Bun's own process.versions.
+  test("on Bun at or above the drain's minimum, NEXT_MANUAL_SIG_HANDLE true gives Studio the exit, and unset or empty leaves it to Next.js", () => {
+    for (const bun of [DRAIN_MINIMUM_BUN_VERSION, "1.5.1", "1.6.0", "2.0.0"]) {
+      const versions = { node: "26.12.1", bun };
+      expect({ bun, ...ownerWith("true", versions) }).toEqual({ bun, owner: "studio", exits: [], banner: "" });
+      expect({ bun, ...ownerWith(undefined, versions) }).toEqual({ bun, owner: "nextjs", exits: [], banner: "" });
+      expect({ bun, ...ownerWith("", versions) }).toEqual({ bun, owner: "nextjs", exits: [], banner: "" });
+    }
+    // This file runs under the pinned Bun, so the default reads Bun's own process.versions.
     expect(typeof process.versions.bun).toBe("string");
-    const refused = ownerWith("true");
-    expect(refused.owner).toBeUndefined();
-    expect(refused.exits).toEqual([1]);
-    expect(refused.banner).toContain(`NEXT_MANUAL_SIG_HANDLE is set to "true" on Bun ${process.versions.bun}`);
+    expect(ownerWith("true")).toEqual({ owner: "studio", exits: [], banner: "" });
+  });
+
+  /** Holds that `true` on Bun `bun` refuses the boot, naming the variable, the runtime, the minimum and the section. */
+  function expectRefusedOnBun(bun: string): void {
+    const refused = ownerWith("true", { node: "26.12.1", bun });
+    expect({ bun, owner: refused.owner, exits: refused.exits }).toEqual({ bun, owner: undefined, exits: [1] });
+    expect(refused.banner).toContain(`NEXT_MANUAL_SIG_HANDLE is set to "true" on Bun ${bun}`);
+    expect(refused.banner).toContain(`Bun ${DRAIN_MINIMUM_BUN_VERSION} or later`);
     expect(refused.banner).toContain("docs/DISTRIBUTION.md#stopping-the-server");
-    expect(ownerWith(undefined)).toEqual({ owner: "nextjs", exits: [], banner: "" });
-    expect(ownerWith("")).toEqual({ owner: "nextjs", exits: [], banner: "" });
+  }
+
+  test("on a Bun before the minimum, true refuses the boot naming the variable, the runtime and the minimum", () => {
+    for (const bun of ["1.4.5", "1.4.99", "0.9.9"]) expectRefusedOnBun(bun);
+  });
+
+  test("a Bun version that is not exactly x.y.z, a canary of a later release included, is refused too, and the banner says so", () => {
+    for (const bun of ["1.5", "1.5.0-canary.1", "1.6.0-canary.2", ""]) {
+      expectRefusedOnBun(bun);
+      expect(ownerWith("true", { node: "26.12.1", bun }).banner).toContain(
+        "version that is not exactly x.y.z, a canary included, is refused",
+      );
+    }
   });
 });
 

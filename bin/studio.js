@@ -30,9 +30,8 @@
  * (oven-sh/bun#4290); since v13 it is a Node-API addon, and the standalone
  * server signs in and stores to SQLite under Bun 1.4.2. Only `bunx --bun`
  * reaches that path, and that is the caller asking. The server then runs
- * on Bun, so this launcher hands it no NEXT_MANUAL_SIG_HANDLE, which a
- * server on Bun refuses as `true` (docs/DISTRIBUTION.md, "Stopping the
- * server").
+ * on Bun, so this launcher adds no NEXT_MANUAL_SIG_HANDLE and passes on
+ * the one the operator set (docs/DISTRIBUTION.md, "Stopping the server").
  *
  * Three subcommands run before all of that. `providers lock --dir <absolute
  * directory> [--grants <absolute file>]` writes the lock of a providers

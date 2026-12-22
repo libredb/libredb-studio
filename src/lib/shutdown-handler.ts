@@ -8,9 +8,9 @@
  *   installs no handler with it set holds for this App Router app too, as read in 16.4.6, and is not documented for
  *   it, so tests/live/shutdown-signal-live.ts must pass on every Next.js upgrade.
  *   So `NEXT_MANUAL_SIG_HANDLE=true` gives Studio the exit, and unset or empty leaves it to Next.js; any other value
- *   refuses the boot, so the owner is never in doubt, and so does `true` on Bun, where the request drain has not been
- *   verified (src/lib/shutdown-drain.ts). The variable must be set in the environment that starts the
- *   server, never in a `.env` file: Next.js reads it before it loads `.env`, and Studio reads it in `register()`
+ *   refuses the boot, so the owner is never in doubt, and so does `true` on a Bun before 1.5.0, which publishes no
+ *   request start for the drain (src/lib/shutdown-drain.ts). The variable must be set in the environment that starts
+ *   the server, never in a `.env` file: Next.js reads it before it loads `.env`, and Studio reads it in `register()`
  *   after, so a `.env` value would give both handlers the exit.
  * - The drain. Where Studio owns the exit, the handler starts the request drain (src/lib/shutdown-drain.ts) at install,
  *   so it learns from boot, through node:diagnostics_channel, the HTTP servers and the requests in flight. Next.js
@@ -69,7 +69,9 @@ import {
   shutdownHooksRunning,
 } from "@/lib/shutdown";
 import {
+  DRAIN_MINIMUM_BUN_VERSION,
   type DrainOutcome,
+  drainHoldsOnBun,
   nodeRequestStarts,
   type RequestDrain,
   type RequestStarts,
@@ -126,19 +128,21 @@ function refuse(problem: string, accepted: readonly string[]): undefined {
 
 /**
  * Who owns the exit, from `NEXT_MANUAL_SIG_HANDLE`: Studio for `true`, Next.js when it is unset or empty. Any other
- * value, and `true` on Bun, where the request drain has not been verified (Bun published nothing on its channel
- * before 1.5, and 1.5.0 publishes the request start), prints a banner, exits with status 1 and returns undefined.
- * `versions` is the runtime's `process.versions`, a test seam.
+ * value, and `true` on a Bun before 1.5.0, which publishes no request start for the drain, or on one whose version is
+ * not exactly `x.y.z`, a canary included (`drainHoldsOnBun()` in src/lib/shutdown-drain.ts), prints a banner, exits with
+ * status 1 and returns undefined. `versions` is the runtime's `process.versions`, a test seam.
  */
 export function exitOwnerAtBoot(
   versions: { readonly node: string; readonly bun?: string } = process.versions,
 ): ExitOwner | undefined {
   const value = process.env[MANUAL_SIGNAL_HANDLING_VARIABLE];
   if (value === undefined || value === "") return "nextjs";
-  if (value === "true" && typeof versions.bun === "string") {
+  if (value === "true" && typeof versions.bun === "string" && !drainHoldsOnBun(versions.bun)) {
     return refuse(`"true" on Bun ${versions.bun}`, [
-      `   1. ${MANUAL_SIGNAL_HANDLING_VARIABLE}=true, with the server on Node.js: Studio's shutdown`,
-      "      handler ends it; on Bun its request drain is not verified",
+      `   1. ${MANUAL_SIGNAL_HANDLING_VARIABLE}=true, with the server on Node.js or on`,
+      `      Bun ${DRAIN_MINIMUM_BUN_VERSION} or later: Studio's shutdown handler ends it; an earlier`,
+      "      Bun publishes no request start for its request drain, and a",
+      "      version that is not exactly x.y.z, a canary included, is refused",
       `   2. ${MANUAL_SIGNAL_HANDLING_VARIABLE} unset or empty: Next.js's handler ends it`,
     ]);
   }

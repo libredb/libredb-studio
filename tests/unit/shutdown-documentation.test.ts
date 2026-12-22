@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PROVIDER_CACHE_CLOSE_DEADLINE_MS, SHUTDOWN_HOOKS_DEADLINE_MS } from "@/lib/shutdown";
-import { DRAIN_DEADLINE_MS, REQUEST_START_CHANNEL } from "@/lib/shutdown-drain";
+import { DRAIN_DEADLINE_MS, DRAIN_MINIMUM_BUN_VERSION, REQUEST_START_CHANNEL } from "@/lib/shutdown-drain";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { UNCAUGHT_EXCEPTION_EXIT_CODE } from "@/lib/uncaught-exception";
 
@@ -80,7 +80,7 @@ describe("docs/DISTRIBUTION.md, Stopping the server", () => {
     expect(text).toContain(
       "Every launcher but the desktop app sets it only when it is absent and keeps a value the operator set, the empty one included",
     );
-    expect(text).toContain("so on Bun they add nothing");
+    expect(text).toContain("on Bun they add nothing and pass on a value the operator set");
     expect(text).toContain(
       "`bun start` stops with exit code 1, before it starts the Next.js CLI, when the variable is absent from its environment and a `.env` file Next.js loads for `start` sets it",
     );
@@ -99,11 +99,16 @@ describe("docs/DISTRIBUTION.md, Stopping the server", () => {
     expect(section()).toContain("tests/unit/stop-grace.test.ts");
   });
 
-  test("it says the server refuses Studio's exit on Bun, and names the end line's counts", () => {
+  test("it says the server refuses Studio's exit on a Bun before the drain's minimum, and names the end line's counts", () => {
     const text = section();
 
     expect(text).toContain(
-      `\`${MANUAL_SIGNAL_HANDLING_VARIABLE}=true\` with the server on Bun: the server refuses to start`,
+      `\`${MANUAL_SIGNAL_HANDLING_VARIABLE}=true\` with the server on a Bun before ${DRAIN_MINIMUM_BUN_VERSION}: the server refuses to start`,
+    );
+    expect(text).toContain("A Bun version that is not exactly `x.y.z`, a canary included, is refused too.");
+    expect(text).toContain(`the server accepts \`true\` on Bun ${DRAIN_MINIMUM_BUN_VERSION} or later`);
+    expect(text).toContain(
+      `unless the operator sets \`${MANUAL_SIGNAL_HANDLING_VARIABLE}=true\` on Bun ${DRAIN_MINIMUM_BUN_VERSION} or later.`,
     );
     for (const count of ["responsesCut", "responsesInFlightAtExit", "requestsUnanswered", "queryEventsLost"]) {
       expect(text).toContain(`\`${count}\``);

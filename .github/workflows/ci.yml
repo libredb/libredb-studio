@@ -729,9 +729,10 @@ jobs:
   # the default image's environment with query events queued and a statement in
   # flight; the script starts its own PostgreSQL container for those, with the
   # Docker of ubuntu-latest. Linux only, because the cases read lines written at
-  # exit, which reach a pipe synchronously only there.
+  # exit, which reach a pipe synchronously only there. The Bun leg starts the
+  # server on the pinned Bun, where an operator may set the variable to true.
   shutdown-signal-live:
-    name: Shutdown Signal Live Check (Node ${{ matrix.node-version }})
+    name: Shutdown Signal Live Check (${{ matrix.server }})
     # Main only (see the note at the top of this file).
     if: github.event_name != 'pull_request'
     needs: [engine-payload]
@@ -740,7 +741,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["24", "26"]
+        include:
+          - server: Node 24
+            runtime: node
+            node-version: "24"
+          - server: Node 26
+            runtime: node
+            node-version: "26"
+          - server: Bun
+            runtime: bun
+            node-version: "24"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -773,6 +783,7 @@ jobs:
         run: bun tests/live/shutdown-signal-live.ts
         env:
           LIBREDB_LIVE_STANDALONE_DIR: ${{ runner.temp }}/standalone
+          LIBREDB_LIVE_SERVER_RUNTIME: ${{ matrix.runtime }}
 
   # The built standalone server's routes answer through the provider host core
   # its boot installed, in their own error classes: a statement, a refusal the

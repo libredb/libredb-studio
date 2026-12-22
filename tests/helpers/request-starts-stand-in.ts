@@ -2,14 +2,14 @@
  * Stand-ins for what the request drain (src/lib/shutdown-drain.ts) reads from node:diagnostics_channel's
  * `http.server.request.start` channel: a source of request starts, the server and the response each message names.
  *
- * Bun's node:http published nothing on the channel before Bun 1.5 (measured on Bun 1.4.4), and Bun 1.5.0 publishes the
- * request start, but the drain has not been verified on Bun, so a unit test under Bun drives the drain through this
- * source instead: it counts subscriptions and unsubscriptions and hands each published message to every handler still
- * subscribed, synchronously, as Node.js does. The server records each `close` and `closeIdleConnections` call; the
- * response is an EventEmitter whose `end()` emits `close` once, as a finished response does, and whose `abort()` emits
- * it too, as a response whose client went away does. It records each header set on it and drops each one removed, and
- * `sendHeaders()` marks its headers sent, after which `setHeader()` and `removeHeader()` throw, as Node.js's do. A
- * message names a socket, a plain object that stands for one connection.
+ * A unit test drives the drain through this source so that it places each message exactly; the real channel is watched on
+ * Node.js and on Bun by tests/unit/lib/shutdown-drain-runtimes.test.ts. The source counts subscriptions and
+ * unsubscriptions and hands each published message to every handler still subscribed, synchronously, as Node.js does.
+ * The server records each `close` and `closeIdleConnections` call; the response is an EventEmitter whose `end()` emits
+ * `close` once, as a finished response does, and whose `abort()` emits it too, as a response whose client went away
+ * does. It records each header set on it and drops each one removed, and `sendHeaders()` marks its headers sent, after
+ * which `setHeader()` and `removeHeader()` throw, as Node.js's do. A message names a socket, a plain object that stands
+ * for one connection.
  */
 import { EventEmitter } from "node:events";
 import type { RequestStarts } from "@/lib/shutdown-drain";
