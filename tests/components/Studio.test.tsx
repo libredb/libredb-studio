@@ -95,7 +95,8 @@ const mockToast = mock((_params?: unknown) => {});
 // Named rather than inline in the module mock below, because one test turns masking ON
 // for the length of that test: an inline `mock(() => false)` has no handle to do it.
 const mockShouldMask = mock(() => false);
-const mockApplyMaskingToRows = mock((rows: unknown) => rows);
+const mockApplyMaskingToRows = mock((rows: unknown, _fields?: unknown, _masked?: unknown) => rows);
+const mockDetectSensitiveColumns = mock(() => new Map<string, unknown>());
 // Storage
 const mockStorageSaveConnection = mock(() => {});
 const mockStorageGetConnections = mock(() => [] as unknown[]);
@@ -330,7 +331,7 @@ mock.module("@/lib/data-masking", () => ({
   saveMaskingConfig: mockSaveMaskingConfig,
   shouldMask: mockShouldMask,
   canToggleMasking: mock(() => true),
-  detectSensitiveColumnsFromConfig: mock(() => new Set()),
+  detectSensitiveColumnsFromConfig: mockDetectSensitiveColumns,
   applyMaskingToRows: mockApplyMaskingToRows,
 }));
 
@@ -707,6 +708,7 @@ describe("Studio", () => {
     // drops the implementation entirely instead of returning it to this default.
     mockShouldMask.mockImplementation(() => false);
     mockApplyMaskingToRows.mockImplementation((rows: unknown) => rows);
+    mockDetectSensitiveColumns.mockImplementation(() => new Map());
     mockCreateObjectURL.mockClear();
     mockRevokeObjectURL.mockClear();
     mockRouterPush.mockClear();
@@ -2077,6 +2079,53 @@ describe("Studio", () => {
     const blob = (mockCreateObjectURL.mock.calls[0] as unknown[])[0] as Blob;
     // The charset is stated on the type as well as written as a BOM in the bytes.
     expect(blob.type).toBe("text/csv;charset=utf-8");
+  });
+
+  // The grid masks by the exemptions the metadata states now, so the file must too: the metadata can arrive after the
+  // result did, and a retry of a failed read takes it away again (#3835).
+  test("an export masks by the exemptions the metadata states now, as the grid does", async () => {
+    connMgrOverride = { activeConnection: pgConn };
+    tabMgrOverride = {
+      currentTab: {
+        id: "tab-1",
+        name: "Users",
+        query: "SELECT 1",
+        result: testResult,
+        isExecuting: false,
+        type: "sql",
+      },
+    };
+    mockShouldMask.mockImplementation(() => true);
+    mockDetectSensitiveColumns.mockImplementation(() => new Map([["name", {}]]));
+    mockApplyMaskingToRows.mockImplementation((rows, _fields, masked) =>
+      (rows as Record<string, unknown>[]).map((row) =>
+        Object.fromEntries(
+          Object.entries(row).map(([field, value]) => [
+            field,
+            (masked as Map<string, unknown>).has(field) ? "***" : value,
+          ]),
+        ),
+      ),
+    );
+    const exportedNames = async () => {
+      mockCreateObjectURL.mockClear();
+      act(() => (capturedBottomPanelProps.onExportResults as (format: string) => void)("json"));
+      const blob = (mockCreateObjectURL.mock.calls[0] as unknown[])[0] as Blob;
+      return (JSON.parse(await blob.text()) as { name: string }[]).map(({ name }) => name);
+    };
+
+    metadataOverride = { metadata: null };
+    const { rerender } = render(<Studio />);
+    expect(await exportedNames()).toEqual(["***", "***"]);
+
+    metadataOverride = {};
+    capabilitiesOverride = { maskingExemptColumns: { column: "^name$", reason: "A register's name." } };
+    rerender(<Studio />);
+    expect(await exportedNames()).toEqual(["Alice", "Bob's"]);
+
+    metadataOverride = { metadata: null };
+    rerender(<Studio />);
+    expect(await exportedNames()).toEqual(["***", "***"]);
   });
 
   // The blob URL outlives the task that started the download: revoking it in the
