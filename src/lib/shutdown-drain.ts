@@ -41,10 +41,11 @@
  *   settled. On Node.js 24 so does an accepted connection that has sent nothing yet, which Node.js 26 closes at
  *   `close()`. tests/unit/lib/shutdown-drain-runtimes.test.ts holds the begun request, the pipelined requests and the
  *   unanswered one on every listed Node. A WebSocket upgrade is not a response, and Studio serves none.
- * - Node only. Bun's node:http publishes nothing on the channel (measured on Bun 1.4.4), so on Bun the drain would see
- *   no server and no request. The server runs on Bun under `bun --bun run start` and `bunx --bun`, and under
- *   `bun start` and `bunx` on a host without Node.js, since package.json `start` and bin/studio.js spawn
- *   `process.execPath`; `exitOwnerAtBoot()` in src/lib/shutdown-handler.ts refuses Studio's exit there.
+ * - Node only. Bun's node:http published nothing on the `http.server.*` channels before Bun 1.5 (measured on Bun
+ *   1.4.4), and Bun 1.5.0 publishes the request start, but the drain has not been verified on Bun. The server runs on
+ *   Bun under `bun --bun run start` and `bunx --bun`, and under `bun start` and `bunx` on a host without Node.js,
+ *   since package.json `start` and bin/studio.js spawn `process.execPath`; `exitOwnerAtBoot()` in
+ *   src/lib/shutdown-handler.ts still refuses Studio's exit there.
  * - Test seam: `trackRequests()` takes the source of request starts, so a unit test under Bun hands it a stand-in
  *   (tests/helpers/request-starts-stand-in.ts), and `stop()` unsubscribes.
  */

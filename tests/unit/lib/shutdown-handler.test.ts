@@ -7,7 +7,7 @@
  * code and resolves a promise the case awaits; no real signal is ever sent and the real `process.exit` is never bound.
  * Where Studio owns the exit the handler drains the requests in flight first: a case that needs a request in flight
  * hands it a stand-in source of request starts (tests/helpers/request-starts-stand-in.ts), and the others use
- * node:diagnostics_channel itself, on which Bun publishes nothing, so their drain sees no server and ends at once.
+ * node:diagnostics_channel itself, and no case starts a server, so their drain sees no server and ends at once.
  * Deadlines run on fake timers, and a case waits on the stand-in's exit, never on a timer-settled promise assertion.
  * The session in the cache is the fake package's (tests/helpers/fake-package-provider.ts), served through the host core
  * by the file's catalog, so what a hook sees shows what ran before it and nothing opens a file or a network.
@@ -821,7 +821,7 @@ describe("exitOwnerAtBoot", () => {
     }
   });
 
-  test("on Bun, NEXT_MANUAL_SIG_HANDLE true refuses the boot naming the variable and the runtime, since the drain sees no request there, and unset or empty leaves the exit to Next.js", () => {
+  test("on Bun, NEXT_MANUAL_SIG_HANDLE true refuses the boot naming the variable and the runtime, since the drain has not been verified there, and unset or empty leaves the exit to Next.js", () => {
     // This file runs under Bun, so the default reads Bun's own process.versions.
     expect(typeof process.versions.bun).toBe("string");
     const refused = ownerWith("true");

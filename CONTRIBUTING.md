@@ -62,7 +62,7 @@ Maintainers paste the footer of a curated issue from [`.github/curated-issue-foo
 
 | Tool | Version | Needed for |
 | --- | --- | --- |
-| [Bun](https://bun.sh/) | 1.4.5, the `packageManager` pin | Installing, the dev server, the build and the test runner |
+| [Bun](https://bun.sh/) | 1.5.0, the `packageManager` pin | Installing, the dev server, the build and the test runner |
 | [Node.js](https://nodejs.org/) | 24 or later, the `engines` floor | The `scripts/*.mjs` checks |
 | Git | any | Cloning; on Windows it also provides the shell, `tar` and `unzip` the packaging tests use |
 | [Helm](https://helm.sh/) | 4.1.3, the version CI runs | Only the chart tests: without it `bun run test` lists them as not run, and CI runs them |
@@ -81,7 +81,7 @@ No `.env.local` is needed: the first run generates the admin credentials and the
 [.env.example](.env.example) documents every variable.
 `docker compose -f docker/postgres.yml up -d` starts a PostgreSQL database with sample data, and [database-compose.yml](database-compose.yml) runs the databases the repository tests against; each file names its ports and credentials.
 
-GitHub Codespaces, or **Dev Containers: Reopen in Container** in VS Code, builds [`.devcontainer/`](.devcontainer/devcontainer.json) with Node.js 24, Bun 1.4.5, Helm 4.1.3 and 7-Zip, and on first creation installs the locked dependencies, the VS Code extension's packages and the chart's PostgreSQL dependency.
+GitHub Codespaces, or **Dev Containers: Reopen in Container** in VS Code, builds [`.devcontainer/`](.devcontainer/devcontainer.json) with Node.js 24, Bun 1.5.0, Helm 4.1.3 and 7-Zip, and on first creation installs the locked dependencies, the VS Code extension's packages and the chart's PostgreSQL dependency.
 Run `bun run bundled:install` in it before the tests; the container forwards port 3000.
 
 ## Rules only a contributor hits

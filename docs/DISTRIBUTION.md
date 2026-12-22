@@ -488,7 +488,7 @@ On SIGTERM or SIGINT exactly one handler ends the server, and `NEXT_MANUAL_SIG_H
 - `NEXT_MANUAL_SIG_HANDLE=true`: Next.js installs no signal handler, and Studio's shutdown handler ends the process.
 - `NEXT_MANUAL_SIG_HANDLE` unset or empty: Next.js's own handler ends the process, and Studio's handler only runs the shutdown hooks beside it.
 - Any other value: the server refuses to start with exit code 1 and a banner naming the variable.
-- `NEXT_MANUAL_SIG_HANDLE=true` with the server on Bun: the server refuses to start with exit code 1 and a banner naming the variable and the runtime, since the drain sees no request there.
+- `NEXT_MANUAL_SIG_HANDLE=true` with the server on Bun: the server refuses to start with exit code 1 and a banner naming the variable and the runtime, since the drain has not been verified there.
 
 Set the variable in the environment that starts the server, never in a `.env` file: Next.js reads it before it loads `.env` files and Studio after, so a value there would leave both handlers ending the process.
 The three images set `NEXT_MANUAL_SIG_HANDLE=true`, so Studio's handler ends a container started from one, which the Helm chart and the operator inherit; `docker run -e NEXT_MANUAL_SIG_HANDLE= ...` leaves the exit to Next.js's handler.
@@ -529,7 +529,8 @@ The drain does not know a server that has received no request since boot; under 
 The drain learns the servers and requests from node:diagnostics_channel's `http.server.request.start` channel ([`src/lib/shutdown-drain.ts`](../src/lib/shutdown-drain.ts)), which Node.js documents as Stability 1 Experimental.
 [`tests/unit/lib/shutdown-drain-runtimes.test.ts`](../tests/unit/lib/shutdown-drain-runtimes.test.ts) holds it on Node 24 and the images' Node in CI, and a release whose channel delivers another shape ends the process with 70 at its first request, naming the channel.
 npx, `bun start`, Homebrew and the AUR run on the host's Node.js, so a new Node release reaches them first: a start line showing `servers=0` after requests were served means the channel delivers nothing, and `NEXT_MANUAL_SIG_HANDLE=` there leaves the exit to Next.js.
-Bun publishes nothing on the channel; `bun start` and `bunx @libredb/studio` on a host without Node.js, and `bun --bun` anywhere, run the server on Bun, where Next.js's handler ends it.
+Bun published nothing on the channel before 1.5, and Bun 1.5.0 publishes the request start, but the drain has not been verified on Bun.
+`bun start` and `bunx @libredb/studio` on a host without Node.js, and `bun --bun` anywhere, run the server on Bun, where Next.js's handler ends it.
 
 A second SIGTERM or SIGINT during the shutdown changes nothing, and npx delivers every Ctrl+C twice, once from the terminal and once from the launcher; `bun dev` and `bun start` do too.
 `bin/studio.js` and `scripts/next-with-seed-assets.mjs` install that forwarding right before they spawn the server, so a launcher never ends and leaves its server running.

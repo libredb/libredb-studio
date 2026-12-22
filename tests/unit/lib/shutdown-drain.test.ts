@@ -3,10 +3,11 @@
  * node:diagnostics_channel's `http.server.request.start` channel, and at the shutdown closes the servers to new
  * connections and waits at most `DRAIN_DEADLINE_MS` for the responses in flight (docs/DISTRIBUTION.md#stopping-the-server).
  *
- * Bun publishes nothing on the channel, so every case but the first drives the drain through a stand-in source
- * (tests/helpers/request-starts-stand-in.ts); the channel itself is watched on Node by
- * tests/unit/lib/shutdown-drain-runtimes.test.ts. The deadline runs on fake timers, and a case settles the drain's
- * promise with a plain await before it asserts, never with a timer-settled promise assertion.
+ * Bun published nothing on the channel before 1.5, and the drain has not been verified on what Bun 1.5.0 publishes, so
+ * every case but the first drives the drain through a stand-in source (tests/helpers/request-starts-stand-in.ts); the
+ * channel itself is watched on Node by tests/unit/lib/shutdown-drain-runtimes.test.ts. The deadline runs on fake
+ * timers, and a case settles the drain's promise with a plain await before it asserts, never with a timer-settled
+ * promise assertion.
  */
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import diagnostics_channel from "node:diagnostics_channel";

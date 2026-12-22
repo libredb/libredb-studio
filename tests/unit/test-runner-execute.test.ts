@@ -290,8 +290,9 @@ describe("running the files", () => {
 
   test("a file whose report counts no test at all is a failure, even though bun exits 0", async () => {
     // Measured with bun 1.4.2: a file with no test in it exits 0 and writes no report at
-    // all, which the missing-report rule already fails. A report saying tests="0" gets
-    // the same verdict: the runner's own rule is that a discovered file runs.
+    // all, which the missing-report rule already fails. Since Bun 1.5.0 the same file
+    // writes a report saying tests="0", and it gets the same verdict: the runner's own
+    // rule is that a discovered file runs.
     const summary = await run({
       runFile: async ({ file }) => (file.endsWith("a.test.ts") ? passed({ junitReport: junit({}) }) : passed()),
     });

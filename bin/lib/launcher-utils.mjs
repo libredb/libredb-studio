@@ -310,7 +310,7 @@ export const MANUAL_SIGNAL_HANDLING_VARIABLE = "NEXT_MANUAL_SIG_HANDLE";
  * (docs/DISTRIBUTION.md, "Stopping the server"): `true` when the server runs on Node.js and the
  * operator set no value, nothing otherwise. The server runs on the launcher's own runtime, since
  * both launchers spawn process.execPath, so `versions` is the launcher's process.versions: on Bun
- * the server refuses `true` at boot, because its request drain sees nothing there. Presence decides,
+ * the server refuses `true` at boot, because its request drain has not been verified there. Presence decides,
  * not content: an empty value is the operator's choice of Next.js's handler, and any other value is
  * passed on for the server to accept or refuse by name. Pure.
  *

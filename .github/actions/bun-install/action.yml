@@ -1,21 +1,22 @@
 name: Install dependencies
 description: A warm Bun dependency cache plus a retrying bun install of the root and of the bundled provider set - the one place every workflow gets both.
 
-# Why a composite action: this repository installs dependencies in 17 places
-# across 7 workflows. `bun install` has no retry, and one failed package
+# Why a composite action: most jobs of this repository's workflows install
+# dependencies. `bun install` has no retry, and one failed package
 # download fails the step ("error: Fail extracting tarball for <package>") - on
 # 2026-07-29 that broke three runs in one day, one of them the npm publish of
 # release 0.9.61, which left the release published while npm sat on the previous
 # version. Retry and cache policy belongs in one reviewable place rather than
-# duplicated 17 times, where it would drift immediately.
+# duplicated in every job, where it would drift immediately.
 #
 # The cache is the other half of the fix: a warm ~/.bun/install/cache means the
 # packages are not fetched at all, removing the exposure instead of retrying
 # through it. A cache miss is not a failure - it just downloads.
 #
-# Deliberately does NOT set up Bun: the caller's existing `Setup Bun` step keeps
-# owning the pinned version, and this action makes no assumption about being
-# adjacent to it. Requires bun on PATH and the repository checked out.
+# Deliberately does NOT set up Bun: the caller's `Setup Bun` step installs it,
+# and this action makes no assumption about being adjacent to it. It requires
+# the repository checked out and, on PATH, the Bun that package.json's
+# `packageManager` pins; scripts/ci-install.sh fails the step otherwise.
 
 runs:
   using: composite

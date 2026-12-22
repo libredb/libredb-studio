@@ -15,7 +15,8 @@ import type { NotRunFile } from "./requirements";
  *
  * "missing" and "unreadable" are told apart because they mean different things to
  * whoever reads the failure: a missing report is a child that never got to the end
- * (it registered no test, or a `process.exit` or a signal cut it short), while an
+ * (a `process.exit` or a signal cut it short; Bun before 1.5 also wrote none for a
+ * file that registered no test, where 1.5.0 writes one that counts none), while an
  * unreadable one is a report this parser does not understand, which is a defect in
  * the runner or a bun that changed its format. Neither ever becomes zero counts.
  */
@@ -172,7 +173,7 @@ function failureReason(outcome: FileOutcome, timeoutMs: number): string {
   if (outcome.signal) return `killed by ${outcome.signal}`;
   if (outcome.counts && outcome.counts.fail > 0) return `${outcome.counts.fail} failing`;
   if (outcome.report === "missing")
-    return `exit ${outcome.exitCode}, and it wrote no test report, which usually means it registered no test or stopped before bun finished, so its tests are unaccounted for`;
+    return `exit ${outcome.exitCode}, and it wrote no test report, which means it stopped before bun finished, so its tests are unaccounted for`;
   if (outcome.report === "unreadable")
     return `exit ${outcome.exitCode}, and its test report could not be read, so its tests are unaccounted for`;
   if (

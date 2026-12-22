@@ -271,10 +271,11 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
     ignore:
-      # `oven/bun:<version>` in the Dockerfile and `bun-version:` in the
-      # workflows are the same number maintained in two places Dependabot cannot
-      # see as one. Bumping only the image would build the release with a
-      # different Bun than every CI job used - including a different lockfile
-      # writer - and would still go green, which is the worst shape a drift can
-      # take. Move both by hand, in one pull request.
+      # The Bun version lives in package.json's `packageManager`, which every
+      # CI job reads; the `oven/bun:<version>` images repeat it because a `FROM`
+      # line cannot read package.json. Bumping only the image would build the
+      # release with a different Bun than every CI job used - including a
+      # different lockfile writer. tests/unit/bun-version-pin.test.ts holds the
+      # images equal to `packageManager`, so move both by hand, in one pull
+      # request.
       - dependency-name: "oven/bun"

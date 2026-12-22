@@ -18,9 +18,10 @@
  * connection whose answer's headers went out before the drain, which only `closeIdleConnections()` ends. A write is
  * known to have reached the server when the server's side of the connection has read it (`bytesRead`).
  *
- * No Bun child: Bun's node:http publishes nothing on the channel (measured on Bun 1.4.4, none of four requests), so
- * the drain has nothing to watch there, and `exitOwnerAtBoot()` in src/lib/shutdown-handler.ts refuses Studio's exit
- * on Bun (tests/unit/lib/shutdown-handler.test.ts).
+ * No Bun child: Bun's node:http published nothing on the channel before Bun 1.5 (measured on Bun 1.4.4, none of four
+ * requests), and Bun 1.5.0 publishes the request start, but the drain has not been verified on Bun, so
+ * `exitOwnerAtBoot()` in src/lib/shutdown-handler.ts still refuses Studio's exit there
+ * (tests/unit/lib/shutdown-handler.test.ts).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type diagnosticsChannel from "node:diagnostics_channel";
