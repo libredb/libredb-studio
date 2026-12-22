@@ -887,6 +887,19 @@ describe("BottomPanel", () => {
     expect(capturedPivotTableProps.sqlWriting).toBeUndefined();
   });
 
+  test("the pivot is handed the one statement that produced its rows, read under the engine's grammar (#3748)", () => {
+    const sourceFor = (resultQuery: string | undefined) => {
+      const props = createDefaultProps({ mode: "pivot", currentTab: { resultQuery } });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      const source = capturedPivotTableProps.sourceStatement;
+      cleanup();
+      return source;
+    };
+    expect(sourceFor("SELECT dept FROM employees;")).toBe("SELECT dept FROM employees");
+    expect(sourceFor("SELECT 1; SELECT 2")).toBeUndefined();
+    expect(sourceFor(undefined)).toBeUndefined();
+  });
+
   test('Docs tab renders DatabaseDocs when mode="docs"', () => {
     const props = createDefaultProps({ mode: "docs" });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);

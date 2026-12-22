@@ -1003,7 +1003,7 @@ function StudioWorkspaceView({
    * leaves the same two open, so the two shells do not disagree.
    *
    * THE KEYDOWN PASS. What the dialog cannot refuse is a global listener, and
-   * `grep -rE 'addEventListener\(\s*"keydown' src` answers five, of which exactly one can move
+   * `grep -rE 'addEventListener\(\s*"keydown' src` answers six, of which exactly one can move
    * the active tab here:
    *
    * - `StudioTabBar` in `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut, which is
@@ -1013,6 +1013,9 @@ function StudioWorkspaceView({
    * - `src/components/CodeGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL below. It is
    *   bound only while the generator is open, answers an unhandled Escape alone, closes only that
    *   modal and moves no tab (#879).
+   * - `src/components/TestDataGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL when the host
+   *   turns on `testDataGenerator`. It is bound only while the generator is open, answers an
+   *   unhandled Escape alone, closes only that modal and moves no tab (#3748).
    * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted by the standalone
    *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, neither of which this shell mounts.
    *   It answers `?` alone, opens a dialog of shortcut labels, and moves no tab.

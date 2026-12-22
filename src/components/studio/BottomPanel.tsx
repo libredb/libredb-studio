@@ -10,7 +10,7 @@ import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
-import { type CellChange, ResultsGridView, type ResultsGridViewProps } from "@/components/results-grid/ResultsGridView";
+import { type CellChange, ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
 import { SavedQueries, type SavedQueriesSource } from "@/components/SavedQueries";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
@@ -53,6 +53,8 @@ import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { pivotSourceStatement } from "@/lib/sql/pivot-source";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 /**
@@ -142,12 +144,26 @@ const GraphView = React.lazy(
  *
  * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
  */
-function resultGrammarOf(
-  catalog: ClientCatalog,
-  connection: DatabaseConnection | null,
-): ResultsGridViewProps["resultGrammar"] {
+function resultGrammarOf(catalog: ClientCatalog, connection: DatabaseConnection | null): SqlGrammar | null {
   if (connection === null) return NO_CONNECTION_SQL_GRAMMAR.grammar;
   return sqlTextOf(servedEngine(catalog, connection.type))?.grammar ?? null;
+}
+
+/**
+ * The statement the pivot's Generate SQL reads FROM as a derived table (#3748): the tab's `resultQuery`, read under the
+ * grammar the grid reads it under, where it is one SELECT or WITH statement (`pivotSourceStatement`); none where the
+ * statement is not known or the engine serves no SQL text, and the pivot then offers no Generate SQL.
+ *
+ * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
+ */
+function pivotSourceOf(
+  catalog: ClientCatalog,
+  connection: DatabaseConnection | null,
+  resultQuery: string | undefined,
+): string | undefined {
+  const grammar = resultGrammarOf(catalog, connection);
+  if (resultQuery === undefined || grammar === null) return undefined;
+  return pivotSourceStatement(resultQuery, grammar) ?? undefined;
 }
 
 // The saved-chart dashboard. Its module is split at the import above, along with the
@@ -690,6 +706,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                 }
                 // Only where the engine says it reads SQL: on a JSON engine the generated statement
                 // replaces the reader's own request with something that cannot run.
+                // The statement the rows came from, which Generate SQL reads FROM (#3748).
+                sourceStatement={pivotSourceOf(engineCatalog, activeConnection, resultQuery)}
                 offersGeneratedSql={
                   metadata?.capabilities.queryLanguage === undefined
                     ? undefined

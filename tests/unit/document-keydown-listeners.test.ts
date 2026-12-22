@@ -46,7 +46,7 @@ const registrations = sourceFiles(SRC)
   .sort((a, b) => a.file.localeCompare(b.file));
 
 describe("every global keydown listener in src", () => {
-  test("the registrations are the five this repository has enumerated", () => {
+  test("the registrations are the six this repository has enumerated", () => {
     expect(registrations).toEqual([
       // Escape (#879), bound only while the generator is open. It closes that modal and moves no
       // tab; a prevented Escape belongs to the dialog above it and is left alone.
@@ -64,16 +64,20 @@ describe("every global keydown listener in src", () => {
       // The new-tab shortcut (#745), on `document` deliberately so it works while Monaco owns
       // focus. Both shells refuse it while an object apply is in flight (D82).
       { file: "src/components/studio/StudioTabBar.tsx", target: "document" },
+      // Escape (#3748), bound only while the test data generator is open. It closes that modal
+      // and moves no tab; a prevented Escape belongs to the dialog above it and is left alone.
+      { file: "src/components/TestDataGenerator.tsx", target: "document" },
     ]);
   });
 
-  test("exactly five of them are on document, which is what the apply dialog cannot refuse", () => {
+  test("exactly six of them are on document, which is what the apply dialog cannot refuse", () => {
     expect(registrations.filter((one) => one.target === "document").map((one) => one.file)).toEqual([
       "src/components/CodeGenerator.tsx",
       "src/components/CommandPalette.tsx",
       "src/components/DataProfiler.tsx",
       "src/components/ShortcutsDialog.tsx",
       "src/components/studio/StudioTabBar.tsx",
+      "src/components/TestDataGenerator.tsx",
     ]);
   });
 

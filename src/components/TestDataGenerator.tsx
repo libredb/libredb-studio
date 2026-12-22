@@ -125,6 +125,17 @@ export function TestDataGenerator({
       setFailureMessage(null);
     }
   }, [isOpen]);
+
+  // Escape closes the dialog, as it closes the Code Generator (#3748); an Escape a layer above it already handled is left alone.
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      handleClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, handleClose]);
   // Why `databaseType` is refused, or null for an engine the page's catalog serves and for no connection at all (FND-1):
   // capabilities without a type are refused too. The statement checks it before any writing rule is read, so a refused
   // value never reaches a per-engine table, and a declaration never reaches a generator without its engine.

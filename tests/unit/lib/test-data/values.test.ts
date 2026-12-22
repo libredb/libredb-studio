@@ -16,6 +16,16 @@ describe("testDataValueWriter", () => {
     expect(value("born", "born", "date", 0)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  test("answers a value of the type's kind where the name picks a generator of another (#3748)", () => {
+    const value = testDataValueWriter(new Set());
+    for (let row = 0; row < 20; row++) {
+      expect(value("price_cents", "price_cents", "INTEGER", row)).toMatch(/^\d+$/);
+      expect(value("phone", "phone", "BIGINT", row)).toMatch(/^\d+$/);
+      expect(value("shipping_date", "shipping_date", "DATE", row)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(value("status", "status", "BOOLEAN", row)).toMatch(/^(true|false)$/);
+    }
+  });
+
   test("answers a state, a company, a hex color and an IPv4 address for columns of those names", () => {
     const value = testDataValueWriter(new Set());
     const states = ["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia"];
