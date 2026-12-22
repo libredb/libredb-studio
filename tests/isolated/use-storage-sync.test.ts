@@ -325,7 +325,7 @@ describe("useStorageSync", () => {
       const { result } = renderSync();
       await waitFor(() => expect(result.current?.isReady).toBe(true));
 
-      const failed = { reason: "failed", error: QUOTA_MESSAGE } as const;
+      const failed = { reason: "failed", error: QUOTA_MESSAGE, storageFull: true } as const;
       expect(result.current.hold).toEqual(failed);
       expect(result.current.syncError).toBeNull();
       let flushed: StorageFlushResult | undefined;
@@ -355,19 +355,23 @@ describe("useStorageSync", () => {
       expect(requests).toHaveLength(before);
     });
 
-    test("a start that fails after the hold was released sends nothing afterwards", async () => {
-      refuseWrites("libredb_server_migrated");
+    // The last is the final write of the first pull: the rows are in the copy, and no room is left to say so.
+    test.each(["libredb_server_migrated", "libredb_server_rows_held"])(
+      "a start that fails to write %s sends nothing afterwards",
+      async (key) => {
+        refuseWrites(key);
 
-      const { result } = renderSync();
-      await waitFor(() => expect(result.current?.isReady).toBe(true));
-      expect(result.current.hold).toEqual({ reason: "failed", error: QUOTA_MESSAGE });
+        const { result } = renderSync();
+        await waitFor(() => expect(result.current?.isReady).toBe(true));
+        expect(result.current.hold).toEqual({ reason: "failed", error: QUOTA_MESSAGE, storageFull: true });
 
-      change("connections");
-      await pastDebounce();
+        change("connections");
+        await pastDebounce();
 
-      expect(puts()).toEqual([]);
-      expect(unsaved()).toEqual(["connections"]);
-    });
+        expect(puts()).toEqual([]);
+        expect(unsaved()).toEqual(["connections"]);
+      },
+    );
 
     test("an ask that fails while it opens the copy ends in the same notice", async () => {
       boundCopy();
@@ -379,13 +383,28 @@ describe("useStorageSync", () => {
       const { result } = renderSync();
       await waitFor(() => expect(result.current?.hold?.reason).toBe("unread"));
       refuseWrites("libredb_unsaved_collections");
-      await waitFor(() => expect(result.current.hold).toEqual({ reason: "failed", error: QUOTA_MESSAGE }), {
-        timeout: 4000,
-      });
+      await waitFor(
+        () => expect(result.current.hold).toEqual({ reason: "failed", error: QUOTA_MESSAGE, storageFull: true }),
+        {
+          timeout: 4000,
+        },
+      );
       const before = requests.length;
       await act(async () => await new Promise((resolve) => setTimeout(resolve, 1500)));
 
       expect(requests).toHaveLength(before);
+    });
+
+    test("a step that fails for another reason than a full storage gives the browser's message", async () => {
+      localStorage.setItem = (key: string, value: string) => {
+        if (key === "libredb_server_migrated") throw new DOMException("Access is denied.", "SecurityError");
+        originalSetItem.call(localStorage, key, value);
+      };
+
+      const { result } = renderSync();
+      await waitFor(() =>
+        expect(result.current?.hold).toEqual({ reason: "failed", error: "Access is denied.", storageFull: false }),
+      );
     });
 
     test("a sign-out from a copy that could not be opened keeps the changes for this account", async () => {
@@ -1580,7 +1599,7 @@ describe("useStorageSync", () => {
 
       expect(await flushOf(result)).toEqual({
         ok: false,
-        error: storageHoldSentence({ reason: "unread", legacyKeys: [] }),
+        error: storageHoldSentence({ reason: "unread", legacyKeys: [], addsOnly: true }),
       });
       expect(puts(fetchMock)).toEqual([]);
       answerOwner();
@@ -2060,11 +2079,15 @@ describe("useStorageSync", () => {
       expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
     });
 
-    test("a sign-out the server refused after a push that did not land leaves nothing for a later sign-in to push", async () => {
+    test("a sign-out the server refused after a push that did not land keeps the change recorded until it lands", async () => {
       localStorage.setItem("libredb_workspace_owner", USERNAME);
       localStorage.setItem("libredb_server_migrated", "2026-10-01");
+      let storeDown = true;
       setupSignOut({
-        "/api/storage/history": { ok: false, status: 503, json: { error: "Storage unreachable" } },
+        "/api/storage/history": () =>
+          storeDown
+            ? { ok: false, status: 503, json: { error: "Storage unreachable" } }
+            : { ok: true, status: 200, json: { ok: true } },
         "/api/storage": { ok: true, status: 200, json: {} },
       });
       const { result } = renderSync();
@@ -2080,9 +2103,12 @@ describe("useStorageSync", () => {
         outcome = await releaseAccountWorkspace(signOutAnswering(500));
       });
 
-      // The session goes on, and this page pushes the change itself.
+      // The session goes on, and this page pushes the change itself; closed before that, the next load does.
       expect(outcome).toMatchObject({ signedOut: false });
-      expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
+      expect(localStorage.getItem("libredb_unsaved_collections")).toBe(JSON.stringify(["history"]));
+
+      storeDown = false;
+      await waitFor(() => expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull(), { timeout: 4000 });
     });
 
     test("a pending push refused because the session had ended keeps the copy for this account", async () => {

@@ -268,7 +268,11 @@ describe("local-storage: whether the copy has held its account's server rows", (
     claimAccountWorkspace("grace@example.com");
 
     expect(holdsServerRows()).toBe(false);
-    expect(Object.values({ ...localStorage })).not.toContain("ada@example.com");
+    const stored = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.getItem(localStorage.key(index) as string),
+    );
+    expect(stored).toContain("grace@example.com");
+    expect(stored).not.toContain("ada@example.com");
   });
 
   test("a copy with no owner, or that another account took since, records nothing", () => {

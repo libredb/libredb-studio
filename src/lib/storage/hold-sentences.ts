@@ -6,8 +6,16 @@ import type { OwnerRefusalReason } from "./local-storage";
 
 /** A hold as the sync hook reports it (`StorageHold`), typed here so this module imports no hook and no UI. */
 type HeldCopy =
-  | { readonly reason: OwnerRefusalReason | "unread" | "ready"; readonly legacyKeys: readonly string[] }
-  | { readonly reason: "failed"; readonly error: string };
+  | {
+      readonly reason: OwnerRefusalReason | "unread" | "ready";
+      readonly legacyKeys: readonly string[];
+      readonly addsOnly?: true;
+    }
+  | { readonly reason: "failed"; readonly error: string; readonly storageFull: boolean };
+
+/** What the join keeps of a copy that never held the account's rows (src/lib/storage/join-copy.ts). */
+const SERVER_VERSION_STAYS =
+  "An entry or a setting the account already has keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept.";
 
 /** What each hold says: a title, why, and what happens to the changes made meanwhile. */
 export function holdText(hold: HeldCopy): { title: string; text: string } {
@@ -25,12 +33,16 @@ export function holdText(hold: HeldCopy): { title: string; text: string } {
     case "unread":
       return {
         title: "Your saved work could not be read yet.",
-        text: "The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+        text: `The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. ${
+          hold.addsOnly
+            ? `Afterwards, new entries are added to your saved work. ${SERVER_VERSION_STAYS} If saved work from before the upgrade came back to this account, it replaces all of these changes.`
+            : "They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them."
+        }`,
       };
     case "ready":
       return {
         title: "Your saved work is ready.",
-        text: "The server answers again. Reload the page to use it. What you added in this browser meanwhile is added to it.",
+        text: `The server answers again. Reload the page to use it. New entries you added in this browser are added to it. ${SERVER_VERSION_STAYS}`,
       };
     case "moved":
       return {
@@ -40,7 +52,11 @@ export function holdText(hold: HeldCopy): { title: string; text: string } {
     case "failed":
       return {
         title: "This browser's saved work could not be opened.",
-        text: `The browser reported "${hold.error}". Nothing is sent to the server from this page, and a change made here may not be kept. Reload the page to try again.`,
+        text: `${hold.storageFull ? "This site's browser storage is full: the" : "The"} browser reported "${hold.error}". Nothing is sent to the server from this page, and a change made here may not be kept. ${
+          hold.storageFull
+            ? "Make room first, for example by closing editor tabs or deleting entries you added only in this browser, then reload the page."
+            : "Reload the page to try again."
+        }`,
       };
   }
 }

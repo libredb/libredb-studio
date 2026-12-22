@@ -233,7 +233,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       await pastDebounce();
 
       expect(server.requests).toEqual(["GET /api/storage/owner"]);
-      expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+      expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [], addsOnly: true });
       expect(localStorage.getItem(HELD_KEY)).toBeNull();
 
       server.ownerAnswer = null;
@@ -291,7 +291,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
         await pastDebounce();
 
         expect(server.requests).toEqual(["GET /api/storage/owner", "GET /api/storage"]);
-        expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+        expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [], addsOnly: true });
         expect(result.current.syncError).toBeNull();
         expect(serverIds()).toEqual(["moved"]);
 

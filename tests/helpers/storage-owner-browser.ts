@@ -50,7 +50,7 @@ interface Server {
   /** What GET /api/storage/owner answers in place of `owner`, such as a failure. */
   ownerAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
   /** What PUT /api/storage/<collection> answers in place of saving. */
-  pushAnswer: (() => MockFetchResponse) | null;
+  pushAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
   /** What GET /api/storage answers in place of the rows. */
   pullAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
   username: string;

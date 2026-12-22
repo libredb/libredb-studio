@@ -59,7 +59,12 @@ const JOINS: Readonly<Record<StorageCollection, Join>> = {
     return (joined as { executedAt: string }[]).sort((a, b) => Date.parse(b.executedAt) - Date.parse(a.executedAt));
   },
   saved_queries: byId,
-  schema_snapshots: byId,
+  // Oldest first: a save appends the new snapshot and cuts from the front.
+  schema_snapshots: (stored, held) => {
+    const joined = byId(stored, held, {});
+    if (joined === stored) return stored;
+    return (joined as { createdAt: string }[]).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  },
   saved_charts: byId,
   active_connection_id: oneValue,
   audit_log: byId,

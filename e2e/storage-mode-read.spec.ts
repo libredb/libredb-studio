@@ -1,13 +1,13 @@
 /**
  * What a page does while a read of the account's server storage fails: a connection added after a storage mode request
  * failed is still listed after a reload (#3780), and a browser that has not read the account's rows never replaces them
- * (#3802). Runs only under
- * chromium-passkey, whose server keeps the workspace in store mode (STORAGE_PROVIDER=sqlite); see playwright.config.ts.
+ * (#3802). Runs only under chromium-passkey, whose server keeps the workspace in store mode (STORAGE_PROVIDER=sqlite);
+ * see playwright.config.ts.
  *
- * For the first case: the page reads GET /api/storage/config before it shows anything. The editor used to read it a second time, with the
- * account's owner header, and took a failure of that second read for local mode: nothing was pushed, and the next
- * load's pull replaced the browser copy. Its route fails the first request that names the owner, as that second
- * read did.
+ * For the first case: the page reads GET /api/storage/config before it shows anything. The editor used to read it a
+ * second time, with the account's owner header, and took a failure of that second read for local mode: nothing was
+ * pushed, and the next load's pull replaced the browser copy. Its route fails the first request that names the owner,
+ * as that second read did.
  */
 import { expect, test, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from "@playwright/test";
 import { openConnectionDialog } from "./helpers/connection-dialog";

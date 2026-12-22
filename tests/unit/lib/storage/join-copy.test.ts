@@ -154,6 +154,21 @@ describe("joinServerRows", () => {
     expect(holdsServerRows()).toBe(true);
   });
 
+  test("schema snapshots are joined oldest first, so the cut at the next save takes the oldest of both", () => {
+    localModeCopy({ schema_snapshots: [{ id: "january", createdAt: "2026-01-01T00:00:00.000Z" }] });
+
+    joinServerRows(
+      rows({
+        schema_snapshots: [
+          { id: "2025", createdAt: "2025-12-01T00:00:00.000Z" },
+          { id: "december", createdAt: "2026-12-01T00:00:00.000Z" },
+        ],
+      }),
+    );
+
+    expect((held("schema_snapshots") as { id: string }[]).map(({ id }) => id)).toEqual(["2025", "january", "december"]);
+  });
+
   test("of a copy an earlier version used, only the recorded collections are added", () => {
     localModeCopy({
       connections: [{ id: "deleted-elsewhere" }, { id: "server" }],

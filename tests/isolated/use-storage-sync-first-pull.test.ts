@@ -162,6 +162,28 @@ describe("a copy that has not pulled the server's rows", () => {
     expect(result.current.hold).toBeNull();
   });
 
+  test("rows that arrive after another account claimed the copy leave that copy as it is", async () => {
+    storage.saveQuery(query("local") as never);
+    const pull = late(() => ({ json: { saved_queries: [query("ada-private")] } }));
+    server.pullAnswer = pull.answer;
+    open();
+    await waitFor(() => expect(server.requests).toContain("GET /api/storage"));
+    // Another tab signed in as someone else, whose rows it has already read.
+    localStorage.clear();
+    heldCopy("grace@example.com");
+    localStorage.setItem("libredb_saved_queries", JSON.stringify([query("grace")]));
+    const copy = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) as string).sort();
+    const keys = copy();
+
+    await pull.release();
+    await pastDebounce();
+
+    expect(savedIds()).toEqual(["grace"]);
+    expect(copy()).toEqual(keys);
+    expect(localStorage.getItem(OWNER_KEY)).toBe("grace@example.com");
+    expect(puts()).toEqual([]);
+  });
+
   test("moved rows another tab took meanwhile do not replace what it saved since", async () => {
     approve();
     const pull = late(() => ({ json: { saved_queries: [query("moved")] } }));
@@ -184,7 +206,7 @@ describe("a first pull that fails", () => {
   ])("%s holds the copy, says so, and sends no change made meanwhile", async (_name, failure) => {
     server.pullAnswer = failure;
     const result = await load();
-    expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+    expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [], addsOnly: true });
     expect(result.current.isSyncing).toBe(false);
     expect(result.current.syncError).toBeNull();
 
@@ -266,6 +288,149 @@ describe("a first pull that fails", () => {
 
     expect(result.current.hold?.reason).toBe("ready");
     expect(puts()).toEqual([]);
+  });
+});
+
+describe("a pull whose answer is older than the copy", () => {
+  /** Loads a copy that has held the rows, with the answer of its pull still out. */
+  async function openHeld() {
+    heldCopy();
+    storage.saveQuery(query("server") as never);
+    const older = { saved_queries: [query("server")] };
+    const pull = late(() => ({ json: older }));
+    server.pullAnswer = pull.answer;
+    const result = open();
+    await waitFor(() => expect(server.requests).toContain("GET /api/storage"));
+    return { result, pull };
+  }
+
+  test("a collection changed and saved meanwhile keeps its change, and the next save keeps it on the server", async () => {
+    const { result, pull } = await openHeld();
+    save("first");
+    await waitFor(() => expect(serverIds()).toEqual(["server", "first"]), { timeout: 2000 });
+
+    await pull.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(savedIds()).toEqual(["server", "first"]);
+
+    save("second");
+    await pastDebounce();
+    expect(serverIds()).toEqual(["server", "first", "second"]);
+  });
+
+  test("a collection set back to what it was meanwhile is not replaced by the value between", async () => {
+    heldCopy();
+    storage.setConnectionOrder(["a", "b"]);
+    const pull = late(() => ({ json: { connection_order: ["b", "a"] } }));
+    server.pullAnswer = pull.answer;
+    const result = open();
+    await waitFor(() => expect(server.requests).toContain("GET /api/storage"));
+    act(() => storage.setConnectionOrder(["b", "a"]));
+    act(() => storage.setConnectionOrder(["a", "b"]));
+    await pastDebounce();
+
+    await pull.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(storage.getConnectionOrder()).toEqual(["a", "b"]);
+  });
+
+  test("a collection another tab changed meanwhile keeps that change", async () => {
+    const { result, pull } = await openHeld();
+    localStorage.setItem("libredb_saved_queries", JSON.stringify([query("server"), query("other-tab")]));
+
+    await pull.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(savedIds()).toEqual(["server", "other-tab"]);
+  });
+
+  test("a collection whose push was out when the pull was sent keeps its change", async () => {
+    heldCopy();
+    storage.saveQuery(query("server") as never);
+    storage.setConnectionOrder(["c1"]);
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["connection_order"]));
+    const saved = () => ({ json: { ok: true } });
+    const pushes = { connection_order: late(saved), saved_queries: late(saved) };
+    server.pushAnswer = () =>
+      server.requests.at(-1)?.endsWith("/connection_order")
+        ? pushes.connection_order.answer()
+        : pushes.saved_queries.answer();
+    const result = open();
+    await waitFor(() => expect(puts()).toEqual(["PUT /api/storage/connection_order"]));
+    save("added");
+    await waitFor(() => expect(puts()).toContain("PUT /api/storage/saved_queries"), { timeout: 2000 });
+
+    // The kept collection lands, and the pull goes out while the other push still is.
+    await pushes.connection_order.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(server.requests).toContain("GET /api/storage");
+    expect(savedIds()).toEqual(["server", "added"]);
+    await pushes.saved_queries.release();
+  });
+});
+
+describe("a push the server did not take", () => {
+  test.each([
+    ["an error", down],
+    ["no answer", noAnswer],
+    ["an ended session", () => ({ status: 401, json: { error: "Session expired", code: "AUTH_REQUIRED" } })],
+  ])("%s: the change is sent by the next load, and is no longer recorded once it landed", async (_name, failure) => {
+    heldCopy();
+    await load();
+    server.pushAnswer = failure;
+    save("added");
+    await pastDebounce();
+    expect(unsaved()).toEqual(["saved_queries"]);
+
+    server.pushAnswer = null;
+    await load();
+    expect(serverIds()).toEqual(["server", "added"]);
+    expect(savedIds()).toEqual(["server", "added"]);
+    expect(unsaved()).toBeNull();
+  });
+
+  test("a browser that cannot record it says that a reload loses it, and still sends it again", async () => {
+    heldCopy();
+    const result = await load();
+    const originalSetItem = localStorage.setItem;
+    localStorage.setItem = (key: string, value: string) => {
+      if (key === UNSAVED_KEY) throw new DOMException("quota exceeded", "QuotaExceededError");
+      originalSetItem.call(localStorage, key, value);
+    };
+    try {
+      server.pushAnswer = down;
+      save("added");
+      await waitFor(
+        () =>
+          expect(result.current.syncError).toBe(
+            "The storage server could not save the change. It is retried. This browser could not record it for the next load: keep this page open until it is saved.",
+          ),
+        { timeout: 2000 },
+      );
+      server.pushAnswer = null;
+      await untilRetried(() => expect(serverIds()).toEqual(["server", "added"]));
+      expect(result.current.syncError).toBeNull();
+    } finally {
+      localStorage.setItem = originalSetItem;
+    }
+  });
+});
+
+describe("a sign-in after a sign-out", () => {
+  test("whose first pull fails is held: what the account held here before does not count", async () => {
+    heldCopy();
+    await load();
+    expect(await signOut()).toMatchObject({ signedOut: true, changesKept: false });
+
+    server.pullAnswer = down;
+    const result = await load();
+    expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [], addsOnly: true });
+    save("added");
+    await pastDebounce();
+    expect(serverIds()).toEqual(["server"]);
+
+    server.pullAnswer = null;
+    await load();
+    expect(serverIds()).toEqual(["server", "added"]);
   });
 });
 
