@@ -28,7 +28,7 @@ interface Sent {
 }
 
 interface World {
-  readonly connection: DatabaseConnection;
+  readonly connection: DatabaseConnection | null;
   readonly activeCatalog?: string;
   readonly transactionActive?: boolean;
 }
@@ -68,11 +68,18 @@ function useShell({ connection: activeConnection, activeCatalog, transactionActi
 
 describe("an edit is written where its rows were read", () => {
   let sent: Sent[];
+  /** What the run's hand-over route answers. */
+  let handedOver: Record<string, unknown>;
   /** The rows a statement answers, by the statement and the database it was sent to. */
   let rowsOf: (sql: string, catalog: string | undefined, offset: number) => Record<string, unknown>[];
 
   beforeEach(() => {
     sent = [];
+    handedOver = {
+      runId: "arun_1",
+      sql: HANDED_OVER,
+      result: { rows: [{ id: 900, status: "open" }], fields: ["id", "status"], rowCount: 1, executionTime: 1 },
+    };
     rowsOf = () => [{ id: 1, status: "active" }];
     mockToastError.mockClear();
     mockToastSuccess.mockClear();
@@ -103,13 +110,7 @@ describe("an edit is written where its rows were read", () => {
     mockGlobalFetch({
       "/api/db/query": answer("/api/db/query"),
       "/api/db/transaction": answer("/api/db/transaction"),
-      "/api/agent/runs": {
-        json: {
-          runId: "arun_1",
-          sql: HANDED_OVER,
-          result: { rows: [{ id: 900, status: "open" }], fields: ["id", "status"], rowCount: 1, executionTime: 1 },
-        },
-      },
+      "/api/agent/runs": () => ({ json: handedOver }),
     });
   });
 
@@ -205,14 +206,39 @@ describe("an edit is written where its rows were read", () => {
     const history = spyOn(storage, "addToHistory").mockImplementation(() => {});
     const { result, run, edit, apply } = mount();
     await run("SELECT * FROM users");
+    act(() => result.current.setTabs((tabs) => tabs.map((tab) => ({ ...tab, runError: "an earlier script stopped" }))));
     await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
     expect(result.current.currentTab.resultQuery).toBe(HANDED_OVER);
+    // The failure of the run before is not these rows'.
+    expect(result.current.currentTab.runError).toBeUndefined();
     edit("paid");
     rowsOf = () => [{ id: 900, status: "paid" }];
     await apply();
 
     expect(updates()).toEqual([[`UPDATE orders SET "status" = $1 WHERE "id" = $2`, ["paid", 900]]]);
     history.mockRestore();
+  });
+
+  test("rows an agent run read in a database are written to that one, whichever is active", async () => {
+    const { result, edit, apply } = mount({ connection, activeCatalog: "app2" });
+    handedOver = { ...handedOver, catalog: "app1" };
+    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
+    edit("paid");
+    await apply();
+
+    expect(sent.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
+  });
+
+  test("a changed statement that still reads the row from the same table keeps the edit, and edits it once", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    await run("SELECT * FROM users LIMIT 10");
+    edit("closed");
+    expect(result.current.edit.pendingChanges).toHaveLength(1);
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["closed", 1]]]);
   });
 
   test("a database made active after the read takes none of the edit's requests, and none of the next page's", async () => {
@@ -271,6 +297,17 @@ describe("an edit is written where its rows were read", () => {
     await apply();
 
     expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+  });
+
+  test("with no connection open the next page is refused in words and nothing is sent", async () => {
+    const { result, rerender, run } = mount();
+    await run("SELECT * FROM users");
+    rerender({ connection: null });
+    const from = sent.length;
+    await act(async () => result.current.run.handleLoadMore());
+
+    expect(sent.slice(from)).toEqual([]);
+    expect(mockToastError).toHaveBeenCalledWith("No Connection", { description: "Select a connection first." });
   });
 
   test("a transaction open in another database refuses the edit and the next page, and sends neither", async () => {

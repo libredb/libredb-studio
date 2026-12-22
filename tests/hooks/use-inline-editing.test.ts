@@ -17,9 +17,9 @@ import {
   makeConnection,
   makeResult,
   makeTab,
+  useInlineEditingOfRowsReadHere as useInlineEditing,
 } from "../helpers/inline-editing-harness";
 
-import { useInlineEditing } from "@/hooks/use-inline-editing";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { CellChange } from "@/components/ResultsGrid";
 

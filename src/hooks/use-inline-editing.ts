@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
+import { useCallback, useMemo, useState } from "react";
+import type { DatabaseConnection, QueryResult, QueryTab, ResultSource } from "@/lib/types";
 import type { CellChange } from "@/components/ResultsGrid";
 import { useToast } from "@/hooks/use-toast";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
 import { appFetch } from "@/lib/config/base-path";
-import { buildConnectionPayload } from "@/hooks/use-connection-payload";
+import { buildConnectionPayload, connectionReadKey } from "@/hooks/use-connection-payload";
 import { asBytes } from "@/lib/export/binary";
 import { sqlWritingOf, sqlWrittenOnServer } from "@/lib/db/sql-writing";
 import type { SqlWritingAnswerOf } from "@/lib/db/types";
@@ -15,7 +15,9 @@ import { httpSqlWriter } from "@/hooks/server-request";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
-import { servedEngine } from "@/lib/catalog/client-catalog";
+import { declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
+import { reachSource, sameSource } from "@/lib/results/result-source";
+import { sameRow } from "@/lib/results/same-row";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 
@@ -33,7 +35,10 @@ interface UseInlineEditingParams {
    * the table" - a sentence that is false, about rows the user is looking at.
    */
   transactionActive?: boolean;
-  /** The database the edited rows were read from: a server-level connection's active one (#1530). */
+  /**
+   * A server-level connection's active database (#1530), which `executeQuery` runs in where it is told no other. The
+   * edited rows may have been read in another one, which `currentTab.resultSource` names.
+   */
   activeCatalog?: string;
   /**
    * `useQueryExecution`'s `executeQuery`. `handleApplyChanges` awaits it between
@@ -48,9 +53,19 @@ interface UseInlineEditingParams {
     sql: string,
     tabId?: string,
     isExplain?: boolean,
-    options?: { skipSafety?: boolean; params?: unknown[] },
+    options?: { skipSafety?: boolean; params?: unknown[]; catalog?: string | null },
   ) => void | Promise<boolean | void>;
 }
+
+/** One cell edit, with what the row it was made on was read with: what it may be written to, whatever is open later. */
+interface PendingEdit {
+  readonly change: CellChange;
+  readonly statement: string;
+  readonly source: ResultSource | undefined;
+}
+
+/** The statement a tab's rows were read by: `resultQuery` stands beside every result, and no result means no rows. */
+const statementOf = (tab: QueryTab) => tab.resultQuery ?? tab.query;
 
 /** `1 row` / `2 rows`, because a count the user reads should read like one. */
 const rows = (count: number) => `${count} row${count === 1 ? "" : "s"}`;
@@ -559,30 +574,45 @@ export function useInlineEditing({
   activeCatalog,
 }: UseInlineEditingParams) {
   const [editingEnabled, setEditingEnabled] = useState(false);
-  const [pendingChanges, setPendingChanges] = useState<CellChange[]>([]);
+  const [pendingEdits, setPendingEdits] = useState<PendingEdit[]>([]);
+  const pendingChanges = useMemo(() => pendingEdits.map(({ change }) => change), [pendingEdits]);
   const { toast } = useToast();
   // The active connection's engine as the page's catalog serves it, whose SQL text the edited result's statement is read
   // under.
   const engineCatalog = useEngineCatalog();
 
-  const handleCellChange = useCallback((change: CellChange) => {
-    setPendingChanges((prev) => {
-      // Replace existing change for same cell, or add new
-      const existing = prev.findIndex((c) => c.rowIndex === change.rowIndex && c.columnId === change.columnId);
-      if (existing >= 0) {
-        // If reverting to original value, remove the change
-        if (String(change.originalValue ?? "") === change.newValue) {
-          return prev.filter((_, i) => i !== existing);
-        }
-        const updated = [...prev];
-        updated[existing] = change;
-        return updated;
-      }
-      // Don't add if no actual change
-      if (String(change.originalValue ?? "") === change.newValue) return prev;
-      return [...prev, change];
+  /** Whether two statements read the same one table, under the active connection's engine's SQL text. */
+  const readSameTable = (a: string, b: string): boolean => {
+    if (a === b) return true;
+    if (!activeConnection) return false;
+    const sqlText = sqlTextOf(servedEngine(engineCatalog, activeConnection.type));
+    const [first, second] = [resolveUpdateTarget(a, sqlText), resolveUpdateTarget(b, sqlText)];
+    return first.kind !== "refused" && second.kind !== "refused" && first.table === second.table;
+  };
+
+  /**
+   * Records one edit, bound to its row and to what the tab's rows were read with. A change that names no row is about
+   * the row the tab shows at its place now.
+   */
+  const handleCellChange = useStableCallback((made: CellChange) => {
+    const row = made.row ?? currentTab.result?.rows[made.rowIndex];
+    const change: CellChange = { ...made, row };
+    const edit: PendingEdit = { change, statement: statementOf(currentTab), source: currentTab.resultSource };
+    // The cell this one edits again. Another row or another table at the same place is another cell, so an edit made
+    // there stays beside this one and is refused by name when the edits are applied.
+    const sameEditedCell = (other: PendingEdit) =>
+      other.change.rowIndex === change.rowIndex &&
+      other.change.columnId === change.columnId &&
+      readSameTable(other.statement, edit.statement) &&
+      sameSource(other.source, edit.source) &&
+      (other.change.row === undefined || row === undefined ? other.change.row === row : sameRow(other.change.row, row));
+    const reverted = String(change.originalValue ?? "") === change.newValue;
+    setPendingEdits((prev) => {
+      const existing = prev.findIndex(sameEditedCell);
+      if (existing < 0) return reverted ? prev : [...prev, edit];
+      return reverted ? prev.filter((_, i) => i !== existing) : prev.map((other, i) => (i === existing ? edit : other));
     });
-  }, []);
+  });
 
   // One identity for the memoized BottomPanel (X5): the apply reads `currentTab`, which the
   // shell hands in anew on every keystroke, so a `useCallback` over it re-rendered the panel
@@ -590,29 +620,57 @@ export function useInlineEditing({
   const handleApplyChanges = useStableCallback(async () => {
     if (!activeConnection || pendingChanges.length === 0) return;
 
-    // A pending change addresses its row BY POSITION, so it only means anything against
-    // the rows it was made on. Applying always ended by clearing the changes, which is
-    // what kept a position from outliving those rows; keeping them after a refused apply
-    // — which is what #882 asks for — removes that, and re-running the query is the
-    // ordinary next move after a failure. Measured before this: an edit typed into the row
-    // whose key was 1 was written to the row whose key was 77, and reported as applied.
-    //
-    // The change already carries what settles it: `originalValue`, the cell's content when
-    // it was edited. The edits are KEPT on a refusal, the way every other refusal in this
-    // hook keeps them — the check runs again on the next click, and Discard is how a user
-    // throws work away on purpose.
-    const rowsMoved = pendingChanges.some((change) => {
-      const row = currentTab.result?.rows[change.rowIndex];
-      if (row === undefined) return true;
-      const current = Object.hasOwn(row, change.columnId) ? row[change.columnId] : undefined;
-      return String(current ?? "") !== String(change.originalValue ?? "");
-    });
-    if (!currentTab.result || rowsMoved) {
+    /**
+     * Refuses the apply for `stale`, the edits whose rows are not the ones on screen. All edits are KEPT, the way every
+     * other refusal in this hook keeps them: the check runs again on the next click, and Discard is how a user throws
+     * work away on purpose.
+     */
+    const refuseStale = (stale: readonly PendingEdit[]) => {
+      const elsewhere = stale.find(({ source }) => source?.catalog !== undefined && source.catalog !== activeCatalog);
+      const which =
+        stale.length === pendingEdits.length
+          ? "The rows these edits were made on are"
+          : `${stale.length} of your ${pendingEdits.length} edits ${stale.length === 1 ? "was" : "were"} made on rows that are`;
       toast({
         title: "Cannot Apply Changes",
-        description: "The rows these edits were made on are no longer on screen. Run the query again.",
+        description:
+          `${which} no longer on screen. Run the statement they were made on again` +
+          `${elsewhere === undefined ? "" : ` in ${elsewhere.source?.catalog}`}, or discard the edits.`,
         variant: "destructive",
       });
+    };
+
+    // A pending change addresses its row BY POSITION, so it only means anything against
+    // the rows it was made on, and those are gone after a run, a tab switch or a failed
+    // apply, which keeps the changes (#882). Measured before any check: an edit typed into
+    // the row whose key was 1 was written to the row whose key was 77, and reported as
+    // applied. Comparing the edited CELL alone let the same write through wherever the
+    // other row held an equal value there, so the whole row is compared, and beside it the
+    // connection and the database it was read from. Its table is compared below, once this
+    // tab's is known.
+    const shown = currentTab.result;
+    const moved = pendingEdits.filter(({ change, source }) => {
+      const row = shown?.rows[change.rowIndex];
+      return (
+        row === undefined ||
+        change.row === undefined ||
+        !sameRow(change.row, row) ||
+        !sameSource(source, currentTab.resultSource)
+      );
+    });
+    if (!currentTab.result || moved.length > 0) {
+      refuseStale(moved);
+      return;
+    }
+
+    // Everything below is sent to where these rows were read, not to what is open now.
+    const reach = reachSource(currentTab.resultSource, {
+      connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
+      catalog: activeCatalog,
+      transactionActive,
+    });
+    if (reach.refused !== undefined) {
+      toast({ title: "Cannot Apply Changes", description: reach.refused, variant: "destructive" });
       return;
     }
 
@@ -671,10 +729,9 @@ export function useInlineEditing({
     // than the one on screen — the same wrong-table write as #881, reached by typing
     // instead of by renaming.
     //
-    // The `??` is a total function, not a live path. Every commit that writes a non-null
-    // `result` writes `resultQuery` beside it, and a tab restored from storage comes back
-    // with `result: null`, which returns above — so there is no state in which rows are on
-    // screen and this falls through to the buffer.
+    // `statementOf` never falls through to the buffer here. Every commit that writes a non-null
+    // `result` writes `resultQuery` beside it (`rowsRead`), and a tab restored from storage
+    // comes back with `result: null`, which returns above.
     const engine = servedEngine(engineCatalog, activeConnection.type);
     // Every name, value and bind of the statements below is written under the engine's SQL writing from its catalog
     // entry; an entry that states none gets no statement at all.
@@ -689,7 +746,8 @@ export function useInlineEditing({
       return;
     }
     const sqlText = sqlTextOf(engine);
-    const target = resolveUpdateTarget(currentTab.resultQuery ?? currentTab.query, sqlText);
+    const statement = statementOf(currentTab);
+    const target = resolveUpdateTarget(statement, sqlText);
     if (target.kind === "refused") {
       toast({
         title: "Cannot Apply Changes",
@@ -699,6 +757,12 @@ export function useInlineEditing({
       return;
     }
     const tableName = target.table;
+    // Two tables can hold rows that are equal in every column, so an edit's own statement has to name this table too.
+    const ofAnotherTable = pendingEdits.filter((edit) => !readSameTable(edit.statement, statement));
+    if (ofAnotherTable.length > 0) {
+      refuseStale(ofAnotherTable);
+      return;
+    }
 
     const quote = (identifier: string) => writing.quoteIdentifier(identifier);
 
@@ -815,7 +879,7 @@ export function useInlineEditing({
     // one is even being asked about the right thing: a key that is an expression or a
     // rename sends the check to a real column the grid never showed, and every answer it
     // gives is about rows nobody is looking at.
-    if (!selectsPlainColumn(currentTab.resultQuery ?? currentTab.query, pkColumn, sqlText)) {
+    if (!selectsPlainColumn(statement, pkColumn, sqlText)) {
       toast({
         title: "Cannot Apply Changes",
         description: `${pkColumn} is not read straight from the table here, so it cannot identify a row to write to. Edit the SQL manually.`,
@@ -835,14 +899,14 @@ export function useInlineEditing({
       pkColumn,
       // The RAW cell values. Converting here would turn a missing key into the text
       // "null" before the check could see it was missing.
-      statements.map((statement) => keysByRow.get(statement.rowIndex)),
+      statements.map((update) => keysByRow.get(update.rowIndex)),
       transactionActive,
       // What the engine itself called this column, carried beside the rows by the same
       // response that carried them. It is the only witness that survives the trip through
       // JSON, which is what turns a `Date` into a string indistinguishable from text.
       declaredTypeOf(currentTab.result, pkColumn),
       // Read where the rows were read (#1530).
-      activeCatalog,
+      currentTab.resultSource?.catalog,
     );
     if (!uniqueness.ok) {
       toast({
@@ -875,15 +939,16 @@ export function useInlineEditing({
     //    row only once the row before was answered, and a row whose dialog was closed
     //    counts as failed.
     const failedRows = new Set<number>();
-    for (const statement of statements) {
-      const outcome = await executeQuery(statement.sql, currentTab.id, false, {
+    for (const update of statements) {
+      const outcome = await executeQuery(update.sql, currentTab.id, false, {
         skipSafety: true,
-        ...(statement.params.length > 0 && { params: statement.params }),
+        ...reach,
+        ...(update.params.length > 0 && { params: update.params }),
       });
       // Only an explicit refusal counts. `executeQuery` reports the failure to the
       // user itself; what it could not do before was tell THIS loop, which went on to
       // clear the pending changes and claim success whatever happened (#882).
-      if (outcome === false) failedRows.add(statement.rowIndex);
+      if (outcome === false) failedRows.add(update.rowIndex);
     }
 
     if (failedRows.size === statements.length) {
@@ -907,7 +972,9 @@ export function useInlineEditing({
     // tab's own query puts them back AND shows them as the engine now holds them, which
     // is the confirmation a toast can only assert. It goes to the tab the edits came
     // from, not to whichever tab is active by the time the last row answers.
-    const refreshed = await executeQuery(currentTab.resultQuery ?? currentTab.query, currentTab.id);
+    const refreshed = await (reach.catalog === undefined
+      ? executeQuery(statement, currentTab.id)
+      : executeQuery(statement, currentTab.id, false, reach));
 
     // Pending changes address rows BY POSITION, and the refresh has just replaced the
     // rows they were positions into. Keeping the ones that failed would mean carrying an
@@ -915,7 +982,7 @@ export function useInlineEditing({
     // read its key from whatever row now sits at that index, which is the wrong-row write
     // #881 is about. They are dropped instead, and the toast says so: the refreshed grid
     // shows exactly which rows still hold their old values.
-    setPendingChanges([]);
+    setPendingEdits([]);
     setEditingEnabled(failedRows.size > 0);
 
     if (failedRows.size > 0) {
@@ -946,7 +1013,7 @@ export function useInlineEditing({
   });
 
   const handleDiscardChanges = useCallback(() => {
-    setPendingChanges([]);
+    setPendingEdits([]);
   }, []);
 
   return {
