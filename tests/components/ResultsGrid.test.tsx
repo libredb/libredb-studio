@@ -2374,24 +2374,25 @@ describe("ResultsGrid", () => {
 
     test("Copy Cell still copies the cell the menu was opened on after a sort or a filter moved its row", async () => {
       const { container } = render(React.createElement(ResultsGrid, { result: mockResult, editingEnabled: true }));
-      const grid = within(desktopGrid(container));
-      const copiesCharlie = async () => {
+      const desktop = container.querySelector<HTMLElement>("[data-desktop-grid]")!;
+      const grid = within(desktop);
+      const copiesAlice = async () => {
         mockClipboardWriteText.mockClear();
         fireEvent.click(within(container).getByRole("menuitem", { name: "Copy Cell" }));
-        await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledWith("Charlie"));
+        await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledWith("Alice"));
       };
-      const firstRow = () => desktopGrid(container).querySelector("[data-index]")?.textContent;
-      fireEvent.contextMenu(findDesktopCell(container, "Charlie")!);
+      const firstRow = () => desktop.querySelector("[data-index]")?.textContent;
+      fireEvent.contextMenu(findDesktopCell(container, "Alice")!);
 
       fireEvent.click(grid.getByRole("button", { name: "name" }));
       fireEvent.click(grid.getByRole("button", { name: "name, sorted ascending" }));
       expect(firstRow()).toContain("Charlie");
-      await copiesCharlie();
+      await copiesAlice();
 
       fireEvent.click(findDesktopHeader(container, "name").querySelector('[title="Filter column"]')!);
       fireEvent.change(grid.getByPlaceholderText("Filter name..."), { target: { value: "li" } });
       expect(findDesktopRow(container, "Bob")).toBeUndefined();
-      await copiesCharlie();
+      await copiesAlice();
     });
 
     test("desktop-table revealed cell auto-hides after timeout", () => {
