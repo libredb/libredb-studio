@@ -1,13 +1,28 @@
 /**
- * The lint gate holds the one rule that guards an XSS sink, and the planted-root helper bounds a tool run.
+ * The lint gate runs only on the pinned Bun and holds the rules that guard an XSS sink, an un-awaited async assertion, a
+ * focused test and the promise rules on the asynchronous paths, it lists each react-hooks suppression, and the
+ * planted-root helper bounds a tool run.
  *
- * The lint case plants one violation in a throwaway root that carries the repository's own oxlint configuration, and
- * asserts the gate reports it, so a tool upgrade that stops reporting it fails here by name.
+ * Each lint case plants one violation in a throwaway root that carries the repository's own lint configuration, runs
+ * `bun lint` there, and asserts the gate reports it, so a Bun upgrade that stops reporting it fails here by name.
  */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import { plantedRoot, removePlantedRoot, runTool } from "../helpers/planted-package";
+import { REPOSITORY_ROOT, plantedRoot, removePlantedRoot, runBun, runTool } from "../helpers/planted-package";
 
 const roots: string[] = [];
+
+/** The directories .oxlintrc.type-aware.json scopes its promise rules to. */
+const TYPE_AWARE_DIRECTORIES = ["src/app/api", "src/lib/db", "src/lib/storage", "src/lib/grant-register"];
+
+/** The files git tracks under a repository directory. */
+function trackedFiles(directory: string): string[] {
+  return execFileSync("git", ["ls-files", "--", directory], { cwd: REPOSITORY_ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean);
+}
 
 function root(options: Parameters<typeof plantedRoot>[0]): string {
   const made = plantedRoot(options);
@@ -19,8 +34,27 @@ afterEach(() => {
   for (const made of roots.splice(0)) removePlantedRoot(made);
 });
 
+interface LintReport {
+  diagnostics: { code: string; severity: string; filename: string; labels: { span: { line: number } }[] }[];
+}
+
+/** Runs `bun lint` in the root as the lint script does, and returns its exit code and the findings it reports. */
+function lint(made: string, args: readonly string[]): { exitCode: number | null; findings: unknown[][] } {
+  const run = runBun(made, ["lint", "--no-script", ...args, "--format", "json"], { timeoutMs: 50_000 });
+  const report: LintReport = JSON.parse(run.stdout);
+  return {
+    exitCode: run.exitCode,
+    findings: report.diagnostics.map((diagnostic) => [
+      diagnostic.filename,
+      diagnostic.code,
+      diagnostic.severity,
+      diagnostic.labels[0].span.line,
+    ]),
+  };
+}
+
 describe("the lint gate", () => {
-  test("oxlint refuses dangerouslySetInnerHTML in application code", () => {
+  test("bun lint refuses dangerouslySetInnerHTML in application code", () => {
     // react/no-danger sits in a category .oxlintrc.json leaves off, so the file names it; without
     // that line a new use of the attribute, an XSS sink, would pass the gate unreported.
     const made = root({
@@ -29,18 +63,155 @@ describe("the lint gate", () => {
         "src/components/Planted.tsx":
           "export function Planted({ html }: { html: string }) {\n  return <div dangerouslySetInnerHTML={{ __html: html }} />;\n}\n",
       },
+      linkNodeModules: false,
+    });
+
+    expect(lint(made, [])).toEqual({
+      exitCode: 1,
+      findings: [["src/components/Planted.tsx", "react(no-danger)", "error", 2]],
+    });
+  }, 60_000);
+
+  test("bun lint refuses an async assertion that is neither awaited nor returned", () => {
+    // Since Bun 1.5 `.resolves` and `.rejects` return a promise instead of settling in place, so
+    // one that is not awaited runs after the code that follows it; .oxlintrc.json names
+    // bun:test/valid-expect so the gate refuses it.
+    const made = root({
+      copy: [".oxlintrc.json"],
+      files: {
+        "tests/unit/planted.test.ts":
+          'import { expect, test } from "bun:test";\n\ntest("planted", () => {\n  expect(Promise.resolve(1)).resolves.toBe(1);\n});\n',
+      },
+      linkNodeModules: false,
+    });
+
+    expect(lint(made, [])).toEqual({
+      exitCode: 1,
+      findings: [["tests/unit/planted.test.ts", "bun:test(valid-expect)", "error", 4]],
+    });
+  }, 60_000);
+
+  test("bun lint refuses a focus written as a bracket lookup, which scripts/only-check.mjs cannot see", () => {
+    const made = root({
+      copy: [".oxlintrc.json"],
+      files: {
+        "tests/unit/planted.test.ts":
+          'import { expect, test } from "bun:test";\n\ntest["only"]("planted", () => {\n  expect(1).toBe(1);\n});\n',
+      },
+      linkNodeModules: false,
+    });
+
+    expect(lint(made, [])).toEqual({
+      exitCode: 1,
+      findings: [["tests/unit/planted.test.ts", "bun:test(no-focused-tests)", "error", 3]],
+    });
+  }, 60_000);
+
+  test("bun lint lists a react-hooks suppression, inside which the React Compiler rules report nothing", () => {
+    // The React Compiler rules skip a whole function that holds a react-hooks disable comment, so the render-time ref
+    // write below, which react/refs refuses at error anywhere else, passes. .oxlintrc.json holds
+    // react/rule-suppression at warning so each such comment is listed; this fails when that line goes, and when a
+    // Bun release stops skipping, which is when a removed disable comment may be needed again.
+    const made = root({
+      copy: [".oxlintrc.json"],
+      files: {
+        "src/components/Planted.tsx": [
+          'import { useEffect, useRef } from "react";',
+          "",
+          "export function Planted({ value }: { value: number }) {",
+          "  const ref = useRef(0);",
+          "  ref.current = value;",
+          "  useEffect(() => {",
+          "    void value;",
+          "    // oxlint-disable-next-line react-hooks/exhaustive-deps",
+          "  }, []);",
+          "  return <div>{ref.current}</div>;",
+          "}",
+          "",
+        ].join("\n"),
+      },
+      linkNodeModules: false,
+    });
+
+    expect(lint(made, [])).toEqual({
+      exitCode: 0,
+      findings: [["src/components/Planted.tsx", "react(rule-suppression)", "warning", 8]],
+    });
+  }, 60_000);
+
+  test("the type-aware run holds its three promise rules in each scoped directory and nowhere else", () => {
+    // .oxlintrc.type-aware.json scopes no-floating-promises, no-misused-promises and await-thenable to the
+    // asynchronous paths. The same file, one violation of each rule and two of no-misused-promises, is planted in each
+    // scoped directory and in src/components/, so a scope line or a rule that goes, or a scope that widens, fails
+    // here. The tsconfig.json and the linked install give the checker the project's types.
+    const seed = [
+      "export async function load(): Promise<number> {",
+      "  return 1;",
+      "}",
+      "",
+      "declare function each(callback: () => void): void;",
+      "",
+      "export async function run(): Promise<void> {",
+      "  load();",
+      "  if (load()) {",
+      "    return;",
+      "  }",
+      "  each(async () => {",
+      "    await load();",
+      "  });",
+      "  await 3;",
+      "}",
+      "",
+    ].join("\n");
+    const made = root({
+      copy: [".oxlintrc.type-aware.json", "tsconfig.json"],
+      files: Object.fromEntries(
+        [...TYPE_AWARE_DIRECTORIES, "src/components"].map((directory) => [`${directory}/planted.ts`, seed]),
+      ),
       linkNodeModules: true,
     });
 
-    const run = runTool(made, "oxlint/bin/oxlint", ["--format", "json"], { timeoutMs: 50_000 });
-
-    expect(run.exitCode).toBe(1);
-    const report: { diagnostics: { code: string; severity: string; labels: { span: { line: number } }[] }[] } =
-      JSON.parse(run.stdout);
+    const { exitCode, findings } = lint(made, ["-c", ".oxlintrc.type-aware.json"]);
+    expect(exitCode).toBe(1);
     expect(
-      report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.labels[0].span.line]),
-    ).toEqual([["react(no-danger)", "error", 2]]);
+      findings.toSorted((a, b) => String(a[0]).localeCompare(String(b[0])) || Number(a[3]) - Number(b[3])),
+    ).toEqual(
+      TYPE_AWARE_DIRECTORIES.toSorted().flatMap((directory) => [
+        [`${directory}/planted.ts`, "typescript(no-floating-promises)", "error", 8],
+        [`${directory}/planted.ts`, "typescript(no-misused-promises)", "error", 9],
+        [`${directory}/planted.ts`, "typescript(no-misused-promises)", "error", 12],
+        [`${directory}/planted.ts`, "typescript(await-thenable)", "error", 15],
+      ]),
+    );
   }, 60_000);
+
+  test("each directory the type-aware scope names holds a tracked file", () => {
+    // A scope entry whose directory has left the tree holds nothing and reads as if it did.
+    const config = Bun.JSONC.parse(readFileSync(path.join(REPOSITORY_ROOT, ".oxlintrc.type-aware.json"), "utf8")) as {
+      overrides: { files: string[] }[];
+    };
+    const patterns = config.overrides.flatMap((override) => override.files);
+
+    expect(patterns).toEqual(TYPE_AWARE_DIRECTORIES.map((directory) => `${directory}/**/*.ts`));
+    for (const directory of TYPE_AWARE_DIRECTORIES) {
+      expect({ directory, tracked: trackedFiles(directory).length > 0 }).toEqual({ directory, tracked: true });
+    }
+  });
+
+  test("package.json lints with Bun's built-in linter and depends on no oxlint package", () => {
+    const manifest: { scripts: Record<string, string>; dependencies: object; devDependencies: object } = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"),
+    );
+
+    // On a Bun before 1.5 `bun lint --no-script` runs this script again, without end, so the version check comes first
+    // and stops the chain with a sentence (tests/unit/scripts/check-bun-version.test.ts).
+    expect(manifest.scripts.lint.split(" && ")[0]).toBe("bun scripts/check-bun-version.ts");
+    expect(manifest.scripts.lint).toBe(
+      "bun scripts/check-bun-version.ts && bun lint --no-script && bun lint --no-script -c .oxlintrc.type-aware.json && node scripts/only-check.mjs",
+    );
+    const packages = [...Object.keys(manifest.dependencies), ...Object.keys(manifest.devDependencies)];
+    expect(packages.filter((name) => name === "oxlint" || name === "oxlint-tsgolint")).toEqual([]);
+  });
 });
 
 describe("the planted-package helper", () => {

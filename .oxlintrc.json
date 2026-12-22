@@ -15,7 +15,7 @@
     "import/no-named-as-default": "off",
     // What eslint-config-next (core-web-vitals and typescript) held under ESLint, at the severity
     // it had there, for each rule the categories above leave off or hold at another severity
-    // (docs/TOOLCHAIN.md, "Linting (oxlint)").
+    // (docs/TOOLCHAIN.md, "Linting (bun lint)").
     "react/display-name": "error",
     "react/no-unescaped-entities": "warn",
     "react/require-render-return": "error",
@@ -59,6 +59,15 @@
     "react/set-state-in-effect": "warn",
     "react/memo-dependencies": "off",
     "react/exhaustive-effect-dependencies": "off",
+    // The React Compiler rules skip a whole function that holds a react-hooks/exhaustive-deps or
+    // rules-of-hooks suppression, so this warning names each suppression that hides one.
+    "react/rule-suppression": "warn",
+    // An expect(...).resolves or .rejects that is neither awaited nor returned, an expect with no
+    // matcher, with no argument or with a matcher that is not called, and a focused test, in a
+    // file that imports bun:test. scripts/only-check.mjs, the last step of the lint script, still
+    // reads focused tests in every runner (docs/TOOLCHAIN.md, "Linting (bun lint)").
+    "bun:test/valid-expect": "error",
+    "bun:test/no-focused-tests": "error",
     "no-underscore-dangle": "off",
     "no-shadow": "off",
     "no-control-regex": "off",

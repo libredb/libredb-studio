@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
-  // The type-aware layer (docs/TOOLCHAIN.md, "Linting (oxlint)"): three promise rules, run with the type
+  // The type-aware layer (docs/TOOLCHAIN.md, "Linting (bun lint)"): three promise rules, run with the type
   // checker over the asynchronous paths only. It is a configuration of its own because turning
   // type-aware linting on in .oxlintrc.json would also turn on every other type-aware rule of the
   // categories that file enables, over the whole tree.
@@ -20,7 +20,6 @@
       "files": [
         "src/app/api/**/*.ts",
         "src/lib/db/**/*.ts",
-        "src/lib/languages/**/*.ts",
         "src/lib/storage/**/*.ts",
         "src/lib/grant-register/**/*.ts"
       ],
