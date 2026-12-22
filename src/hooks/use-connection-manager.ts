@@ -655,6 +655,11 @@ export function useConnectionManager(storageReady = false) {
    * leave a second one: an empty explorer reads as "no tables here", which is not
    * what happened. It is the open connection's read's, as `schema` is, so no render names
    * the connection the reader left.
+   *
+   * While the same connection is read again this keeps the last read's message until the new read ends, where the
+   * embedded workspace withdraws it as the read starts (`readSchema` in src/workspace/hooks/use-connection-adapter.ts).
+   * The difference is intended (#3832): here every failed read raises a toast of its own, so a second failure with the
+   * same message is still announced, and the surfaces that draw this keep saying why they are empty meanwhile.
    */
   const schemaError = openRead.error ?? null;
 

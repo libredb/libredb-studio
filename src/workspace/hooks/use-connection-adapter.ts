@@ -529,7 +529,10 @@ export function useConnectionAdapter({
     async (conn: DatabaseConnection) => {
       const isCurrent = reads.begin();
       setReadingFor(conn.id);
-      // This read is now the current one, so an earlier read's failure no longer describes what is on screen.
+      // This read is now the current one, so an earlier read's failure no longer describes what is on screen. Standalone
+      // Studio keeps its message until the read ends (`schemaError` in src/hooks/use-connection-manager.ts), and the
+      // difference is intended (#3832): this shell mounts no toaster, so its line above the tabs going away is all that
+      // says Try again was taken, and its coming back all that says a second read failed with the same message.
       setFailedRead(null);
       try {
         const result = await onSchemaFetch(conn.id);
