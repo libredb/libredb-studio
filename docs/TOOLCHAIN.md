@@ -85,8 +85,9 @@ Without the binding ssh2 uses Node's own crypto.
 It runs every `*.test.ts` and `*.test.tsx` file under `tests/`, except a `live/` directory directly under it, whose files drive real engines and are run by hand.
 Each file runs in its own Bun process, several at a time (`--jobs=N`).
 The default of one job per available CPU follows CPU affinity and a cgroup CPU limit but not a memory limit; in a memory-limited container, or when a file is killed by SIGKILL from outside the runner, lower it with `--jobs=N`.
-A process per file is the isolation the suite needs: Bun's `mock.module()` is process-wide with no undo, so a file that mocks a module would change it for every file in the same process.
-So one file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
+Since Bun 1.5 a module mock, a spy and fake timers no longer reach the next file in one `bun test` process, but module state, globals, `process.env` and prototype members still do, and 9 of 150 sample files (76 tests) failed when they shared a process.
+So a process per file is still the isolation the suite needs, and it also gives each file its own verdict, its own time budget and its own coverage report.
+One file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
 The runner is TypeScript rather than shell so that the one command behaves the same on Linux, macOS and Windows.
 A pull request runs the suite on Linux; CI also runs it on Windows on each push to `main`, and on macOS once a day ([`macos-daily.yml`](../.github/workflows/macos-daily.yml)), since a hosted macOS runner can wait for over an hour before it starts.
 `--list` prints what would run.
@@ -192,6 +193,10 @@ Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) s
 `bun run build` (Next.js) does not update the package's `dist`, so a change reachable from `src/exports/` is followed by `build:lib`.
 `bun run attw` checks type resolution on the packed tarball, and `bun run lib:closure` checks what each entry's closure of chunks holds.
 
+Bun 1.5's bundler was measured in place of tsup and the declaration step and left out.
+It cannot split CommonJS output, so each CommonJS entry would carry its own copy of module state such as the provider cache, and in CommonJS output it replaces `import.meta.url` with the build machine's path.
+The whole `build:lib` chain takes 7.6 s, so there is no time to win either.
+
 ### The packed library loads (`lib:load`)
 
 `attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
@@ -223,6 +228,25 @@ It runs one fresh Node.js child per case, one at a time, and exits 1 when a thre
 It is never part of `bun run test`, since its timings hold only on an idle reference machine.
 A failed threshold is the owner's decision, never a silent change of the number.
 [`tests/unit/host-page-benchmark.test.ts`](../tests/unit/host-page-benchmark.test.ts) holds that its cases run the production path and its thresholds are the signed ones.
+
+## Bun features not adopted
+
+Each of these was weighed on Bun 1.5.0 and left out.
+Every number below was measured; `bun compile` was not run, and its reasons come from Bun's documentation.
+
+- `environment = "happy-dom"` for the whole test run: happy-dom's `Request` drops the `Host`, `Cookie` and `Origin` headers, and 10 of 150 sample files (132 tests) that check how the server reads them failed.
+- The same environment declared per file with a first-line `// @vitest-environment happy-dom`, in place of the `tests/setup-dom.ts` preload: in such a file `fetch` is happy-dom's and sends a relative URL to `http://localhost:3000`.
+  The 246 files that render a DOM made 249 real requests to whatever listened there, `POST /api/db/disconnect` and `POST /api/ai/query-safety` among them.
+  Bun's own `fetch`, which the preload leaves in place, refuses a relative URL before any network access.
+- `bun test --isolate --parallel` in place of the runner: it was no faster at 4 workers (43.1 and 51.4 s against 48.2 and 47.6 s) and held more than twice the memory.
+  Its one coverage report counts as uncovered 1,463 lines that the merge ([Coverage measurement](#coverage-measurement)) does not count as coverable, and it has no time budget per file.
+  Running it only outside coverage would make the local gate and CI run the suite two ways.
+  oven-sh/bun#41655, a crash under `--isolate` with a native addon, is still open, though three runs over the 84 test files that load one did not reproduce it.
+- `bun build` in place of tsup and the declaration step: see [The library build](#the-library-build-buildlib).
+- `bun compile`: it would replace Node.js under every channel with an experimental mode that cannot cross-compile and that interprets code loaded from disk, which is how every provider package is loaded.
+- `bun pm fetch` with `bun install --offline` for the root install: the fetch needs `package.json`, so its layer has almost the same key as today's install layer, and fetch plus offline install took 45.6 s against 45.1 s.
+- `bun pm fetch` with `bun install --offline` for the bundled set: it saves about 9 s per image build, against a new cached layer of about 173 MB per variant and architecture in an Actions cache measured at 11.3 GiB against a 10 GiB budget, and an offline install whose target flags differ from the fetch's exits 0 one package short.
+- `bun pm cache pack` in CI: it stores 377 MB against 379 MB for the cache directory, restores no faster on Linux (1.6 to 1.9 s against 1.2 s on 4 CPUs), and would turn one cache step into a restore, two unpacks, two packs and a save.
 
 ## VS Code extension
 

@@ -2,7 +2,8 @@ Curated for Hacktoberfest 2026. Comment to claim the issue before you start so t
 work on the same change. A PR must reference the issue and include tests for executable changes;
 see [CONTRIBUTING.md](https://github.com/libredb/libredb-studio/blob/main/CONTRIBUTING.md).
 Run `bun run test`, never bare `bun test` over a directory: the runner gives each test file its own
-process, and `bun test tests/api` shares one, where a mock set up by one file leaks into the next.
+process, and `bun test tests/api` shares one, where module state, globals, `process.env` and
+prototype members set by one file reach the next (since Bun 1.5 a module mock stays in its file).
 The line coverage gate must stay green: every line of `src/` runs, except the blocks `scripts/coverage-accepted-lines.json` names.
 
 **CI is the merge gate.** If you cannot run a command locally, list that command and the reason

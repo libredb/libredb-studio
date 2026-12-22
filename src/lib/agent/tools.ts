@@ -59,8 +59,8 @@
  *
  * The engine's sessions are INJECTED rather than imported (`AgentEngineSessions`): the
  * spy-provider invariant above needs a seam, and a static import of the factory would
- * make this module's behaviour depend on whether some other test file has replaced
- * that module process-wide (`mock.module` is global).
+ * make this module's behaviour depend on whether a test has replaced that module with
+ * `mock.module`, which has no undo within the process it runs in.
  */
 
 import {
