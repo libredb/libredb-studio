@@ -452,6 +452,12 @@ export async function createSSHTunnel(
             stream.on("error", () => {
               socket.destroy();
             });
+            // While the pipe into the channel waits for window credit it does not read the socket, so once the channel
+            // closed nothing would see the client's end, and the socket would keep its descriptor. destroySoon
+            // writes what the channel already delivered before it destroys the socket.
+            stream.on("close", () => {
+              socket.destroySoon();
+            });
             // The loopback client went away while the open was pending. A reset destroys the socket without
             // an 'end', so a pipe would never end this channel, and the bastion would hold it open.
             if (socket.destroyed) {
