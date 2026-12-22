@@ -58,8 +58,8 @@ function oklabToLinearSrgb(L: number, a: number, b: number): Rgb {
   ];
 }
 
-/** Linear sRGB → Oklab, the inverse of the above. */
-function toOklab([r, g, b]: Rgb): Rgb {
+/** Gamma-encoded sRGB → Oklab. `contrast-oklab.test.ts` holds both directions to published values. */
+export function toOklab([r, g, b]: Rgb): Rgb {
   const lr = toLinear(r);
   const lg = toLinear(g);
   const lb = toLinear(b);

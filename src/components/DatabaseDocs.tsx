@@ -4,10 +4,10 @@ import { appFetch } from "@/lib/config/base-path";
 import React, { useState } from "react";
 import { FileText, LoaderCircle, Search, Sparkles, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { relationCountLabel, relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
+import { knownRowCountText, relationCountLabel, relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { renderInline } from "@/components/rich-text";
+import { renderProse } from "@/components/rich-text";
 import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
@@ -40,12 +40,6 @@ interface DatabaseDocsProps {
    * offers neither AI Describe nor the export, which would document an empty database.
    */
   schemaError?: string | null;
-}
-
-interface ParsedSchemaTable {
-  name: string;
-  rowCount?: number;
-  columns?: { name: string; type: string; isPrimary?: boolean; isNullable?: boolean }[];
 }
 
 export function DatabaseDocs({
@@ -84,7 +78,8 @@ export function DatabaseDocs({
       let filteredSchemaStr = "";
       if (schemaContext) {
         try {
-          const tables = JSON.parse(schemaContext) as ParsedSchemaTable[];
+          // Read from the context and not from `schema`, whose sampled columns and read ranges no model may see.
+          const tables = relationObjects(JSON.parse(schemaContext) as DetailedObject[], capabilities);
           const TRUNCATION_NOTE = "\n\n[Note: Schema was truncated to fit model context limit]";
           const budget = MAX_SCHEMA_CONTEXT_CHARS - TRUNCATION_NOTE.length;
           let currentChars = 0;
@@ -92,14 +87,8 @@ export function DatabaseDocs({
           let truncated = false;
 
           for (const t of tables.slice(0, 50)) {
-            const allCols =
-              t.columns
-                ?.map(
-                  (c) =>
-                    `${c.name} (${c.type}${c.isPrimary ? ", PK" : ""}${c.isNullable === false ? ", NOT NULL" : ""})`,
-                )
-                .join(", ") || "";
-            const fullTableText = `Table: ${t.name} (${t.rowCount || 0} rows)\nColumns: ${allCols}`;
+            const allCols = t.columns?.map((c) => `${c.name} (${c.type}${c.isPrimary ? ", PK" : ""})`).join(", ") || "";
+            const fullTableText = `Table: ${t.name}${knownRowCountText(t)}\nColumns: ${allCols}`;
             const separatorLen = tableEntries.length > 0 ? 2 : 0;
 
             if (currentChars + separatorLen + fullTableText.length <= budget) {
@@ -108,7 +97,7 @@ export function DatabaseDocs({
             } else {
               truncated = true;
               const colCount = t.columns?.length || 0;
-              const summaryText = `Table: ${t.name} (${t.rowCount || 0} rows) - [${colCount} columns omitted for length]`;
+              const summaryText = `Table: ${t.name}${knownRowCountText(t)} - [${colCount} columns omitted for length]`;
               if (currentChars + separatorLen + summaryText.length <= budget) {
                 tableEntries.push(summaryText);
                 currentChars += separatorLen + summaryText.length;
@@ -188,47 +177,6 @@ export function DatabaseDocs({
     downloadText(md, "text/markdown", "database-docs.md");
   };
 
-  // Simple markdown rendering for AI docs. It builds React elements and never an HTML string, so model output cannot
-  // become markup, and an edit to these rules cannot bring that sink back (control 0.1).
-  const renderMarkdown = (text: string) => {
-    return text.split("\n").map((line, i) => {
-      if (line.startsWith("## "))
-        return (
-          <h2 key={i} className="text-xs font-medium text-fg mt-4 mb-2">
-            {line.slice(3)}
-          </h2>
-        );
-      if (line.startsWith("### "))
-        return (
-          <h3 key={i} className="text-xs font-medium text-fg-secondary mt-3 mb-1">
-            {line.slice(4)}
-          </h3>
-        );
-      if (line.startsWith("- ")) {
-        return (
-          <li key={i} className="text-xs text-fg-tertiary ml-4 leading-relaxed">
-            {renderInline(line.slice(2))}
-          </li>
-        );
-      }
-      if (line.match(/^\d+\.\s/)) {
-        return (
-          <li key={i} className="text-xs text-fg-tertiary ml-4 leading-relaxed list-decimal">
-            {renderInline(line)}
-          </li>
-        );
-      }
-      if (line.trim()) {
-        return (
-          <p key={i} className="text-xs text-fg-tertiary leading-relaxed">
-            {renderInline(line)}
-          </p>
-        );
-      }
-      return <div key={i} className="h-1.5" />;
-    });
-  };
-
   return (
     <div className="h-full flex flex-col bg-sunken">
       <div className="flex items-center justify-between px-4 py-2 border-b border-hairline bg-surface">
@@ -296,7 +244,7 @@ export function DatabaseDocs({
               <span className="text-xs font-medium text-hue-teal">AI-Generated Documentation</span>
               {isAiLoading && <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin text-hue-teal" />}
             </div>
-            {aiDocs && <div className="prose prose-invert prose-xs max-w-none">{renderMarkdown(aiDocs)}</div>}
+            {aiDocs && <div className="space-y-1 text-fg-tertiary">{renderProse(aiDocs)}</div>}
           </div>
         )}
 
