@@ -27,17 +27,16 @@ export function keyColumnOf(fields: readonly string[]): string | undefined {
 
 /**
  * Whether `made` and `now` are one row by every column of `fields` that says which row it is: the UPDATE's key, which
- * need not be the row's own, beside a column called exactly `id`, and every `*_id` where there is no `id`. Where the key
- * or the `id` holds no value, only the whole row tells it from another.
+ * need not be the row's own, beside a column called exactly `id`, and every `*_id` where there is no `id`. Where the
+ * `id`, or the key of a result without one, holds no value, only the whole row tells it from another.
  *
  * One case stays open: a table whose only `*_id` column is not its own key, such as sessions read as `user_id, device`.
  * Another row under the same `user_id` counts as the same row here.
  */
 export function sameKeyedRow(made: Row, now: Row, fields: readonly string[]): boolean {
   const key = keyColumnOf(fields);
-  if (key === undefined) return sameRow(made, now);
   const own = fields.find((field) => field.toLowerCase() === "id");
-  if ([key, own ?? key].some((name) => (now[name] ?? null) === null)) return sameRow(made, now);
+  if (key === undefined || (now[own ?? key] ?? null) === null) return sameRow(made, now);
   const identity = own === undefined ? fields.filter((field) => field.toLowerCase().endsWith("_id")) : [key, own];
   return identity.every((name) => sameCell(made[name], now[name]));
 }
