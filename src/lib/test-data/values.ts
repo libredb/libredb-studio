@@ -93,7 +93,7 @@ function nameGenerator(name: string): { generator: string; example: string } | n
 }
 
 /** A type wrapped in one that says only whether it holds null or how it is stored. */
-const WRAPPED_TYPE = /^(?:nullable|lowcardinality)\((.*)\)$/s;
+const WRAPPED_TYPE = /^(?:nullable|lowcardinality)\(([\s\S]*)\)$/;
 
 /**
  * The name of a type as the family rules read it: lowercased, out of a wrapper (`WRAPPED_TYPE`),
@@ -106,7 +106,7 @@ function typeName(declared: string): string {
     type = wrapped[1];
     wrapped = WRAPPED_TYPE.exec(type);
   }
-  return type.replace(/\(.*\)/s, "");
+  return type.replace(/\([\s\S]*\)/, "");
 }
 
 /** The answer for a column whose type Studio generates no value of: the INSERT leaves it out. */
