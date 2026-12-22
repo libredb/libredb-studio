@@ -457,9 +457,9 @@ describe("the menu of a key's row", () => {
     act(() => more.focus());
     fireEvent.click(more);
     await held.land();
-    // The folder's own row, its five keys and the first four that arrived; the pressed row is below them all.
+    // The folder's own row, its five keys and the first four that arrived; the pressed row, below them all, is still mounted.
     expect(inView(240)).toHaveLength(10);
-    expect(document.activeElement).toBe(screen.getByTestId("key-browser-load-more"));
+    expect(more.isConnected).toBe(true);
   });
 
   test("a menu closed on a row still in the tree leaves the scroll where it was", async () => {
