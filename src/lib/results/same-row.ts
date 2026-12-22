@@ -26,13 +26,27 @@ export function keyColumnOf(fields: readonly string[]): string | undefined {
 }
 
 /**
+ * Whether `made` and `now` are one row by every column of `fields` that says which row it is: the UPDATE's key, which
+ * need not be the row's own, beside a column called exactly `id`, and every `*_id` where there is no `id`. Where the key
+ * or the `id` holds no value, only the whole row tells it from another.
+ *
+ * One case stays open: a table whose only `*_id` column is not its own key, such as sessions read as `user_id, device`.
+ * Another row under the same `user_id` counts as the same row here.
+ */
+export function sameKeyedRow(made: Row, now: Row, fields: readonly string[]): boolean {
+  const key = keyColumnOf(fields);
+  if (key === undefined) return sameRow(made, now);
+  const own = fields.find((field) => field.toLowerCase() === "id");
+  if ([key, own ?? key].some((name) => (now[name] ?? null) === null)) return sameRow(made, now);
+  const identity = own === undefined ? fields.filter((field) => field.toLowerCase().endsWith("_id")) : [key, own];
+  return identity.every((name) => sameCell(made[name], now[name]));
+}
+
+/**
  * Whether an edit of `column` made on the row `made` is still an edit of `now`, the row at its place in a result of
- * `fields`: the two hold the same key and the same value in the edited cell, which is what its UPDATE relies on. Another
- * column may have moved between two reads, as a `last_seen` does. Where the row has no key value, only the whole row
- * tells it from another.
+ * `fields`: the two are one row (`sameKeyedRow`) and hold the same value in the edited cell. Another column may have
+ * moved between two reads, as a `last_seen` does.
  */
 export function sameEditedRow(made: Row, now: Row, column: string, fields: readonly string[]): boolean {
-  const key = keyColumnOf(fields);
-  if (key === undefined || (now[key] ?? null) === null) return sameRow(made, now);
-  return sameCell(made[key], now[key]) && sameCell(made[column], now[column]);
+  return sameKeyedRow(made, now, fields) && sameCell(made[column], now[column]);
 }

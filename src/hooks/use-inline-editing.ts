@@ -671,9 +671,9 @@ export function useInlineEditing({
     // apply, which keeps the changes (#882). Measured before any check: an edit typed into
     // the row whose key was 1 was written to the row whose key was 77, and reported as
     // applied. Comparing the edited CELL alone let the same write through wherever the
-    // other row held an equal value there, so the row's key is compared with it, and beside
-    // them the connection and the database it was read from. Its table is compared below,
-    // once this tab's is known.
+    // other row held an equal value there, so the columns that say which row it is are compared
+    // with it, and beside them the connection and the database it was read from. Its table is
+    // compared below, once this tab's is known.
     const shown = currentTab.result;
     const moved = pendingEdits.filter(({ change, source }) => {
       const row = shown?.rows[change.rowIndex];

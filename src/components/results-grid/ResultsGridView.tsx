@@ -71,7 +71,7 @@ export interface CellChange {
   newValue: string;
   /**
    * The row the edit was made on, set on every change the grid hands out. A change that carries it is drawn only while
-   * its place holds that row, by its key and the edited cell (`sameEditedRow`); one without it is drawn at its place,
+   * its place holds that row with the edited cell unchanged (`sameEditedRow`); one without it is drawn at its place,
    * whatever row is there.
    */
   row?: Record<string, unknown>;
