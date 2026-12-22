@@ -846,13 +846,19 @@ describe("exitOwnerAtBoot", () => {
     for (const bun of ["1.4.5", "1.4.99", "0.9.9"]) expectRefusedOnBun(bun);
   });
 
-  test("a Bun version that is not exactly x.y.z, a canary of a later release included, is refused too, and the banner says so", () => {
-    for (const bun of ["1.5", "1.5.0-canary.1", "1.6.0-canary.2", ""]) {
+  test("a Bun version that cannot be parsed as x.y.z is refused too, and the banner says so", () => {
+    for (const bun of ["1.5", "1.5.1-unparseable", "v1.5.1", ""]) {
       expectRefusedOnBun(bun);
       expect(ownerWith("true", { node: "26.12.1", bun }).banner).toContain(
-        "version that is not exactly x.y.z, a canary included, is refused",
+        "version that is not exactly x.y.z is refused",
       );
     }
+  });
+
+  test("the banner says a canary counts as its core version, the only version it reports", () => {
+    expect(ownerWith("true", { node: "26.12.1", bun: "1.4.5" }).banner).toContain(
+      "a canary counts as its core version",
+    );
   });
 });
 
