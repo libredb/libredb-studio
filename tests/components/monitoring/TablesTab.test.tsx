@@ -84,6 +84,12 @@ function makeData(): MonitoringData {
   } as unknown as MonitoringData;
 }
 
+/** The same tables on an engine that measures no bloat. */
+function withoutBloat(): MonitoringData {
+  const data = makeData();
+  return { ...data, tables: data.tables?.map((table) => ({ ...table, bloatRatio: undefined })) };
+}
+
 function makeCapabilities(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
     queryLanguage: "sql",
@@ -342,8 +348,6 @@ describe("TablesTab", () => {
     expect(queryByText("0 B")).toBeNull();
     expect(queryByText("Total")).toBeNull();
     expect(queryByText("OK")).toBeNull();
-    // The engine does have vacuum here, so the card says nothing about it either way.
-    expect(queryByText("Not supported")).toBeNull();
     // "No tables found." is a false claim when the overview counts six of them.
     expect(queryByText("No table statistics available.")).not.toBeNull();
     expect(queryByText("No tables found.")).toBeNull();
@@ -377,15 +381,16 @@ describe("TablesTab", () => {
     // a green "OK" is a clean bill of health for an operation that does not exist.
     const { queryByText, queryAllByText } = render(
       <TablesTab
-        data={makeData()}
+        data={withoutBloat()}
         loading={false}
         onRunMaintenance={mock(async () => true)}
         capabilities={makeCapabilities({ supportsMaintenance: false, maintenanceOperations: [] })}
       />,
     );
 
-    // The table's column keeps its heading; the card is not drawn.
+    // The table's columns keep their headings; the card is not drawn.
     expect(queryAllByText("Vacuum")).toHaveLength(1);
+    expect(queryAllByText("Bloat")).toHaveLength(1);
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
     // The statistics the engine did publish are untouched.
@@ -1114,6 +1119,13 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     expect(queryByText("Graph object Statistics")).not.toBeNull();
   });
 
+  test("an engine whose objects are indexes gets one column of that name", () => {
+    const labels = { ...DOCUMENTS, entityName: "Index", entityNamePlural: "Indexes" };
+    const { getAllByRole } = panel({ labels });
+    const heads = getAllByRole("columnheader").map((head) => head.textContent);
+    expect(heads).toEqual(["Index", "Documents", "Size", "Index size", "Bloat", "Vacuum", "Act"]);
+  });
+
   test("an empty list, an unread one and a search with no match say it in the engine's words", () => {
     const base = makeData();
     const empty = { ...base, tables: [], overview: { ...base.overview, tableCount: 0 } } as MonitoringData;
@@ -1127,25 +1139,56 @@ describe("the panel speaks the engine's own words (#3851)", () => {
       "Per-collection maintenance (Analyze, Vacuum, Reindex) is run from a row of this list, and this database published no collection statistics - so there is no row to run it on.",
     );
     cleanup();
+    const { tables: _unread, ...rest } = makeData();
+    const failed = { ...rest, errors: { tables: "permission denied" } } as MonitoringData;
+    const refused = panel({ labels: DOCUMENTS, data: failed, isAdmin: true, capabilities: makeCapabilities() });
+    expect(refused.getByTestId("tables-maintenance-unattachable").textContent).toContain(
+      "and no collection statistics could be read - so",
+    );
+    cleanup();
     const scoped = panel({ labels: { ...DOCUMENTS, tableStatsCaption: "The first 200 collections" } });
     fireEvent.change(scoped.getByPlaceholderText("Search..."), { target: { value: "nothing-of-the-name" } });
     expect(scoped.queryByText("No listed collection matches the search.")).not.toBeNull();
   });
 
-  test("the vacuum card is drawn for an engine that vacuums, and for one whose metadata has not arrived", () => {
+  test("the vacuum card is drawn for an engine that vacuums, and for one whose declaration is not known", () => {
     for (const capabilities of [undefined, makeCapabilities({ maintenanceOperations: ["vacuum"] })]) {
+      const { queryAllByText, queryByText } = panel({ capabilities });
       // The card and the list's column.
-      expect(panel({ capabilities }).queryAllByText("Vacuum")).toHaveLength(2);
+      expect(queryAllByText("Vacuum")).toHaveLength(2);
+      // One of the two tables is past 10%.
+      expect(queryByText("Need")).not.toBeNull();
       cleanup();
     }
   });
 
-  test("no vacuum card is drawn for an engine that maintains its tables another way", () => {
+  test("an engine that measures bloat and has no vacuum gets the count under the column's own word", () => {
+    // MySQL reads a table's free space and offers Optimize for it, so the count is a reading and only the word is not its own.
+    const mysql = makeCapabilities({ maintenanceOperations: ["analyze", "optimize", "check", "kill"] });
+    const over = panel({ capabilities: mysql });
+    // The card and the list's column.
+    expect(over.queryAllByText("Bloat")).toHaveLength(2);
+    expect(over.queryAllByText("Vacuum")).toHaveLength(1);
+    expect(over.getByTestId("tables-stat-bloat").textContent).toBe("1");
+    expect(over.queryByText("Over 10%")).not.toBeNull();
+    expect(over.queryByText("Need")).toBeNull();
+    cleanup();
+
+    const data = makeData();
+    const tight = { ...data, tables: data.tables?.map((table) => ({ ...table, bloatRatio: 10 })) } as MonitoringData;
+    const under = panel({ capabilities: mysql, data: tight });
+    expect(under.getByTestId("tables-stat-bloat").textContent).toBe("0");
+    expect(under.queryByText("OK")).not.toBeNull();
+  });
+
+  test("no card is drawn for an engine that maintains its tables another way and measures no bloat", () => {
     // `optimize` and no `vacuum`: a "Vacuum 0 OK" is a finding about an operation the engine does not have.
     const { queryAllByText, queryByText } = panel({
+      data: withoutBloat(),
       capabilities: makeCapabilities({ maintenanceOperations: ["analyze", "optimize"] }),
     });
     expect(queryAllByText("Vacuum")).toHaveLength(1);
+    expect(queryAllByText("Bloat")).toHaveLength(1);
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
   });

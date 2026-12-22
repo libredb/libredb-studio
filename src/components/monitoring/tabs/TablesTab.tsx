@@ -102,19 +102,23 @@ function formatVacuumDate(date: Date | undefined, vacuumSupported: boolean): str
 
 /**
  * Three states, not two, which is why this is a function and not the nested ternary it
- * replaces: no table needs a vacuum, some do, or it is unknown because the engine published
+ * replaces: no table is bloated, some are, or it is unknown because the engine published
  * no table statistics at all. The unknown case must not borrow the green of a healthy reading.
  */
-function vacuumIconClass(stateKnown: boolean, needingVacuum: number): string {
+function bloatIconClass(stateKnown: boolean, bloated: number): string {
   if (!stateKnown) return "text-muted-foreground";
-  if (needingVacuum > 0) return "text-hue-yellow";
+  if (bloated > 0) return "text-hue-yellow";
   return "text-hue-green";
 }
 
 /** The same three states, as the note under the figure. `null` is the unknown case. */
-function VacuumNote({ stateKnown, needingVacuum }: Readonly<{ stateKnown: boolean; needingVacuum: number }>) {
+function BloatNote({
+  stateKnown,
+  bloated,
+  overNote,
+}: Readonly<{ stateKnown: boolean; bloated: number; overNote: string }>) {
   if (!stateKnown) return null;
-  return <p className="text-xs sm:text-xs text-muted-foreground mt-1">{needingVacuum > 0 ? "Need" : "OK"}</p>;
+  return <p className="text-xs sm:text-xs text-muted-foreground mt-1">{bloated > 0 ? overNote : "OK"}</p>;
 }
 
 /**
@@ -240,7 +244,7 @@ export function TablesTab({
   // on disk (measured 2026-08-25: 1,878 file bytes, five namespaces), and an embedded engine
   // sits in the same shape wherever its page-count table is missing. `every()` keeps a genuine "no tables"
   // answer at 0 B, because there is nothing there to be unknown.
-  const tablesNeedingVacuum = tables.filter((t) => (t.bloatRatio ?? 0) > 10).length;
+  const bloatedTables = tables.filter((t) => (t.bloatRatio ?? 0) > 10).length;
 
   // A panel whose read failed is absent from the payload with its own message under
   // `errors`, and that is a different fact from an empty answer: rendering it as data
@@ -282,14 +286,19 @@ export function TablesTab({
 
   // Whether the engine HAS vacuum is a capability question, not a data question, so it is
   // read from what the provider declares instead of inferred from the rows. An engine that
-  // declares its maintenance and no vacuum gets no card (#3851): a green "OK" there is a clean
-  // bill of health for an operation that does not exist, whether it maintains its tables
-  // another way or offers no maintenance at all. Undefined capabilities mean the provider
-  // metadata has not resolved yet, which is not a denial: that path keeps the card, exactly
-  // as the maintenance-control gate (#272) treats it.
+  // declares its maintenance and no vacuum gets no Vacuum card (#3851): a green "OK" there is a
+  // clean bill of health for an operation that does not exist. What the card counts is a reading
+  // all the same where a row measured its bloat, so such an engine gets the count under the word
+  // the list's own column has. Undefined capabilities mean the provider metadata has not resolved
+  // or could not be read, which is not a denial, and that path keeps the card as it was.
   const vacuumSupported =
     capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
-  const drawsVacuumCard = capabilities === undefined || vacuumSupported;
+  const bloatCard =
+    capabilities === undefined || vacuumSupported
+      ? { title: "Vacuum", overNote: "Need" }
+      : tables.some((t) => t.bloatRatio !== undefined)
+        ? { title: "Bloat", overNote: "Over 10%" }
+        : undefined;
 
   // `schemaName` travels beside the table name because the table's namespace is not the same
   // thing to every engine: a schema on one, the database on another, an owner on a
@@ -360,7 +369,7 @@ export function TablesTab({
       )}
 
       {/* Stats Cards */}
-      <div className={`grid gap-2 sm:gap-4 ${drawsVacuumCard ? "grid-cols-3" : "grid-cols-2"}`}>
+      <div className={`grid gap-2 sm:gap-4 ${bloatCard === undefined ? "grid-cols-2" : "grid-cols-3"}`}>
         <Card className="p-0">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 p-2 sm:p-4 pb-1 sm:pb-2">
             <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">
@@ -397,17 +406,17 @@ export function TablesTab({
           </CardContent>
         </Card>
 
-        {drawsVacuumCard && (
+        {bloatCard !== undefined && (
           <Card className="p-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 p-2 sm:p-4 pb-1 sm:pb-2">
-              <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">Vacuum</CardTitle>
-              <TriangleAlert
-                className={`h-3 w-3 sm:h-4 sm:w-4 ${vacuumIconClass(!statsAbsent, tablesNeedingVacuum)}`}
-              />
+              <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">{bloatCard.title}</CardTitle>
+              <TriangleAlert className={`h-3 w-3 sm:h-4 sm:w-4 ${bloatIconClass(!statsAbsent, bloatedTables)}`} />
             </CardHeader>
             <CardContent className="p-2 sm:p-4 pt-0">
-              <div className="text-lg sm:text-2xl font-medium">{statsAbsent ? "N/A" : tablesNeedingVacuum}</div>
-              <VacuumNote stateKnown={!statsAbsent} needingVacuum={tablesNeedingVacuum} />
+              <div className="text-lg sm:text-2xl font-medium" data-testid="tables-stat-bloat">
+                {statsAbsent ? "N/A" : bloatedTables}
+              </div>
+              <BloatNote stateKnown={!statsAbsent} bloated={bloatedTables} overNote={bloatCard.overNote} />
             </CardContent>
           </Card>
         )}
@@ -447,7 +456,7 @@ export function TablesTab({
                     <TableHead className="text-xs">{words.entityTitle}</TableHead>
                     <TableHead className="text-right text-xs">{words.rowsTitle}</TableHead>
                     <TableHead className="text-right text-xs">Size</TableHead>
-                    <TableHead className="text-right text-xs hidden md:table-cell">Index</TableHead>
+                    <TableHead className="text-right text-xs hidden md:table-cell">Index size</TableHead>
                     <TableHead className="text-right text-xs hidden sm:table-cell">Bloat</TableHead>
                     <TableHead className="text-xs hidden lg:table-cell">Vacuum</TableHead>
                     <TableHead className="text-right text-xs w-20">Act</TableHead>

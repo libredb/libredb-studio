@@ -883,6 +883,8 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
   test("the tables tab is titled with the engine's word for its objects, and the not-offered line with the panel's", async () => {
     currentLabels = { ...mockLabels, entityName: "Collection", entityNamePlural: "Collections" };
     const offering = await openOn([ofType("p1", "postgres")], "p1");
+    // The word a wide screen reads, beside the title a narrow one hovers.
+    expect(offering.getByRole("tab", { name: "Collections" }).textContent).toBe("Collections");
     expect(tabTitles(offering)).toEqual([
       "Overview",
       "Performance",

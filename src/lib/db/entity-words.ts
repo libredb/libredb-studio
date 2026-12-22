@@ -2,7 +2,7 @@
  * The words of the tables panel, on the Monitoring and the Operations page: what the engine calls the objects its table
  * statistics list, and what one of them holds, from its provider's labels.
  *
- * Without labels, while /api/db/provider-meta is in flight or after it failed, they are the relational ones.
+ * Without labels, they are the relational ones: a package that declares none, or /api/db/provider-meta in flight or failed.
  */
 import type { ProviderLabels } from "@/lib/db/types";
 
