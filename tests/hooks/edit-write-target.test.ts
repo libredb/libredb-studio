@@ -1,0 +1,312 @@
+import "../setup-dom";
+import { mockToastError, mockToastSuccess } from "../helpers/mock-sonner";
+import "../helpers/mock-navigation";
+
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { useRef, useState } from "react";
+import { act } from "@testing-library/react";
+import { makeConnection } from "../helpers/inline-editing-harness";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { useInlineEditing } from "@/hooks/use-inline-editing";
+import { useQueryExecution } from "@/hooks/use-query-execution";
+import { storage } from "@/lib/storage";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
+
+/**
+ * Where an edit of the grid is written, and where the next page is read, over the two REAL hooks that share a tab:
+ * `useQueryExecution` commits the rows and `useInlineEditing` writes them back, composed as `Studio.tsx` composes them.
+ * An edit goes to the row, the table and the database its rows were read from, or it is refused and nothing is sent.
+ */
+
+interface Sent {
+  readonly url: string;
+  readonly sql: string;
+  readonly params?: readonly unknown[];
+  readonly catalog?: string;
+  readonly offset?: number;
+}
+
+interface World {
+  readonly connection: DatabaseConnection;
+  readonly activeCatalog?: string;
+  readonly transactionActive?: boolean;
+}
+
+const HANDED_OVER = "SELECT * FROM orders";
+const connection = makeConnection();
+
+const newTab = (id: string): QueryTab => ({ id, name: id, query: "", result: null, isExecuting: false, type: "sql" });
+
+function useShell({ connection: activeConnection, activeCatalog, transactionActive = false }: World) {
+  const [tabs, setTabs] = useState<QueryTab[]>([newTab("one"), newTab("two")]);
+  const [activeTabId, setActiveTabId] = useState("one");
+  const currentTab = tabs.find((tab) => tab.id === activeTabId)!;
+  const queryEditorRef = useRef(null);
+  const run = useQueryExecution({
+    activeConnection,
+    metadata: null,
+    tabs,
+    activeTabId,
+    currentTab,
+    setTabs,
+    transactionActive,
+    activeCatalog,
+    playgroundMode: false,
+    fetchSchema: async () => {},
+    queryEditorRef,
+  });
+  const edit = useInlineEditing({
+    activeConnection,
+    currentTab,
+    executeQuery: run.executeQuery,
+    transactionActive,
+    activeCatalog,
+  });
+  return { run, edit, currentTab, setTabs, setActiveTabId };
+}
+
+describe("an edit is written where its rows were read", () => {
+  let sent: Sent[];
+  /** The rows a statement answers, by the statement and the database it was sent to. */
+  let rowsOf: (sql: string, catalog: string | undefined, offset: number) => Record<string, unknown>[];
+
+  beforeEach(() => {
+    sent = [];
+    rowsOf = () => [{ id: 1, status: "active" }];
+    mockToastError.mockClear();
+    mockToastSuccess.mockClear();
+    const answer = (url: string) => async (request: Request) => {
+      const body = (await request.json()) as {
+        sql: string;
+        params?: unknown[];
+        catalog?: string;
+        explain?: boolean;
+        options?: { offset?: number };
+      };
+      if (body.explain) return { status: 400, json: { error: "no plan" } };
+      const { sql, params, catalog } = body;
+      const offset = body.options?.offset;
+      sent.push({ url, sql, params, catalog, offset });
+      if (sql.includes("key_rows")) return { json: { fields: ["id", "key_rows"], rows: [{ id: 1, key_rows: 1 }] } };
+      const rows = sql.startsWith("UPDATE") ? [] : rowsOf(sql, catalog, offset ?? 0);
+      return {
+        json: {
+          fields: ["id", "status"],
+          rows,
+          rowCount: rows.length,
+          executionTime: 1,
+          pagination: { limit: 1, offset: offset ?? 0, hasMore: true, totalReturned: rows.length, wasLimited: true },
+        },
+      };
+    };
+    mockGlobalFetch({
+      "/api/db/query": answer("/api/db/query"),
+      "/api/db/transaction": answer("/api/db/transaction"),
+      "/api/agent/runs": {
+        json: {
+          runId: "arun_1",
+          sql: HANDED_OVER,
+          result: { rows: [{ id: 900, status: "open" }], fields: ["id", "status"], rowCount: 1, executionTime: 1 },
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
+  function mount(world: World = { connection }) {
+    const { result, rerender } = renderHook((props: World) => useShell(props), { initialProps: world });
+    const run = (sql: string) => act(async () => void (await result.current.run.executeQuery(sql)));
+    /** The grid's commit: the change it hands out for the first row it draws. */
+    const edit = (newValue: string) =>
+      act(() => {
+        const row = result.current.currentTab.result!.rows[0];
+        result.current.edit.handleCellChange({
+          rowIndex: 0,
+          columnId: "status",
+          originalValue: row.status,
+          newValue,
+          row,
+        });
+      });
+    const apply = () => act(async () => void (await result.current.edit.handleApplyChanges()));
+    return { result, rerender, run, edit, apply };
+  }
+
+  const updates = () => sent.filter(({ sql }) => sql.startsWith("UPDATE")).map(({ sql, params }) => [sql, params]);
+
+  /** Nothing was sent after `from`, the user was told `sentence`, and the edits are kept. */
+  function expectRefused(from: number, sentence: string, kept: readonly unknown[]) {
+    expect(sent.slice(from)).toEqual([]);
+    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+      description: expect.stringContaining(sentence),
+    });
+    expect(kept).not.toHaveLength(0);
+  }
+
+  test("a run that puts another row at the edited place ends in a refusal, though the cell holds the same value", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rowsOf = () => [{ id: 77, status: "active" }];
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+  });
+
+  test("a run that reads the same row again keeps the edit applicable", async () => {
+    const { run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    await run("SELECT * FROM users");
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["blocked", 1]]]);
+  });
+
+  test("an edit typed in one tab is not written to another tab's table, even where the two rows are equal", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    act(() => result.current.setActiveTabId("two"));
+    await run("SELECT * FROM orders");
+
+    const from = sent.length;
+    await apply();
+    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+
+    act(() => result.current.setActiveTabId("one"));
+    await apply();
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["blocked", 1]]]);
+  });
+
+  test("an edit at the same place of another tab does not replace the first one unseen", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    act(() => result.current.setActiveTabId("two"));
+    await run("SELECT * FROM orders");
+    edit("paid");
+    expect(result.current.edit.pendingChanges.map((change) => change.newValue)).toEqual(["blocked", "paid"]);
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "1 of your 2 edits", result.current.edit.pendingChanges);
+  });
+
+  test("rows an agent run handed over are written to the table of the run's statement", async () => {
+    const history = spyOn(storage, "addToHistory").mockImplementation(() => {});
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
+    expect(result.current.currentTab.resultQuery).toBe(HANDED_OVER);
+    edit("paid");
+    rowsOf = () => [{ id: 900, status: "paid" }];
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE orders SET "status" = $1 WHERE "id" = $2`, ["paid", 900]]]);
+    history.mockRestore();
+  });
+
+  test("a database made active after the read takes none of the edit's requests, and none of the next page's", async () => {
+    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
+    rowsOf = (_sql, catalog, offset) => [{ id: offset + 1, status: `read in ${catalog}` }];
+    await run("SELECT * FROM users");
+    rerender({ connection, activeCatalog: "app2" });
+
+    await act(async () => result.current.run.handleLoadMore());
+    expect(result.current.currentTab.result!.rows.map((row) => row.status)).toEqual(["read in app1", "read in app1"]);
+
+    edit("blocked");
+    const from = sent.length;
+    await apply();
+
+    const asked = sent.slice(from);
+    expect(asked.map(({ sql }) => sql.split(" ")[0])).toEqual(["SELECT", "UPDATE", "SELECT"]);
+    expect(asked.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
+
+    // The database is the read's and not the tab's: a new run goes to the active one.
+    await run("SELECT * FROM users");
+    expect(sent.at(-1)?.catalog).toBe("app2");
+  });
+
+  test("rows read before any database was active are not written to the one activated since", async () => {
+    const { rerender, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    rerender({ connection, activeCatalog: "app2" });
+    edit("blocked");
+    const from = sent.length;
+    await apply();
+
+    expect(sent.slice(from).map(({ catalog }) => catalog)).toEqual([undefined, undefined, undefined]);
+    expect(updates()).toHaveLength(1);
+  });
+
+  test("a connection without server-level databases is sent no database at all", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    await act(async () => result.current.run.handleLoadMore());
+    edit("blocked");
+    await apply();
+
+    expect(sent).toHaveLength(5);
+    expect(sent.every(({ catalog }) => catalog === undefined)).toBe(true);
+  });
+
+  test("an edit read in one database is not carried into the same statement's rows of another", async () => {
+    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection, activeCatalog: "app2" });
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+  });
+
+  test("a transaction open in another database refuses the edit and the next page, and sends neither", async () => {
+    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection, activeCatalog: "app2", transactionActive: true });
+
+    const from = sent.length;
+    await apply();
+    expectRefused(from, "The open transaction is in app2", result.current.edit.pendingChanges);
+
+    await act(async () => result.current.run.handleLoadMore());
+    expect(sent.slice(from)).toEqual([]);
+    expect(mockToastError).toHaveBeenCalledWith("Cannot Load More", {
+      description: expect.stringContaining("The open transaction is in app2"),
+    });
+  });
+
+  test.each([
+    ["another connection", makeConnection({ id: "conn-2" })],
+    ["the same connection edited to reach another server", makeConnection({ host: "db.other.example" })],
+  ])("rows read before the switch to %s are neither written nor paged there", async (_name, next) => {
+    const { result, rerender, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection: next });
+
+    const from = sent.length;
+    await apply();
+    expectRefused(from, "read on another connection", result.current.edit.pendingChanges);
+
+    await act(async () => result.current.run.handleLoadMore());
+    expect(sent.slice(from)).toEqual([]);
+    expect(mockToastError).toHaveBeenCalledWith("Cannot Load More", {
+      description: expect.stringContaining("read on another connection"),
+    });
+  });
+});
