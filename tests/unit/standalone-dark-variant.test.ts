@@ -364,25 +364,25 @@ describe("standalone Studio's dark: utilities follow the theme class", () => {
 describe("a call site's class is not outranked by its primitive's dark: rule", () => {
   const { uses, unread } = primitiveUses();
 
-  /** The uses whose call site contests `rule`, one per variant, with the classes that contest it. */
+  /** The class lists whose call site contests `rule`, one per use, variant and list. */
   function contesting(rule: string, primitives: string[]) {
     return uses
       .filter((use) => primitives.includes(use.primitive))
-      .flatMap((use) => use.variants.map((variant) => ({ use, variant, classes: contested(use, variant, rule) })))
-      .filter(({ classes }) => classes.length > 0);
+      .flatMap((use) => use.variants.flatMap((variant) => use.classLists.map((classes) => ({ use, variant, classes }))))
+      .filter(({ use, variant, classes }) => contested(use, variant, rule, classes).length > 0);
   }
 
   /** What the two themes paint for `property` in `state`, for each use that contests `rule`. */
   async function painted(rule: string, primitives: string[], property: string, state: string[] = []) {
     const found = contesting(rule, primitives);
     const sheets = new Map<string, Promise<string>>();
-    for (const { use, variant } of found) {
-      const merged = mergedClasses(use, variant);
+    for (const { use, variant, classes } of found) {
+      const merged = mergedClasses(use, variant, classes);
       if (!sheets.has(merged.join(" "))) sheets.set(merged.join(" "), buildGlobals(merged));
     }
     return Promise.all(
-      found.map(async ({ use, variant }) => {
-        const css = await (sheets.get(mergedClasses(use, variant).join(" ")) as Promise<string>);
+      found.map(async ({ use, variant, classes }) => {
+        const css = await (sheets.get(mergedClasses(use, variant, classes).join(" ")) as Promise<string>);
         return {
           at: `${use.file}:${use.line}`,
           light: paint(css, property, false, state),
@@ -427,25 +427,28 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
 
     const read = primitiveUses(sources);
 
-    expect(read.uses.map(({ line, primitive, variants, classes }) => ({ line, primitive, variants, classes }))).toEqual(
-      [
-        {
-          line: 9,
-          primitive: "Input",
-          variants: [undefined],
-          classes: ["h-9", "bg-panel", "pl-9", "w-full", "bg-fill", "bg-raised"],
-        },
-        { line: 10, primitive: "SelectTrigger", variants: [undefined], classes: ["h-7"] },
-        { line: 12, primitive: "Button", variants: ["ghost", "outline"], classes: ["w-7", "hover:bg-fill"] },
-        { line: 14, primitive: "Button", variants: ["default"], classes: [] },
-        {
-          line: 2,
-          primitive: "SelectTrigger",
-          variants: [undefined],
-          classes: ["h-7", "bg-surface", "dark:bg-surface"],
-        },
-      ],
-    );
+    expect(
+      read.uses.map(({ line, primitive, variants, classLists }) => ({ line, primitive, variants, classLists })),
+    ).toEqual([
+      {
+        line: 9,
+        primitive: "Input",
+        variants: [undefined],
+        classLists: [
+          ["h-9", "bg-panel", "pl-9", "w-full", "bg-fill"],
+          ["h-9", "bg-panel", "pl-9", "bg-raised"],
+        ],
+      },
+      { line: 10, primitive: "SelectTrigger", variants: [undefined], classLists: [["h-7"]] },
+      { line: 12, primitive: "Button", variants: ["ghost", "outline"], classLists: [["w-7", "hover:bg-fill"]] },
+      { line: 14, primitive: "Button", variants: ["default"], classLists: [[]] },
+      {
+        line: 2,
+        primitive: "SelectTrigger",
+        variants: [undefined],
+        classLists: [["h-7", "bg-surface", "dark:bg-surface"]],
+      },
+    ]);
     expect(read.unread).toEqual([
       { file: "src/components/probe-control.tsx", line: 14, expression: "unknownClasses()" },
     ]);
@@ -480,13 +483,14 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     ["the twin behind the same condition", `{cn(x && "bg-red-500", x ? "dark:bg-red-500" : "h-7")}`, []],
     ["the twin behind the opposite condition", `{cn(x && "bg-red-500", !x && "dark:bg-red-500")}`, ["bg-red-500"]],
     ["the twin in the other side of ??", `{y ?? "bg-red-500"}`, ["bg-red-500"]],
+    ["a class beside a lookup in an empty table", `{cn("bg-red-500", NONE[x])}`, ["bg-red-500"]],
     ["the twin in another row of a table", `{TABLE[x]}`, ["bg-red-500"]],
     ["a constant used in both arms", `{x ? RED : cn(RED, "dark:bg-red-500")}`, ["bg-red-500"]],
   ])("a class is judged with the classes of its own arm: %s", (_case, className, classes) => {
     const source = [
       `import { Input } from "@/components/ui/input";`,
       `const RED = "bg-red-500"; const y = "dark:bg-red-500";`,
-      `const TABLE = { on: "bg-red-500", off: "bg-red-500 dark:bg-red-500" };`,
+      `const TABLE = { on: "bg-red-500", off: "bg-red-500 dark:bg-red-500" }; const NONE = {};`,
       `export const Page = ({ x }) => <Input className=${className} />;`,
     ].join("\n");
 
@@ -502,6 +506,16 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
           export const Page = () => <Field className="dark:bg-red-500" />;`,
       }),
     ).toEqual(["field.tsx:2 Input bg-red-500", "page.tsx:2 Input bg-red-500"]);
+  });
+
+  test("a forwarding component's condition and its use's are two, whatever their text", () => {
+    expect(
+      plantedFindings({
+        "field.tsx": `import { Input } from "@/components/ui/input";
+          const Field = ({ x, className }) => <Input className={cn(x && "dark:bg-red-500", className)} />;
+          export const Page = ({ x }) => <Field className={x && "bg-red-500"} />;`,
+      }),
+    ).toEqual(["field.tsx:3 Input bg-red-500"]);
   });
 
   /** `Field` in a.tsx forwards to an Input that names a ground; `Field` in b.tsx forwards to a Button that names none. */
