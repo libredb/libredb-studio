@@ -40,7 +40,12 @@ describe("StorageOwnerNotice", () => {
     [
       "unread",
       { reason: "unread", legacyKeys: [] },
-      "Your saved work could not be read yet. The server did not say where it is filed, and is asked again by itself. Until it answers, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+      "Your saved work could not be read yet. The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+    ],
+    [
+      "ready",
+      { reason: "ready", legacyKeys: [] },
+      "Your saved work is ready. The server answers again. Reload the page to use it. What you added in this browser meanwhile is added to it.",
     ],
     [
       "moved",
@@ -72,10 +77,10 @@ describe("StorageOwnerNotice", () => {
     expect(getByTestId("storage-owner-hold").querySelector("output")?.textContent).toMatch(/ Last checked at .+\.$/);
   });
 
-  test("offers the reload once the saved work came back", async () => {
+  test.each(["moved", "ready"] as const)("offers the reload once the saved work can be used: %s", async (reason) => {
     const onCheck = mock(noCheck);
     const { getByRole, queryByRole } = render(
-      <StorageOwnerNotice hold={{ reason: "moved", legacyKeys: [] }} refusedKeys={[]} onCheck={onCheck} />,
+      <StorageOwnerNotice hold={{ reason, legacyKeys: [] }} refusedKeys={[]} onCheck={onCheck} />,
     );
     expect(queryByRole("button", { name: "Check again" })).toBeNull();
     await act(async () => {

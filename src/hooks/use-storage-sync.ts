@@ -5,17 +5,20 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { storage, type StorageChangeDetail, type StorageData, STORAGE_COLLECTIONS } from "@/lib/storage";
 import {
   dropCollections,
+  holdsServerRows,
   isPulledAfter,
   keepUnsavedCollections,
   type OwnerMove,
   type OwnerRefusalReason,
   recordOwnerRefusal,
   recordPulledMove,
-  SERVER_MIGRATED_KEY as MIGRATION_FLAG,
   takeUnsavedCollections,
   takeUnshownRefusals,
+  unsentCollections,
   WORKSPACE_OWNER_KEY,
+  writeCollection,
 } from "@/lib/storage/local-storage";
+import { joinServerRows } from "@/lib/storage/join-copy";
 import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
 import { ASK_AGAIN_FIRST_MS, ASK_AGAIN_MAX_MS, readStorageOwnerState } from "@/lib/storage/workspace-owner";
@@ -54,17 +57,18 @@ interface PushResult {
   hold?: OwnerRefusalReason;
 }
 
-/** A hold for what the server says, or does not say, of whose the user's earlier rows are. */
+/** A hold for what the server says, or does not say, of the account's saved work. */
 interface OwnerHold {
-  reason: OwnerRefusalReason | "unread";
+  reason: OwnerRefusalReason | "unread" | "ready";
   /** The earlier keys the user waits for; empty when the server has not named them. */
   legacyKeys: string[];
 }
 
 /**
- * Why the browser copy is held: nothing is migrated, pushed or pulled. `unread` is the one that ends by itself: the
- * server did not say whose the user's earlier rows are, and is asked again. `failed` is a step of opening the copy
- * that threw, with the browser's message: only a reload ends it.
+ * Why the browser copy is held: nothing is pushed or pulled. `unread` is the one that ends by itself: the server did not
+ * say whose the user's earlier rows are, or did not hand over the rows a copy that never held them needs first, and is
+ * asked again. `ready` follows it for such a copy once the server answers: the next load adds the copy to the rows.
+ * `failed` is a step of opening the copy that threw, with the browser's message: only a reload ends it.
  */
 export type StorageHold = OwnerHold | { reason: "failed"; error: string };
 
@@ -73,6 +77,8 @@ export type StorageFlushResult = { readonly ok: true } | { readonly ok: false; r
 
 /** How the copy is held before the first owner read answers: as an unread one is, since nothing was read yet. */
 const UNREAD_HOLD: OwnerHold = { reason: "unread", legacyKeys: [] };
+/** How a copy that never held the server's rows is held once they can be read: the next load joins them. */
+const READY_HOLD: OwnerHold = { reason: "ready", legacyKeys: [] };
 
 export interface StorageSyncState {
   isServerMode: boolean;
@@ -100,16 +106,17 @@ export interface StorageSyncState {
  * - Takes the storage mode and the signed-in account from the claim the page's gate rendered it for
  *   (`useWorkspaceClaim`): the page reads GET /api/storage/config each time it opens, and this hook never reads it
  * - In server mode: pulls data on mount, pushes mutations (debounced)
- * - Handles first-login migration from localStorage to server
  * - Asks whose the user's earlier rows are before any of that, and holds the copy while they wait
  *   for a decision; once they moved, a copy that was not pulled after the move is replaced by them
+ * - Sends nothing of a copy that has not held the account's server rows (`holdsServerRows`): it pulls first, what it
+ *   holds that the server never took is added to the rows (`joinServerRows`), and a first pull that fails holds it
  * - Records every change as unsaved while the copy is held, from the first render, and holds the copy with the
  *   browser's message when a step of opening it throws
  *
  * In server mode a load runs in this order: the gate claims the copy for the signed-in account
- * (src/lib/storage/workspace-owner.ts), then this hook asks GET /api/storage/owner whether the copy is held, migrates
- * the copy once (POST /api/storage/migrate, then the `libredb_server_migrated` flag), pushes what an earlier sign-out
- * kept, pulls GET /api/storage into the copy, then pushes each collection the facade reports changed, DEBOUNCE_MS
+ * (src/lib/storage/workspace-owner.ts), then this hook asks GET /api/storage/owner whether the copy is held. A copy that
+ * has held the server's rows then pushes what an earlier sign-out kept and pulls GET /api/storage; any other copy pulls
+ * first and then pushes what it adds. After that each collection the facade reports changed is pushed, DEBOUNCE_MS
  * after the last change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
  */
 export function useStorageSync(): StorageSyncState {
@@ -161,6 +168,11 @@ export function useStorageSync(): StorageSyncState {
   /** The hold the notice shows, for the answer of a flush while `holdRef` is set. */
   const shownHoldRef = useRef<StorageHold>(UNREAD_HOLD);
   /**
+   * Whether the lists this page shows were read from a copy that held the server's rows. A page opened before the first
+   * pull shows a copy without them, and a list it saves whole would replace them, also once another tab has joined them.
+   */
+  const shownRowsRef = useRef(false);
+  /**
    * Whether this hook is still mounted. A push that is in flight when the user
    * navigates away resolves AFTER teardown, and the failure branch would arm a
    * timer no cleanup can reach — leaving a dead hook retrying, forever, on a
@@ -195,7 +207,7 @@ export function useStorageSync(): StorageSyncState {
       holdRef.current = next.reason;
       shownHoldRef.current = next;
       clearTimers();
-      recordOwnerRefusal(next.reason === "unread" ? null : next.reason);
+      recordOwnerRefusal(next.reason === "unread" || next.reason === "ready" ? null : next.reason);
       // Named in the copy, so a reload that does not replace the copy pushes them.
       for (const collection of takeUnsavedCollections()) pendingCollectionsRef.current.add(collection);
       for (const collection of pendingCollectionsRef.current) keptCollectionsRef.current.add(collection);
@@ -380,114 +392,68 @@ export function useStorageSync(): StorageSyncState {
     return failure === null ? { ok: true } : { ok: false, error: failure };
   }, [claim, pushPending]);
 
-  // ── Pull all data from server → localStorage ──
+  // ── First pull: the copy takes the server's rows, and what it holds unsent is added to them ──
   /**
-   * `owner` is the account the copy was claimed for. Each collection of the answer is written
-   * only while the copy still belongs to it, checked again before every write: a sign-out, or
-   * another tab claiming the copy for a different account, while the pull was out or between two
-   * of its writes, keeps the copy as that left it. A collection still waiting to be pushed keeps
-   * its local value.
-   *
-   * With `move` the user's earlier rows have come back and the copy was not pulled after that: the
-   * answer replaces the copy, changes waiting to be pushed included. The copy names the move once
-   * every row is written, and only then may anything be sent. Answers whether the rows were written.
+   * With `move` the user's earlier rows have come back and replace the copy, changes waiting to be pushed included.
+   * Answers whether the copy holds the rows now: false when the server did not hand them over, or when the copy is no
+   * longer the account's (`owner`). Nothing is sent until the caller opens the copy.
    */
-  const pullFromServer = useCallback(async (owner: string, move: OwnerMove | null): Promise<boolean> => {
+  const takeServerRows = useCallback(async (owner: string, move: OwnerMove | null): Promise<boolean> => {
+    setIsSyncing(true);
+    try {
+      const rows = await readServerRows();
+      if (rows === null || localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
+      // When another tab took them meanwhile, these rows are older than what it may have pushed since.
+      if (move === null ? !holdsServerRows() : !isPulledAfter(move)) {
+        if (move !== null) dropCollections();
+        if (!joinServerRows(rows)) return false;
+        if (move !== null) recordPulledMove(move);
+      }
+      // Only what the copy adds is still to be sent, and a sign-out before `openCopy` sends it has to find it here.
+      pendingCollectionsRef.current = new Set(unsentCollections());
+      keptCollectionsRef.current = new Set(unsentCollections());
+      setLastSyncedAt(new Date());
+      return true;
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  // ── Pull all data from server → localStorage, for a copy that has held the server's rows ──
+  /**
+   * Each collection of the answer is written only while the copy still belongs to `owner`, checked again before every
+   * write: a sign-out, or another tab claiming the copy for a different account, while the pull was out or between two of
+   * its writes, keeps the copy as that left it. A collection still waiting to be pushed keeps its local value.
+   */
+  const pullFromServer = useCallback(async (owner: string): Promise<void> => {
     setIsSyncing(true);
     try {
       const res = await appFetch("/api/storage");
-      if (!res.ok) return false;
+      if (!res.ok) return;
       const data = (await res.json()) as Partial<StorageData>;
-      if (move !== null) {
-        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
-        pendingCollectionsRef.current.clear();
-        keptCollectionsRef.current.clear();
-        dropCollections();
-      }
-
-      // Write server data to localStorage (overwrite)
       for (const collection of STORAGE_COLLECTIONS) {
         const value = data[collection];
         if (!isPulled(collection, value) || pendingCollectionsRef.current.has(collection)) continue;
-        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
-        writeCollectionToLocal(collection, value);
+        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return;
+        writeCollection(collection, value);
       }
-      if (move !== null) {
-        recordPulledMove(move);
-        recordOwnerRefusal(null);
-        holdRef.current = null;
-      }
-
       setLastSyncedAt(new Date());
       // A refusal of a push before this pull (a sign-in pushes kept collections first) stays shown.
       setSyncError(firstBlockedMessage(blockedCollectionsRef.current));
-      return true;
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
       setSyncError(UNREACHABLE_MESSAGE);
-      return false;
     } finally {
       setIsSyncing(false);
     }
   }, []);
 
-  // ── Migration: localStorage → server ──
-  const migrateToServer = useCallback(async () => {
-    if (typeof window === "undefined") return;
-    if (localStorage.getItem(MIGRATION_FLAG)) return;
-
-    // Check if localStorage actually has any libredb data to migrate.
-    // On a fresh browser, no libredb_* keys exist — skip migration to
-    // avoid overwriting server data with empty defaults.
-    const hasLocalData = STORAGE_COLLECTIONS.some((col) => localStorage.getItem(`libredb_${col}`) !== null);
-
-    if (!hasLocalData) {
-      localStorage.setItem(MIGRATION_FLAG, new Date().toISOString());
-      return;
-    }
-
-    setIsSyncing(true);
-    try {
-      const allData: Partial<StorageData> = {};
-      for (const col of STORAGE_COLLECTIONS) {
-        // Only include collections that actually exist in localStorage
-        const raw = localStorage.getItem(`libredb_${col}`);
-        if (raw !== null) {
-          const data = getCollectionData(col);
-          if (data !== null && data !== undefined) {
-            (allData as Record<string, unknown>)[col] = data;
-          }
-        }
-      }
-
-      if (Object.keys(allData).length === 0) {
-        localStorage.setItem(MIGRATION_FLAG, new Date().toISOString());
-        return;
-      }
-
-      const res = await appFetch("/api/storage/migrate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(allData),
-      });
-
-      if (res.ok) {
-        localStorage.setItem(MIGRATION_FLAG, new Date().toISOString());
-      }
-    } catch (err) {
-      logger.warn("StorageSync migration failed", { error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setIsSyncing(false);
-    }
-  }, []);
-
-  // ── Open the copy: migration first, then the changes the server has not taken ──
-  const openCopy = useCallback(async () => {
+  // ── Open the copy: release the hold, then push the changes the server has not taken ──
+  const openCopy = useCallback(async (): Promise<void> => {
     holdRef.current = null;
     recordOwnerRefusal(null);
     setHold(null);
     retryDelayRef.current = ASK_AGAIN_FIRST_MS;
-    await migrateToServer();
     const unsaved = takeUnsavedCollections();
     for (const collection of unsaved) {
       pendingCollectionsRef.current.add(collection);
@@ -496,9 +462,9 @@ export function useStorageSync(): StorageSyncState {
     if (unsaved.length > 0) {
       // Recorded again until each push lands, so a reload before then still keeps them.
       recordKeptCollections(keptCollectionsRef.current);
-      await pushPending(true);
+      if (!signingOutRef.current) await pushPending(true);
     }
-  }, [migrateToServer, pushPending]);
+  }, [pushPending]);
 
   // ── Lifecycle: one place that owns the timers ──
   // Assigning `true` rather than relying on the ref's initial value is what makes
@@ -520,22 +486,36 @@ export function useStorageSync(): StorageSyncState {
 
     async function start() {
       try {
+        shownRowsRef.current = holdsServerRows();
+        // Known from the first request on, so a sign-out before it answers keeps them.
+        for (const collection of unsentCollections()) {
+          pendingCollectionsRef.current.add(collection);
+          keptCollectionsRef.current.add(collection);
+        }
         const { hold: ownerHold, claims } = await readHold();
         if (cancelled) return;
-        if (ownerHold !== null) {
-          holdCopy(ownerHold);
+        // Nothing is sent once a sign-out is under way; one that does not happen asks again (`resume`).
+        if (ownerHold !== null || signingOutRef.current) {
+          holdCopy(ownerHold ?? UNREAD_HOLD);
           return;
         }
-        setRefusedKeys(newlyRefusedKeys(claims));
         const move = moveToPull(claims);
-        if (move !== null) {
-          const replaced = await pullFromServer(owner, move);
-          // The rows are there but were not read: pushing the copy now would replace them.
-          if (!replaced && !cancelled) holdCopy({ reason: "unread", legacyKeys: [] });
-          return;
+        if (move === null && holdsServerRows()) {
+          shownRowsRef.current = true;
+          setRefusedKeys(newlyRefusedKeys(claims));
+          await openCopy();
+          if (!cancelled) await pullFromServer(owner);
+        } else {
+          const taken = await takeServerRows(owner, move);
+          if (cancelled) return;
+          if (!taken) {
+            holdCopy(UNREAD_HOLD);
+            return;
+          }
+          shownRowsRef.current = true;
+          setRefusedKeys(newlyRefusedKeys(claims));
+          await openCopy();
         }
-        await openCopy();
-        if (!cancelled) await pullFromServer(owner, null);
       } catch (err) {
         if (!cancelled) failStart(err);
       } finally {
@@ -547,11 +527,11 @@ export function useStorageSync(): StorageSyncState {
     return () => {
       cancelled = true;
     };
-  }, [claim, failStart, holdCopy, openCopy, pullFromServer]);
+  }, [claim, failStart, holdCopy, openCopy, pullFromServer, takeServerRows]);
 
   // ── Ask again ──
-  // A hold ends in place only from `unread`, with a copy that is not to be replaced: nothing is written under the open
-  // page then. Every other way out is a reload, so each component reads the copy as that load left it.
+  // A hold ends in place only from `unread`, on a page that shows a copy with the server's rows: nothing is written under
+  // the open page then. Every other way out is a reload, so each component reads the copy as that load left it.
   const askAgain = useCallback(async () => {
     try {
       const { hold: next, claims } = await readHold();
@@ -564,8 +544,14 @@ export function useStorageSync(): StorageSyncState {
       } else if (moveToPull(claims) !== null) {
         holdCopy({ reason: "moved", legacyKeys: [] });
       } else {
-        setRefusedKeys(newlyRefusedKeys(claims));
-        await openCopy();
+        if (shownRowsRef.current) {
+          setRefusedKeys(newlyRefusedKeys(claims));
+          await openCopy();
+          return;
+        }
+        const rows = await readServerRows();
+        if (!mountedRef.current || signingOutRef.current || holdRef.current !== "unread") return;
+        holdCopy(rows === null ? UNREAD_HOLD : READY_HOLD);
       }
     } catch (err) {
       failStart(err);
@@ -577,9 +563,12 @@ export function useStorageSync(): StorageSyncState {
   }, [askAgain]);
 
   const checkHold = useCallback(async () => {
-    // Only a load ends these: the rows that came back, or a step of opening the copy that would throw again.
-    if (holdRef.current === "moved" || holdRef.current === "failed") window.location.reload();
-    else await askAgain();
+    // Only a load ends these: rows this page does not show, or a step of opening the copy that would throw again.
+    if (holdRef.current === "moved" || holdRef.current === "ready" || holdRef.current === "failed") {
+      window.location.reload();
+      return;
+    }
+    await askAgain();
   }, [askAgain]);
 
   // ── Sign-out: push what is pending while the session cookie is still valid ──
@@ -652,7 +641,7 @@ async function readHold(): Promise<{ hold: OwnerHold | null; claims: SessionOwne
     logger.warn("StorageSync could not read the storage owner", {
       error: err instanceof Error ? err.message : String(err),
     });
-    return { hold: { reason: "unread", legacyKeys: [] }, claims: [] };
+    return { hold: UNREAD_HOLD, claims: [] };
   }
 }
 
@@ -662,7 +651,10 @@ function moveToPull(claims: SessionOwnerState["claims"]): OwnerMove | null {
   return move === undefined || isPulledAfter(move) ? null : move;
 }
 
-/** The earlier keys found to belong to another account that this browser has not told its user about yet. */
+/**
+ * The earlier keys found to belong to another account that this browser has not told its user about yet, recorded as
+ * told: read only where the copy opens, since a hold's notice takes the place of the line that tells them.
+ */
 function newlyRefusedKeys(claims: SessionOwnerState["claims"]): string[] {
   return takeUnshownRefusals(claims.filter(({ state }) => state === "refused")).map(({ legacyKey }) => legacyKey);
 }
@@ -733,14 +725,14 @@ function isPulled(collection: string, value: unknown): boolean {
   return collection === "active_connection_id" ? value !== undefined : Boolean(value);
 }
 
-/** Write server data directly to localStorage via storage key */
-function writeCollectionToLocal(collection: string, data: unknown): void {
-  const key = `libredb_${collection}`;
-  if (data === null || data === undefined) {
-    localStorage.removeItem(key);
-  } else if (typeof data === "string") {
-    localStorage.setItem(key, data);
-  } else {
-    localStorage.setItem(key, JSON.stringify(data));
+/** The account's rows, from GET /api/storage, or null when the server did not hand them over. */
+async function readServerRows(): Promise<Partial<StorageData> | null> {
+  try {
+    const res = await appFetch("/api/storage");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as Partial<StorageData>;
+  } catch (err) {
+    logger.warn("StorageSync first pull failed", { error: err instanceof Error ? err.message : String(err) });
+    return null;
   }
 }

@@ -6,7 +6,7 @@ import type { OwnerRefusalReason } from "./local-storage";
 
 /** A hold as the sync hook reports it (`StorageHold`), typed here so this module imports no hook and no UI. */
 type HeldCopy =
-  | { readonly reason: OwnerRefusalReason | "unread"; readonly legacyKeys: readonly string[] }
+  | { readonly reason: OwnerRefusalReason | "unread" | "ready"; readonly legacyKeys: readonly string[] }
   | { readonly reason: "failed"; readonly error: string };
 
 /** What each hold says: a title, why, and what happens to the changes made meanwhile. */
@@ -25,7 +25,12 @@ export function holdText(hold: HeldCopy): { title: string; text: string } {
     case "unread":
       return {
         title: "Your saved work could not be read yet.",
-        text: "The server did not say where it is filed, and is asked again by itself. Until it answers, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+        text: "The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+      };
+    case "ready":
+      return {
+        title: "Your saved work is ready.",
+        text: "The server answers again. Reload the page to use it. What you added in this browser meanwhile is added to it.",
       };
     case "moved":
       return {

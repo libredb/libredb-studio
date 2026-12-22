@@ -11,6 +11,7 @@ import {
   claim,
   EARLIER_KEY,
   HELD_KEY,
+  heldCopy,
   load,
   MIGRATED_KEY,
   openOwnerServer,
@@ -23,7 +24,6 @@ import {
   serverIds,
   signOut,
   UNSAVED_KEY,
-  USERNAME,
 } from "../helpers/storage-owner-browser";
 
 /** docs/STORAGE.md, While saved work waits for a decision. */
@@ -106,7 +106,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
     expect(serverIds()).toEqual(["moved"]);
   });
 
-  test("with every claim refused the copy is migrated, pushed and pulled, and the user is told once", async () => {
+  test("with every claim refused the rows are pulled, what the copy adds is pushed, and the user is told once", async () => {
     storage.saveQuery(query("local") as never);
     await load();
     save("held");
@@ -114,13 +114,8 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
     server.owner = { state: "ready", claims: [claim("refused")] };
     const result = await load();
 
-    expect(server.requests).toEqual([
-      "GET /api/storage/owner",
-      "POST /api/storage/migrate",
-      "PUT /api/storage/saved_queries",
-      "GET /api/storage",
-    ]);
-    expect([...serverIds()!].sort()).toEqual(["held", "local"]);
+    expect(server.requests).toEqual(["GET /api/storage/owner", "GET /api/storage", "PUT /api/storage/saved_queries"]);
+    expect(serverIds()).toEqual(["local", "held"]);
     expect(localStorage.getItem(HELD_KEY)).toBeNull();
     expect(localStorage.getItem(UNSAVED_KEY)).toBeNull();
     expect(result.current.refusedKeys).toEqual([EARLIER_KEY]);
@@ -131,16 +126,15 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
     expect((await load()).current.refusedKeys).toEqual(["ada"]);
   });
 
-  test("a copy already handed to the server is pushed too once every claim is refused", async () => {
-    localStorage.setItem(MIGRATED_KEY, "2026-12-01");
-    localStorage.setItem("libredb_workspace_owner", USERNAME);
+  test("a copy that has held the server's rows is pushed first once every claim is refused", async () => {
+    heldCopy();
     await load();
     save("held");
 
     server.owner = { state: "ready", claims: [claim("refused")] };
     await load();
 
-    expect(server.requests).not.toContain("POST /api/storage/migrate");
+    expect(server.requests).toEqual(["GET /api/storage/owner", "PUT /api/storage/saved_queries", "GET /api/storage"]);
     expect(serverIds()).toEqual(["held"]);
   });
 
@@ -173,12 +167,13 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
     expect(serverIds()).toBeUndefined();
   });
 
-  test("a user with no claims gets one read before the usual order", async () => {
+  test("a user with no claims gets one owner read before the first pull", async () => {
     storage.saveQuery(query("local") as never);
     server.owner = { state: "ready", claims: [] };
     const result = await load();
 
-    expect(server.requests).toEqual(["GET /api/storage/owner", "POST /api/storage/migrate", "GET /api/storage"]);
+    expect(server.requests).toEqual(["GET /api/storage/owner", "GET /api/storage", "PUT /api/storage/saved_queries"]);
+    expect(serverIds()).toEqual(["local"]);
     expect(result.current.hold).toBeNull();
     expect(result.current.refusedKeys).toEqual([]);
   });
@@ -248,7 +243,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       expect(savedIds()).toEqual(["moved"]);
     });
 
-    test("the changes are pushed at the next load of a user with no claims", async () => {
+    test("the changes are added to the server's rows at the next load of a user with no claims", async () => {
       server.ownerAnswer = () => ({ status: 503 });
       await load();
       save("held");
@@ -259,8 +254,8 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       localStorage.setItem(MIGRATED_KEY, "2026-12-01");
       await load();
 
-      expect(server.requests).toEqual(["GET /api/storage/owner", "PUT /api/storage/saved_queries", "GET /api/storage"]);
-      expect(serverIds()).toEqual(["held"]);
+      expect(server.requests).toEqual(["GET /api/storage/owner", "GET /api/storage", "PUT /api/storage/saved_queries"]);
+      expect(serverIds()).toEqual(["server", "held"]);
     });
 
     test("a sign-out sends nothing and keeps the changes for this account", async () => {
@@ -386,9 +381,9 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
   });
 
   test("a push of the first load that finds the rows waiting keeps the copy held", async () => {
+    heldCopy();
     await load();
     save("held");
-    localStorage.setItem(MIGRATED_KEY, "2026-12-01");
     // The answer of a server that has not seen the offer another one just recorded.
     server.ownerAnswer = () => ({ json: { state: "ready", claims: [] } });
     const result = await load();

@@ -18,6 +18,14 @@ export const EARLIER_KEY = "ada@example.com";
 export const HELD_KEY = "libredb_owner_hold";
 export const UNSAVED_KEY = "libredb_unsaved_collections";
 export const MIGRATED_KEY = "libredb_server_migrated";
+export const OWNER_KEY = "libredb_workspace_owner";
+
+/** Makes the browser copy one that has already pulled the account's server rows, as an earlier load left it. */
+export function heldCopy(username = USERNAME): void {
+  localStorage.setItem(OWNER_KEY, username);
+  localStorage.setItem(MIGRATED_KEY, "2026-12-01");
+  localStorage.setItem("libredb_server_rows_held", username);
+}
 
 export const query = (id: string) => ({
   id,
@@ -68,10 +76,6 @@ async function answer(req: Request): Promise<MockFetchResponse> {
   }
   if (pathname === "/api/storage" && server.pullAnswer !== null) return server.pullAnswer();
   if (pathname === "/api/storage") return { json: server.rows };
-  if (pathname === "/api/storage/migrate") {
-    Object.assign(server.rows, await req.json());
-    return { json: { ok: true } };
-  }
   if (server.pushAnswer !== null) return server.pushAnswer();
   const { data } = (await req.json()) as { data: unknown };
   server.rows[pathname.slice("/api/storage/".length)] = data;
