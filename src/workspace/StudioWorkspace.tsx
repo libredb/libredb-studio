@@ -1520,6 +1520,9 @@ function StudioWorkspaceView({
                         // Withheld, as the editor is handed no `onExplain`: a plan is built and drawn by Studio's
                         // server, and the host's `onQueryExecute` carries no plan request (#3741).
                         withholdsExplain
+                        // Withheld where the host turned charts off (`features.charts`): the Charts tab and the
+                        // Dashboard tab, which draws the charts saved from it.
+                        withholdsCharts={!features.charts}
                         historyKey={queryExec.historyKey}
                         savedKey={savedKey}
                         maskingEnabled={false}
