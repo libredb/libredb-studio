@@ -65,4 +65,21 @@ describe("sameEditedRow", () => {
       expect(sameEditedRow({ ...row, ID }, { ...row, ID, seen: 2 }, "status", fields)).toBe(false);
     }
   });
+
+  test("compares the row's own `id` beside an earlier `*_id`, which is the key of the UPDATE", () => {
+    const named = ["tenant_id", "id", "status", "owner_id"];
+    const cart = { tenant_id: 7, id: 100, status: "active", owner_id: 1 };
+    expect(sameEditedRow(cart, { ...cart, owner_id: 2 }, "status", named)).toBe(true);
+    expect(sameEditedRow(cart, { ...cart, id: 101 }, "status", named)).toBe(false);
+    expect(sameEditedRow(cart, { ...cart, tenant_id: 8 }, "status", named)).toBe(false);
+    expect(sameEditedRow({ ...cart, id: null }, { ...cart, id: null, owner_id: 2 }, "status", named)).toBe(false);
+  });
+
+  test("compares every `*_id` where no column is called `id`", () => {
+    const named = ["order_id", "Product_Id", "qty", "seen"];
+    const line = { order_id: 5, Product_Id: 11, qty: 1, seen: 1 };
+    expect(sameEditedRow(line, { ...line, seen: 2 }, "qty", named)).toBe(true);
+    expect(sameEditedRow(line, { ...line, Product_Id: 12 }, "qty", named)).toBe(false);
+    expect(sameEditedRow(line, { ...line, order_id: 6 }, "qty", named)).toBe(false);
+  });
 });

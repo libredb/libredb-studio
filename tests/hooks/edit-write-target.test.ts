@@ -170,6 +170,23 @@ describe("an edit is written where its rows were read", () => {
     expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
   });
 
+  test.each([
+    ["tenant_id", { tenant_id: 7, id: 100, status: "active" }, { tenant_id: 7, id: 101, status: "active" }],
+    ["order_id", { order_id: 5, product_id: 11, status: "active" }, { order_id: 5, product_id: 12, status: "active" }],
+  ])("another row under the same first %s ends in a refusal, though the cell is equal", async (_key, first, second) => {
+    rowsOf = () => [first];
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM carts");
+    edit("blocked");
+    rowsOf = () => [second];
+    await run("SELECT * FROM carts");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+  });
+
   test("a run that reads the same row again keeps the edit applicable", async () => {
     const { run, edit, apply } = mount();
     await run("SELECT * FROM users");
@@ -243,6 +260,19 @@ describe("an edit is written where its rows were read", () => {
     await apply();
 
     expectRefused(from, "no longer on screen as they were", result.current.edit.pendingChanges);
+  });
+
+  test("a cell typed again after another writer changed it takes the place of the earlier edit", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rowsOf = () => [{ id: 1, status: "paid" }];
+    await run("SELECT * FROM users");
+    edit("closed");
+    expect(result.current.edit.pendingChanges.map((change) => change.newValue)).toEqual(["closed"]);
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["closed", 1]]]);
   });
 
   test("another column of the row that moves between two reads leaves the edit applicable", async () => {
@@ -455,6 +485,24 @@ describe("an edit is written where its rows were read", () => {
       from,
       "The rows these edits were made on are no longer on screen as they were. " +
         "Run the statement they were made on again in app1, or discard the edits.",
+      result.current.edit.pendingChanges,
+    );
+  });
+
+  test("a stale edit read in the active database is told to run its statement again, with no database named", async () => {
+    const { result, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rowsOf = () => [{ id: 77, status: "active" }];
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(
+      from,
+      "The rows these edits were made on are no longer on screen as they were. " +
+        "Run the statement they were made on again, or discard the edits.",
       result.current.edit.pendingChanges,
     );
   });
