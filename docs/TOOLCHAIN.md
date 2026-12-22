@@ -12,7 +12,8 @@ Its output is Prettier-compatible.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width and `embeddedLanguageFormatting` are the only options set, the rest are bun fmt's defaults.
 `embeddedLanguageFormatting = "off"` keeps the contents of a template of an embedded language as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
 A `test.each` or `describe.each` table template is still realigned into columns.
-Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*` or a `prettier` key of `package.json`, decides the verdict, and `[fmt]` is the whole configuration.
+Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*`, a `prettier` key of `package.json` or an `.oxfmtrc.json`, decides the verdict, and `[fmt]` is the whole configuration.
+Under `--no-config` bun fmt still reads every `.gitignore` of the repository, its `.git/info/exclude` and a `.prettierignore` at its root, each of which narrows the scope; a `.prettierignore` anywhere else, a `.gitignore` above the repository, `core.excludesFile` and `~/.config/git/ignore` are not read.
 `--no-config` also skips [`.editorconfig`](../.editorconfig), whose indentation and line ending equal bun fmt's defaults, so an edit there changes what an editor writes and not what `bun run format` accepts.
 CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
@@ -36,6 +37,7 @@ Three rules that oxlint 1.97 turns on under the categories below are not on in B
 `typescript/no-non-null-asserted-nullish-coalescing` is in it but off by default, so `.oxlintrc.json` names it at error, as oxlint held it.
 `typescript/no-unsafe-enum-assignment` is in it but off by default and needs types, and `typescript/no-unsafe-class-instance-assignment` is not in it; both are type-aware rules, which neither oxlint nor Bun runs over `.oxlintrc.json`, so neither was ever held.
 `bun lint` also reads a `[lint]` table of `bunfig.toml` over the configuration file it is given, so `bunfig.toml` holds none and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) refuses one.
+It also honours a root `oxlint-suppressions.json`, an `.eslintignore` in any directory and a configuration file in a directory below the root, so the tree tracks none and the same test refuses them.
 [`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
 It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
 The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
@@ -138,7 +140,9 @@ Assertions about file modes skip on Windows.
 On macOS the tests look for `7z` by that name, so an installation that provides only `7zz` skips the standalone zip tests.
 
 No `.env` file or `data/` directory is needed: `tests/setup.ts`, which `bunfig.toml` preloads into every test process, pins the credentials the suite runs under.
-Bun still loads a `.env` at the repository root into each test process, so a variable `tests/setup.ts` does not pin can fail a file; move the `.env` aside when a local run fails and CI passes.
+Bun still loads the dotenv files at the repository root into the test processes, so a variable `tests/setup.ts` does not pin can fail a file.
+`bun tests/run-tests.ts` loads `.env`, `.env.local`, `.env.development` and `.env.development.local` and hands them to every file it runs, and each file's own `bun test` process, like a direct `bun test` of one file, also loads `.env`, `.env.test` and `.env.test.local`.
+Move those files aside when a local run fails and CI passes.
 
 ### What a file's verdict is read from, and how a run ends
 
@@ -231,7 +235,7 @@ The whole `build:lib` chain takes 7.6 s, so there is no time to win either.
 ### The packed library loads (`lib:load`)
 
 `attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
-`bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
+`bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js, each entry loaded first, in a child of its own, as a host does.
 It also loads the providers entry, admits the packages the build composed, and opens each admitted engine against a closed local port, so a composed package that cannot reach its own open fails here.
 One program is named as the exception to the computed-import rule: `dist/providers-admit.mjs`, the file [`scripts/build-admit-module.mjs`](../scripts/build-admit-module.mjs) writes, which `npx @libredb/studio providers install` runs as a throwaway child to import each staged provider package's entry by its path.
 That import is the provider loader's `import(pathToFileURL(entry).href)`, which cannot be a literal, since the entry is a package the operator installs; the installer has verified those bytes before the child runs and checks the tree again after it.

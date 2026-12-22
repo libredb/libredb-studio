@@ -262,12 +262,10 @@ describe("TestDataGenerator", () => {
     expect(container.textContent ?? "").toContain("INSERT INTO shop.employees (`order date`, salary)");
   });
 
-  test("quotes a generated value that does not match its column's numeric type", () => {
-    // The generator is chosen by column NAME and the quoting by column TYPE, so
-    // the two can disagree: `phone BIGINT` produces `+1-555-…`, which used to be
-    // written into the statement unquoted because the type said numeric. Same
-    // shape as the import defect (PR #304 review) — here it makes broken SQL
-    // rather than an injection, because the vocabulary is the generator's own.
+  test("writes an integer into an integer column whose name picks a generator of text (#3748)", () => {
+    // The generator was chosen by column NAME and the quoting by column TYPE, so `phone BIGINT` was written
+    // `'+1-555-…'`, quoted so the engine objected rather than reading statement grammar (PR #304 review). The type now
+    // overrules a name generator whose values are of another kind, so the column is written a number.
     const mismatched: DetailedObject = {
       name: "contacts",
       kind: "table",
@@ -286,8 +284,9 @@ describe("TestDataGenerator", () => {
     );
 
     const text = container.textContent || "";
-    expect(text).toContain("('+1-555-");
-    expect(text).not.toContain("(+1-555-");
+    expect(text).toContain("phone: integer");
+    expect(text).toMatch(/\(\d+\)/);
+    expect(text).not.toContain("+1-555-");
   });
 
   test("quotes a numeric-looking value for an ENUM whose values spell a number type (#1033)", () => {
@@ -2380,5 +2379,141 @@ describe("TestDataGenerator waits for the run and stays open on a refusal (#3316
     );
     await clickExecute(view);
     expect(view.getByRole("alert").textContent).toContain(message);
+  });
+});
+
+describe("TestDataGenerator closes on Escape, as the Code Generator does (#3748)", () => {
+  afterEach(() => cleanup());
+
+  function renderOpen(onClose: () => void) {
+    return render(
+      <TestDataGenerator
+        isOpen
+        onClose={onClose}
+        tablePath={["employees"]}
+        tableSchema={schema}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+  }
+
+  test("Escape closes the test data generator", () => {
+    const onClose = mock(() => {});
+    renderOpen(onClose);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("a key other than Escape leaves the test data generator open", () => {
+    const onClose = mock(() => {});
+    renderOpen(onClose);
+
+    fireEvent.keyDown(document, { key: "Enter" });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("a handled Escape does not close the test data generator underneath", () => {
+    const onClose = mock(() => {});
+    renderOpen(onClose);
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    event.preventDefault();
+
+    document.dispatchEvent(event);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("removes the Escape listener when the test data generator closes", () => {
+    const onClose = mock(() => {});
+    const { rerender } = renderOpen(onClose);
+
+    rerender(
+      <TestDataGenerator
+        isOpen={false}
+        onClose={onClose}
+        tablePath={["employees"]}
+        tableSchema={schema}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// A name picks a generator only where its values fit the column's type (#3748): measured on a SQLite connection,
+// `price_cents INTEGER` was written `701.28` by the price generator its name picks.
+describe("TestDataGenerator writes each column a value of its type's kind (#3748)", () => {
+  afterEach(() => cleanup());
+
+  const column = (name: string, type: string) => ({ name, type, nullable: false, isPrimary: false });
+
+  const products: DetailedObject = {
+    name: "products",
+    kind: "table",
+    path: ["products"],
+    indexes: [],
+    columns: [
+      column("price_cents", "INTEGER"),
+      column("hotel_rating", "DECIMAL(3,1)"),
+      column("shipping_date", "DATE"),
+      column("status", "BOOLEAN"),
+      column("company_id", "INTEGER"),
+      column("sku", "TEXT"),
+      column("zip", "INTEGER"),
+    ],
+  };
+
+  function statementOf(tableSchema: DetailedObject): { text: string; rows: string[][] } {
+    const { container } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={tableSchema.path}
+        tableSchema={tableSchema}
+        databaseType="postgres"
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    const text = container.querySelector("pre")?.textContent ?? "";
+    const rows = text
+      .split("\n")
+      .filter((line) => line.startsWith("  ("))
+      .map((line) => line.replace(/^ {2}\(|\)[,;]?$/g, "").split(", "));
+    return { text: container.textContent ?? "", rows };
+  }
+
+  test("a column's type overrides a name generator whose values are of another kind", () => {
+    const { text } = statementOf(products);
+    for (const chip of [
+      "price_cents: integer",
+      "hotel_rating: decimal",
+      "shipping_date: date",
+      "status: boolean",
+      "sku: text",
+      "zip: zipCode",
+    ]) {
+      expect(text).toContain(chip);
+    }
+    // `company_id` is a key by its name once its type refuses the company generator, so the INSERT leaves it out.
+    expect(text).toContain("company_id: autoIncrement");
+  });
+
+  test("an integer column is written integers, a decimal one numbers, a date dates and a boolean booleans", () => {
+    const { rows } = statementOf(products);
+    expect(rows).toHaveLength(10);
+    for (const [priceCents, rating, shipped, status, sku, zip] of rows) {
+      expect(priceCents).toMatch(/^\d+$/);
+      expect(rating).toMatch(/^\d+(\.\d+)?$/);
+      expect(shipped).toMatch(/^'\d{4}-\d{2}-\d{2}'$/);
+      expect(status).toMatch(/^(true|false)$/);
+      expect(sku).toMatch(/^'.+'$/);
+      expect(zip).toMatch(/^\d+$/);
+    }
   });
 });

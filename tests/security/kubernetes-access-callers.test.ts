@@ -14,6 +14,12 @@
  * importing it through a barrel is counted like importing it from its own module; a namespace of a gated module given
  * on, by `export * as` or by exporting the name a namespace import bound, gives every gated function of that module.
  *
+ * The provider openers among the gated functions, every exported function under src/lib/db and src/lib/provider-host
+ * that opens a provider or a package session for a connection its caller hands it, come from PROVIDER_OPENERS in
+ * tests/security/helpers/provider-openers.ts, which tests/security/custom-connections.test.ts reads too. A new opener is
+ * added there, under its module, and each file that imports it is listed under its name in REVIEWED_CALLERS here, with
+ * its reason; case (m) plants a route that imports and calls each opener and expects this census to fail on it.
+ *
  * A form that would hide a caller from the census fails unless HIDDEN_FORMS_ALLOWED lists it, by the gated module it
  * names and the form, under the file that holds it, with its reason; a file is allowed only the forms listed under it:
  * a namespace or default import of a gated module; an `import()` or `require()` of one, with a string or a template
@@ -33,6 +39,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript/ast";
 import { parseSources } from "../../scripts/typescript-syntax.mjs";
+import { PROVIDER_OPENERS } from "./helpers/provider-openers";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const SRC = join(ROOT, "src");
@@ -57,24 +64,11 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
   "src/lib/kubernetes-access/decisions.ts": ["accessReviewAllows", "accessReviewVerdict"],
   "src/lib/openshift-auth/token-store.ts": ["openShiftBearerToken", "endOpenShiftSession"],
   "src/lib/openshift-auth/http.ts": ["openShiftApiCall"],
+  ...PROVIDER_OPENERS,
   "src/lib/db/factory.ts": [
-    "withOneShotTunnel",
-    "withEngineOneShotTunnel",
+    ...PROVIDER_OPENERS["src/lib/db/factory.ts"],
     "findCachedEditorEntry",
     "findCachedCatalogEntries",
-    "getOrCreateEditorSession",
-    "getOrCreateMetadataSession",
-    "getOrCreateReadOnlyStatementSession",
-    "getOrCreateReadOnlyMetadataSession",
-    "openEngineOnce",
-  ],
-  "src/lib/provider-host/open-engine.ts": ["openEngine"],
-  "src/lib/provider-host/library-admission.ts": [
-    "createDatabaseProvider",
-    "getOrCreateProvider",
-    "readObjectProfile",
-    "readSchemaObjects",
-    "withOneShotTunnel",
   ],
   "src/lib/api/editor-provider.ts": [
     "editorTarget",
@@ -253,10 +247,35 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/db/factory.ts":
       "getOrCreateEditorSession, its sibling session openers and openEngineOnce, gated above, open through it for the connection their caller hands them",
   },
+  openContractSession: {
+    "src/lib/provider-host/open-engine.ts":
+      "openEngine, gated above, opens every package session through it after the one ordered open check, for the connection its caller hands it",
+  },
+  libraryAdmission: {},
   createDatabaseProvider: {},
   getOrCreateProvider: {},
   readObjectProfile: {},
   readSchemaObjects: {},
+  sessionBackedProvider: {
+    "src/lib/provider-host/library-admission.ts":
+      "the published library's createDatabaseProvider answers it for the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it",
+  },
+  cachedSessionBackedProvider: {
+    "src/lib/provider-host/library-admission.ts":
+      "the published library's getOrCreateProvider and readSchemaObjects open it for the connection an embedder hands them, after the library's admission, with no Studio session, listing or review; nothing in the app imports it",
+  },
+  getOrCreateServerSession: {
+    "src/lib/api/editor-provider.ts":
+      "serverEntries opens a server-level connection's server session for metadataTreeTarget and editorSourceTarget, which open for the connection their caller hands them, and their one caller, handleObjectRequest, resolved it through resolveServedConnection first",
+  },
+  getOrCreateCatalogSession: {
+    "src/lib/api/editor-provider.ts":
+      "routedEntry, through which editorTarget, metadataMonitoringTarget, editorMonitoringTarget, editorMaintenanceOpening and metadataMaintenanceOpening open a catalog's session, and serverEntries, through which metadataTreeTarget and editorSourceTarget open one, each for the connection its caller hands it, and every caller of those, listed under them here, reached it through a reviewed path first",
+  },
+  admitCatalog: {
+    "src/app/api/agent/runs/route.ts":
+      "admits the run's catalog on the server session of the connection it resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuses an inline connection with 400 (tests/api/agent/runs.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)",
+  },
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
       "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
@@ -1431,6 +1450,50 @@ describe("the census reads every import form", () => {
         "export async function viaCall() { return getManagedConnections.call(null, []); }",
       ),
     ).toBe(0);
+  });
+
+  test("(l) a route that opens a provider for its request's connection through cachedSessionBackedProvider fails the census", async () => {
+    const ROUTE = "src/app/api/probe-schema/route.ts";
+    const ORIGIN = "src/lib/provider-host/session-backed-provider.ts";
+    const route = [
+      'import { cachedSessionBackedProvider } from "@/lib/provider-host/session-backed-provider";',
+      'import { servedEngineRecord } from "@/lib/db/server-catalog";',
+      "export async function POST(req: Request) {",
+      "  const { connection } = await req.json();",
+      "  const provider = await cachedSessionBackedProvider(connection, servedEngineRecord(connection.type), {});",
+      "  return Response.json(await provider.getHealth());",
+      "}",
+    ].join("\n");
+    expect(unreviewed(await takeCensus(new Map([...SOURCES, [ROUTE, route]])))).toEqual([
+      `${ROUTE}:1 imports cachedSessionBackedProvider from "@/lib/provider-host/session-backed-provider" (${ORIGIN}), and REVIEWED_CALLERS does not list it under cachedSessionBackedProvider: reach the connection through a reviewed caller instead, or add "${ROUTE}": "<why it cannot reach a reviewed connection>" under cachedSessionBackedProvider in REVIEWED_CALLERS`,
+    ]);
+  });
+
+  test("(m) a route that imports and calls any provider opener fails the census", async () => {
+    const ROUTE = "src/app/api/probe-schema/route.ts";
+    const planted = Object.entries(PROVIDER_OPENERS).flatMap(([origin, openers]) =>
+      openers.map((fn) => ({ origin, fn, specifier: `@/${origin.slice("src/".length, -".ts".length)}` })),
+    );
+    const found = await Promise.all(
+      planted.map(async ({ fn, specifier }) => {
+        const route = [
+          `import { ${fn} } from "${specifier}";`,
+          "export async function POST(req: Request) {",
+          "  const { connection } = await req.json();",
+          `  return Response.json(await ${fn}(connection));`,
+          "}",
+        ].join("\n");
+        return { fn, failures: unreviewed(await takeCensus(new Map([...SOURCES, [ROUTE, route]]))) };
+      }),
+    );
+    expect(found).toEqual(
+      planted.map(({ origin, fn, specifier }) => ({
+        fn,
+        failures: [
+          `${ROUTE}:1 imports ${fn} from "${specifier}" (${origin}), and REVIEWED_CALLERS does not list it under ${fn}: reach the connection through a reviewed caller instead, or add "${ROUTE}": "<why it cannot reach a reviewed connection>" under ${fn} in REVIEWED_CALLERS`,
+        ],
+      })),
+    );
   });
 
   test("(c) a comment marker inside a string hides no code that follows it", async () => {

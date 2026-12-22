@@ -271,6 +271,17 @@ function renderDiff(overrides: Partial<Parameters<typeof SchemaDiff>[0]> = {}) {
   return render(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} {...overrides} />);
 }
 
+/**
+ * Lets the panel's read of the open connection settle, so Current Schema is known before a side is chosen: the panel
+ * computes no diff while that read is out (#3752). Unless a case answers it, the read goes to the runtime's `fetch`,
+ * which refuses the relative route, so Current Schema is the explorer's copy (`mockSchema`) with its banner.
+ */
+async function settleRead() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
 /** Trigger the source Select's onValueChange (source value starts as "current") */
 function changeSource(value: string) {
   const fn = selectCallbacks.get("current");
@@ -763,6 +774,8 @@ describe("SchemaDiff", () => {
       restore();
 
       expect(await findByText(/No snapshot was saved: the browser refused to store it/)).toBeTruthy();
+      // The read itself answered, so Current Schema is what it read and nothing says otherwise.
+      expect(queryByText(/explorer's last copy/)).toBeNull();
       expect(queryByText("Reading...")).toBeNull();
       expect(getByText("Save")).toBeTruthy();
     });
@@ -1174,6 +1187,64 @@ describe("SchemaDiff", () => {
       };
       return { pending, flush, settle, restore: () => void (globalThis.fetch = orig) };
     }
+
+    /** The panel with its open read, its target's read and a snapshot's read all out, in that order (0, 1 and 2). */
+    async function snapshotOverHeldReads(q: ReturnType<typeof queuedSchemaReads>) {
+      const view = renderDiff();
+      await q.flush();
+      changeTarget("snap-1");
+      await q.flush();
+      expect(view.getByTestId("schema-diff-reading-current")).toBeTruthy();
+      expect(mockDiffSchemas).not.toHaveBeenCalled();
+
+      fireEvent.click(view.getByText("Snapshot"));
+      fireEvent.click(view.getByText("Save"));
+      await q.flush();
+      expect(q.pending).toHaveLength(3);
+      return view;
+    }
+
+    /** The names on the Current Schema side of the last diff computed. */
+    const lastCurrentNames = () =>
+      ((mockDiffSchemas.mock.calls as unknown[][]).at(-1)![0] as { name: string }[]).map((object) => object.name);
+
+    test("a snapshot whose read fails ends the reading state it took over, and says why (#3752)", async () => {
+      // The snapshot's read supersedes the open connection's pending one, so nothing else will say what Current Schema is.
+      const q = queuedSchemaReads();
+      try {
+        const view = await snapshotOverHeldReads(q);
+        await q.settle(2, { ok: false, error: "the database blinked" });
+
+        expect(view.queryByTestId("schema-diff-reading-current")).toBeNull();
+        expect(view.getByText(/explorer's last copy, which may be out of date: the database blinked/)).toBeTruthy();
+        expect(snapshotBanner(view)).toBe("No snapshot was saved: the database blinked");
+        expect(lastCurrentNames()).toEqual(mockSchema.map((object) => object.name));
+        expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
+
+        // The reads it superseded are still superseded: their late answers write nothing.
+        const diffs = mockDiffSchemas.mock.calls.length;
+        await q.settle(0, { ok: true, objects: [{ name: "late_open" }] });
+        await q.settle(1, { ok: true, objects: [{ name: "late_target" }] });
+        expect(mockDiffSchemas.mock.calls.length).toBe(diffs);
+      } finally {
+        q.restore();
+      }
+    });
+
+    test("a snapshot whose read answers ends the reading state it took over with what it read (#3752)", async () => {
+      const q = queuedSchemaReads();
+      try {
+        const view = await snapshotOverHeldReads(q);
+        await q.settle(2, { ok: true, objects: [{ name: "read_for_the_snapshot" }] });
+
+        expect(view.queryByTestId("schema-diff-reading-current")).toBeNull();
+        expect(view.queryByText(/explorer's last copy/)).toBeNull();
+        expect(lastCurrentNames()).toEqual(["read_for_the_snapshot"]);
+        expect(mockSaveSchemaSnapshot).toHaveBeenCalledTimes(1);
+      } finally {
+        q.restore();
+      }
+    });
 
     test("an overtaken snapshot still says so when the newer read settles AFTER it", async () => {
       // The ordinary order, and the one the earlier attempt never ran. The overtaken read
@@ -1677,22 +1748,25 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("source/target selection", () => {
-    test("selecting a target triggers diff display", () => {
+    test("selecting a target triggers diff display", async () => {
       const { queryByText } = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       // diff has changes → summary should appear
       expect(queryByText(/1 added, 1 removed, 1 modified/)).toBeTruthy();
     });
 
-    test("selecting same source and target shows same-schema message", () => {
+    test("selecting same source and target shows same-schema message", async () => {
       const { getByText } = renderDiff();
+      await settleRead();
       changeTarget("current");
       // source=current, target=current → same → null diff
       expect(getByText("Cannot compare same schema with itself")).toBeTruthy();
     });
 
-    test("changing source updates diff", () => {
+    test("changing source updates diff", async () => {
       renderDiff();
+      await settleRead();
       changeSource("snap-1");
       changeTarget("current");
       expect(mockDiffSchemas).toHaveBeenCalled();
@@ -2350,38 +2424,39 @@ describe("SchemaDiff", () => {
   });
 
   describe("diff view with changes", () => {
-    function renderWithDiff() {
+    async function renderWithDiff() {
       const result = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       return result;
     }
 
-    test("shows summary counts", () => {
-      const { getByText } = renderWithDiff();
+    test("shows summary counts", async () => {
+      const { getByText } = await renderWithDiff();
       expect(getByText(/1 added, 1 removed, 1 modified/)).toBeTruthy();
     });
 
-    test("renders all table names in sidebar", () => {
-      const { getByText } = renderWithDiff();
+    test("renders all table names in sidebar", async () => {
+      const { getByText } = await renderWithDiff();
       expect(getByText("new_table")).toBeTruthy();
       expect(getByText("old_table")).toBeTruthy();
       expect(getByText("users")).toBeTruthy();
     });
 
-    test("renders action badges for tables", () => {
-      const { getByText } = renderWithDiff();
+    test("renders action badges for tables", async () => {
+      const { getByText } = await renderWithDiff();
       expect(getByText("Added")).toBeTruthy();
       expect(getByText("Removed")).toBeTruthy();
       expect(getByText("Modified")).toBeTruthy();
     });
 
-    test('shows "Select a table" prompt when no table is selected', () => {
-      const { getByText } = renderWithDiff();
+    test('shows "Select a table" prompt when no table is selected', async () => {
+      const { getByText } = await renderWithDiff();
       expect(getByText("Select a table to view diff details")).toBeTruthy();
     });
 
-    test("clicking a table shows its detail", () => {
-      const { getByText } = renderWithDiff();
+    test("clicking a table shows its detail", async () => {
+      const { getByText } = await renderWithDiff();
       fireEvent.click(getByText("new_table"));
       // TableDiffDetail renders: table heading with action badge
       const badges = document.querySelectorAll('[data-testid="badge"]');
@@ -2389,8 +2464,8 @@ describe("SchemaDiff", () => {
       expect(addedBadge).toBeTruthy();
     });
 
-    test("clicking a different table switches detail", () => {
-      const { getByText } = renderWithDiff();
+    test("clicking a different table switches detail", async () => {
+      const { getByText } = await renderWithDiff();
       fireEvent.click(getByText("new_table"));
       // new_table detail should show column "id"
       expect(getByText("id")).toBeTruthy();
@@ -2400,8 +2475,8 @@ describe("SchemaDiff", () => {
       expect(getByText("name")).toBeTruthy();
     });
 
-    test("selected table has ChevronDown, others have ChevronRight", () => {
-      const { container, getByText } = renderWithDiff();
+    test("selected table has ChevronDown, others have ChevronRight", async () => {
+      const { container, getByText } = await renderWithDiff();
       fireEvent.click(getByText("new_table"));
 
       const tableButtons = Array.from(container.querySelectorAll("button"));
@@ -2412,8 +2487,8 @@ describe("SchemaDiff", () => {
       expect(oldTableBtn?.querySelector(".lucide-chevron-right")).toBeTruthy();
     });
 
-    test("selected table has highlighted background", () => {
-      const { container, getByText } = renderWithDiff();
+    test("selected table has highlighted background", async () => {
+      const { container, getByText } = await renderWithDiff();
       fireEvent.click(getByText("users"));
 
       const usersBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("users"));
@@ -2422,7 +2497,7 @@ describe("SchemaDiff", () => {
   });
 
   describe("two objects that share a name in two schemas (SF-047)", () => {
-    test("are two rows, each labelled with its schema, selected one at a time", () => {
+    test("are two rows, each labelled with its schema, selected one at a time", async () => {
       const twin = (schema: string, column: string) => ({
         action: "modified",
         tableName: "t1",
@@ -2442,6 +2517,7 @@ describe("SchemaDiff", () => {
         hasChanges: true,
       }));
       const { container, getByText } = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
 
       fireEvent.click(getByText("b2b.t1"));
@@ -2463,9 +2539,10 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("no changes state", () => {
-    test('shows "No differences found" message', () => {
+    test('shows "No differences found" message', async () => {
       mockDiffSchemas.mockImplementation(() => structuredClone(mockDiffNoChanges));
       const { getByText } = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       expect(getByText("No differences found between source and target")).toBeTruthy();
     });
@@ -2483,19 +2560,20 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("migration SQL", () => {
-    function renderWithDiff() {
+    async function renderWithDiff() {
       const result = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       return result;
     }
 
-    test("SQL Migration button appears when diff has changes", () => {
-      const { getByText } = renderWithDiff();
+    test("SQL Migration button appears when diff has changes", async () => {
+      const { getByText } = await renderWithDiff();
       expect(getByText("SQL Migration")).toBeTruthy();
     });
 
-    test("clicking SQL Migration shows SQL and changes button text", () => {
-      const { getByText, container } = renderWithDiff();
+    test("clicking SQL Migration shows SQL and changes button text", async () => {
+      const { getByText, container } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
 
       expect(container.textContent).toContain("CREATE TABLE new_table");
@@ -2503,8 +2581,8 @@ describe("SchemaDiff", () => {
       expect(getByText("Diff View")).toBeTruthy();
     });
 
-    test("toggling back to diff view shows table list again", () => {
-      const { getByText } = renderWithDiff();
+    test("toggling back to diff view shows table list again", async () => {
+      const { getByText } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
       expect(getByText("Diff View")).toBeTruthy();
 
@@ -2513,8 +2591,8 @@ describe("SchemaDiff", () => {
       expect(getByText("new_table")).toBeTruthy();
     });
 
-    test("migration SQL is rendered in a pre tag", () => {
-      const { getByText, container } = renderWithDiff();
+    test("migration SQL is rendered in a pre tag", async () => {
+      const { getByText, container } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
       const pre = container.querySelector("pre");
       expect(pre).toBeTruthy();
@@ -2530,7 +2608,7 @@ describe("SchemaDiff", () => {
       });
       setClipboard({ writeText });
 
-      const { getByText, getByTestId } = renderWithDiff();
+      const { getByText, getByTestId } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
       fireEvent.click(getByTestId("schema-diff-migration-copy"));
 
@@ -2541,11 +2619,12 @@ describe("SchemaDiff", () => {
 
     // A provider package's engine is written from its served entry as a bundled engine is:
     // the generator receives the catalog's served engine and its text is shown.
-    test("a package engine's migration is generated from its served entry", () => {
+    test("a package engine's migration is generated from its served entry", async () => {
       const packageId = "acmediff";
       const connection = { ...mockPostgresConnection, id: "pkg-1", type: packageId } as unknown as DatabaseConnection;
       const catalog = plantedClientCatalog([packageId]).client;
       const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, { catalog });
+      await settleRead();
       changeTarget("snap-1");
       fireEvent.click(getByText("SQL Migration"));
 
@@ -2585,6 +2664,7 @@ describe("SchemaDiff", () => {
         const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
           catalog: planted.catalog,
         });
+        await settleRead();
         changeTarget("snap-1");
         fireEvent.click(getByText("SQL Migration"));
         await waitFor(() => expect(container.querySelector("pre")?.textContent).toBe(`-- ${marker}`));
@@ -2622,6 +2702,7 @@ describe("SchemaDiff", () => {
           <SchemaDiff schema={mockSchema} connection={connection} onOpenInEditor={() => {}} />,
           { catalog: planted.catalog },
         );
+        await settleRead();
         changeTarget("snap-1");
         fireEvent.click(getByText("SQL Migration"));
         await waitFor(() =>
@@ -2633,13 +2714,13 @@ describe("SchemaDiff", () => {
       }
     });
 
-    test("has no copy button while the diff view is showing", () => {
-      const { queryByTestId } = renderWithDiff();
+    test("has no copy button while the diff view is showing", async () => {
+      const { queryByTestId } = await renderWithDiff();
       expect(queryByTestId("schema-diff-migration-copy")).toBeNull();
     });
 
-    test("the generator receives the connection's served engine", () => {
-      renderWithDiff();
+    test("the generator receives the connection's served engine", async () => {
+      await renderWithDiff();
       const calls = mockGenerateMigrationSQL.mock.calls as unknown[][];
       expect(calls.length).toBeGreaterThan(0);
       const engine = calls[0][1] as ClientEngine;
@@ -2670,7 +2751,7 @@ describe("SchemaDiff", () => {
       expect(child.stdout.toString()).toContain("-- Dialect: none (no connection open)\n");
     });
 
-    test("schema-diff-migration-copy button renders and copies migration SQL", () => {
+    test("schema-diff-migration-copy button renders and copies migration SQL", async () => {
       const writeText = mock(async (t: string) => {
         void t;
       });
@@ -2681,7 +2762,7 @@ describe("SchemaDiff", () => {
       });
 
       try {
-        const { getByText, getByTestId } = renderWithDiff();
+        const { getByText, getByTestId } = await renderWithDiff();
         fireEvent.click(getByText("SQL Migration"));
 
         const copyBtn = getByTestId("schema-diff-migration-copy");
@@ -2700,8 +2781,8 @@ describe("SchemaDiff", () => {
       }
     });
 
-    test("schema-diff-migration-copy button is pinned over the scrollable pre container rather than inside it", () => {
-      const { getByText, getByTestId, container } = renderWithDiff();
+    test("schema-diff-migration-copy button is pinned over the scrollable pre container rather than inside it", async () => {
+      const { getByText, getByTestId, container } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
 
       const copyBtn = getByTestId("schema-diff-migration-copy");
@@ -2726,17 +2807,18 @@ describe("SchemaDiff", () => {
       expect(parentWrapper!.contains(pre!)).toBe(true);
     });
 
-    test("schema-diff-migration-open-editor is omitted when onOpenInEditor is not provided", () => {
-      const { getByText, queryByTestId } = renderWithDiff();
+    test("schema-diff-migration-open-editor is omitted when onOpenInEditor is not provided", async () => {
+      const { getByText, queryByTestId } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
       expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
     });
 
-    test("schema-diff-migration-open-editor hands the exact migration SQL to onOpenInEditor", () => {
+    test("schema-diff-migration-open-editor hands the exact migration SQL to onOpenInEditor", async () => {
       const onOpenInEditor = mock((sql: string) => {
         void sql;
       });
       const { getByText, getByTestId } = renderDiff({ onOpenInEditor });
+      await settleRead();
       changeTarget("snap-1");
       fireEvent.click(getByText("SQL Migration"));
 
@@ -2749,9 +2831,10 @@ describe("SchemaDiff", () => {
       expect(onOpenInEditor).toHaveBeenCalledWith("CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;");
     });
 
-    test("schema-diff-migration-open-editor is disabled when source is not Current Schema", () => {
+    test("schema-diff-migration-open-editor is disabled when source is not Current Schema", async () => {
       const onOpenInEditor = mock(() => {});
       const { getByText, getByTestId } = renderDiff({ onOpenInEditor });
+      await settleRead();
       changeSource("snap-1");
       changeTarget("current");
       fireEvent.click(getByText("SQL Migration"));
@@ -2766,10 +2849,11 @@ describe("SchemaDiff", () => {
       expect(onOpenInEditor).not.toHaveBeenCalled();
     });
 
-    test("schema-diff-migration-open-editor is omitted when the migration is comments only", () => {
+    test("schema-diff-migration-open-editor is omitted when the migration is comments only", async () => {
       mockGenerateMigrationSQL.mockReturnValueOnce("-- Studio's server is writing this migration.");
       const onOpenInEditor = mock(() => {});
       const { getByText, queryByTestId } = renderDiff({ onOpenInEditor });
+      await settleRead();
       changeTarget("snap-1");
       fireEvent.click(getByText("SQL Migration"));
       expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
@@ -2823,11 +2907,11 @@ describe("SchemaDiff", () => {
         "COMMIT;",
       ].join("\n");
 
-      test("shows one warning for each dropped table, dropped column and type change, naming the object", () => {
+      test("shows one warning for each dropped table, dropped column and type change, naming the object", async () => {
         mockDiffSchemas.mockImplementation(() => structuredClone(destructiveDiff));
         mockGenerateMigrationSQL.mockImplementation(() => destructiveSQL);
 
-        const { getByText, getByTestId, getAllByTestId, container } = renderWithDiff();
+        const { getByText, getByTestId, getAllByTestId, container } = await renderWithDiff();
         fireEvent.click(getByText("SQL Migration"));
 
         const summary = getByTestId("schema-diff-safety-summary");
@@ -2848,7 +2932,7 @@ describe("SchemaDiff", () => {
         expect(summary.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       });
 
-      test("shows counts and no warning when the migration only adds objects", () => {
+      test("shows counts and no warning when the migration only adds objects", async () => {
         const diff = {
           tables: [
             {
@@ -2874,7 +2958,7 @@ describe("SchemaDiff", () => {
           ['CREATE TABLE "new_table" ("id" integer);', 'ALTER TABLE "users" ADD COLUMN "nickname" text;'].join("\n"),
         );
 
-        const { getByText, getByTestId, queryAllByTestId, queryByTestId } = renderWithDiff();
+        const { getByText, getByTestId, queryAllByTestId, queryByTestId } = await renderWithDiff();
         fireEvent.click(getByText("SQL Migration"));
 
         const summary = getByTestId("schema-diff-safety-summary");
@@ -2885,7 +2969,7 @@ describe("SchemaDiff", () => {
         expect(queryByTestId("schema-diff-safety-warnings")).toBeNull();
       });
 
-      test("says the analysis is unavailable for an engine whose statements Studio cannot analyse", () => {
+      test("says the analysis is unavailable for an engine whose statements Studio cannot analyse", async () => {
         const planted = plantedSqlEngine({ reviewed: false });
         const connection = {
           ...mockPostgresConnection,
@@ -2900,6 +2984,7 @@ describe("SchemaDiff", () => {
             catalog: planted.catalog,
           },
         );
+        await settleRead();
         changeTarget("snap-1");
         fireEvent.click(getByText("SQL Migration"));
 
@@ -2909,7 +2994,7 @@ describe("SchemaDiff", () => {
         expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
       });
 
-      test("counts a one-statement migration and reports that none needs confirmation", () => {
+      test("counts a one-statement migration and reports that none needs confirmation", async () => {
         const diff = {
           tables: [
             {
@@ -2926,7 +3011,7 @@ describe("SchemaDiff", () => {
         mockDiffSchemas.mockImplementation(() => structuredClone(diff));
         mockGenerateMigrationSQL.mockImplementation(() => 'CREATE TABLE "new_table" ("id" integer);');
 
-        const { getByText, getByTestId, queryAllByTestId } = renderWithDiff();
+        const { getByText, getByTestId, queryAllByTestId } = await renderWithDiff();
         fireEvent.click(getByText("SQL Migration"));
 
         const summary = getByTestId("schema-diff-safety-summary");
@@ -2960,6 +3045,7 @@ describe("SchemaDiff", () => {
             <SchemaDiff schema={mockSchema} connection={connection} onOpenInEditor={() => {}} />,
             { catalog: planted.catalog },
           );
+          await settleRead();
           changeTarget("snap-1");
           fireEvent.click(getByText("SQL Migration"));
           await waitFor(() =>
@@ -2996,6 +3082,7 @@ describe("SchemaDiff", () => {
             <SchemaDiff schema={mockSchema} connection={connection} />,
             { catalog: planted.catalog },
           );
+          await settleRead();
           changeTarget("snap-1");
           fireEvent.click(getByText("SQL Migration"));
           await waitFor(() =>
@@ -3008,11 +3095,11 @@ describe("SchemaDiff", () => {
         }
       });
 
-      test("shows no summary when the migration generator refuses the migration", () => {
+      test("shows no summary when the migration generator refuses the migration", async () => {
         mockGenerateMigrationSQL.mockImplementation(
           () => "-- Migration generated at 2026-12-16T00:00:00.000Z\n-- This engine declines migration DDL.",
         );
-        const { getByText, queryByTestId } = renderWithDiff();
+        const { getByText, queryByTestId } = await renderWithDiff();
         fireEvent.click(getByText("SQL Migration"));
 
         expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
@@ -3026,8 +3113,9 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("TableDiffDetail", () => {
-    function renderAndSelectTable(tableName: string) {
+    async function renderAndSelectTable(tableName: string) {
       const result = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       fireEvent.click(result.getByText(tableName));
       return result;
@@ -3035,22 +3123,22 @@ describe("SchemaDiff", () => {
 
     // ── Header ──
 
-    test("shows table name and action badge", () => {
-      const { container } = renderAndSelectTable("new_table");
+    test("shows table name and action badge", async () => {
+      const { container } = await renderAndSelectTable("new_table");
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const addedBadge = Array.from(badges).find((b) => b.textContent === "added");
       expect(addedBadge).toBeTruthy();
     });
 
-    test("removed table shows removed badge", () => {
-      const { container } = renderAndSelectTable("old_table");
+    test("removed table shows removed badge", async () => {
+      const { container } = await renderAndSelectTable("old_table");
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const removedBadge = Array.from(badges).find((b) => b.textContent === "removed");
       expect(removedBadge).toBeTruthy();
     });
 
-    test("modified table shows modified badge", () => {
-      const { container } = renderAndSelectTable("users");
+    test("modified table shows modified badge", async () => {
+      const { container } = await renderAndSelectTable("users");
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const modifiedBadge = Array.from(badges).find((b) => b.textContent === "modified");
       expect(modifiedBadge).toBeTruthy();
@@ -3058,56 +3146,56 @@ describe("SchemaDiff", () => {
 
     // ── Columns ──
 
-    test('renders "Columns" heading when columns exist', () => {
-      const { getByText } = renderAndSelectTable("users");
+    test('renders "Columns" heading when columns exist', async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("Columns")).toBeTruthy();
     });
 
-    test("renders added column with target type", () => {
-      const { getByText } = renderAndSelectTable("new_table");
+    test("renders added column with target type", async () => {
+      const { getByText } = await renderAndSelectTable("new_table");
       expect(getByText("id")).toBeTruthy();
       expect(getByText("integer")).toBeTruthy();
     });
 
-    test("renders removed column with source type", () => {
-      const { getByText } = renderAndSelectTable("old_table");
+    test("renders removed column with source type", async () => {
+      const { getByText } = await renderAndSelectTable("old_table");
       expect(getByText("name")).toBeTruthy();
       expect(getByText("varchar")).toBeTruthy();
     });
 
-    test("renders modified column with change details", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("renders modified column with change details", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("email")).toBeTruthy();
       expect(getByText("Type changed: varchar(100) -> varchar(255)")).toBeTruthy();
     });
 
-    test("added column row has the green hue tint background", () => {
-      const { getByText } = renderAndSelectTable("new_table");
+    test("added column row has the green hue tint background", async () => {
+      const { getByText } = await renderAndSelectTable("new_table");
       const colRow = getByText("id").closest('div[class*="rounded"]');
       expect(colRow?.className).toContain("bg-hue-green-tint/5");
     });
 
-    test("removed column row has the red hue tint background", () => {
-      const { getByText } = renderAndSelectTable("old_table");
+    test("removed column row has the red hue tint background", async () => {
+      const { getByText } = await renderAndSelectTable("old_table");
       const colRow = getByText("name").closest('div[class*="rounded"]');
       expect(colRow?.className).toContain("bg-hue-red-tint/5");
     });
 
-    test("modified column row has the yellow hue tint background", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("modified column row has the yellow hue tint background", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       const colRow = getByText("email").closest('div[class*="rounded"]');
       expect(colRow?.className).toContain("bg-hue-yellow-tint/5");
     });
 
     // ── Indexes ──
 
-    test('renders "Indexes" heading when indexes exist', () => {
-      const { getByText } = renderAndSelectTable("users");
+    test('renders "Indexes" heading when indexes exist', async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("Indexes")).toBeTruthy();
     });
 
-    test("renders index names and changes", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("renders index names and changes", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("idx_email")).toBeTruthy();
       expect(getByText("idx_old")).toBeTruthy();
       expect(getByText("idx_name")).toBeTruthy();
@@ -3116,8 +3204,8 @@ describe("SchemaDiff", () => {
       expect(getByText("Columns changed")).toBeTruthy();
     });
 
-    test("index rows have correct backgrounds", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("index rows have correct backgrounds", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       const addedIdx = getByText("idx_email").closest('div[class*="rounded"]');
       expect(addedIdx?.className).toContain("bg-hue-green-tint/5");
       const removedIdx = getByText("idx_old").closest('div[class*="rounded"]');
@@ -3126,36 +3214,36 @@ describe("SchemaDiff", () => {
       expect(modifiedIdx?.className).toContain("bg-hue-yellow-tint/5");
     });
 
-    test('does not render "Indexes" heading when no indexes', () => {
-      const { queryByText } = renderAndSelectTable("new_table");
+    test('does not render "Indexes" heading when no indexes', async () => {
+      const { queryByText } = await renderAndSelectTable("new_table");
       expect(queryByText("Indexes")).toBeNull();
     });
 
     // ── Foreign Keys ──
 
-    test('renders "Foreign Keys" heading when FKs exist', () => {
-      const { getByText } = renderAndSelectTable("users");
+    test('renders "Foreign Keys" heading when FKs exist', async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("Foreign Keys")).toBeTruthy();
     });
 
-    test("renders FK column names and changes", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("renders FK column names and changes", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       expect(getByText("org_id")).toBeTruthy();
       expect(getByText("dept_id")).toBeTruthy();
       expect(getByText("Added FK on org_id")).toBeTruthy();
       expect(getByText("Removed FK on dept_id")).toBeTruthy();
     });
 
-    test("FK rows have correct backgrounds", () => {
-      const { getByText } = renderAndSelectTable("users");
+    test("FK rows have correct backgrounds", async () => {
+      const { getByText } = await renderAndSelectTable("users");
       const addedFK = getByText("org_id").closest('div[class*="rounded"]');
       expect(addedFK?.className).toContain("bg-hue-green-tint/5");
       const removedFK = getByText("dept_id").closest('div[class*="rounded"]');
       expect(removedFK?.className).toContain("bg-hue-red-tint/5");
     });
 
-    test('does not render "Foreign Keys" heading when no FKs', () => {
-      const { queryByText } = renderAndSelectTable("new_table");
+    test('does not render "Foreign Keys" heading when no FKs', async () => {
+      const { queryByText } = await renderAndSelectTable("new_table");
       expect(queryByText("Foreign Keys")).toBeNull();
     });
 
@@ -3164,7 +3252,7 @@ describe("SchemaDiff", () => {
     // it reports the old one removed and the new one added. Keying the rows by the
     // column name alone gave React two children with the same key — one row, and the
     // half of the change the user needed to see missing.
-    test("renders both halves of a foreign key that was repointed", () => {
+    test("renders both halves of a foreign key that was repointed", async () => {
       mockDiffSchemas.mockImplementation(() =>
         structuredClone({
           tables: [
@@ -3190,6 +3278,7 @@ describe("SchemaDiff", () => {
       };
       try {
         const { getByText, getAllByText } = renderDiff();
+        await settleRead();
         changeTarget("snap-1");
         fireEvent.click(getByText("users"));
 
@@ -3202,7 +3291,7 @@ describe("SchemaDiff", () => {
       expect(complaints.filter((line) => line.includes("same key"))).toEqual([]);
     });
 
-    test("renders no action icon for unknown column action", () => {
+    test("renders no action icon for unknown column action", async () => {
       mockDiffSchemas.mockImplementation(() =>
         structuredClone({
           tables: [
@@ -3227,6 +3316,7 @@ describe("SchemaDiff", () => {
         }),
       );
       const { getByText } = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       fireEvent.click(getByText("users"));
 
@@ -3241,8 +3331,9 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("SnapshotTimeline integration", () => {
-    test("onCompare callback sets source and target", () => {
+    test("onCompare callback sets source and target", async () => {
       renderDiff();
+      await settleRead();
       expect(capturedTimelineProps.onCompare).toBeDefined();
 
       act(() => {
@@ -3466,16 +3557,18 @@ describe("SchemaDiff", () => {
         const first = (mockDiffSchemas.mock.calls as unknown[][]).at(-1)!;
         expect((first[0] as { name: string }[])[0].name).toBe("only_on_the_first_connection");
 
-        // The second connection's read never lands, which is the window that matters.
+        // The second connection's read never lands, which is the window that matters. Neither the first connection's
+        // objects nor the explorer's copy, which may still be the first connection's, stands in for it meanwhile
+        // (#3752): no diff is computed and the panel says it is reading.
         holdInventory = true;
+        const diffsBefore = mockDiffSchemas.mock.calls.length;
         await act(async () => {
           rendered.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
         });
 
-        const latest = (mockDiffSchemas.mock.calls as unknown[][]).at(-1)!;
-        const names = (latest[0] as { name: string }[]).map((o) => o.name);
-        expect(names).not.toContain("only_on_the_first_connection");
-        expect(names).toEqual(mockSchema.map((o) => o.name));
+        expect(mockDiffSchemas.mock.calls.length).toBe(diffsBefore);
+        expect(rendered.getByTestId("schema-diff-reading-current").textContent).toBe("Reading Current Schema...");
+        expect(rendered.queryByText("SQL Migration")).toBeNull();
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -3487,8 +3580,8 @@ describe("SchemaDiff", () => {
       // host or database the panel matched the PREVIOUS read and presented the old database's
       // objects as "Current Schema" until the new read landed. What the user sees is a diff
       // computed against a database they are no longer pointed at: #884's stale copy, entering
-      // through the comparison rather than through the effect. Falling back to the explorer's
-      // copy is what it did before the comparison was by id, and it is what it does again.
+      // through the comparison rather than through the effect. Nothing stands in for it while
+      // the new read is out (#3752): the explorer's copy may be the old database's too.
       const origFetch = globalThis.fetch;
       let holdInventory = false;
       const inventory = (name: string) => ({
@@ -3528,16 +3621,89 @@ describe("SchemaDiff", () => {
         // The same entry in the user's list, now pointed at another database, and ITS read
         // never lands - which is the window the defect lives in.
         holdInventory = true;
+        const diffsBefore = mockDiffSchemas.mock.calls.length;
         await act(async () => {
           rendered.rerender(
             <SchemaDiff schema={mockSchema} connection={{ ...mockPostgresConnection, database: "another_db" }} />,
           );
         });
 
-        const latest = (mockDiffSchemas.mock.calls as unknown[][]).at(-1)!;
-        const names = (latest[0] as Array<{ name: string }>).map((o) => o.name);
-        expect(names).toEqual(mockSchema.map((o) => o.name));
-        expect(names).not.toContain("only_in_the_first_database");
+        expect(mockDiffSchemas.mock.calls.length).toBe(diffsBefore);
+        expect(rendered.getByTestId("schema-diff-reading-current").textContent).toBe("Reading Current Schema...");
+        expect(rendered.queryByText("SQL Migration")).toBeNull();
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
+
+    test("offers no migration and posts none to Studio's server while the new connection's read is out (#3752)", async () => {
+      const planted = plantedSqlEngine({
+        functions: { acmeColumn: () => "x" },
+        edit: (engine) => {
+          (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+        },
+      });
+      const first = { ...mockPostgresConnection, id: "pkg-first", type: planted.engine.id } as DatabaseConnection;
+      const second = {
+        ...mockSecondPostgresConnection,
+        id: "pkg-second",
+        type: planted.engine.id,
+      } as DatabaseConnection;
+      const posted: unknown[] = [];
+      let holdInventory = false;
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/api/db/sql-writing")) {
+          posted.push(JSON.parse(String(init?.body)));
+          return new Response(JSON.stringify({ text: "-- written by Studio's server" }), { status: 200 });
+        }
+        if (url.includes("provider-meta")) {
+          return new Response(
+            JSON.stringify({
+              capabilities: {
+                queryLanguage: "sql",
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (holdInventory) return new Promise<Response>(() => {});
+        return new Response(
+          JSON.stringify({
+            objects: [{ name: "only_on_the_first", kind: "table", path: ["public", "only_on_the_first"] }],
+            details: [{ path: ["public", "only_on_the_first"], columns: [], indexes: [], foreignKeys: [] }],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+
+      try {
+        let rendered!: ReturnType<typeof render>;
+        await act(async () => {
+          rendered = render(<SchemaDiff schema={mockSchema} connection={first} onOpenInEditor={() => {}} />, {
+            catalog: planted.catalog,
+          });
+        });
+        await settleRead();
+        changeTarget("snap-1");
+        // A chosen target reads Current Schema again; that read and the migration it is written for settle first.
+        await settleRead();
+        await waitFor(() => expect(posted.length).toBeGreaterThan(0));
+        await settleRead();
+        expect(rendered.getByText("SQL Migration")).toBeTruthy();
+        const postedBefore = posted.length;
+
+        holdInventory = true;
+        await act(async () => {
+          rendered.rerender(<SchemaDiff schema={mockSchema} connection={second} onOpenInEditor={() => {}} />);
+        });
+        await settleRead();
+
+        expect(posted.length).toBe(postedBefore);
+        expect(rendered.queryByText("SQL Migration")).toBeNull();
+        expect(rendered.queryByTestId("schema-diff-migration-open-editor")).toBeNull();
+        expect(rendered.getByTestId("schema-diff-reading-current").textContent).toBe("Reading Current Schema...");
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -4294,30 +4460,31 @@ describe("SchemaDiff", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("action badges", () => {
-    function renderWithDiff() {
+    async function renderWithDiff() {
       const result = renderDiff();
+      await settleRead();
       changeTarget("snap-1");
       return result;
     }
 
-    test("added badge has the green hue tint styling", () => {
-      const { container } = renderWithDiff();
+    test("added badge has the green hue tint styling", async () => {
+      const { container } = await renderWithDiff();
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const addedBadge = Array.from(badges).find((b) => b.textContent?.includes("Added"));
       expect(addedBadge).toBeTruthy();
       expect(addedBadge!.className).toContain("bg-hue-green-tint/20");
     });
 
-    test("removed badge has the red hue tint styling", () => {
-      const { container } = renderWithDiff();
+    test("removed badge has the red hue tint styling", async () => {
+      const { container } = await renderWithDiff();
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const removedBadge = Array.from(badges).find((b) => b.textContent?.includes("Removed"));
       expect(removedBadge).toBeTruthy();
       expect(removedBadge!.className).toContain("bg-hue-red-tint/20");
     });
 
-    test("modified badge has the yellow hue tint styling", () => {
-      const { container } = renderWithDiff();
+    test("modified badge has the yellow hue tint styling", async () => {
+      const { container } = await renderWithDiff();
       const badges = container.querySelectorAll('[data-testid="badge"]');
       const modifiedBadge = Array.from(badges).find((b) => b.textContent?.includes("Modified"));
       expect(modifiedBadge).toBeTruthy();
@@ -4467,6 +4634,7 @@ describe("SchemaDiff", () => {
       const { restore } = answerReads();
       try {
         const { getByText, queryByText } = renderDiff();
+        await settleRead();
         changeTarget("snap-1");
         // It compares while the snapshot is still in the store.
         expect(getByText(/1 added, 1 removed, 1 modified/)).toBeTruthy();
@@ -4490,7 +4658,7 @@ describe("SchemaDiff", () => {
       }
     });
 
-    test("snapshots written under the old clock scheme still list, still compare and still delete", () => {
+    test("snapshots written under the old clock scheme still list, still compare and still delete", async () => {
       // Records already in a user's browser, ids and all. Nothing migrates them, and after
       // this change nothing needs to: the id is read, never parsed, and the store still
       // finds and removes them by the string they were written with.
@@ -4509,6 +4677,7 @@ describe("SchemaDiff", () => {
       expect(rows.map((s) => s.id)).toEqual(["1789751388465"]);
 
       // The one left still opens as a side of the comparison.
+      await settleRead();
       changeTarget("1789751388465");
       expect(getByText(/1 added, 1 removed, 1 modified/)).toBeTruthy();
     });
@@ -4525,6 +4694,7 @@ describe("SchemaDiff", () => {
       const { restore } = answerReads();
       try {
         const { getByText, queryByText } = renderDiff();
+        await settleRead();
         changeTarget(shared);
         expect(getByText(/1 added, 1 removed, 1 modified/)).toBeTruthy();
 
@@ -4809,6 +4979,32 @@ describe("SchemaDiff on a session-scoped engine", () => {
     }
   });
 
+  test("a snapshot whose read is refused leaves Current Schema refused, not the explorer's copy", async () => {
+    freshPanel();
+    const reads = scopedReads(
+      { "[]": noDatabase },
+      { containerLevels: levels, agentWalkScope: scope, schemaDiffScope: "agent-walk" },
+    );
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      await act(async () => {
+        changeTarget("snap-1");
+      });
+      mockDiffSchemas.mockClear();
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      expect(snapshotBanner(view)).toContain(refusal);
+      expect(view.getByTestId("schema-diff-refusal")).toBeTruthy();
+      expect(view.queryByText(/explorer's last copy/)).toBeNull();
+      expect(mockDiffSchemas).not.toHaveBeenCalled();
+    } finally {
+      reads.restore();
+    }
+  });
+
   test("a refused remote connection clears the target, so no earlier comparison stays on screen", async () => {
     freshPanel();
     const orig = globalThis.fetch;
@@ -5080,6 +5276,21 @@ describe("SchemaDiff on a session-container engine", () => {
         fireEvent.click(refreshButton(view)!);
       });
       expect(view.getByText(/inventory refused/)).toBeTruthy();
+      expect(view.getByTestId("select-item-whole")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  test("a snapshot whose read fails keeps the picker", async () => {
+    const { view, state, restore } = await open(() => ({ ok: true, body: [analytics, shop] }));
+    try {
+      state.inventoryFails = true;
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      expect(view.getByText(/explorer's last copy, which may be out of date: inventory refused/)).toBeTruthy();
       expect(view.getByTestId("select-item-whole")).toBeTruthy();
     } finally {
       restore();

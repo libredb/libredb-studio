@@ -46,6 +46,10 @@ class MockSSHClient extends EventEmitter {
     this.ended = true;
     if (endFailure !== null) throw endFailure;
   }
+
+  destroy() {
+    return this;
+  }
 }
 
 /** The error the next SSH client's `end` throws once it has ended, when a case sets one. */
@@ -303,7 +307,7 @@ describe("a package session's forward whose close fails", () => {
 
   test("a forward's failed close whose text holds the connection's password is logged withheld", async () => {
     connectionId = `package-forward-${randomUUID()}`;
-    const connection = record();
+    const connection = { ...record(), agentPassword: randomUUID() };
     failure = new Error(randomUUID());
     endFailure = new Error(`close failed: ${connection.password}`);
 
@@ -393,12 +397,12 @@ describe("a package session's forward whose close fails", () => {
 
   test("a one-shot forward's failed close whose text holds the connection's password is logged withheld", async () => {
     connectionId = `package-forward-${randomUUID()}`;
-    const connection = record();
+    const connection = { ...record(), agentPassword: randomUUID() };
     endFailure = new Error(`close failed: ${connection.password}`);
 
     const logged = await warned(async () => {
       const answered = withOneShotTunnel(connection, () => Promise.resolve(randomUUID()));
-      await new Promise((resolve) => setImmediate(resolve));
+      await askedFor(1);
       bastionAnswers();
       await answered;
     });

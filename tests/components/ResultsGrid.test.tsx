@@ -1689,6 +1689,33 @@ describe("ResultsGrid", () => {
       expect(filteredCount?.textContent).toContain("1 filtered");
     });
 
+    test("typing in a column filter keeps its input, its focus and the column header mounted (#3700)", () => {
+      // Each keystroke used to build new column definitions, and flexRender mounts a new header
+      // function as a new component type, so the filter's input was replaced on every key: in a
+      // browser the caret jumped to the end and an IME composition left its text behind.
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelectorAll('button[title="Filter column"]')[1]);
+
+      const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter name..."]')!;
+      const sortButton = container.querySelector('button[aria-label="name"]');
+      expect(document.activeElement).toBe(input);
+      // From no filter to one, within one, and back to none: each of these used to replace the input.
+      for (const [value, count] of [
+        ["A", "2 filtered"],
+        ["Al", "1 filtered"],
+        ["", "3 filtered"],
+        ["B", "1 filtered"],
+      ]) {
+        fireEvent.change(input, { target: { value } });
+        expect(container.querySelector('input[placeholder="Filter name..."]')).toBe(input);
+        expect(document.activeElement).toBe(input);
+        expect(input.value).toBe(value);
+        expect(container.querySelector('button[aria-label="name"]')).toBe(sortButton);
+        expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain(count);
+      }
+    });
+
     test("clearing filter value in input removes filter", () => {
       const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
       fireEvent.click(getByTestId("view-table"));
@@ -1700,9 +1727,7 @@ describe("ResultsGrid", () => {
       fireEvent.change(filterInput, { target: { value: "Alice" } });
       expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain("1 filtered");
 
-      // Re-query input after state change (TanStack Table recreates columns)
-      const filterInput2 = container.querySelector('input[placeholder="Filter name..."]')!;
-      fireEvent.change(filterInput2, { target: { value: "" } });
+      fireEvent.change(filterInput, { target: { value: "" } });
       expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain("3 filtered");
     });
 
@@ -1724,6 +1749,25 @@ describe("ResultsGrid", () => {
       fireEvent.click(clearBtn!);
 
       expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain("3 filtered");
+      // Clearing from the panel also closes it.
+      expect(container.querySelector('input[placeholder="Filter name..."]')).toBeNull();
+    });
+
+    test("one click on another column's funnel moves the open panel to that column (#3700)", () => {
+      // The press reaches the outside-press handler first. While the header was rebuilt on each
+      // change of the open panel, that press replaced the funnel before its click landed, so the
+      // click was lost and a second one was needed.
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelectorAll('button[title="Filter column"]')[1]);
+      expect(container.querySelector('input[placeholder="Filter name..."]')).not.toBeNull();
+
+      const other = container.querySelectorAll('button[title="Filter column"]')[2];
+      fireEvent.mouseDown(other);
+      fireEvent.click(other);
+
+      expect(container.querySelector('input[placeholder="Filter name..."]')).toBeNull();
+      expect(container.querySelector('input[placeholder="Filter email..."]')).not.toBeNull();
     });
 
     test("Escape key closes filter dropdown", () => {
@@ -1780,9 +1824,8 @@ describe("ResultsGrid", () => {
       const filterInput = container.querySelector('input[placeholder="Filter name..."]')!;
       fireEvent.change(filterInput, { target: { value: "Alice" } });
 
-      // Close dropdown (re-query input after state change)
-      const filterInput2 = container.querySelector('input[placeholder="Filter name..."]')!;
-      fireEvent.keyDown(filterInput2, { key: "Escape" });
+      // Close dropdown
+      fireEvent.keyDown(filterInput, { key: "Escape" });
 
       // Clear all filters button should be visible (activeFilterCount > 0)
       const clearAllBtn = container.querySelector('[data-testid="clear-filters"]');
@@ -2011,6 +2054,32 @@ describe("ResultsGrid", () => {
 
       expect(onCellChange).not.toHaveBeenCalled();
       expect(findEditInput(container)).toBeUndefined();
+    });
+
+    test("a pending change follows its row into a new result whose rows are new objects", () => {
+      // The source index is read against the rows of the result on screen; a lookup that kept the
+      // first result's rows would answer -1 for every row of the next one and lose the mark.
+      const rows = () => [
+        { id: 1, name: "Alice" },
+        { id: 2, name: "Bob" },
+        { id: 3, name: "Charlie" },
+      ];
+      const props = (result: QueryResult) => ({
+        result,
+        editingEnabled: true,
+        onCellChange: mock(() => {}),
+        pendingChanges: [{ rowIndex: 2, columnId: "name", originalValue: "Charlie", newValue: "ZZ" }],
+      });
+      const first: QueryResult = { rows: rows(), fields: ["id", "name"], rowCount: 3, executionTime: 1 };
+      const { container, rerender } = render(React.createElement(ResultsGrid, props(first)));
+      const marked = () =>
+        Array.from(container.querySelectorAll('[role="row"]'))
+          .filter((row) => row.querySelector(".text-warning") !== null)
+          .map((row) => row.getAttribute("aria-rowindex"));
+      expect(marked()).toEqual(["4"]);
+
+      rerender(React.createElement(ResultsGrid, props({ ...first, rows: rows() })));
+      expect(marked()).toEqual(["4"]);
     });
 
     test("a filtered row's edit is addressed to its place in the result, not in the filter", () => {

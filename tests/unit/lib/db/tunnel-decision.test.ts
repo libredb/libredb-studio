@@ -336,7 +336,7 @@ describe("decideTunnel for a package engine whose host is an endpoint URL", () =
   });
 });
 
-describe("a tunnel's far end meets the egress policy's always-on rules before it forwards", () => {
+describe("control 3.46: a tunnel's far end meets the egress policy's always-on rules before it forwards", () => {
   const LINK_LOCAL_HOST =
     "Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says";
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";

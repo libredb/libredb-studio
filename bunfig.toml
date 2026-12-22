@@ -8,8 +8,8 @@ root = "tests"
 # tests/unit/format-scope.test.ts holds this list to its table of roots and extensions; docs/TOOLCHAIN.md explains it.
 [fmt]
 printWidth = 120
-# A tagged template's contents are a runtime value, so bun fmt keeps them as written instead of formatting them as
-# embedded CSS, GraphQL, HTML or Markdown.
+# The contents of a template of an embedded language (CSS, GraphQL, HTML or Markdown) are a runtime value, so bun fmt
+# keeps them as written instead of formatting them as that language.
 embeddedLanguageFormatting = "off"
 ignorePatterns = [
   "*",
