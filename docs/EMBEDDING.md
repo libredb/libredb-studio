@@ -259,6 +259,7 @@ Each JavaScript entry ships ES module and CommonJS builds with type declarations
 - `@libredb/studio`: the types, the server functions and the components together.
 - `@libredb/studio/workspace`: `StudioWorkspace`, its prop types and `DEFAULT_WORKSPACE_FEATURES`.
 - `@libredb/studio/components`: the editor's parts on their own, such as `QueryEditor`, `ResultsGrid`, `SchemaExplorer` and `SchemaDiagram`.
+  Hand `ResultsGrid` the same row objects for as long as the result is the same: new row objects are a new result to it, and end an open cell editor, row sheet or reveal.
 - `@libredb/studio/providers`: the server functions described above.
 - `@libredb/studio/types`: the public types only.
 - `@libredb/studio/security`: the security headers, not re-exported from the package root.
