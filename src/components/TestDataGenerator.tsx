@@ -558,46 +558,46 @@ export function TestDataGenerator({
           </div>
         )}
 
-        {/* Actions */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
-          <p className="text-xs text-fg-subtle">
-            {readFailure === null && `${columnCount} columns • ${rowCount} rows`}
-          </p>
-          <div className="flex items-center gap-2">
-            {/*
-              `CopyButton` rather than a local `copied` flag (B43): the flag flipped in the
-              same statement that started the write, which reads "Copied!" over an empty
-              clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
-              which several distribution channels are. A refused type offers neither: there is no statement.
-            */}
-            {readFailure === null && refusalNotice === null && !awaitingRequest && (
-              <>
-                {shownRequest.trim() !== "" && (
-                  <CopyButton
-                    text={shownRequest}
-                    testId="test-data-copy"
-                    className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
-                  />
-                )}
-                <button
-                  onClick={handleExecute}
-                  disabled={isRunning || shownRequest.trim() === ""}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isRunning ? (
-                    <>
-                      <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" /> Running...
-                    </>
-                  ) : (
-                    <>
-                      <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
-                    </>
+        {/* Actions, of which a failed read leaves none */}
+        {readFailure === null && (
+          <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
+            <p className="text-xs text-fg-subtle">{`${columnCount} columns • ${rowCount} rows`}</p>
+            <div className="flex items-center gap-2">
+              {/*
+                `CopyButton` rather than a local `copied` flag (B43): the flag flipped in the
+                same statement that started the write, which reads "Copied!" over an empty
+                clipboard wherever `navigator.clipboard` is absent: plain HTTP off loopback,
+                which several distribution channels are. A refused type offers neither: there is no statement.
+              */}
+              {refusalNotice === null && !awaitingRequest && (
+                <>
+                  {shownRequest.trim() !== "" && (
+                    <CopyButton
+                      text={shownRequest}
+                      testId="test-data-copy"
+                      className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
+                    />
                   )}
-                </button>
-              </>
-            )}
+                  <button
+                    onClick={handleExecute}
+                    disabled={isRunning || shownRequest.trim() === ""}
+                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isRunning ? (
+                      <>
+                        <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" /> Running...
+                      </>
+                    ) : (
+                      <>
+                        <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

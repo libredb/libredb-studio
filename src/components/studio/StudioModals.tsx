@@ -174,6 +174,7 @@ export function StudioModals({
           onClose={profiler.onClose}
           tablePath={profiler.path ?? []}
           tableSchema={objectAtPath(schema, profiler.path)}
+          schemaError={schemaError}
           connection={activeConnection}
           catalog={
             capabilities === undefined || profiler.path === null

@@ -592,43 +592,43 @@ export function CodeGenerator({
           </button>
         </div>
 
-        <div className="px-5 py-2 border-b border-hairline bg-surface">
-          <div className="relative">
-            <button
-              onClick={() => setShowLangDropdown(!showLangDropdown)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-fill border border-hairline-strong text-xs text-fg-secondary hover:bg-fill-strong transition-colors"
-            >
-              {currentLang.label}
-              <ChevronDown strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
-            </button>
-            {showLangDropdown && (
-              <div className="absolute top-full left-0 mt-1 bg-overlay border border-hairline-strong rounded-lg shadow-xl z-10 py-1 w-48">
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang.id}
-                    onClick={() => {
-                      setLanguage(lang.id);
-                      setShowLangDropdown(false);
-                    }}
-                    className={cn(
-                      "w-full text-left px-3 py-1.5 text-xs hover:bg-fill transition-colors",
-                      language === lang.id ? "text-hue-purple" : "text-fg-tertiary",
-                    )}
-                  >
-                    {lang.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
         {readFailure !== null ? (
           <div data-testid="code-generator-schema-error" className="flex items-start gap-2 p-5 text-warning">
             <SchemaReadFailure message={readFailure} />
           </div>
         ) : (
           <>
+            <div className="px-5 py-2 border-b border-hairline bg-surface">
+              <div className="relative">
+                <button
+                  onClick={() => setShowLangDropdown(!showLangDropdown)}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-fill border border-hairline-strong text-xs text-fg-secondary hover:bg-fill-strong transition-colors"
+                >
+                  {currentLang.label}
+                  <ChevronDown strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
+                </button>
+                {showLangDropdown && (
+                  <div className="absolute top-full left-0 mt-1 bg-overlay border border-hairline-strong rounded-lg shadow-xl z-10 py-1 w-48">
+                    {LANGUAGES.map((lang) => (
+                      <button
+                        key={lang.id}
+                        onClick={() => {
+                          setLanguage(lang.id);
+                          setShowLangDropdown(false);
+                        }}
+                        className={cn(
+                          "w-full text-left px-3 py-1.5 text-xs hover:bg-fill transition-colors",
+                          language === lang.id ? "text-hue-purple" : "text-fg-tertiary",
+                        )}
+                      >
+                        {lang.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="relative">
               <pre className="p-5 text-xs font-mono text-fg-secondary overflow-auto max-h-[50vh] bg-canvas leading-relaxed whitespace-pre">
                 {code}

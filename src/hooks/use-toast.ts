@@ -1,9 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { toast as sonnerToast } from "sonner";
 
 interface ToastParams {
   title: string;
-  description?: string;
+  /** A message Studio did not write goes in a `BoundedMessage`, or the toast grows with it. */
+  description?: ReactNode;
   /** `loading` is a toast that stays until a later toast with its id replaces it. */
   variant?: "default" | "destructive" | "loading";
   /** Replace the toast this id names (one `toast()` returned) instead of adding another. */

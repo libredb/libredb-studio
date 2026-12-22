@@ -29,6 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { ShortcutsDialog } from "@/components/ShortcutsDialog";
 import { renderProse } from "@/components/rich-text";
 
@@ -63,6 +64,8 @@ interface DataProfilerProps {
    */
   tablePath: readonly string[];
   tableSchema: DetailedObject | null;
+  /** Why the open connection's schema could not be read (#3832), stated in place of the profile when no entry is held. */
+  schemaError?: string | null;
   connection: DatabaseConnection | null;
   /** The object's database on a server-level connection (#1530), where its profile is read. */
   catalog?: string;
@@ -99,6 +102,7 @@ export function DataProfiler({
   onClose,
   tablePath,
   tableSchema,
+  schemaError = null,
   connection,
   catalog,
   databaseType,
@@ -400,13 +404,19 @@ export function DataProfiler({
           <div className="flex-1 overflow-auto p-5 space-y-4">
             {/*
               The profile's columns come from the object's schema entry, so with none nothing is read; said here rather
-              than leaving the card empty with no request and no reason.
+              than leaving the card empty with no request and no reason. Only a read that answered can say the object is
+              not in it, so a read that failed states its own reason instead.
             */}
-            {tableSchema === null && (
-              <p className="text-xs text-fg-muted">
-                This object is not in the connection&apos;s schema reading, so Studio cannot profile it.
-              </p>
-            )}
+            {tableSchema === null &&
+              (schemaError === null ? (
+                <p className="text-xs text-fg-muted">
+                  This object is not in the connection&apos;s schema reading, so Studio cannot profile it.
+                </p>
+              ) : (
+                <div data-testid="data-profiler-schema-error" className="flex items-start gap-2 text-warning">
+                  <SchemaReadFailure message={schemaError} />
+                </div>
+              ))}
 
             {isLoading && (
               <div className="flex items-center justify-center gap-2 py-12 text-fg-muted">

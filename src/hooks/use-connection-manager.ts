@@ -2,7 +2,8 @@
 
 import { appFetch, SESSION_REQUIRED_CODE } from "@/lib/config/base-path";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { createElement, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { BoundedMessage } from "@/components/BoundedMessage";
 import type { DatabaseConnection } from "@/lib/types";
 import { detailedObjects, schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import { containerDepth, declaresCatalogSessions, relationKindIds } from "@/lib/db/object-kinds";
@@ -460,7 +461,11 @@ export function useConnectionManager(storageReady = false) {
         // Nothing read for THIS connection, so nothing may stay on screen as its
         // objects - the previous connection's list is not evidence about this one.
         setSchemaRead({ ...nothingRead(owner), error: errorMessage });
-        toast({ title: "Schema Error", description: errorMessage, variant: "destructive" });
+        toast({
+          title: "Schema Error",
+          description: createElement(BoundedMessage, { message: errorMessage }),
+          variant: "destructive",
+        });
       } finally {
         // Only the current read owns the flag; a superseded one clearing it would report
         // the newer read as finished while it is still in flight.
