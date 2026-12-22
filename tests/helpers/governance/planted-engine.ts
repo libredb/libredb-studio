@@ -99,13 +99,11 @@ export function governedCatalog(
     const { id, grants } = engines[index] as PlantedGovernedEngine;
     return packageRow(pkg, id, { ...GOVERNED_GRANTS, ...grants });
   });
-  const refusedPackages = refused.map(
-    (id): RefusedForCatalog => ({
-      name: `acme-refused-${id}`,
-      version: "1.0.0",
-      engines: [id],
-      code: "PROVIDER_LOAD_FAILED",
-    }),
-  );
+  const refusedPackages = refused.map((id): RefusedForCatalog => ({
+    name: `acme-refused-${id}`,
+    version: "1.0.0",
+    engines: [id],
+    code: "PROVIDER_LOAD_FAILED",
+  }));
   return composeServerCatalog(admitted, refusedPackages, STUDIO_GRANT_REGISTER.withPackageRows(rows));
 }

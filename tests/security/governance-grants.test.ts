@@ -71,9 +71,8 @@ const BOB: auth.UserPayload = {
 
 const { loadGovernanceSnapshot } = await import("@/lib/governance/snapshot");
 const { closeGovernancePool } = await import("@/lib/governance/db");
-const { governanceState, recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } = await import(
-  "@/lib/governance/state"
-);
+const { governanceState, recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } =
+  await import("@/lib/governance/state");
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { logger } = await import("@/lib/logger");

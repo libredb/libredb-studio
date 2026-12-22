@@ -124,11 +124,9 @@ describe("the Connections tree over PostgreSQL in a real extension host", () => 
   let boxAnswer: string | undefined;
   let errors: string[] = [];
   const window = vscode.window as {
-    -readonly [K in
-      | "createQuickPick"
-      | "createInputBox"
-      | "showInputBox"
-      | "showErrorMessage"]: (typeof vscode.window)[K];
+    -readonly [
+      K in "createQuickPick" | "createInputBox" | "showInputBox" | "showErrorMessage"
+    ]: (typeof vscode.window)[K];
   };
   const originals = {
     createQuickPick: window.createQuickPick,

@@ -241,10 +241,8 @@ describe("control 3.47: a package language's confirmation reader at the server's
 
   test("a reader's refusal is refused in every mode, with or without a token, and never spared", async () => {
     const sentence = `Send one statement per run, ${randomUUID()}.`;
-    const counted = counting(
-      ((text: string): ConfirmationReading =>
-        text.includes("\n") ? { kind: "refusal", sentence } : namingDrop(text)) as ProviderFunction,
-    );
+    const counted = counting(((text: string): ConfirmationReading =>
+      text.includes("\n") ? { kind: "refusal", sentence } : namingDrop(text)) as ProviderFunction);
     const record = plantedRecord(counted.reader as ProviderFunction);
     const refused: RunGateDecision = {
       kind: "answer",

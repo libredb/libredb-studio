@@ -108,9 +108,10 @@ beforeAll(async () => {
 afterAll(forgetServerCatalog);
 
 // ─── Mock getSession for auth ───────────────────────────────────────────────
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock audit buffer ──────────────────────────────────────────────────────
 const mockAuditPush = mock((_event?: unknown) => ({
@@ -231,9 +232,10 @@ async function freshState(): Promise<void> {
   mockRun.mockReset();
   mockRun.mockImplementation(async () => OK);
   mockGetSession.mockReset();
-  mockGetSession.mockImplementation(
-    async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-  );
+  mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+    role: "admin",
+    username: "admin",
+  }));
   mockAuditPush.mockClear();
   mockRecordQueryEvent.mockClear();
   mockAdmitQueryExecution.mockReset();
@@ -497,9 +499,10 @@ describe("control 3.43: POST /api/db/maintenance", () => {
   });
 
   test("non-admin user returns 403", async () => {
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "user" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "user",
+      username: "user",
+    }));
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -516,9 +519,10 @@ describe("control 3.43: POST /api/db/maintenance", () => {
   // Threat: a role denial that leaves no trace. An authenticated caller probing for a role it does
   // not hold was invisible in the one channel this project treats as authoritative.
   test("non-admin denial emits permission_denied with reason insufficient_role", async () => {
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "bob" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "user",
+      username: "bob",
+    }));
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -536,9 +540,10 @@ describe("control 3.43: POST /api/db/maintenance", () => {
   });
 
   test("a broken audit sink does not turn the role denial into a 500", async () => {
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "bob" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "user",
+      username: "bob",
+    }));
     mockAuditPush.mockImplementationOnce(() => {
       throw new Error("audit sink unavailable");
     });

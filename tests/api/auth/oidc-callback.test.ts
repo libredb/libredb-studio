@@ -4,13 +4,11 @@ import type { OIDCState } from "@/lib/oidc";
 
 // ─── Mock dependencies ─────────────────────────────────────────────────────
 
-const mockDecryptState = mock(
-  async (): Promise<OIDCState> => ({
-    code_verifier: "test-verifier",
-    state: "test-state",
-    nonce: "test-nonce",
-  }),
-);
+const mockDecryptState = mock(async (): Promise<OIDCState> => ({
+  code_verifier: "test-verifier",
+  state: "test-state",
+  nonce: "test-nonce",
+}));
 
 /** OIDC_ISSUER, which openid-client has already matched with the `iss` of every ID token it hands over. */
 const ISSUER = "https://example.auth0.com";

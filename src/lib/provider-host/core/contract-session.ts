@@ -125,7 +125,8 @@ import {
 
 /** A session of an admitted package as the host core's calls take it, and its close. */
 export interface ContractSession
-  extends ConsoleSession,
+  extends
+    ConsoleSession,
     ObjectsSession,
     MaintenanceSession,
     MonitoringSession,

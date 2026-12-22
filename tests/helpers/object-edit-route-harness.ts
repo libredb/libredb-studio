@@ -172,9 +172,10 @@ const ADDRESS = { path: ["app", "order_total(integer)"], kind: "function", partI
 export const edit = {
   plan: mock(async (request: EditPlanRequest): Promise<EditPlanAnswer> => planAnswerFor(request.text)),
   current: mock(async (_request: EditCurrentRequest): Promise<EditCurrentAnswer> => ({ current: PREIMAGE })),
-  apply: mock(
-    async (_request: EditApplyRequest): Promise<EditApplyAnswer> => ({ outcome: "applied", revision: REVISION }),
-  ),
+  apply: mock(async (_request: EditApplyRequest): Promise<EditApplyAnswer> => ({
+    outcome: "applied",
+    revision: REVISION,
+  })),
 };
 
 /** Each open of the planted package's session: a case reads whether a request opened the package at all. */

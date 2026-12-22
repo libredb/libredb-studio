@@ -48,8 +48,7 @@ function containerEnv(args: string[] = []): EnvVar[] {
   const deployment = parseAllDocuments(run.stdout)
     .map((doc) => doc.toJSON() as { kind?: string })
     .find((doc) => doc?.kind === "Deployment") as
-    | { spec: { template: { spec: { containers: Array<{ env?: EnvVar[] }> } } } }
-    | undefined;
+    { spec: { template: { spec: { containers: Array<{ env?: EnvVar[] }> } } } } | undefined;
   if (!deployment) throw new Error("no Deployment manifest found in rendered chart output");
   return deployment.spec.template.spec.containers[0].env ?? [];
 }

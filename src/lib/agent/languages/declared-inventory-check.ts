@@ -51,14 +51,13 @@ export interface DeclaredInventoryCheck {
  * none of `truncated`, `unreadContainers` and `unreadParts` is stated.
  */
 function inventoryCheckView(inventory: AgentInventory): InventoryCheckInventory {
-  const objects = addressableObjects(inventory).map(
-    (object): InventoryCheckObject =>
-      Object.freeze({
-        name: object.name,
-        path: object.path === undefined ? null : Object.freeze([...object.path]),
-        kind: object.kind ?? null,
-        columns: Object.freeze(object.columns.map(({ name, type }) => Object.freeze({ name, type }))),
-      }),
+  const objects = addressableObjects(inventory).map((object): InventoryCheckObject =>
+    Object.freeze({
+      name: object.name,
+      path: object.path === undefined ? null : Object.freeze([...object.path]),
+      kind: object.kind ?? null,
+      columns: Object.freeze(object.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+    }),
   );
   return Object.freeze({
     complete:

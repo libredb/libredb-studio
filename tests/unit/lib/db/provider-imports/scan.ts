@@ -338,7 +338,7 @@ export function valueImportPaths(
   const texts = new Map(files.map((file) => [file.path, file.text]));
   const paths = new Map<string, readonly string[]>([[start, [start]]]);
   return withSyntaxParser(async (parser) => {
-    for (let level = [start]; level.length > 0; ) {
+    for (let level = [start]; level.length > 0;) {
       const unread = level.flatMap((importer) => {
         const text = texts.get(importer);
         return isSourcePath(importer) && text !== undefined && valueSpecifierCache.get(importer)?.text !== text

@@ -15,9 +15,8 @@ mock.module("@/lib/query-events/sink", () => ({
   },
 }));
 
-const { queryEventRequest, recordExecutedUnit, recordRefusedRequest, requestedConnectionId } = await import(
-  "@/lib/query-events/route-events"
-);
+const { queryEventRequest, recordExecutedUnit, recordRefusedRequest, requestedConnectionId } =
+  await import("@/lib/query-events/route-events");
 const { QueryCancelledError, QueryError } = await import("@/lib/db/errors");
 const { withheldErrorMessage } = await import("@/lib/db/operations/provider-text");
 const { queryEventStart } = await import("@/lib/query-events/build");

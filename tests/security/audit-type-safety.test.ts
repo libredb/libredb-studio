@@ -23,9 +23,10 @@ import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 const fileCatalog = () => servingCommittedPackages("provider-postgres");
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 mock.module("@/lib/auth", () => ({
   getSession: mockGetSession,
@@ -82,9 +83,10 @@ describe("control 3.2: POST /api/db/maintenance audit type safety", () => {
     clearRateLimitState();
     getServerAuditBuffer().clear();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   test("a non-string target is refused before it reaches the audit line or the buffer", async () => {

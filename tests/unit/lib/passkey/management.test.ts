@@ -577,9 +577,9 @@ describe("passkey management", () => {
     for (const name of ["x".repeat(65), "   ", "bad\u0007name", 42]) {
       // oxlint-disable-next-line no-await-in-loop -- each attempt takes the one registration cookie, so they run in turn.
       const error = await refusal(async () => {
-        const response = await (await SoftAuthenticator.create({ origin: PASSKEY_TEST_ORIGIN })).register(
-          await begin(ALICE),
-        );
+        const response = await (
+          await SoftAuthenticator.create({ origin: PASSKEY_TEST_ORIGIN })
+        ).register(await begin(ALICE));
         return completePasskeyRegistration(await sessionOf(ALICE), { response, name });
       });
       expect(error.status).toBe(400);

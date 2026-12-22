@@ -37,30 +37,29 @@ export function declaredConsoleLanguage(monacoId: string, data: ConsoleData): De
     maxNumericLeaves: dialect.maxNumericLeaves,
     maxScalarLeaves: dialect.maxScalarLeaves,
   });
-  const routes = data.routes.map(
-    (route): RouteSpec =>
-      Object.freeze({
-        method: route.method,
-        template: route.template,
-        op: route.op,
-        class: route.class,
-        params: Object.freeze(
-          Object.fromEntries(
-            (route.params ?? absentReading("engines[].editor.language.consoleData.routes[].params")).map(
-              ({ name, kind }) => [name, kind],
-            ),
+  const routes = data.routes.map((route): RouteSpec =>
+    Object.freeze({
+      method: route.method,
+      template: route.template,
+      op: route.op,
+      class: route.class,
+      params: Object.freeze(
+        Object.fromEntries(
+          (route.params ?? absentReading("engines[].editor.language.consoleData.routes[].params")).map(
+            ({ name, kind }) => [name, kind],
           ),
         ),
-        query: Object.freeze(
-          Object.fromEntries(
-            (route.query ?? absentReading("engines[].editor.language.consoleData.routes[].query")).map((key) => [
-              key.name,
-              queryKeyOf(key),
-            ]),
-          ),
+      ),
+      query: Object.freeze(
+        Object.fromEntries(
+          (route.query ?? absentReading("engines[].editor.language.consoleData.routes[].query")).map((key) => [
+            key.name,
+            queryKeyOf(key),
+          ]),
         ),
-        body: route.body,
-      }),
+      ),
+      body: route.body,
+    }),
   );
   return Object.freeze({ spec, routes: Object.freeze(routes) });
 }

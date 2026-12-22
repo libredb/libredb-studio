@@ -36,9 +36,8 @@ afterAll(forgetHostCore);
 // before any of them loads, and forgotten when the file ends.
 const { craftedCatalog } = await import("../helpers/package-catalog");
 const { servingCommittedPackages } = await import("../helpers/committed-package-catalog");
-const { forgetServerCatalog, installServerCatalog, serverCatalogInstalled, servedEngineRecord } = await import(
-  "@/lib/db/server-catalog"
-);
+const { forgetServerCatalog, installServerCatalog, serverCatalogInstalled, servedEngineRecord } =
+  await import("@/lib/db/server-catalog");
 installServerCatalog(
   craftedCatalog({ [NARROWED]: { agentExecution: false } }, {}, await fakePackageCatalogBeside("provider-postgres")),
 );

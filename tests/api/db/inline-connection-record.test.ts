@@ -69,9 +69,8 @@ mock.module("@/lib/auth", () => ({
 }));
 
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
-const { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } = await import(
-  "@/lib/db/type-id-sentences"
-);
+const { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } =
+  await import("@/lib/db/type-id-sentences");
 
 const SENTENCE = "Valid connection configuration is required";
 const REFUSAL = { status: 400, body: { error: SENTENCE, code: "CONFIG_ERROR", statusCode: 400 } };

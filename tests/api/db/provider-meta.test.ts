@@ -21,9 +21,10 @@ import {
 } from "../../helpers/package-engine-capabilities";
 
 // ─── Mock declarations ──────────────────────────────────────────────────────
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock auth + seed resolution BEFORE importing the route ─────────────────
 mock.module("@/lib/auth", () => ({
@@ -80,9 +81,10 @@ describe("control 3.43: POST /api/db/provider-meta", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   // The four cases here read a legacy provider's declarations (`readProviderDeclarations`), which no engine has since

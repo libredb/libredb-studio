@@ -267,7 +267,9 @@ describe("control 3.1: no plaintext credential reaches the server store", () => 
 
   test("through the migration write, the path that carries a whole localStorage dump at once", async () => {
     const inner = new CaptureProvider();
-    await (await initialized(inner)).mergeData("u@example.org", {
+    await (
+      await initialized(inner)
+    ).mergeData("u@example.org", {
       connections: [connectionWithEverySecret()],
       history: [],
     });

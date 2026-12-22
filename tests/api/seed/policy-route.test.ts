@@ -3,9 +3,10 @@ import * as realAuth from "@/lib/auth";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "user",
+  username: "ada",
+}));
 
 // Spread over the real module: a partial replacement stays installed process-wide and breaks the
 // next importer of an export this one forgot.

@@ -1298,8 +1298,7 @@ describe("the openai kind's wire sends no sampling the SDK would drop", () => {
     });
 
     const generationConfig = recording.requests[0]?.body.generationConfig as
-      | { temperature?: number; topP?: number }
-      | undefined;
+      { temperature?: number; topP?: number } | undefined;
     expect(generationConfig?.temperature).toBe(0);
     expect(generationConfig?.topP).toBe(1);
   });

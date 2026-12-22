@@ -750,9 +750,9 @@ const ACTIVE_SESSIONS_OPTIONS_CENSUS = {
     note: "required in the request, since the host resolves the default",
   },
 } as const satisfies {
-  readonly [K in keyof Required<
-    NonNullable<Parameters<MonitoringProvider["getActiveSessions"]>[0]>
-  >]: MonitoringPlacement;
+  readonly [
+    K in keyof Required<NonNullable<Parameters<MonitoringProvider["getActiveSessions"]>[0]>>
+  ]: MonitoringPlacement;
 };
 
 /** The options of `getTableStats` and `getIndexStats`, each member placed. */

@@ -901,7 +901,7 @@ async function closeUnderReExport(sources: ReadonlyMap<string, string>): Promise
       new Map<string, readonly string[]>(fns.map((fn) => [fn, [fn]])),
     ]),
   );
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const [file, fact] of facts) {
       const given: [string, readonly string[]][] = [];

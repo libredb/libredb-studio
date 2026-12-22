@@ -23,9 +23,8 @@ mock.module("pg", () => ({ Pool: FakePool, Client: realPg.Client, types: realPg.
 let listenerStatus: GovernanceListenerStatus | null = null;
 mock.module("@/lib/governance/listener", () => ({ governanceListenerStatus: () => listenerStatus }));
 
-const { sendGovernanceHeartbeat, startGovernanceHeartbeat, stopGovernanceHeartbeat } = await import(
-  "@/lib/governance/heartbeat"
-);
+const { sendGovernanceHeartbeat, startGovernanceHeartbeat, stopGovernanceHeartbeat } =
+  await import("@/lib/governance/heartbeat");
 const { buildHeartbeatUpsert, HEARTBEAT_COLUMNS } = await import("@/lib/governance/contract");
 const { closeGovernancePool } = await import("@/lib/governance/db");
 const { governanceFreshness } = await import("@/lib/governance/freshness");

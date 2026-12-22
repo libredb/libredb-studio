@@ -41,9 +41,8 @@ mock.module("@/lib/governance/heartbeat", () => ({
   },
 }));
 
-const { requestFreshGovernanceLoad, requestGovernanceLoad, startGovernance, stopGovernance } = await import(
-  "@/lib/governance/start"
-);
+const { requestFreshGovernanceLoad, requestGovernanceLoad, startGovernance, stopGovernance } =
+  await import("@/lib/governance/start");
 const { governanceFreshness } = await import("@/lib/governance/freshness");
 const { governanceListenerStatus } = await import("@/lib/governance/listener");
 const { governanceState, resetGovernanceState } = await import("@/lib/governance/state");

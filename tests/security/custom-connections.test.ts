@@ -46,9 +46,10 @@ import { discoverRoutes } from "./helpers/discover-routes";
  * new module that builds a provider; what each of the two opens is pinned by its own tests.
  */
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // Before any route loads the factory, so a provider it builds for the stand-in's type is the fake.
 beforeAll(async () => installServerCatalog(await fakePackageCatalog()));

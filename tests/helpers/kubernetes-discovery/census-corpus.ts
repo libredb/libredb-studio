@@ -730,14 +730,12 @@ function plantGolden(p: Planting): void {
 const LONG_CLUSTER_DOMAIN = ["d".repeat(63), "d".repeat(63), "d".repeat(63), "d".repeat(48)].join(".");
 
 function goldenCases(): CensusCase[] {
-  const alone = GOLDEN_CASES.map(
-    (c, index): CensusCase => ({
-      name: `golden case ${index + 1} alone`,
-      namespaces: c.resource.metadata.namespace,
-      kinds: goldenRow(c).slug,
-      plant: (p) => p.api.addGoldenCase(c),
-    }),
-  );
+  const alone = GOLDEN_CASES.map((c, index): CensusCase => ({
+    name: `golden case ${index + 1} alone`,
+    namespaces: c.resource.metadata.namespace,
+    kinds: goldenRow(c).slug,
+    plant: (p) => p.api.addGoldenCase(c),
+  }));
   const mixed = { namespaces: GOLDEN_NAMESPACES, kinds: ALL_KINDS, plant: plantGolden };
   return [
     ...alone,

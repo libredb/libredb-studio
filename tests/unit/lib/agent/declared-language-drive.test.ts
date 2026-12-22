@@ -68,21 +68,18 @@ mock.module("@/lib/db/operations/statement-guard", () => ({ ...REAL_GUARD, inspe
 mock.module("@/lib/query-events/build", () => ({ ...REAL_BUILD, buildQueryEvent: built }));
 mock.module("@/lib/query-events/sink", () => ({ ...REAL_SINK, recordQueryEvent: recorded }));
 
-const { forgetServerCatalog, installServerCatalog, servedEngines, servedEngineRecord } = await import(
-  "@/lib/db/server-catalog"
-);
-const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLanguageData } = await import(
-  "../../../helpers/package-catalog"
-);
+const { forgetServerCatalog, installServerCatalog, servedEngines, servedEngineRecord } =
+  await import("@/lib/db/server-catalog");
+const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLanguageData } =
+  await import("../../../helpers/package-catalog");
 const CRAFTED = withEngineRecord(craftedCatalog({ libredb: STAND_IN_GRANTS }), "libredb", (engine) => ({
   ...engine,
   statementLanguageData: composeStatementLanguageData(ACMEREAD),
 }));
 installServerCatalog(CRAFTED);
 
-const { AGENT_PLAN_ESTIMATE_OPERATION, agentVariant, workflowAvailability } = await import(
-  "@/lib/agent/agent-manifest"
-);
+const { AGENT_PLAN_ESTIMATE_OPERATION, agentVariant, workflowAvailability } =
+  await import("@/lib/agent/agent-manifest");
 const { agentPosture } = await import("@/lib/agent/posture");
 const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
 const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");

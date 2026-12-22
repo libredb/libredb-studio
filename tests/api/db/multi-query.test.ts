@@ -177,9 +177,10 @@ const mockGetOrCreateProvider =
     standInFor,
   );
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock auth + seed resolution BEFORE importing route ─────────────────────
 mock.module("@/lib/auth", () => ({
@@ -299,9 +300,10 @@ describe("control 3.43: POST /api/db/multi-query", () => {
     clearRateLimitState();
     await freshPackage();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     // The double no case reaches, its bound a marker.
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateProvider.mockImplementation(standInFor);
@@ -1730,14 +1732,12 @@ const { recordGovernanceSnapshot, resetGovernanceState } = await import("@/lib/g
 const { validateSettings } = await import("@/lib/governance/settings");
 const { grantedSnapshot } = await import("../../helpers/governance/granted-snapshot");
 const { queryEventInput } = await import("../../helpers/governance/query-event-input");
-const { flushQueryEvents, queryEventSinkState, recordQueryEvent, resetQueryEventSink } = await import(
-  "@/lib/query-events/sink"
-);
-const { SeedConnectionError: MockedSeedConnectionError } = (await import(
-  "@/lib/seed/resolve-connection"
-)) as unknown as {
-  SeedConnectionError: new (message: string, statusCode: number, code?: string) => Error;
-};
+const { flushQueryEvents, queryEventSinkState, recordQueryEvent, resetQueryEventSink } =
+  await import("@/lib/query-events/sink");
+const { SeedConnectionError: MockedSeedConnectionError } =
+  (await import("@/lib/seed/resolve-connection")) as unknown as {
+    SeedConnectionError: new (message: string, statusCode: number, code?: string) => Error;
+  };
 const { logger } = await import("@/lib/logger");
 
 /**

@@ -27,9 +27,10 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import { admittedFor, admittedManifest, withDialogFacts, withUrlForm } from "../../helpers/package-catalog";
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "reader" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "user",
+  username: "reader",
+}));
 
 // The spread form, not a hand-written stub: only the session readers are replaced.
 const realAuth = await import("@/lib/auth");

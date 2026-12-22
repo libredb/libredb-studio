@@ -122,9 +122,10 @@ export async function handleMaintenanceRequest<Target extends string | undefined
     // for a connection the editor's statements hold; every other operation, and every preview, runs on the editor's
     // session. A failure of the open is the package's open's.
     const catalog = requestCatalog(body);
-    const opened = await (type === "kill" && form.killOnMetadata
-      ? metadataMaintenanceOpening(session, connection, engine, catalog)
-      : editorMaintenanceOpening(session, connection, engine, catalog)
+    const opened = await (
+      type === "kill" && form.killOnMetadata
+        ? metadataMaintenanceOpening(session, connection, engine, catalog)
+        : editorMaintenanceOpening(session, connection, engine, catalog)
     ).catch((error: unknown) => {
       throw opening.answer("open", error);
     });

@@ -745,8 +745,7 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
     const setterFor = (key: string) =>
       Object.entries(result.current).find(([name]) => name.toLowerCase() === `set${key}`.toLowerCase())?.[1] as
-        | ((value: unknown) => void)
-        | undefined;
+        ((value: unknown) => void) | undefined;
 
     const changed: Record<string, unknown> = {
       type: "libredb",

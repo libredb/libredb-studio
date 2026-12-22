@@ -145,11 +145,10 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * or the field has none; and the defaults, the port and the host each null where the dialog fills in none. A dialog or
  * a defaults record the declaration leaves out whole is composed as one that states none of its members.
  */
-export interface ComposedFormEntry
-  extends Omit<
-    ConnectionFormEntry,
-    "defaults" | "dialog" | "hostUriSchemes" | "hostReading" | "import" | "fieldRules"
-  > {
+export interface ComposedFormEntry extends Omit<
+  ConnectionFormEntry,
+  "defaults" | "dialog" | "hostUriSchemes" | "hostReading" | "import" | "fieldRules"
+> {
   readonly defaults: ComposedConnectionDefaults;
   readonly dialog: Required<ConnectionDialog>;
   readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
@@ -219,8 +218,10 @@ export interface ComposedUrlScheme extends Omit<ConnectionStringUrlScheme, "tls"
  * A declared URL form with whether it fills the user and the database, false where it does not, each scheme's TLS mode
  * and its query parameter, null where only the URL's password carries the password, composed.
  */
-export interface ComposedUrlForm
-  extends Omit<ConnectionStringUrlForm, "schemes" | "user" | "database" | "queryParameter"> {
+export interface ComposedUrlForm extends Omit<
+  ConnectionStringUrlForm,
+  "schemes" | "user" | "database" | "queryParameter"
+> {
   readonly schemes: readonly ComposedUrlScheme[];
   readonly user: boolean;
   readonly database: boolean;

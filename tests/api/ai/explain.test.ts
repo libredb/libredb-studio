@@ -89,9 +89,10 @@ mock.module("@/lib/llm/types", () => ({
   MAX_SCHEMA_CONTEXT_CHARS: 30_000,
 }));
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 mock.module("@/lib/auth", () => ({
   getSession: mockGetSession,

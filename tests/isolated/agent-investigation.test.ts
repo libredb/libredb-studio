@@ -6359,13 +6359,12 @@ describe("a presentation the model serialized reaches the tool through the SDK",
     // stops flagging the call, this test is where that shows up, and the read at the
     // call boundary can stop being load-bearing.
     const definition = AGENT_TOOL_DEFINITIONS.present_answer;
-    const script = scriptedModel(
-      (): Response =>
-        chatToolCallStream(
-          "present_answer",
-          JSON.stringify({ artifact: "corr_1", presentation: SERIALIZED_CHART }),
-          "call_answer",
-        ),
+    const script = scriptedModel((): Response =>
+      chatToolCallStream(
+        "present_answer",
+        JSON.stringify({ artifact: "corr_1", presentation: SERIALIZED_CHART }),
+        "call_answer",
+      ),
     );
 
     const stream = streamText({
@@ -7363,8 +7362,7 @@ describe("a run sends sampling only where the SDK honours it", () => {
     });
 
     const generationConfig = script.turns[0]?.body.generationConfig as
-      | { temperature?: number; topP?: number }
-      | undefined;
+      { temperature?: number; topP?: number } | undefined;
     expect(generationConfig?.temperature).toBe(0);
     expect(generationConfig?.topP).toBe(1);
   });

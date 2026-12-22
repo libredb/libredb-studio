@@ -39,9 +39,8 @@ const factory = await import("@/lib/db/factory");
 const { IDLE_TIMEOUT_MS } = await import("@/lib/db/idle-sweep");
 const { closeProviderCaches, resetShutdownHooks } = await import("@/lib/shutdown");
 const { assertOpenable } = await import("@/lib/db/open-check");
-const { DatabaseConfigError, ConnectionError, FacetNotOfferedError, StudioTimeoutRefusal } = await import(
-  "@/lib/db/errors"
-);
+const { DatabaseConfigError, ConnectionError, FacetNotOfferedError, StudioTimeoutRefusal } =
+  await import("@/lib/db/errors");
 const { errorKind, errorOutcome } = await import("@/lib/db/error-record");
 const { openDeadlineSentence } = await import("@/lib/db/connect-budget");
 const { LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");

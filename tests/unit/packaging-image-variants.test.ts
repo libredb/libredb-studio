@@ -124,7 +124,7 @@ function packagesReachedFromInstrumentation(): Promise<Set<string>> {
   const packages = new Set<string>();
   const seen = new Set<string>();
   return withSyntaxParser(async (parser) => {
-    for (let level = ["src/instrumentation.ts"]; level.length > 0; ) {
+    for (let level = ["src/instrumentation.ts"]; level.length > 0;) {
       const unseen = [...new Set(level)].filter((file) => !seen.has(file));
       for (const file of unseen) seen.add(file);
       // Which files come next depends on what this distance imports, so each distance waits for the one before it.

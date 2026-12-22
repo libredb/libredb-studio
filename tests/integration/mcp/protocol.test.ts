@@ -56,9 +56,8 @@ afterAll(forgetHostCore);
 
 pinMcpTestEnvironment();
 
-const { mcpHandler, mcpListHandler, MCP_SERVER_NAME, MCP_INSTRUCTIONS, MCP_SUPPORTED_PROTOCOL_VERSIONS } = await import(
-  "@/lib/mcp/server"
-);
+const { mcpHandler, mcpListHandler, MCP_SERVER_NAME, MCP_INSTRUCTIONS, MCP_SUPPORTED_PROTOCOL_VERSIONS } =
+  await import("@/lib/mcp/server");
 const { isMcpToolName } = await import("@/lib/mcp/tools");
 const ROOT = resolve(import.meta.dir, "../../..");
 const serve = handlerServe();

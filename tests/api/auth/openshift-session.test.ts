@@ -26,9 +26,8 @@ mock.module("next/headers", () => ({
 
 const { getSession, signJWT } = await import("@/lib/auth");
 type UserPayload = import("@/lib/auth").UserPayload;
-const { endOpenShiftSession, resetOpenShiftSessions, storeOpenShiftSession } = await import(
-  "@/lib/openshift-auth/token-store"
-);
+const { endOpenShiftSession, resetOpenShiftSessions, storeOpenShiftSession } =
+  await import("@/lib/openshift-auth/token-store");
 const { logger } = await import("@/lib/logger");
 const { GET: auditGET } = await import("@/app/api/admin/audit/route");
 const { GET: managedGET } = await import("@/app/api/connections/managed/route");

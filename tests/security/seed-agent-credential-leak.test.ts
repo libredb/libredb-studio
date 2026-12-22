@@ -48,21 +48,18 @@ const { mintTestToken, useMcpChannel } = await import("../helpers/mcp-token");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
-const { admittedFor, admittedManifest, packageRow, plantedAgentCredential, withApiKeyPair } = await import(
-  "../helpers/package-catalog"
-);
+const { admittedFor, admittedManifest, packageRow, plantedAgentCredential, withApiKeyPair } =
+  await import("../helpers/package-catalog");
 const { admitSessionPackages, setHooks } = await import("../helpers/package-session-fixture");
 const { removeScratch, scratchDirectory } = await import("../helpers/provider-artifacts");
-const { servingCommittedPackageOver, servingCommittedPackagesBeside, stoppedOpenImpl } = await import(
-  "../helpers/committed-package-catalog"
-);
+const { servingCommittedPackageOver, servingCommittedPackagesBeside, stoppedOpenImpl } =
+  await import("../helpers/committed-package-catalog");
 const { mcpPackageLanguageRow, withMcpPackageLanguage } = await import("../helpers/agent-package-catalog");
 const { acmereadData } = await import("../helpers/declared-agent-language");
 const { PLANTED_TREE_MODEL } = await import("../helpers/package-engine-capabilities");
 const { languageDataSha256 } = await import("@libredb/provider-sdk/digests");
-const { getOrCreateReadOnlyMetadataSession, getOrCreateReadOnlyStatementSession, clearProviderCache } = await import(
-  "@/lib/db/factory"
-);
+const { getOrCreateReadOnlyMetadataSession, getOrCreateReadOnlyStatementSession, clearProviderCache } =
+  await import("@/lib/db/factory");
 const { servedEngineRecord } = await import("@/lib/db/server-catalog");
 
 /** A planted package engine whose agent credential is a secret and whose fields take a user. */
