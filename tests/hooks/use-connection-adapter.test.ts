@@ -1303,6 +1303,176 @@ describe("useConnectionAdapter and a slow host read", () => {
 });
 
 // =============================================================================
+// A rejected host read (#3749)
+// =============================================================================
+describe("useConnectionAdapter and a rejected host read", () => {
+  /** One deferred read per call, in call order, so a test can answer or reject each when it chooses. */
+  function pendingReads() {
+    const reads: { id: string; answer: (value: DetailedObject[]) => void; reject: (reason: unknown) => void }[] = [];
+    const onSchemaFetch = mock(
+      (id: string) =>
+        new Promise<DetailedObject[]>((answer, reject) => {
+          reads.push({ id, answer, reject });
+        }),
+    );
+    return { reads, onSchemaFetch };
+  }
+
+  test("keeps the rejection's message, and a rejection that is not an Error reads as standalone Studio's", async () => {
+    let reason: unknown = new Error("Connection refused");
+    const onSchemaFetch = mock(() => Promise.reject(reason));
+    const connections = [makeWorkspaceConnection({ id: "c1" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+    expect(result.current.schemaError).toBeNull();
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+
+    reason = "a host string";
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Unknown error");
+  });
+
+  test("a read of the current connection withdraws the message as it starts, and its answer keeps it withdrawn", async () => {
+    const { reads, onSchemaFetch } = pendingReads();
+    const connections = [makeWorkspaceConnection({ id: "a" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    let first: Promise<void>;
+    act(() => {
+      first = result.current.fetchSchema(result.current.connections[0]);
+    });
+    await act(async () => {
+      reads[0].reject(new Error("Connection refused"));
+      await first!;
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+
+    let second: Promise<void>;
+    act(() => {
+      second = result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBeNull();
+    await act(async () => {
+      reads[1].answer([]);
+      await second!;
+    });
+    expect(result.current.schemaError).toBeNull();
+  });
+
+  test("a superseded read that rejects states nothing about the current connection", async () => {
+    const { reads, onSchemaFetch } = pendingReads();
+    const connections = [makeWorkspaceConnection({ id: "a" }), makeWorkspaceConnection({ id: "b" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    let readA: Promise<void>;
+    let readB: Promise<void>;
+    act(() => {
+      readA = result.current.fetchSchema(result.current.connections[0]);
+      readB = result.current.fetchSchema(result.current.connections[1]);
+    });
+    await act(async () => {
+      reads[1].answer([]);
+      await readB!;
+      reads[0].reject(new Error("Connection refused"));
+      await readA!;
+    });
+
+    expect(result.current.schemaError).toBeNull();
+  });
+
+  test("closing the connection, or moving to one that defers its scan, withdraws the message", async () => {
+    const onSchemaFetch = mock(() => Promise.reject(new Error("Connection refused")));
+    const connections = [
+      makeWorkspaceConnection({ id: "a" }),
+      makeWorkspaceConnection({ id: "b", skipObjectScan: true }),
+    ];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+    act(() => {
+      result.current.clearSchema();
+    });
+    expect(result.current.schemaError).toBeNull();
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[1]);
+    });
+    expect(result.current.schemaError).toBeNull();
+  });
+
+  test("a rejected read of another connection takes the previous connection's objects off the list", async () => {
+    const { reads, onSchemaFetch } = pendingReads();
+    const connections = [makeWorkspaceConnection({ id: "a" }), makeWorkspaceConnection({ id: "b" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    let readA: Promise<void>;
+    act(() => {
+      readA = result.current.fetchSchema(result.current.connections[0]);
+    });
+    await act(async () => {
+      reads[0].answer([makeSchema()[0]]);
+      await readA!;
+    });
+    expect(result.current.schema).toHaveLength(1);
+
+    let readB: Promise<void>;
+    act(() => {
+      result.current.setActiveConnection(result.current.connections[1]);
+      readB = result.current.fetchSchema(result.current.connections[1]);
+    });
+    await act(async () => {
+      reads[1].reject(new Error("Connection refused"));
+      await readB!;
+    });
+
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaError).toBe("Connection refused");
+  });
+
+  test("the message belongs to the connection whose read rejected, and is null once another one is open", async () => {
+    const onSchemaFetch = mock(() => Promise.reject(new Error("Connection refused")));
+    const connections = [makeWorkspaceConnection({ id: "a" }), makeWorkspaceConnection({ id: "b" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+
+    // No read of b has started yet: the shell starts one only after this render, so a message here would be a's.
+    act(() => {
+      result.current.setActiveConnection(result.current.connections[1]);
+    });
+    expect(result.current.activeConnection?.id).toBe("b");
+    expect(result.current.schemaError).toBeNull();
+  });
+});
+
+// =============================================================================
 // The describe seam (#789, columns under an object row)
 // =============================================================================
 //

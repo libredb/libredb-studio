@@ -610,6 +610,11 @@ export interface StudioWorkspaceProps {
    * reads columns with `describeObjects`' `{ defaultSql: true }`, as the standalone diff does, or a default its
    * engine's catalog reports as a value reaches the migration unquoted.
    * `readSchemaObjects` from `@libredb/studio/providers` answers this read on the host's server, default SQL included.
+   *
+   * A rejection of the open connection's read empties the schema, and its `Error` message is drawn to the user, so a
+   * host relays the server's sentence: on a line in the workspace body, at every width, and in the ER diagram, whose Try
+   * again calls `onSchemaFetch` again. Any other rejection is drawn as "Unknown error". The line goes when the next read
+   * of that connection starts or another connection is opened.
    */
   onSchemaFetch: (connectionId: string) => Promise<readonly DetailedObject[]>;
   /**
