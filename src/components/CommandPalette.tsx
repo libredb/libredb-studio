@@ -100,6 +100,9 @@ export function CommandPalette({
   onLogout,
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
+  // Read by the shortcut that opens the palette, so each opening lists what the store holds then.
+  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
+  const [historyItems, setHistoryItems] = useState<QueryHistoryItem[]>([]);
   const { toast } = useToast();
   const engineCatalog = useEngineCatalog();
 
@@ -112,18 +115,14 @@ export function CommandPalette({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (matchesShortcut(e, SHORTCUTS.commandPalette)) {
         e.preventDefault();
+        setSavedQueries(storage.getSavedQueries().slice(0, 10));
+        setHistoryItems(storage.getHistory().slice(0, 10));
         setOpen((prev) => !prev);
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, []);
-
-  // Load saved queries and history
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  const savedQueries = useMemo(() => storage.getSavedQueries().slice(0, 10), [open]);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  const historyItems = useMemo(() => storage.getHistory().slice(0, 10), [open]);
 
   const runAction = (action: () => void) => {
     setOpen(false);

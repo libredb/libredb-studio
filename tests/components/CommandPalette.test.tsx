@@ -399,6 +399,43 @@ describe("CommandPalette", () => {
     }
   });
 
+  test("each opening lists what the store holds then", () => {
+    const saved = (id: string, name: string) => ({
+      id,
+      name,
+      query: `SELECT ${id}`,
+      connectionType: "postgres" as const,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const ran = (id: string, executionTime: number) => ({
+      id,
+      connectionId: "test-pg-1",
+      query: `SELECT ${id}`,
+      executionTime,
+      status: "success" as const,
+      executedAt: new Date(),
+    });
+    const getSavedQueries = storage.getSavedQueries as ReturnType<typeof mock>;
+    const getHistory = storage.getHistory as ReturnType<typeof mock>;
+    const toggle = () => fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+    try {
+      const { queryByText } = render(<CommandPalette {...createDefaultProps()} />);
+      toggle();
+      expect(queryByText("Saved between openings")).toBeNull();
+      toggle();
+
+      getSavedQueries.mockReturnValue([saved("1", "Saved between openings")]);
+      getHistory.mockReturnValue([ran("2", 4321)]);
+      toggle();
+      expect(queryByText("Saved between openings")).not.toBeNull();
+      expect(queryByText("4321ms")).not.toBeNull();
+    } finally {
+      getSavedQueries.mockReturnValue([]);
+      getHistory.mockReturnValue([]);
+    }
+  });
+
   test("Recent Queries group renders from history", () => {
     const mockHistory = [
       {

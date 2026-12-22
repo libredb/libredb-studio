@@ -349,19 +349,21 @@ function StudioWorkspaceView({
   useStudioTheme();
 
   // === Connection change effect ===
-  useEffect(() => {
+  const readOpenSchema = useStableCallback(() => {
     if (conn.activeConnection) {
       conn.fetchSchema(conn.activeConnection);
     } else {
       // Supersedes the read in flight too, so the closed connection's late answer cannot land while nothing is open.
       conn.clearSchema();
     }
+  });
+  useEffect(() => {
+    readOpenSchema();
     // Keyed on the ID, not the object: `activeConnection` is derived from the
     // host's `connections` prop, so a host that passes a fresh array on every
     // render would otherwise re-fetch the schema on every render. The ID is the
     // trigger this effect always meant — the active connection actually changing.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection?.id]);
+  }, [openConnectionId, readOpenSchema]);
 
   /*
    * Every open tab takes the tab type the connection's engine entry in the page's catalog states (#1085),
@@ -392,15 +394,15 @@ function StudioWorkspaceView({
    * with the reason, rather than asking a method that is not there.
    */
   const requestUnavailable = requestWrittenOnServer(activeEngine ?? undefined) && requestWriter === undefined;
+  const { setTabs } = tabMgr;
   useEffect(() => {
-    if (!conn.activeConnection) return;
-    tabMgr.setTabs((previous) =>
+    if (openConnectionId === undefined) return;
+    setTabs((previous) =>
       previous.some((tab) => tab.type !== tabType)
         ? previous.map((tab) => (tab.type === tabType ? tab : { ...tab, type: tabType }))
         : previous,
     );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection?.id, tabType]);
+  }, [openConnectionId, tabType, setTabs]);
 
   // === Modal / overlay state ===
   const [showDiagram, setShowDiagram] = useState(false);
@@ -867,7 +869,7 @@ function StudioWorkspaceView({
    */
   const runsTheActiveTab = sourceTab === undefined;
 
-  const { setTabs, activeTabId } = tabMgr;
+  const { activeTabId } = tabMgr;
   /**
    * What the source viewer writes back onto the tab it is mounted in (#789 Phase 2).
    *

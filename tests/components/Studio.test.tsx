@@ -3227,6 +3227,15 @@ describe("Studio", () => {
     expect(result[0].type).toBe("sql");
   });
 
+  test("an edit that keeps the connection's id and type writes no tab again", () => {
+    connMgrOverride = { activeConnection: pgConn };
+    const { rerender } = render(<Studio />);
+    const writes = mockSetTabs.mock.calls.length;
+    connMgrOverride = { activeConnection: { ...pgConn, database: "other" } };
+    rerender(<Studio />);
+    expect(mockSetTabs).toHaveBeenCalledTimes(writes);
+  });
+
   test("connection-change effect retypes tabs to a planted engine's tab type when its provider declares that dialect (#427)", () => {
     // The engine declares queryLanguage "json" with a dialect of its own; before #427 the json rung matched
     // first and the dialect's arm below it was unreachable dead code.

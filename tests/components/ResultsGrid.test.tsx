@@ -801,6 +801,26 @@ describe("ResultsGrid", () => {
     ).not.toBeNull();
   });
 
+  test("a changed masking exemption redraws its reason in the desktop header", () => {
+    mockShouldMask.mockReturnValue(true);
+    mockDetectSensitiveColumnsFromConfig.mockReturnValue(new Map([["email", "email"]]));
+    const view = (maskingExemptColumns?: { column: string; reason: string }) =>
+      React.createElement(ResultsGrid, { result: mockResult, maskingEnabled: true, maskingExemptColumns });
+    const { container, getByTestId, rerender } = render(view({ column: "^email$", reason: "First reason." }));
+    fireEvent.click(getByTestId("view-table"));
+    const titled = (title: string) =>
+      container.querySelector(`[data-desktop-grid] [role="columnheader"] span[title="${title}"]`);
+    expect(titled("First reason.")).not.toBeNull();
+
+    rerender(view({ column: "^email$", reason: "Second reason." }));
+    expect(titled("First reason.")).toBeNull();
+    expect(titled("Second reason.")).not.toBeNull();
+
+    rerender(view());
+    expect(titled("Second reason.")).toBeNull();
+    expect(titled("Masked column")).not.toBeNull();
+  });
+
   test("offers no cell action for the row-detail column", () => {
     // That column holds a control, not a value, so there is nothing in it to copy.
     const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
@@ -3415,6 +3435,41 @@ describe("ResultsGrid", () => {
       fireEvent.mouseUp(document);
       rerender(React.createElement(ResultsGrid, { result: { ...selectionResult, rows: [...selectionResult.rows] } }));
       expect(selectedTexts(container)).toEqual([]);
+    });
+
+    test("a render that changes neither the rows, the sort nor the columns keeps the selection", () => {
+      const { container, rerender } = render(React.createElement(ResultsGrid, { result: selectionResult }));
+      fireEvent.mouseDown(gridCell(container, "Bob"), { button: 0 });
+      fireEvent.mouseUp(document);
+      rerender(React.createElement(ResultsGrid, { result: selectionResult, onCellChange: () => {} }));
+      expect(selectedTexts(container)).toEqual(["Bob"]);
+    });
+
+    test("with masking off, a new masking configuration keeps the selection", () => {
+      const configuration = () => ({
+        enabled: false,
+        patterns: [],
+        roleSettings: { admin: { canToggle: true, canReveal: true }, user: { canToggle: false, canReveal: false } },
+      });
+      const { container, rerender } = render(
+        React.createElement(ResultsGrid, {
+          result: selectionResult,
+          maskingEnabled: false,
+          maskingConfig: configuration(),
+        }),
+      );
+      fireEvent.mouseDown(gridCell(container, "Bob"), { button: 0 });
+      fireEvent.mouseUp(document);
+      // No comparator is masked either way, so the rows the table holds are the same and nothing ends the selection.
+      mockDetectSensitiveColumnsFromConfig.mockReturnValue(new Map());
+      rerender(
+        React.createElement(ResultsGrid, {
+          result: selectionResult,
+          maskingEnabled: false,
+          maskingConfig: configuration(),
+        }),
+      );
+      expect(selectedTexts(container)).toEqual(["Bob"]);
     });
 
     test("a cell's full value is its tooltip, so a cut-off value can be read in place", () => {

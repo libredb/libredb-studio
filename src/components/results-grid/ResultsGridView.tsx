@@ -25,7 +25,6 @@ import { ArrowUpDown, ArrowUp, ArrowDown, Eye, Funnel, Grid3x3, Lock, LockOpen, 
 import { toast } from "sonner";
 import {
   type MaskingConfig,
-  detectSensitiveColumnsFromConfig,
   maskValueByPattern,
   maskingInForce,
   canToggleMasking,
@@ -57,6 +56,7 @@ import { hasResultOrder } from "@/lib/sql/result-order";
 import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
 import { useDismissOnOutsideClick } from "@/hooks/use-dismiss-on-outside-click";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
@@ -339,6 +339,18 @@ function detectPrimaryColumn(fields: string[], rows: Record<string, unknown>[]):
 // Get ID column if exists
 function detectIdColumn(fields: string[]): string | null {
   return fields.find((f) => f.toLowerCase() === "id" || f.toLowerCase().endsWith("_id")) || null;
+}
+
+/**
+ * `useVirtualizer`, called here alone, for the three scroll containers of the grid.
+ *
+ * The React Compiler rules stop at a function that calls it and check nothing else there, so a call in the component
+ * would leave the whole component unchecked. The disable is scoped to this one call, so a new incompatible library still
+ * fails the lint.
+ */
+function useScrollVirtualizer(options: Parameters<typeof useVirtualizer<HTMLDivElement, Element>>[0]) {
+  // oxlint-disable-next-line react/incompatible-library -- a property of @tanstack/react-virtual, not of this hook: useVirtualizer returns functions React Compiler cannot memoize, and only dropping the virtualizer, which keeps large result sets renderable, would fix that.
+  return useVirtualizer(options);
 }
 
 /**
@@ -1005,6 +1017,7 @@ export function ResultsGridView({
     result.vectorColumns,
     effectiveMaskingEnabled,
     sensitiveColumns,
+    maskingExempt,
     editingEnabled,
     editRefusals,
     getCellChange,
@@ -1045,14 +1058,17 @@ export function ResultsGridView({
   }, []);
 
   /**
-   * The rows handed to the table, a fresh array whenever the masked comparators change.
+   * The rows handed to the table: the rows themselves while no comparator is masked, and a fresh
+   * array for each set of masked comparators.
    * TanStack caches the sorted rows on the sorting state and the rows it was given, never on
    * a column's sort function, so turning masking on under an active sort kept the clear-value
    * order on screen (#1491). Same row objects in the same order, so `row.index` and
    * `row.original` mean what they did.
    */
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- maskedSortFns is the invalidation key, not an input.
-  const tableData = useMemo(() => filteredRows.slice(), [filteredRows, maskedSortFns]);
+  const tableData = useMemo(
+    () => (maskedSortFns.size === 0 ? filteredRows : filteredRows.slice()),
+    [filteredRows, maskedSortFns],
+  );
 
   const table = useTable({
     features: tableFeatureSet,
@@ -1072,21 +1088,21 @@ export function ResultsGridView({
 
   const { rows } = table.getRowModel();
 
-  const rowVirtualizer = useVirtualizer({
+  const rowVirtualizer = useScrollVirtualizer({
     count: rows.length,
     getScrollElement: () => tableContainerRef.current,
     estimateSize: () => 36,
     overscan: 10,
   });
 
-  const cardVirtualizer = useVirtualizer({
+  const cardVirtualizer = useScrollVirtualizer({
     count: result.rows.length,
     getScrollElement: () => cardContainerRef.current,
     estimateSize: () => 160,
     overscan: 5,
   });
 
-  const mobileTableVirtualizer = useVirtualizer({
+  const mobileTableVirtualizer = useScrollVirtualizer({
     count: result.rows.length,
     getScrollElement: () => mobileTableContainerRef.current,
     estimateSize: () => 48,
@@ -1097,12 +1113,12 @@ export function ResultsGridView({
   // sort or a hidden column would redraw the same corners around different cells. The selection
   // ends with any of them. The table's own `autoResetCellSelection` covers new rows too, but only
   // on its next row-model pass, which can leave the old range drawn over the new result.
-  // `table` is left out on purpose: the React adapter hands back a new wrapper object on every
-  // render, so naming it would clear the selection on every render.
+  // Through a stable callback on purpose: the React adapter hands back a new `table` wrapper on
+  // every render, so naming `table` in the list would clear the selection on every render.
+  const resetSelection = useStableCallback(() => table.resetCellSelection(true));
   useEffect(() => {
-    table.resetCellSelection(true);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the rows, sorting and visibility are the triggers; see above.
-  }, [tableData, sorting, columnVisibility]);
+    resetSelection();
+  }, [tableData, sorting, columnVisibility, resetSelection]);
 
   /*
     The cell editor unmounts on Enter or Escape and leaves focus on the page body, where the
