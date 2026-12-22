@@ -1530,4 +1530,50 @@ describe("DataProfiler masks exactly what the results grid masks", () => {
     expect(container.textContent).not.toContain("alice@example.com");
     expect(bodies[0]).toContain("min=********");
   });
+
+  test("preserves multi-byte characters split across streamed AI summary chunks", async () => {
+    const aiText = "müşteri 日本";
+    const bytes = new TextEncoder().encode(aiText);
+    restoreGlobalFetch();
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url, "http://localhost:3000").pathname;
+
+      if (pathname.includes("/api/db/profile")) {
+        return new Response(JSON.stringify(mockProfileResponse), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      if (pathname.includes("/api/ai/describe-schema")) {
+        const stream = new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        });
+      }
+
+      return new Response("Not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const { container } = render(<DataProfiler {...createDefaultProps()} />);
+      const view = within(container);
+      await waitFor(() => {
+        expect(view.queryByText(aiText)).not.toBeNull();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

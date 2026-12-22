@@ -1,6 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
+import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 import { useState, useEffect, useMemo } from "react";
 import { LoaderCircle, ChartColumn, X, CircleAlert, Sparkles, Lock, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -199,13 +200,7 @@ export function DataProfiler({
         const reader = response.body?.getReader();
         if (!reader) return;
 
-        let full = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          full += new TextDecoder().decode(value);
-          setAiSummary(full);
-        }
+        await readTextStream(reader, setAiSummary);
       }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "AI summary failed");

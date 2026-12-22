@@ -3204,4 +3204,50 @@ describe("a typed field reopened during the dialog's exit animation", () => {
     expect(again.value).toBe("");
     expect((screen.getByRole("button", { name: "Execute Query" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  test("preserves multi-byte characters split inside a streamed JSON safety response", async () => {
+    const payload = JSON.stringify({
+      riskLevel: "high",
+      summary: "müşteri 日本",
+      warnings: ["Drops müşteri data"],
+      affectedObjects: ["müşteri_table"],
+      recommendation: "Cancel",
+    });
+    const bytes = new TextEncoder().encode(payload);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    ) as unknown as typeof fetch;
+
+    try {
+      render(
+        <QuerySafetyDialog
+          isOpen={true}
+          query="DROP TABLE users;"
+          schemaContext=""
+          databaseType={STAND_IN_TYPE}
+          connectionName="prod"
+          onClose={() => {}}
+          onProceed={() => {}}
+        />,
+        { catalog: standInClientCatalog({ safetyAnalysis: true }) },
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByText("müşteri 日本")).not.toBeNull();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -640,4 +640,36 @@ describe("DatabaseDocs and a column the engine only inferred from sampled data",
     expect(String(init.body)).toContain("category");
     expect(String(init.body)).not.toContain(SAMPLED_MARKER);
   });
+
+  test("preserves multi-byte characters split across streamed AI description chunks", async () => {
+    const aiText = "müşteri 日本";
+    const bytes = new TextEncoder().encode(aiText);
+    globalThis.fetch = mock(() =>
+      Promise.resolve({
+        ok: true,
+        body: new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        }),
+      }),
+    ) as unknown as typeof fetch;
+
+    const user = userEvent.setup();
+    const { container, queryByText } = render(
+      <DatabaseDocs
+        schema={emptySchema}
+        schemaContext=""
+        databaseType="postgres"
+      />,
+    );
+
+    await user.click(queryByText("AI Describe")!);
+    await waitFor(() => {
+      expect(container.textContent).toContain(aiText);
+    });
+  });
 });
