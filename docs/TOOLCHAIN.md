@@ -10,8 +10,10 @@ The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/
 Both run the Bun version check of [Linting (bun lint)](#linting-bun-lint) first, since a Bun before 1.5 has a formatter of its own under the same name.
 Its output is Prettier-compatible.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width and `embeddedLanguageFormatting` are the only options set, the rest are bun fmt's defaults.
-`embeddedLanguageFormatting = "off"` keeps the contents of a template literal as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
-bun fmt also reads [`.editorconfig`](../.editorconfig), whose indentation, line ending and final newline equal those defaults, so an edit there changes what `bun run format` accepts.
+`embeddedLanguageFormatting = "off"` keeps the contents of a template of an embedded language as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
+A `test.each` or `describe.each` table template is still realigned into columns.
+Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*` or a `prettier` key of `package.json`, decides the verdict, and `[fmt]` is the whole configuration.
+`--no-config` also skips [`.editorconfig`](../.editorconfig), whose indentation and line ending equal bun fmt's defaults, so an edit there changes what an editor writes and not what `bun run format` accepts.
 CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
 The roots are `src`, `tests`, `e2e`, `scripts`, `bin` and the VS Code extension, plus the TypeScript and ESM files at the repository root; the generated YAML parser entry is left out.
