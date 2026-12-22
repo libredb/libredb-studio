@@ -110,35 +110,6 @@ mock.module("@/components/QueryEditor", () => {
   };
 });
 
-/**
- * The bottom panel is rendered REAL, and only its props are captured (#789 Phase 2).
- *
- * `BottomPanel.onLoadQuery` is the one statement entry point in this shell that lives OUTSIDE
- * the editor pane's branch, and `BottomPanel.tsx` wires it to both `QueryHistory`'s and
- * `SavedQueries`' `onSelectQuery`. Reaching it through the real panel would mean seeding a
- * history key and opening a sub-panel, so the prop is called the way the panel itself calls it,
- * exactly as the standalone shell's `source-tab.test.tsx` does. The real component is still
- * mounted underneath, so nothing else in this file changes shape.
- */
-let capturedBottomPanelProps: Record<string, unknown> = {};
-mock.module("@/components/studio/index", () => {
-  // oxlint-disable-next-line typescript/no-require-imports
-  const React = require("react");
-  /* oxlint-disable typescript/no-require-imports */
-  const { StudioTabBar } = require("@/components/studio/StudioTabBar");
-  const { QueryToolbar } = require("@/components/studio/QueryToolbar");
-  const { BottomPanel } = require("@/components/studio/BottomPanel");
-  /* oxlint-enable typescript/no-require-imports */
-  return {
-    StudioTabBar,
-    QueryToolbar,
-    BottomPanel: (props: Record<string, unknown>) => {
-      capturedBottomPanelProps = props;
-      return React.createElement(BottomPanel, props);
-    },
-  };
-});
-
 mock.module("@/components/ui/resizable", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
@@ -155,6 +126,30 @@ mock.module("@/components/ui/resizable", () => {
 mock.module("@/workspace/library-package-engines", () => ({
   LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
 }));
+
+/**
+ * The bottom panel is rendered REAL, and only its props are captured (#789 Phase 2).
+ *
+ * `BottomPanel.onLoadQuery` is the one statement entry point in this shell that lives OUTSIDE
+ * the editor pane's branch, and `BottomPanel.tsx` wires it to both `QueryHistory`'s and
+ * `SavedQueries`' `onSelectQuery`. Reaching it through the real panel would mean seeding a
+ * history key and opening a sub-panel, so the prop is called the way the panel itself calls it,
+ * exactly as the standalone shell's `source-tab.test.tsx` does. The real component is still
+ * mounted underneath, so nothing else in this file changes shape. The real module is read after every other mock
+ * and before its own, so the panel renders the mocked parts and the mock can render the real panel.
+ */
+let capturedBottomPanelProps: Record<string, unknown> = {};
+const { BottomPanel } = { ...(await import("@/components/studio/BottomPanel")) };
+mock.module("@/components/studio/BottomPanel", () => {
+  // oxlint-disable-next-line typescript/no-require-imports
+  const React = require("react");
+  return {
+    BottomPanel: (props: Record<string, unknown>) => {
+      capturedBottomPanelProps = props;
+      return React.createElement(BottomPanel, props);
+    },
+  };
+});
 const { StudioWorkspace } = await import("@/workspace/StudioWorkspace");
 import type { StudioWorkspaceHandle, WorkspaceObjectReader } from "@/workspace/types";
 import type {

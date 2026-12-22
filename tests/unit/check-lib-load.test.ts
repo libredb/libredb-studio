@@ -31,6 +31,7 @@ import {
   loadFailures,
   moduleSpecifiers,
   packageNameOf,
+  publishedEntries,
   undeclaredSpecifiers,
 } from "../../scripts/check-lib-load.mjs";
 import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
@@ -143,6 +144,51 @@ describe("packageNameOf", () => {
     expect(packageNameOf("yaml/util")).toBe("yaml");
     expect(packageNameOf("@libredb/planted")).toBe("@libredb/planted");
     expect(packageNameOf("@libredb/planted/dist/x.js")).toBe("@libredb/planted");
+  });
+});
+
+describe("publishedEntries", () => {
+  test("names every JavaScript target of the exports map inside dist/, ESM and CJS, in the map's order, and no declaration or stylesheet target", () => {
+    const manifest = {
+      exports: {
+        ".": {
+          import: { types: "./dist/index.d.mts", default: "./dist/index.mjs" },
+          require: { types: "./dist/index.d.ts", default: "./dist/index.js" },
+        },
+        "./workspace": {
+          import: { types: "./dist/workspace.d.mts", default: "./dist/workspace.mjs" },
+          require: { types: "./dist/workspace.d.ts", default: "./dist/workspace.js" },
+        },
+        "./tool": ["./dist/tool.cjs"],
+        "./styles.css": "./dist/styles.css",
+      },
+    };
+
+    expect(publishedEntries(manifest)).toEqual(["index.mjs", "index.js", "workspace.mjs", "workspace.js", "tool.cjs"]);
+  });
+
+  test("names a target two subpaths share once", () => {
+    const manifest = { exports: { ".": "./dist/index.mjs", "./main": "./dist/index.mjs" } };
+
+    expect(publishedEntries(manifest)).toEqual(["index.mjs"]);
+  });
+
+  test("refuses a manifest with no exports map, since nothing then says what a host imports", () => {
+    expect(() => publishedEntries({ name: "planted-library" })).toThrow(
+      "the packed package.json has no exports map, so no entry can be loaded.",
+    );
+  });
+
+  test("refuses a JavaScript target outside dist/ by name", () => {
+    expect(() => publishedEntries({ exports: { "./cli": { default: "./bin/cli.mjs" } } })).toThrow(
+      'the exports map publishes "./bin/cli.mjs", which is not a file of dist/, so its load cannot be checked.',
+    );
+  });
+
+  test("refuses a manifest whose exports map names no JavaScript file", () => {
+    expect(() => publishedEntries({ exports: { "./styles.css": "./dist/styles.css" } })).toThrow(
+      "the packed package.json's exports map publishes no JavaScript file, so no entry can be loaded.",
+    );
   });
 });
 
@@ -989,7 +1035,16 @@ describe("the repository's lib:load wiring", () => {
     "the check names each entry missing from the packed package and removes its temporary root",
     () => {
       const root = write(scratch("lib-load-noentry-"), {
-        "package.json": JSON.stringify({ name: "planted-library", version: "1.0.0", files: ["dist"] }),
+        "package.json": JSON.stringify({
+          name: "planted-library",
+          version: "1.0.0",
+          files: ["dist"],
+          exports: {
+            ".": { import: "./dist/index.mjs", require: "./dist/index.js" },
+            "./providers": { import: "./dist/providers.mjs", require: "./dist/providers.js" },
+            "./workspace": { import: "./dist/workspace.mjs", require: "./dist/workspace.js" },
+          },
+        }),
         "dist/index.mjs": "export {};\n",
       });
       const temporary = scratch("lib-load-tmpdir-");
@@ -998,7 +1053,7 @@ describe("the repository's lib:load wiring", () => {
       const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: 60_000, env });
 
       expect(run.status).toBe(1);
-      for (const entry of ["index.js", "providers.mjs", "providers.js"]) {
+      for (const entry of ["index.js", "providers.mjs", "providers.js", "workspace.mjs", "workspace.js"]) {
         expect(run.stderr).toContain(`dist/${entry} is not in the packed package`);
       }
       expect(run.stderr).not.toContain("dist/index.mjs is not in the packed package");
