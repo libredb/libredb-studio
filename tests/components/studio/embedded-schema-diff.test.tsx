@@ -277,7 +277,7 @@ describe("the embedded workspace's Diff tab", () => {
     expect(sent).toEqual([]);
   });
 
-  test("reads a connection the host marked skipObjectScan only once the user opens the Diff tab or picks it", async () => {
+  test("reads a skipObjectScan connection only on opening the Diff tab on it, selecting it there, or picking it", async () => {
     const sent = installFetch();
     const schemaReads: string[] = [];
     await renderWorkspace(reader, schemaReads, {
@@ -291,11 +291,16 @@ describe("the embedded workspace's Diff tab", () => {
     await act(async () => {});
     expect(schemaReads).toEqual([]);
 
-    // Opening the tab and picking a target are the user's own actions, as in standalone Studio.
+    // Opening the tab, selecting a connection with it open and picking a target are the user's own actions, as in
+    // standalone Studio.
     await openDiff();
     await waitFor(() => expect(schemaReads).toEqual(["p1"]));
-    await pickTarget("DB Two");
-    await waitFor(() => expect(schemaReads).toEqual(["p1", "p2", "p1"]));
+    await act(async () => {
+      fireEvent.click(connectionRow("DB Two"));
+    });
+    await waitFor(() => expect(schemaReads).toEqual(["p1", "p2"]));
+    await pickTarget("DB One");
+    await waitFor(() => expect(schemaReads).toEqual(["p1", "p2", "p1", "p2"]));
     expect(sent).toEqual([]);
   });
 

@@ -259,6 +259,8 @@ export function DataProfiler({
     }
   };
 
+  // Keyed on whether the object has a schema entry as well: one that arrives while the profiler is open is read then,
+  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile.
   useEffect(() => {
     if (isOpen && tablePath.length > 0 && connection) {
       void fetchProfile();
@@ -270,7 +272,7 @@ export function DataProfiler({
       setError(null);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, tableKey]);
+  }, [isOpen, tableKey, tableSchema === null]);
 
   /*
     Escape closes the modal.
@@ -313,9 +315,9 @@ export function DataProfiler({
     <>
       {/*
         Mounted only while the profiler is open (#746) - it unmounts, listener and all, the
-        same instant `isOpen` does, matching the Escape effect above. This is what makes it
-        reachable from the embedded workspace too: that shell renders this component but not
-        `Studio.tsx`, so there is nowhere else to mount it that would still cover both hosts.
+        same instant `isOpen` does, matching the Escape effect above. Mounted here as well as in
+        the standalone shell because this component is published in `@libredb/studio/components`,
+        so a caller other than `Studio.tsx` renders it too.
       */}
       <ShortcutsDialog />
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
@@ -371,6 +373,16 @@ export function DataProfiler({
 
           {/* Content */}
           <div className="flex-1 overflow-auto p-5 space-y-4">
+            {/*
+              The profile's columns come from the object's schema entry, so with none nothing is read; said here rather
+              than leaving the card empty with no request and no reason.
+            */}
+            {tableSchema === null && (
+              <p className="text-xs text-fg-muted">
+                This object is not in the connection&apos;s schema reading, so Studio cannot profile it.
+              </p>
+            )}
+
             {isLoading && (
               <div className="flex items-center justify-center gap-2 py-12 text-fg-muted">
                 <LoaderCircle strokeWidth={1.5} className="w-5 h-5 animate-spin" />

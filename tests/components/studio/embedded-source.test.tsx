@@ -461,7 +461,7 @@ describe("the embedded workspace reads an object's source through the host", () 
     renderWorkspace(treeReader());
     await openTree();
     fireEvent.contextMenu(row(/orders/));
-    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Profile Table", "Generate Code"]);
+    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Generate Code"]);
   });
 
   test("a source-bearing routine row draws NO menu at all for a host that implements nothing", async () => {
@@ -1920,7 +1920,7 @@ describe("the embedded workspace applies an object edit through the host", () =>
  * `conflict` then rendered nothing at all.
  *
  * ONE DOCUMENT-LEVEL LISTENER MOVES THE ACTIVE TAB IN THIS SHELL, enumerated rather than assumed.
- * `grep -rE 'addEventListener\(\s*"keydown' src` answers six sites and the docblock on
+ * `grep -rE 'addEventListener\(\s*"keydown' src` answers five sites and the docblock on
  * `handleAddTab` in `src/workspace/StudioWorkspace.tsx` says what each one does; the only one this
  * shell mounts that moves the active tab is `StudioTabBar`'s new-tab shortcut (#745).
  */

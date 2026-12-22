@@ -380,7 +380,6 @@ import type { QueryTab } from "@/lib/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree";
 import { generateTableQuery } from "@/lib/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
-import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 
 const { StudioWorkspace, IMPORT_WITHOUT_CONNECTION_SENTENCE } = await import("@/workspace/StudioWorkspace");
 
@@ -1090,11 +1089,12 @@ describe("StudioWorkspace", () => {
     expect(mockHandleTableClick).not.toHaveBeenCalled();
   });
 
-  // --- objectActions: the four this shell lost, restored (U22, #789) ---
+  // --- objectActions: the ones this shell lost, restored (U22, #789) ---
   //
-  // Four, not six. `DataProfiler`, `CodeGenerator` and `TestDataGenerator` stayed mounted
-  // here with nothing able to set their table once the tree replaced the flat explorer,
-  // and `handleGenerateSelect` was left with no caller in this file at all. Per-table
+  // `CodeGenerator` and `TestDataGenerator` stayed mounted here with nothing able to set
+  // their table once the tree replaced the flat explorer, and `handleGenerateSelect` was
+  // left with no caller in this file at all. Profile is not offered (#3739): the profiler
+  // reads through Studio's own routes, which a host does not serve. Per-table
   // maintenance and creating a table were NOT lost here: this shell mounts neither
   // destination and passed `onOpenMaintenance={noop}` and `onCreateTableClick={undefined}`
   // to the explorer before any of it, so adding them now would be a new surface rather
@@ -1105,7 +1105,7 @@ describe("StudioWorkspace", () => {
     return capturedSidebarProps.objectActions as Record<string, ((object: DatabaseObject) => void) | undefined>;
   }
 
-  test("the four actions this shell mounts a destination for reach it", () => {
+  test("the actions this shell mounts a destination for reach it", () => {
     const { queryByTestId } = renderWorkspace();
 
     act(() => sidebarActions().onGenerateSelect?.(usersObject));
@@ -1113,9 +1113,6 @@ describe("StudioWorkspace", () => {
 
     act(() => sidebarActions().onGenerateCount?.(usersObject));
     expect(mockHandleGenerateCount).toHaveBeenCalledWith(["app", "users"]);
-
-    act(() => sidebarActions().onProfileObject?.(usersObject));
-    expect(queryByTestId("dataprofiler")).not.toBeNull();
 
     act(() => sidebarActions().onGenerateCode?.(usersObject));
     expect(queryByTestId("codegenerator")).not.toBeNull();
@@ -1135,23 +1132,18 @@ describe("StudioWorkspace", () => {
     expect(mockRunRowAction).toHaveBeenCalledWith(usersObject, "describe", mockExecuteQuery);
   });
 
-  test("the profiler keeps masking the built-in kinds, though this shell's grid masks nothing (#1421)", () => {
-    renderWorkspace();
-
-    act(() => sidebarActions().onProfileObject?.(usersObject));
-    // The summary a host's onDescribeSchema receives held emails, passwords and tokens masked
-    // before #1421; handing the profiler the grid's no-op configuration would send them in clear.
-    expect(capturedDataProfilerProps.maskingConfig).toBe(DEFAULT_MASKING_CONFIG);
-    expect(capturedDataProfilerProps.maskingEnabled).toBe(true);
+  test("offers no profile and no AI Describe with every feature on, since a host serves neither route (#3739)", () => {
+    renderWorkspace({ features: { codeGenerator: true, testDataGenerator: true } });
+    expect(sidebarActions().onProfileObject).toBeUndefined();
+    expect(capturedDataProfilerProps).toEqual({});
+    expect(capturedBottomPanelProps.offersAiDescribe).toBe(false);
+    // The control: the generator behind the same flag IS offered.
+    expect(sidebarActions().onGenerateCode).toBeDefined();
   });
 
   test("each modal opens on the object that was CLICKED, where two containers share one label", () => {
     connAdapterOverride = { schema: [otherUsersTable, usersTable] };
     renderWorkspace();
-
-    act(() => sidebarActions().onProfileObject?.(usersObject));
-    expect(capturedDataProfilerProps.tablePath).toEqual(["app", "users"]);
-    expect(capturedDataProfilerProps.tableSchema).toBe(usersTable);
 
     act(() => sidebarActions().onGenerateCode?.(usersObject));
     expect(capturedCodeGeneratorProps.tableSchema).toBe(usersTable);
@@ -1176,9 +1168,9 @@ describe("StudioWorkspace", () => {
     renderWorkspace();
     expect(sidebarActions().onOpenMaintenance).toBeUndefined();
     expect(sidebarActions().onCreateObject).toBeUndefined();
-    // The control: the four above ARE handed over, so this is the shell's own boundary and
+    // The control: the actions above ARE handed over, so this is the shell's own boundary and
     // not an empty object.
-    expect(sidebarActions().onProfileObject).toBeDefined();
+    expect(sidebarActions().onGenerateCode).toBeDefined();
   });
 
   test("a host that turned a feature off is offered no menu item for the modal it removed", () => {
@@ -1186,7 +1178,6 @@ describe("StudioWorkspace", () => {
     // way into a modal this render does not mount.
     renderWorkspace({ features: ALL_FEATURES_OFF });
     expect(sidebarActions().onGenerateCode).toBeUndefined();
-    expect(sidebarActions().onProfileObject).toBeUndefined();
     expect(sidebarActions().onGenerateTestData).toBeUndefined();
     // Generating a statement needs no modal, so it survives every flag.
     expect(sidebarActions().onGenerateSelect).toBeDefined();
@@ -1264,13 +1255,12 @@ describe("StudioWorkspace", () => {
   });
 
   /*
-    The data profiler, the code generator and the test data generator had their only
-    entry point in the sidebar's flat explorer, which the object tree replaced here
-    (#789). The tree has no row menu in Phase 1, so in THIS shell nothing opens them: the
-    three tests that drove them through `capturedSidebarProps` are gone rather than
-    rewritten, because a test that asserts a surface nobody can reach pins a defect.
-    The modals and their state stay mounted in `StudioWorkspace.tsx` for the consumer
-    task that re-homes them (Task 25).
+    The code generator and the test data generator had their only entry point in the
+    sidebar's flat explorer, which the object tree replaced here (#789). The tree has no
+    row menu in Phase 1, so in THIS shell nothing opens them: the tests that drove them
+    through `capturedSidebarProps` are gone rather than rewritten, because a test that
+    asserts a surface nobody can reach pins a defect. The modals and their state stay
+    mounted in `StudioWorkspace.tsx` for the consumer task that re-homes them (Task 25).
   */
 
   // =========================================================================

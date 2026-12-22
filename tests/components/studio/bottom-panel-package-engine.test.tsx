@@ -80,6 +80,7 @@ function renderResults(type: string, catalog?: ClientCatalog) {
     schemaContext: "[]",
     activeConnection: connection,
     metadata: { capabilities: CAPABILITIES },
+    offersAiDescribe: true,
     historyKey: 0,
     savedKey: 0,
     maskingEnabled: false,

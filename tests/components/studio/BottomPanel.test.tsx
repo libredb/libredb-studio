@@ -142,7 +142,11 @@ mock.module("@/components/DatabaseDocs", () => ({
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     if (throwsOnSchema(props.schema) || props.databaseType === TYPE_THROWS) throw new Error("");
-    return React.createElement("div", { "data-testid": "databasedocs" }, "DatabaseDocs");
+    return React.createElement(
+      "div",
+      { "data-testid": "databasedocs", "data-offers-ai-describe": String(props.offersAiDescribe) },
+      "DatabaseDocs",
+    );
   },
 }));
 
@@ -244,6 +248,7 @@ function createDefaultProps(overrides: Partial<Record<string, unknown>> = {}) {
     schemaContext: "[]",
     activeConnection: null,
     metadata: null,
+    offersAiDescribe: true,
     historyKey: 0,
     savedKey: 0,
     maskingEnabled: false,
@@ -886,6 +891,15 @@ describe("BottomPanel", () => {
     const props = createDefaultProps({ mode: "docs" });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
     expect(queryByTestId("databasedocs")).not.toBeNull();
+  });
+
+  test("the Docs tab offers AI Describe exactly as the shell says (#3739)", () => {
+    for (const offersAiDescribe of [true, false]) {
+      const props = createDefaultProps({ mode: "docs", offersAiDescribe });
+      const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(getByTestId("databasedocs").getAttribute("data-offers-ai-describe")).toBe(String(offersAiDescribe));
+      cleanup();
+    }
   });
 
   test('Diff tab renders SchemaDiff when mode="schemadiff"', () => {

@@ -84,6 +84,7 @@ async function exportMenuItems(
     schemaContext: "[]",
     activeConnection,
     metadata: capabilities === null ? null : { capabilities },
+    offersAiDescribe: true,
     historyKey: 0,
     savedKey: 0,
     maskingEnabled: false,

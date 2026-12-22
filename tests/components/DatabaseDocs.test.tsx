@@ -74,25 +74,29 @@ describe("DatabaseDocs", () => {
   // -----------------------------------------------------------------------
 
   test("renders header with table count", () => {
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" databaseType="postgres" />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" databaseType="postgres" />,
+    );
     expect(queryByText("Database Docs")).not.toBeNull();
     expect(queryByText("2 tables")).not.toBeNull();
   });
 
   test("renders search input", () => {
-    const { queryByPlaceholderText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByPlaceholderText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryByPlaceholderText("Search tables or columns...")).not.toBeNull();
   });
 
   test("renders table names in Table Reference", () => {
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryByText("users")).not.toBeNull();
     expect(queryByText("orders")).not.toBeNull();
     expect(queryByText("Table Reference")).not.toBeNull();
   });
 
   test("shows column details: name, type, PK, nullable", () => {
-    const { queryByText, queryAllByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText, queryAllByText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />,
+    );
     expect(queryByText("email")).not.toBeNull();
     expect(queryByText("VARCHAR")).not.toBeNull();
     // PK indicator
@@ -104,18 +108,18 @@ describe("DatabaseDocs", () => {
   });
 
   test("shows row count for tables", () => {
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryByText("100 rows")).not.toBeNull();
     expect(queryByText("500 rows")).not.toBeNull();
   });
 
   test("shows column count per table", () => {
-    const { queryAllByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryAllByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryAllByText("2 columns").length).toBe(2);
   });
 
   test("renders empty state with 0 tables", () => {
-    const { queryByText } = render(<DatabaseDocs schema={emptySchema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={emptySchema} schemaContext="[]" />);
     expect(queryByText("0 tables")).not.toBeNull();
   });
 
@@ -125,7 +129,9 @@ describe("DatabaseDocs", () => {
 
   test("search filters by table name", async () => {
     const user = userEvent.setup();
-    const { queryByText, queryByPlaceholderText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText, queryByPlaceholderText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />,
+    );
     const input = queryByPlaceholderText("Search tables or columns...")!;
     await user.type(input, "orders");
 
@@ -135,7 +141,9 @@ describe("DatabaseDocs", () => {
 
   test("search filters by column name", async () => {
     const user = userEvent.setup();
-    const { queryByText, queryByPlaceholderText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText, queryByPlaceholderText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />,
+    );
     const input = queryByPlaceholderText("Search tables or columns...")!;
     await user.type(input, "email");
 
@@ -147,7 +155,9 @@ describe("DatabaseDocs", () => {
 
   test("search is case-insensitive", async () => {
     const user = userEvent.setup();
-    const { queryByText, queryByPlaceholderText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText, queryByPlaceholderText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />,
+    );
     const input = queryByPlaceholderText("Search tables or columns...")!;
     await user.type(input, "USERS");
 
@@ -162,7 +172,9 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("## Overview\nThis database has 2 tables.") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" databaseType="postgres" />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" databaseType="postgres" />,
+    );
 
     await user.click(queryByText("AI Describe")!);
 
@@ -184,7 +196,7 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("## Overview\nThis database stores user data.") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -199,7 +211,7 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream(`- ${payload}`) as unknown as typeof fetch;
 
-    const { container, queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { container, queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -214,7 +226,7 @@ describe("DatabaseDocs", () => {
     const mdContent = "## Section\n### Subsection\n- Item one\n1. Numbered item\nPlain text paragraph\n";
     globalThis.fetch = mockFetchStream(mdContent) as unknown as typeof fetch;
 
-    const { queryByText, container } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText, container } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -230,7 +242,7 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("Some docs") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -243,7 +255,7 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("", false, { error: "LLM quota exceeded" }) as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -260,7 +272,7 @@ describe("DatabaseDocs", () => {
     ]);
     globalThis.fetch = mockFetchStream("docs") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext={schemaCtx} />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext={schemaCtx} />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -282,7 +294,7 @@ describe("DatabaseDocs", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("docs") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="invalid json!" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="invalid json!" />);
 
     await user.click(queryByText("AI Describe")!);
 
@@ -322,7 +334,9 @@ describe("DatabaseDocs", () => {
     });
     document.createElement = createElementSpy as unknown as typeof document.createElement;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" databaseType="postgres" />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" databaseType="postgres" />,
+    );
 
     await user.click(queryByText("Export MD")!);
 
@@ -355,7 +369,9 @@ describe("DatabaseDocs", () => {
 
     globalThis.fetch = mockFetchStream("Schema overview docs") as unknown as typeof fetch;
 
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" databaseType="postgres" />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" databaseType="postgres" />,
+    );
 
     await user.click(queryByText("AI Describe")!);
 
@@ -413,7 +429,9 @@ describe("DatabaseDocs", () => {
     console.error = (...args: unknown[]) => {
       errors.push(args.map(String).join(" "));
     };
-    const { queryByText } = render(<DatabaseDocs schema={namesakes} schemaContext="[]" databaseType="mssql" />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={namesakes} schemaContext="[]" databaseType="mssql" />,
+    );
     console.error = originalError;
     expect(errors.filter((message) => message.includes("same key"))).toEqual([]);
 
@@ -433,9 +451,24 @@ describe("DatabaseDocs", () => {
   // -----------------------------------------------------------------------
 
   test("shows AI Describe and Export MD buttons", () => {
-    const { queryByText } = render(<DatabaseDocs schema={schema} schemaContext="[]" />);
+    const { queryByText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryByText("AI Describe")).not.toBeNull();
     expect(queryByText("Export MD")).not.toBeNull();
+  });
+
+  test("a shell that offers no AI Describe draws no such control and sends nothing (#3739)", async () => {
+    const user = userEvent.setup();
+    const { queryByText, queryByRole } = render(
+      <DatabaseDocs offersAiDescribe={false} schema={schema} schemaContext="[]" databaseType="postgres" />,
+    );
+    expect(queryByText("Database Docs")).not.toBeNull();
+    expect(queryByText("AI Describe")).toBeNull();
+    expect(queryByRole("button", { name: /Regenerate/ })).toBeNull();
+    // Export MD and the table reference stay.
+    expect(queryByText("Export MD")).not.toBeNull();
+    expect(queryByText("users")).not.toBeNull();
+    await user.click(queryByText("Export MD")!);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   test("wide schema produces bounded schemaContext that names truncation", async () => {
@@ -465,7 +498,7 @@ describe("DatabaseDocs", () => {
     }));
 
     const { queryByText } = render(
-      <DatabaseDocs schema={[]} schemaContext={JSON.stringify(largeSchema)} databaseType="postgres" />,
+      <DatabaseDocs offersAiDescribe schema={[]} schemaContext={JSON.stringify(largeSchema)} databaseType="postgres" />,
     );
 
     await user.click(queryByText("AI Describe")!);
@@ -503,7 +536,9 @@ describe("DatabaseDocs object filtering", () => {
   ];
 
   test("a routine is neither counted nor documented", () => {
-    const { queryByText } = render(<DatabaseDocs schema={inventory} schemaContext="[]" capabilities={capabilities} />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={inventory} schemaContext="[]" capabilities={capabilities} />,
+    );
     expect(queryByText("users")).not.toBeNull();
     expect(queryByText("recalculate_totals")).toBeNull();
     // The header count is the same derivation, so a routine cannot be counted as a table.
@@ -536,7 +571,9 @@ describe("DatabaseDocs counts by relation kind (#1466)", () => {
   ];
 
   test("the header names tables and views separately", () => {
-    const { queryByText } = render(<DatabaseDocs schema={inventory} schemaContext="[]" capabilities={capabilities} />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={inventory} schemaContext="[]" capabilities={capabilities} />,
+    );
     expect(queryByText("4 tables, 1 view")).not.toBeNull();
     expect(queryByText("5 tables")).toBeNull();
   });
@@ -553,7 +590,9 @@ describe("DatabaseDocs counts by relation kind (#1466)", () => {
       return el;
     }) as unknown as typeof document.createElement;
 
-    const { queryByText } = render(<DatabaseDocs schema={inventory} schemaContext="[]" capabilities={capabilities} />);
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={inventory} schemaContext="[]" capabilities={capabilities} />,
+    );
     await user.click(queryByText("Export MD")!);
 
     const exportedBlob = (createObjectURLMock.mock.calls as unknown[][])[0][0] as Blob;
@@ -580,7 +619,12 @@ describe("DatabaseDocs and a column the engine only inferred from sampled data",
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("## Overview") as unknown as typeof fetch;
     const { queryByText, queryAllByText } = render(
-      <DatabaseDocs schema={sampledSchema} schemaContext={schemaContextOf(sampledSchema)} databaseType="postgres" />,
+      <DatabaseDocs
+        offersAiDescribe
+        schema={sampledSchema}
+        schemaContext={schemaContextOf(sampledSchema)}
+        databaseType="postgres"
+      />,
     );
     expect(queryAllByText(SAMPLED_MARKER).length).toBeGreaterThan(0);
 

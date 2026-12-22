@@ -40,7 +40,7 @@ const profile = {
 };
 
 function renderModals(
-  profilerMasking: React.ComponentProps<typeof StudioModals>["profilerMasking"],
+  profilerMasking: NonNullable<React.ComponentProps<typeof StudioModals>["profiler"]>["masking"],
   overrides: Partial<React.ComponentProps<typeof StudioModals>> = {},
   catalog = standInClientCatalog(),
 ) {
@@ -63,10 +63,8 @@ function renderModals(
       safetyCheckQuery={null}
       onCloseSafety={noop}
       onProceedSafety={noop}
+      profiler={{ path: ["public", "users"], onClose: noop, masking: profilerMasking }}
       showCodeGenerator
-      profilerPath={["public", "users"]}
-      onCloseProfiler={noop}
-      profilerMasking={profilerMasking}
       codeGenPath={null}
       onCloseCodeGen={noop}
       showTestDataGenerator={false}
@@ -106,6 +104,18 @@ describe("StudioModals: the profiler's masking", () => {
       expect(container.textContent).toContain("Column Profiles");
     });
     expect(container.textContent).toContain("alice@example.com");
+  });
+
+  test("a shell that passes no profiler mounts none and sends nothing, with the code generator on (#3739)", async () => {
+    restoreGlobalFetch();
+    const sent = mockGlobalFetch({ "/api/db/profile": { ok: true, json: profile } });
+    const { container } = renderModals(
+      { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
+      { profiler: undefined },
+    );
+    await act(async () => {});
+    expect(container.textContent).not.toContain("Data Profiler");
+    expect(sent).not.toHaveBeenCalled();
   });
 });
 
@@ -160,7 +170,7 @@ describe("StudioModals: the safety check's typed confirmation", () => {
         databaseType: STAND_IN_TYPE,
         connectionName: name,
         showCodeGenerator: false,
-        profilerPath: null,
+        profiler: undefined,
         safetyCheckQuery: "wipe-two /a/ /b/",
         safetyCheckTypedConfirmation: { type: "connection-name", expected: name, targets: ["/a"] },
         onProceedSafety,

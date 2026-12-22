@@ -22,6 +22,11 @@ interface DatabaseDocsProps {
    * until it answers nothing has said any entry is not a relation (#789).
    */
   capabilities?: ProviderCapabilities;
+  /**
+   * Whether AI Describe is drawn. It posts to Studio's own `/api/ai/describe-schema`, so a shell whose server does not
+   * serve that route, the embedded workspace, passes false and the page sends no request (#3739).
+   */
+  offersAiDescribe: boolean;
 }
 
 interface ParsedSchemaTable {
@@ -30,7 +35,13 @@ interface ParsedSchemaTable {
   columns?: { name: string; type: string; isPrimary?: boolean; isNullable?: boolean }[];
 }
 
-export function DatabaseDocs({ schema, schemaContext, databaseType, capabilities }: DatabaseDocsProps) {
+export function DatabaseDocs({
+  schema,
+  schemaContext,
+  databaseType,
+  capabilities,
+  offersAiDescribe,
+}: DatabaseDocsProps) {
   const [search, setSearch] = useState("");
   const [aiDocs, setAiDocs] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -215,20 +226,22 @@ export function DatabaseDocs({ schema, schemaContext, databaseType, capabilities
           <span className="text-[0.625rem] text-fg-muted font-mono">{relationCountLabel(relations, capabilities)}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={generateAiDocs}
-            disabled={isAiLoading}
-            className={cn(
-              "flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors",
-              isAiLoading
-                ? "bg-hue-teal-solid/20 text-hue-teal cursor-wait"
-                : "bg-hue-teal-solid hover:bg-hue-teal-solid-hover text-white",
-            )}
-          >
-            {isAiLoading && <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" />}
-            {!isAiLoading && <Sparkles strokeWidth={1.5} className="w-3 h-3" />}
-            {aiDocs ? "Regenerate" : "AI Describe"}
-          </button>
+          {offersAiDescribe && (
+            <button
+              onClick={generateAiDocs}
+              disabled={isAiLoading}
+              className={cn(
+                "flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors",
+                isAiLoading
+                  ? "bg-hue-teal-solid/20 text-hue-teal cursor-wait"
+                  : "bg-hue-teal-solid hover:bg-hue-teal-solid-hover text-white",
+              )}
+            >
+              {isAiLoading && <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" />}
+              {!isAiLoading && <Sparkles strokeWidth={1.5} className="w-3 h-3" />}
+              {aiDocs ? "Regenerate" : "AI Describe"}
+            </button>
+          )}
           <button
             onClick={exportMarkdown}
             className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fill text-fg-tertiary text-xs font-medium hover:bg-fill-strong transition-colors"

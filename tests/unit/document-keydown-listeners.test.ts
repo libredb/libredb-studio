@@ -46,7 +46,7 @@ const registrations = sourceFiles(SRC)
   .sort((a, b) => a.file.localeCompare(b.file));
 
 describe("every global keydown listener in src", () => {
-  test("the registrations are the six this repository has enumerated", () => {
+  test("the registrations are the five this repository has enumerated", () => {
     expect(registrations).toEqual([
       // Escape (#879), bound only while the generator is open. It closes that modal and moves no
       // tab; a prevented Escape belongs to the dialog above it and is left alone.
@@ -59,7 +59,7 @@ describe("every global keydown listener in src", () => {
       { file: "src/components/DataProfiler.tsx", target: "document" },
       // `?` (#746), guarded against the editor and every text input. Opens a dialog of shortcut
       // labels and moves no tab. `DataProfiler.tsx` always mounts one while it is open, so this
-      // site is live on both shells even though only `Studio.tsx` mounts it directly.
+      // site is live in the standalone shell, and wherever the published DataProfiler is rendered.
       { file: "src/components/ShortcutsDialog.tsx", target: "document" },
       // The new-tab shortcut (#745), on `document` deliberately so it works while Monaco owns
       // focus. Both shells refuse it while an object apply is in flight (D82).
