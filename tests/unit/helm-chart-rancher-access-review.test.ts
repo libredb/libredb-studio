@@ -50,7 +50,7 @@ interface Manifest {
   spec?: { template?: { spec: PodSpec } };
 }
 
-function template(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function template(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", RELEASE, CHART_DIR, "--namespace", NAMESPACE, ...args], {
     stdout: "pipe",
     stderr: "pipe",

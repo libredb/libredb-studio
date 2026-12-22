@@ -15,7 +15,7 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-function runCheck(name: string, content: string | null): { exitCode: number; stdout: string; stderr: string } {
+function runCheck(name: string, content: string | null): { exitCode: number | null; stdout: string; stderr: string } {
   const reportPath = path.join(workDir, `${name}.info`);
   if (content !== null) {
     writeFileSync(reportPath, content);
@@ -211,7 +211,7 @@ function runEveryLine(
   sources: Readonly<Record<string, string>>,
   accepted: unknown,
   extraArgs: readonly string[] = [],
-): { exitCode: number; stdout: string; stderr: string } {
+): { exitCode: number | null; stdout: string; stderr: string } {
   const root = path.join(workDir, `every-line-${name}`);
   mkdirSync(root, { recursive: true });
   for (const [file, text] of Object.entries(sources)) {

@@ -73,7 +73,7 @@ function withoutWarning(text: string): string {
   return text.replace(`${WARNING}\n\n`, "");
 }
 
-function runCLI(files: Record<string, string>): { exitCode: number; stdout: string; stderr: string } {
+function runCLI(files: Record<string, string>): { exitCode: number | null; stdout: string; stderr: string } {
   const root = mkdtempSync(path.join(workDir, "root-"));
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, name)), { recursive: true });

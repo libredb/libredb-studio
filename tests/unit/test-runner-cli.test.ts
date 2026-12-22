@@ -68,7 +68,7 @@ function runInSandbox(
   sandbox: string,
   selectors: string[] = ["tests/unit/fixture.test.ts"],
   env: Record<string, string | undefined> = withoutRequirements(),
-): { exitCode: number; stdout: string; stderr: string } {
+): { exitCode: number | null; stdout: string; stderr: string } {
   const result = Bun.spawnSync([process.execPath, "tests/run-tests.ts", ...selectors], { cwd: sandbox, env });
   return { exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 }
@@ -351,7 +351,7 @@ async function runWithAReaderThatLeaves(
   return { exitCode, firstChunk: new TextDecoder().decode(value), stderr };
 }
 
-function runRunner(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function runRunner(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const result = Bun.spawnSync([process.execPath, RUNNER, ...args], { cwd: root });
   return {
     exitCode: result.exitCode,

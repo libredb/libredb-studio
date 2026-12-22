@@ -55,7 +55,7 @@ interface Manifest {
 /** The output of every render this file makes, for the file-wide checks at its end. */
 const RENDERED: string[] = [];
 
-function template(args: string[], chart = CHART_DIR): { exitCode: number; stdout: string; stderr: string } {
+function template(args: string[], chart = CHART_DIR): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", RELEASE, chart, "--namespace", NAMESPACE, ...args], {
     stdout: "pipe",
     stderr: "pipe",

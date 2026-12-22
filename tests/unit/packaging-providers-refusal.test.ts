@@ -40,7 +40,7 @@ const REFUSED: string[][] = [["providers", "lock", "--dir", "x"], ["providers"],
 
 /** What a launcher run answered, and whether the stub server ran. */
 interface Run {
-  exitCode: number;
+  exitCode: number | null;
   stdout: string;
   stderr: string;
   started: boolean;

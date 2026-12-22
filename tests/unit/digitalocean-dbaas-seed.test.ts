@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 interface Run {
-  exitCode: number;
+  exitCode: number | null;
   stdout: string;
   stderr: string;
   seed: string | null;
