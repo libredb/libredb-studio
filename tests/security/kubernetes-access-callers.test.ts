@@ -101,9 +101,9 @@ const OBJECT_ROUTE =
 const MAINTENANCE_ROUTE =
   "hands its request to handleMaintenanceRequest after its guard and admin check, which resolves the connection through resolveServedConnection before it opens anything";
 
-/** The agent runtime: its principal carries no identity provider subject. */
+/** The agent runtime: it resolves a run's connection through the dispatcher, and is held while the review is on. */
 const AGENT_RUNTIME =
-  "drives a run on the connection its recorded connectionId resolves to through resolveServedConnection, with a principal that carries no identity provider subject or issuer, so the review denies every reviewed connection; agent mode is held while the review is on";
+  "drives a run on the connection its recorded connectionId resolves to through resolveServedConnection under the run's actor, and agent mode is held while the review is on";
 
 /** The published library's admission: each entry point the providers entry exports delegates to the factory's own. */
 const LIBRARY_ENTRY_POINT =
@@ -349,14 +349,14 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   readOnlyMetadataSession: {
     "src/lib/agent/runtime.ts": AGENT_RUNTIME,
     "src/lib/mcp/context.ts":
-      "metadataTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
+      "metadataTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",
   },
   readOnlyStatementSession: {
     "src/app/api/agent/runs/[runId]/handover/route.ts":
       "opens the run's recorded connectionId only after resolving it through resolveServedConnection under the run's actor, and agent mode is held while the review is on",
     "src/lib/agent/runtime.ts": AGENT_RUNTIME,
     "src/lib/mcp/context.ts":
-      "statementTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
+      "statementTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",
   },
   editorSourceTarget: {
     "src/lib/api/object-route.ts":

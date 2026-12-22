@@ -34,9 +34,9 @@ import { PROVIDER_OPENERS, ROUTE_HELPER_OPENERS } from "./helpers/provider-opene
  * that build a provider outside the factory are pinned to a known set the same way.
  *
  * A route or module builds a provider when its source calls a provider opener: PROVIDER_OPENERS in
- * tests/security/helpers/provider-openers.ts lists every exported function under src/lib/db and
- * src/lib/provider-host that opens a provider or a package session for a connection its caller hands
- * it, and tests/security/kubernetes-access-callers.test.ts gates the same list and holds it complete. In a
+ * tests/security/helpers/provider-openers.ts lists every exported function under src/lib/db,
+ * src/lib/provider-host and src/lib/ssh that opens a provider, a package session or an SSH tunnel for
+ * a connection its caller hands it, and tests/security/kubernetes-access-callers.test.ts gates the same list and holds it complete. In a
  * route, the src/lib/api helpers ROUTE_HELPER_OPENERS lists beside it count too; the helpers of ROUTE_HELPER_LOOKUPS
  * there do not, since each only looks up a session the cache already holds. The planted cases in the census section
  * plant a route and a src/lib module that call each opener and expect this census to fail on them.
@@ -55,8 +55,10 @@ import { PROVIDER_OPENERS, ROUTE_HELPER_OPENERS } from "./helpers/provider-opene
  * The agent runtime and the MCP endpoint are not sent a connection here because neither accepts
  * one at all: an agent run is opened on a connection id and refuses an inline connection with 400
  * (`tests/api/agent/runs.test.ts`), which PROVIDER_ROUTES_OUTSIDE_DB records for the catalog it
- * admits, and an MCP tool reaches only the seeds that opted in (`src/lib/mcp/context.ts`). What
- * each of the two opens is pinned by its own tests and by the Kubernetes access caller census.
+ * admits, and an MCP tool reaches only the listing `src/lib/mcp/context.ts` builds: the seeds that
+ * opted in, and the caller's own stored connections ticked for MCP, which are listed only while
+ * custom connections are on (`ownConnectionsAvailability`). What each of the two opens is pinned by
+ * its own tests and by the Kubernetes access caller census.
  */
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
@@ -123,7 +125,7 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
   "api/editor-provider.ts":
-    "its helpers in ROUTE_HELPER_OPENERS build for the connection their caller hands them, and REVIEWED_CALLERS in tests/security/kubernetes-access-callers.test.ts lists every caller of each with where its connection comes from: resolveServedConnection, or the seeds that opted in to MCP",
+    "its helpers in ROUTE_HELPER_OPENERS build for the connection their caller hands them, and REVIEWED_CALLERS in tests/security/kubernetes-access-callers.test.ts lists every caller of each with where its connection comes from: resolveServedConnection, or MCP's own listing (src/lib/mcp/context.ts): the seeds that opted in and the caller's own stored connections ticked for MCP, which ownConnectionsAvailability keeps off while custom connections are off or the access review is on",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/library-admission.ts":
