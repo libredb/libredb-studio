@@ -1206,7 +1206,7 @@ export function SchemaDiffPanel({
         <div className="flex items-center gap-1">
           <span className="text-xs text-fg-subtle">Source</span>
           <Select value={sourceId} onValueChange={setSourceId}>
-            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill border-hairline-strong">
+            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill dark:bg-fill border-hairline-strong">
               <SelectValue placeholder="Select source" />
             </SelectTrigger>
             <SelectContent className="bg-overlay border-hairline-strong">
@@ -1241,7 +1241,7 @@ export function SchemaDiffPanel({
               }
             }}
           >
-            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill border-hairline-strong">
+            <SelectTrigger className="h-7 w-[180px] text-xs bg-fill dark:bg-fill border-hairline-strong">
               <SelectValue placeholder="Select target" />
             </SelectTrigger>
             <SelectContent className="bg-overlay border-hairline-strong">
@@ -1290,7 +1290,10 @@ export function SchemaDiffPanel({
               value={shownScope === null ? WHOLE_CONNECTION : `${DATABASE_PREFIX}${shownScope}`}
               onValueChange={(v) => pickScope(v === WHOLE_CONNECTION ? null : v.slice(DATABASE_PREFIX.length))}
             >
-              <SelectTrigger aria-label="Scope" className="h-7 w-[150px] text-xs bg-fill border-hairline-strong">
+              <SelectTrigger
+                aria-label="Scope"
+                className="h-7 w-[150px] text-xs bg-fill dark:bg-fill border-hairline-strong"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-overlay border-hairline-strong">
@@ -1545,7 +1548,7 @@ export function SchemaDiffPanel({
                     onClick={() => onOpenInEditor(migrationSQL)}
                     data-testid="schema-diff-migration-open-editor"
                     // Pointer events stay on while disabled, or the title that says why would never show.
-                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs disabled:pointer-events-auto"
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge dark:hover:bg-edge text-xs disabled:pointer-events-auto"
                   >
                     <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
                     Open in Editor

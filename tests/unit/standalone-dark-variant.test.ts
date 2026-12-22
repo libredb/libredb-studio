@@ -7,6 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  contested,
+  mergedClasses,
+  outranked,
+  PRIMITIVE_FILES,
+  primitiveUses,
+  uiFilesWithDarkRules,
+} from "../helpers/primitive-uses";
 
 /** The part of `@tailwindcss/node` this file calls. */
 interface Compiler {
@@ -339,12 +347,184 @@ describe("standalone Studio's dark: utilities follow the theme class", () => {
       }),
     );
 
-    expect(classNames).toHaveLength(23);
+    expect(classNames).toHaveLength(34);
     expect(
       painted.filter(
         ({ light, dark }) =>
           light === undefined || light.includes("var(--accent)") || light.includes("var(--input)") || dark !== light,
       ),
     ).toEqual([]);
+  });
+});
+
+/**
+ * Studio's dark theme paints a primitive with the token its call site names (#3760): the primitive's own `dark:`
+ * shade is for a use that names none. The scan in tests/helpers/primitive-uses.ts reads every use from the source.
+ */
+describe("a call site's class is not outranked by its primitive's dark: rule", () => {
+  const { uses, unread } = primitiveUses();
+
+  /** The uses whose call site contests `rule`, one per variant, with the classes that contest it. */
+  function contesting(rule: string, primitives: string[]) {
+    return uses
+      .filter((use) => primitives.includes(use.primitive))
+      .flatMap((use) => use.variants.map((variant) => ({ use, variant, classes: contested(use, variant, rule) })))
+      .filter(({ classes }) => classes.length > 0);
+  }
+
+  /** What the two themes paint for `property` in `state`, for each use that contests `rule`. */
+  async function painted(rule: string, primitives: string[], property: string, state: string[] = []) {
+    const found = contesting(rule, primitives);
+    const sheets = new Map<string, Promise<string>>();
+    for (const { use, variant } of found) {
+      const merged = mergedClasses(use, variant);
+      if (!sheets.has(merged.join(" "))) sheets.set(merged.join(" "), buildGlobals(merged));
+    }
+    return Promise.all(
+      found.map(async ({ use, variant }) => {
+        const css = await (sheets.get(mergedClasses(use, variant).join(" ")) as Promise<string>);
+        return {
+          at: `${use.file}:${use.line}`,
+          light: paint(css, property, false, state),
+          dark: paint(css, property, true, state),
+        };
+      }),
+    );
+  }
+
+  test("the scan's table names every ui file that carries a dark: utility", () => {
+    expect(PRIMITIVE_FILES).toEqual(uiFilesWithDarkRules());
+  });
+
+  test("the scan reads a class through a constant, a template, a lookup table and a forwarding component", () => {
+    const sources = new Map([
+      [
+        join(ROOT, "src", "components", "probe-control.tsx"),
+        `import { Input } from "@/components/ui/input";
+         import { SelectTrigger } from "./ui/select";
+         import { Button } from "@/components/ui/button";
+         const CONTROL = "h-9 bg-panel";
+         const ACTIONS = [{ label: "Drop", hover: "hover:bg-fill" }];
+         export function Probe({ wide, className }: { wide: boolean; className?: string }) {
+           return (
+             <>
+               <Input className={cn(\`\${CONTROL} pl-9\`, wide && "w-full", wide ? "bg-fill" : "bg-raised")} />
+               <SelectTrigger className={cn("h-7", className)} />
+               {ACTIONS.map(({ label, hover }) => (
+                 <Button key={label} variant={wide ? "ghost" : "outline"} className={\`w-7 \${hover}\`} />
+               ))}
+               <Button className={unknownClasses()} />
+             </>
+           );
+         }`,
+      ],
+      [
+        join(ROOT, "src", "components", "probe-page.tsx"),
+        `import { Probe } from "./probe-control";
+         export const Page = () => <Probe wide className="bg-surface dark:bg-surface" />;`,
+      ],
+    ]);
+
+    const read = primitiveUses(sources);
+
+    expect(read.uses.map(({ line, primitive, variants, classes }) => ({ line, primitive, variants, classes }))).toEqual(
+      [
+        {
+          line: 9,
+          primitive: "Input",
+          variants: [undefined],
+          classes: ["h-9", "bg-panel", "pl-9", "w-full", "bg-fill", "bg-raised"],
+        },
+        { line: 10, primitive: "SelectTrigger", variants: [undefined], classes: ["h-7"] },
+        { line: 12, primitive: "Button", variants: ["ghost", "outline"], classes: ["w-7", "hover:bg-fill"] },
+        { line: 14, primitive: "Button", variants: ["default"], classes: [] },
+        {
+          line: 2,
+          primitive: "SelectTrigger",
+          variants: [undefined],
+          classes: ["h-7", "bg-surface", "dark:bg-surface"],
+        },
+      ],
+    );
+    expect(read.unread).toEqual([
+      { file: "src/components/probe-control.tsx", line: 14, expression: "unknownClasses()" },
+    ]);
+    expect(
+      read.uses.flatMap(outranked).map(({ line, variant, callSite, rule }) => ({ line, variant, callSite, rule })),
+    ).toEqual([
+      { line: 9, variant: undefined, callSite: "bg-panel", rule: "dark:bg-input/30" },
+      { line: 9, variant: undefined, callSite: "bg-fill", rule: "dark:bg-input/30" },
+      { line: 9, variant: undefined, callSite: "bg-raised", rule: "dark:bg-input/30" },
+      { line: 12, variant: "ghost", callSite: "hover:bg-fill", rule: "dark:hover:bg-accent/50" },
+      { line: 12, variant: "outline", callSite: "hover:bg-fill", rule: "dark:hover:bg-input/50" },
+    ]);
+  });
+
+  test("every use names the dark: twin of a class its primitive's dark: rule would outrank", () => {
+    expect(
+      uses.flatMap(outranked).map(({ file, line, callSite, rule }) => `${file}:${line} ${callSite} loses to ${rule}`),
+    ).toEqual([]);
+  });
+
+  /**
+   * A class list the scan cannot follow is checked by hand and listed here: these three badges take theirs from the
+   * tables in owner-texts.ts, in another file. A new entry is made readable (a constant or a table in the same
+   * file) or checked and added.
+   */
+  test("the class sources the scan cannot read are the listed ones", () => {
+    expect(unread.map(({ file, expression }) => `${file} ${expression}`)).toEqual([
+      "src/components/admin/storage-owners/OwnerKeyCard.tsx CLAIM_STATES[state].className",
+      "src/components/admin/storage-owners/OwnerKeyCard.tsx evidence.className",
+      "src/components/admin/storage-owners/OwnerKeyCard.tsx className",
+    ]);
+  });
+
+  test("an input, a select, a textarea and an outline button paint their call site's ground under the dark class", async () => {
+    const grounds = await painted(
+      "dark:bg-input/30",
+      ["Input", "SelectTrigger", "Textarea", "Button"],
+      "background-color",
+    );
+
+    expect(grounds.length).toBeGreaterThan(0);
+    expect(grounds.filter(({ light, dark }) => light === undefined || dark !== light)).toEqual([]);
+  });
+
+  test("an outline button and a confirmation's Cancel paint their call site's border under the dark class", async () => {
+    const borders = await painted("dark:border-input", ["Button", "AlertDialogCancel"], "border-color");
+
+    expect(borders.length).toBeGreaterThan(0);
+    expect(borders.filter(({ light, dark }) => light === undefined || dark !== light)).toEqual([]);
+  });
+
+  test("an outline button paints its call site's hover fill under the dark class", async () => {
+    const hovers = await painted("dark:hover:bg-input/50", ["Button", "AlertDialogCancel"], "background-color", [
+      ":hover",
+    ]);
+
+    expect(hovers.length).toBeGreaterThan(0);
+    expect(hovers.filter(({ light, dark }) => light === undefined || dark !== light)).toEqual([]);
+  });
+
+  test("a ghost button paints its call site's hover fill under the dark class", async () => {
+    const hovers = await painted("dark:hover:bg-accent/50", ["Button"], "background-color", [":hover"]);
+
+    expect(hovers.length).toBeGreaterThan(0);
+    expect(hovers.filter(({ light, dark }) => light === undefined || dark !== light)).toEqual([]);
+  });
+
+  /**
+   * A select's call site that names a resting ground names no hover fill, and the primitive has one only under
+   * `dark:`. That hover is the primitive's own answer, as an outline button's is in both themes, so it stays.
+   */
+  test("a select with a call-site ground keeps the primitive's hover fill under the dark class", async () => {
+    const hovers = await painted("dark:bg-input/30", ["SelectTrigger"], "background-color", [":hover"]);
+    const resting = await painted("dark:bg-input/30", ["SelectTrigger"], "background-color");
+
+    expect(hovers.length).toBeGreaterThan(0);
+    expect(hovers.map(({ dark }) => dark)).toEqual(
+      hovers.map(() => "color-mix(in oklab, var(--input) 50%, transparent)"),
+    );
+    expect(hovers.map(({ light }) => light)).toEqual(resting.map(({ light }) => light));
   });
 });

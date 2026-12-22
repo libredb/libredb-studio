@@ -289,7 +289,10 @@ function MaintenancePreviewDialog({
           ) : null}
           <FormError message={error} />
           <AlertDialogFooter>
-            <AlertDialogCancel type="button" className="border-hairline-strong text-fg-tertiary">
+            <AlertDialogCancel
+              type="button"
+              className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary"
+            >
               Cancel
             </AlertDialogCancel>
             {offersConfirm ? (

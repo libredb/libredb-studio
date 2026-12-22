@@ -42,7 +42,10 @@ export function DowngradeConfirm({
           ))}
         </ul>
         <AlertDialogFooter>
-          <AlertDialogCancel type="button" className="border-hairline-strong text-fg-tertiary">
+          <AlertDialogCancel
+            type="button"
+            className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary"
+          >
             Cancel
           </AlertDialogCancel>
           <Button type="button" className="bg-brand-solid text-white hover:bg-brand-solid-hover" onClick={onConfirm}>

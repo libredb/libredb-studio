@@ -25,7 +25,7 @@ export function filterAccounts(accounts: PublicAccount[], query: string, filter:
   return accounts.filter((account) => FILTERS[filter].test(account) && account.email.toLowerCase().includes(needle));
 }
 
-const CONTROL = "h-9 border-hairline-strong bg-panel";
+const CONTROL = "h-9 border-hairline-strong bg-panel dark:bg-panel";
 
 export function AccountsToolbar({
   query,

@@ -207,7 +207,13 @@ export function StorageOwnersTab() {
         </div>
         {view.kind === "ready" ? (
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={refresh}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-hairline-strong dark:border-hairline-strong"
+              onClick={refresh}
+            >
               <RefreshCw />
               Refresh
             </Button>
@@ -242,7 +248,13 @@ export function StorageOwnersTab() {
           <p role="alert" className="text-sm text-danger">
             {`The storage owners could not be read (${view.message}).`}
           </p>
-          <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={refresh}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-hairline-strong dark:border-hairline-strong"
+            onClick={refresh}
+          >
             Try again
           </Button>
         </div>

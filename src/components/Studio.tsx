@@ -1697,7 +1697,7 @@ export default function Studio() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-8 text-xs border-hairline-strong hover:bg-fill"
+                        className="h-8 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill"
                         onClick={addConnectionAction}
                       >
                         <Plus strokeWidth={1.5} className="w-3 h-3 mr-1" /> Add

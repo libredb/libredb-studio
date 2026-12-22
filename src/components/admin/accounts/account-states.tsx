@@ -38,7 +38,13 @@ export function AccountsError({ message, onRetry }: { message: string; onRetry: 
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onRetry}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="border-hairline-strong dark:border-hairline-strong"
+          onClick={onRetry}
+        >
           <RotateCw />
           Try again
         </Button>
@@ -86,7 +92,13 @@ export function AccountsNoMatch({ onClear }: { onClear: () => void }) {
         <EmptyDescription className="text-fg-muted">Try a different email, or show all accounts.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onClear}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="border-hairline-strong dark:border-hairline-strong"
+          onClick={onClear}
+        >
           Clear search and filter
         </Button>
       </EmptyContent>
