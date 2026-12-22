@@ -565,13 +565,13 @@ In server mode the copy is recorded as the signed-in account's, and every page t
   A copy that has never held the account's server data pulls first and sends only what it adds.
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
-  When the server store cannot be reached, the session still ends, the copy stays for that account with the unsent changes, and the sign-out says so.
+  When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 A copy written by Studio 2.5.0 or earlier pulls first once.
-An unsent new entry in it is added; an unsent edit or deletion of an entry the server holds is not applied.
+An unsent new entry in it is added; an unsent edit or deletion of an entry the server holds is not applied, nor is an unsent change of a setting the account already has there.
 
 In local mode the copy is the only one, and it stays after sign-out.
 The embedded `StudioWorkspace` of the npm package keeps no copy of the collections: its host supplies the connections.
@@ -590,7 +590,9 @@ So the editor asks `GET /api/storage/owner` before it sends or reads anything, a
 The notice says that changes made meanwhile stay in this browser.
 **Check again** asks at once; when the answer is `ready`, the copy opens, after a reload unless the server had only not answered.
 A copy that has never held the account's server data also needs the reload: the notice says that the saved work is ready.
-When the user's rows have moved, the next load replaces the copy with them; otherwise the changes made meanwhile are sent as usual.
+When the user's rows have moved, the next load replaces the copy with them.
+Otherwise a copy that has held the account's server data sends the changes made meanwhile as usual, and one that never held it only adds new entries.
+An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; the notice says so.
 Signing out while an administrator's decision or the issuer is awaited clears the copy, with the changes made meanwhile.
 While the server has only not answered, they are kept for the account, and the sign-out says they were not saved.
 
@@ -598,12 +600,14 @@ While the server has only not answered, they are kept for the account, and the s
 
 The pages keep working on the browser copy.
 A change the server did not take shows "Changes could not be saved." above the editor and stays in the browser.
-A 5xx, 401, 408 or 429 answer is sent again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal is not sent again until that collection changes.
+The browser records it, so a reload or the same account's next sign-in there sends it too.
+After a 5xx, 401, 408 or 429 answer, or none, it is sent again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal is not sent again until that collection changes.
 The server log names a refused connection write as `Connection write refused`, with the list index and the field.
 
 A page reads `GET /api/storage/config` once each time it opens, before it shows anything, and the editor takes that answer; a sign-out reads it again.
 When it cannot be read, the pages show a message instead of the copy, since the server may hold work for the account, and ask again by themselves, after 1 second and then up to every 30 seconds.
 When the browser refuses a step of opening the copy, such as a write to a full `localStorage`, the editor shows "This browser's saved work could not be opened." with the browser's message, sends nothing to the server, and **Reload** tries again.
+When the browser's storage for the site is full, the notice says so, and room has to be made before a reload can help.
 
 ## Connections whose type this Studio has no provider for
 
