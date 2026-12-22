@@ -9,13 +9,15 @@ The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/
 `bun run format` checks and `bun run format:fix` writes, with Bun's built-in formatter, `bun fmt`, configured in the `[fmt]` section of [`bunfig.toml`](../bunfig.toml).
 Both run the Bun version check of [Linting (bun lint)](#linting-bun-lint) first, since a Bun before 1.5 has a formatter of its own under the same name.
 Its output is Prettier-compatible.
-It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width is the only option set, the rest are bun fmt's defaults.
+It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width and `embeddedLanguageFormatting` are the only options set, the rest are bun fmt's defaults.
+`embeddedLanguageFormatting = "off"` keeps the contents of a template literal as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
 bun fmt also reads [`.editorconfig`](../.editorconfig), whose indentation, line ending and final newline equal those defaults, so an edit there changes what `bun run format` accepts.
 CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
 The roots are `src`, `tests`, `e2e`, `scripts`, `bin` and the VS Code extension, plus the TypeScript and ESM files at the repository root; the generated YAML parser entry is left out.
 A line takes no brace group, so `*.{ts,tsx}` matches nothing and each extension has a line of its own.
 bun fmt also reads every `.gitignore` of the repository, which keeps built files and the extension's `dist/` and `node_modules/` out.
+It also skips every `*.min.js`, `*.min.mjs` and `*.min.cjs` file by a built-in rule, so the test below leaves them out of the files it expects listed.
 [`tests/unit/format-scope.test.ts`](../tests/unit/format-scope.test.ts) holds the list to a table of roots and extensions and shows that a CSS, JSON, Markdown or YAML file never fails the check, so a new root is one row in the test and one block of lines in `bunfig.toml`.
 `--no-script` runs the formatter itself even if a `fmt` script is ever added to `package.json`.
 
