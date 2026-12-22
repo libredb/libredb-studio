@@ -342,6 +342,29 @@ describe("the embedded editor's run command (#3740)", () => {
     expect(mounted[1].buffer).toBe("select 1 as from_second");
   });
 
+  test("with two workspaces on one page, the format shortcut formats only the focused editor on a tab Format SQL is not offered on", async () => {
+    const first = answeringHost();
+    const second = answeringHost();
+    render(
+      <>
+        {workspace("first", first.run)}
+        {workspace("second", second.run)}
+      </>,
+    );
+    await waitFor(() => expect(mounted).toHaveLength(2));
+    expect(mounted[0].contextKeys.get("libredbCanFormatSql")).toBe(true);
+    // A tab the Format SQL action is not offered on, such as a JSON tab: the command alone carries the key there.
+    mounted[0].contextKeys.set("libredbCanFormatSql", false);
+    mounted[1].contextKeys.set("libredbCanFormatSql", false);
+    await act(async () => mounted[0].type("select 1 as from_first"));
+    await act(async () => mounted[1].type("select 1 as from_second"));
+
+    await act(async () => pressKey(mounted[0], SHORTCUTS.formatQuery));
+
+    expect(mounted[0].buffer).not.toBe("select 1 as from_first");
+    expect(mounted[1].buffer).toBe("select 1 as from_second");
+  });
+
   test("RUN hands the host the statement at the caret, as Cmd/Ctrl+Enter does", async () => {
     const { ran, run } = answeringHost();
     const view = render(workspace("one", run));
