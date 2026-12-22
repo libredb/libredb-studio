@@ -35,11 +35,13 @@ import {
   publishedLoad,
   undeclaredSpecifiers,
 } from "../../scripts/check-lib-load.mjs";
+import { platformTimeoutMs } from "../helpers/platform-timeout";
 import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 const CHECK_LIB_LOAD = path.join(REPOSITORY_ROOT, "scripts", "check-lib-load.mjs");
 const LOAD_LIB_ADMISSION_SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "load-lib-admission.mjs");
+const LOAD_LIB_CLOSURE_SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "load-lib-closure.mjs");
 
 const scratchRoots: string[] = [];
 afterAll(() => {
@@ -575,6 +577,79 @@ describe("loadFailures", () => {
     });
   });
 
+  /** A chunk cycle that throws only when the entry is imported first: chunk-a reads chunk-b's `late` at top level. */
+  const plantedCycle = {
+    "dist/chunk-a.mjs": 'import { late } from "./chunk-b.mjs";\nexport const early = late + 1;\n',
+    "dist/chunk-b.mjs":
+      'import { early } from "./chunk-a.mjs";\nexport const late = 1;\nexport const both = () => early;\n',
+    "dist/workspace.mjs": 'export { both } from "./chunk-b.mjs";\n',
+  };
+  const cycleError = "ReferenceError: Cannot access 'late' before initialization";
+
+  test("names an entry whose chunk cycle throws when a host imports the entry, though each chunk loads first on its own", () => {
+    const { packageDir, env } = plantedInstall(plantedCycle);
+
+    expect(loadFailures(packageDir, ["workspace.mjs"], { env, timeoutMs: 60_000 }).failures).toContain(
+      `dist/workspace.mjs (esm): ${cycleError}`,
+    );
+  });
+
+  test("loads each entry in a child of its own, so an earlier entry that evaluates the cycle in its safe order hides nothing", () => {
+    const { packageDir, env } = plantedInstall({
+      ...plantedCycle,
+      "dist/index.mjs": 'export { early } from "./chunk-a.mjs";\n',
+    });
+
+    const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 60_000 });
+
+    expect(failures).toContain(`dist/workspace.mjs (esm): ${cycleError}`);
+    expect(failures.filter((line) => line.startsWith("dist/index.mjs "))).toEqual([]);
+  });
+
+  test("names a CommonJS entry whose chunk cycle throws when a host requires the entry, though each chunk loads first on its own", () => {
+    const { packageDir, env } = plantedInstall({
+      "dist/chunk-a.js": 'exports.early = require("./chunk-b.js").late.length;\n',
+      "dist/chunk-b.js": 'require("./chunk-a.js");\nexports.late = "late";\n',
+      "dist/workspace.js": 'module.exports = require("./chunk-b.js");\n',
+    });
+
+    expect(loadFailures(packageDir, ["workspace.js"], { env, timeoutMs: 60_000 }).failures).toContain(
+      "dist/workspace.js (cjs): TypeError: Cannot read properties of undefined (reading 'length')",
+    );
+  });
+
+  test("names a failing chunk once, though every entry reaches it", () => {
+    const { packageDir, env } = plantedInstall({
+      "dist/leaf.mjs": 'throw new Error("planted leaf");\n',
+      "dist/index.mjs": 'import "./leaf.mjs";\n',
+      "dist/workspace.mjs": 'import "./leaf.mjs";\n',
+      "dist/providers.mjs": 'import "./leaf.mjs";\n',
+    });
+
+    const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs", "providers.mjs"], {
+      env,
+      timeoutMs: 60_000,
+    });
+
+    expect(failures.filter((line) => line.startsWith("dist/leaf.mjs "))).toEqual([
+      "dist/leaf.mjs (esm): Error: planted leaf",
+    ]);
+    expect(failures).toHaveLength(4);
+  });
+
+  test("counts module loads summed over the entries, so a chunk two entries share counts once for each", () => {
+    const { packageDir, env } = plantedInstall({
+      "dist/chunk-s.mjs": "export const shared = 1;\n",
+      "dist/index.mjs": 'export { shared } from "./chunk-s.mjs";\n',
+      "dist/workspace.mjs": 'export { shared } from "./chunk-s.mjs";\n',
+    });
+
+    expect(loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 60_000 })).toEqual({
+      modules: 4,
+      failures: [],
+    });
+  });
+
   test("names a load whose child exits 1 after its summary with no failing module, as a CJS top-level unhandled rejection does", () => {
     const { packageDir, env } = plantedInstall({
       "dist/index.js": 'Promise.reject(new Error("planted rejection at load"));\n',
@@ -583,17 +658,58 @@ describe("loadFailures", () => {
     expect(loadFailures(packageDir, ["index.js"], { env, timeoutMs: 60_000 })).toEqual({
       modules: 0,
       failures: [
-        expect.stringMatching(/^the load child exited 1: checked 1 modules\n[\s\S]*planted rejection at load/),
+        expect.stringMatching(
+          /^the load child of index\.js exited 1: checked 1 modules\n[\s\S]*planted rejection at load/,
+        ),
       ],
     });
   });
 
-  test("names a load that does not finish within its timeout", () => {
-    const { packageDir, env } = plantedInstall({ "dist/index.mjs": "while (true) {}\n" });
+  test(
+    "names the entry whose load does not finish within its timeout",
+    () => {
+      const { packageDir, env } = plantedInstall({
+        "dist/index.mjs": "export const ready = 1;\n",
+        "dist/workspace.mjs": "while (true) {}\n",
+      });
 
-    expect(loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: 3_000 }).failures).toEqual([
-      expect.stringContaining("did not finish within 3 s"),
-    ]);
+      expect(loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 3_000 })).toEqual({
+        modules: 1,
+        failures: [
+          "the load of workspace.mjs did not finish within 3 s: a module's top-level code hangs or keeps the process open.",
+        ],
+      });
+    },
+    platformTimeoutMs(40_000),
+  );
+
+  test(
+    "stops at the first entry that times out, so a hanging chunk the entries share costs one timeout, not one per entry",
+    () => {
+      const { packageDir, env } = plantedInstall({
+        "dist/chunk-h.mjs": "while (true) {}\n",
+        "dist/index.mjs": 'import "./chunk-h.mjs";\n',
+        "dist/workspace.mjs": 'import "./chunk-h.mjs";\n',
+      });
+
+      expect(loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 3_000 })).toEqual({
+        modules: 0,
+        failures: [
+          "the load of index.mjs did not finish within 3 s: a module's top-level code hangs or keeps the process open. The entries after it are not loaded: workspace.mjs.",
+        ],
+      });
+    },
+    platformTimeoutMs(40_000),
+  );
+
+  test("the load script refuses any argument count but two with its usage line", () => {
+    const run = spawnSync("node", [LOAD_LIB_CLOSURE_SCRIPT, "dist", "index.mjs", "extra.mjs"], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toBe("Usage: node scripts/load-lib-closure.mjs <distDir> <entry>\n");
   });
 });
 
