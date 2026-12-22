@@ -2,6 +2,8 @@ import "../setup-dom";
 
 import { mock } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
 import { withSqlWritingFacts } from "../helpers/package-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
@@ -576,9 +578,53 @@ describe("StudioWorkspace", () => {
     const style = document.getElementById("studio-workspace-theme");
     expect(style).not.toBeNull();
     expect(style?.textContent).toContain("[data-studio-workspace]");
-    expect(style?.textContent).toContain("--background: #09090b");
+    expect(style?.textContent).toContain("--background: var(--studio-shadcn-background);");
     unmount();
     expect(document.getElementById("studio-workspace-theme")).toBeNull();
+  });
+
+  /**
+   * The palette lives once, in src/styles/theme.css, which the package ships and standalone Studio imports: the scoped
+   * style writes no colour of its own and reads every shadcn/ui name from a `--studio-shadcn-*` token that both theme
+   * blocks declare, so a portal outside the workspace's subtree reads the same values through the package's mapping.
+   */
+  test("the scoped theme style reads the palette from the token stylesheet and writes no colour", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text.match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|lab)a?\(/gi)).toBeNull();
+    const read = [...text.matchAll(/--([a-z0-9-]+): var\(--studio-shadcn-([a-z0-9-]+)\);/g)];
+    expect(read.map(([, name, token]) => name === token)).not.toContain(false);
+    const theme = readFileSync(join(import.meta.dir, "..", "..", "src", "styles", "theme.css"), "utf8");
+    const declaredIn = (selector: string) => {
+      const start = theme.indexOf(`\n${selector} {`);
+      const block = theme.slice(start, theme.indexOf("\n}", start));
+      return [...block.matchAll(/--studio-shadcn-([a-z0-9-]+):/g)].map(([, token]) => token).sort();
+    };
+    // Both ways: every name the style reads has a token in each theme block, and every token is read, so the
+    // workspace never takes the host's value for a name the style lost.
+    const tokensRead = read.map(([, , token]) => token).sort();
+    expect(declaredIn(":root")).toContain("popover");
+    for (const selector of [":root", ".dark"]) expect(tokensRead).toEqual(declaredIn(selector));
+  });
+
+  /**
+   * create-next-app and shadcn/ui name the host's sans-serif face `--font-sans`; Studio's own layout names it
+   * `--font-geist-sans`. The workspace follows the first one set, then the system stack.
+   */
+  test("the scoped theme style follows the host's --font-sans first, then --font-geist-sans", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text).toContain("font-family: var(--font-sans, var(--font-geist-sans, ui-sans-serif, system-ui,");
+  });
+
+  /** The same for the monospace face: create-next-app and shadcn/ui name it `--font-mono`, Studio's layout `--font-geist-mono`. */
+  test("the scoped theme style follows the host's --font-mono first, then --font-geist-mono", () => {
+    const { unmount } = renderWorkspace();
+    const text = document.getElementById("studio-workspace-theme")?.textContent ?? "";
+    unmount();
+    expect(text).toContain("font-family: var(--font-mono, var(--font-geist-mono, ui-monospace, SFMono-Regular,");
   });
 
   test("does not duplicate theme style when one already exists", () => {

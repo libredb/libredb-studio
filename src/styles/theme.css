@@ -251,6 +251,36 @@
      light and `olive-400` in dark leave both closest identity pairs where they were (0.0205 light, 0.0076
      dark); its nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark. */
   --studio-hue-olive: #5b5b4b;
+
+  /* ── shadcn/ui names (light) ──────────────────────────────────────────── */
+  /* The values Studio's primitives read under the shadcn/ui colour names, prefixed so this file sets no
+     unprefixed custom property: the `@theme default inline` block below maps each name to the host's own variable
+     first, and the workspace's scoped style (src/workspace/StudioWorkspace.tsx) sets the names to these
+     inside its subtree. */
+  --studio-shadcn-background: #ffffff;
+  --studio-shadcn-foreground: #09090b;
+  --studio-shadcn-card: #ffffff;
+  --studio-shadcn-card-foreground: #09090b;
+  --studio-shadcn-popover: #ffffff;
+  --studio-shadcn-popover-foreground: #09090b;
+  --studio-shadcn-primary: #18181b;
+  --studio-shadcn-primary-foreground: #fafafa;
+  --studio-shadcn-secondary: #f4f4f5;
+  --studio-shadcn-secondary-foreground: #18181b;
+  --studio-shadcn-muted: #f4f4f5;
+  --studio-shadcn-muted-foreground: #52525b;
+  --studio-shadcn-accent: #f4f4f5;
+  --studio-shadcn-accent-foreground: #18181b;
+  --studio-shadcn-destructive: #dc2626;
+  --studio-shadcn-destructive-foreground: #fafafa;
+  --studio-shadcn-border: #e4e4e7;
+  --studio-shadcn-input: #e4e4e7;
+  --studio-shadcn-ring: #71717a;
+  --studio-shadcn-chart-1: #18181b;
+  --studio-shadcn-chart-2: #3f3f46;
+  --studio-shadcn-chart-3: #52525b;
+  --studio-shadcn-chart-4: #71717a;
+  --studio-shadcn-chart-5: #a1a1aa;
 }
 
 .dark {
@@ -385,6 +415,32 @@
   --studio-hue-mauve: #a89ea9;
   --studio-hue-zinc: #9f9fa9;
   --studio-hue-olive: #abab9c;
+
+  /* ── shadcn/ui names (dark) ───────────────────────────────────────────── */
+  --studio-shadcn-background: #09090b;
+  --studio-shadcn-foreground: #fafafa;
+  --studio-shadcn-card: #09090b;
+  --studio-shadcn-card-foreground: #fafafa;
+  --studio-shadcn-popover: #09090b;
+  --studio-shadcn-popover-foreground: #fafafa;
+  --studio-shadcn-primary: #fafafa;
+  --studio-shadcn-primary-foreground: #09090b;
+  --studio-shadcn-secondary: #27272a;
+  --studio-shadcn-secondary-foreground: #fafafa;
+  --studio-shadcn-muted: #27272a;
+  --studio-shadcn-muted-foreground: #a1a1aa;
+  --studio-shadcn-accent: #27272a;
+  --studio-shadcn-accent-foreground: #fafafa;
+  --studio-shadcn-destructive: #dc2626;
+  --studio-shadcn-destructive-foreground: #fafafa;
+  --studio-shadcn-border: #27272a;
+  --studio-shadcn-input: #27272a;
+  --studio-shadcn-ring: #d4d4d8;
+  --studio-shadcn-chart-1: #e4e4e7;
+  --studio-shadcn-chart-2: #a1a1aa;
+  --studio-shadcn-chart-3: #71717a;
+  --studio-shadcn-chart-4: #52525b;
+  --studio-shadcn-chart-5: #3f3f46;
 }
 
 /*
@@ -506,4 +562,40 @@
   --color-hue-teal-solid-hover: var(--studio-hue-teal-solid-hover);
   --color-hue-purple-solid: var(--studio-hue-purple-solid);
   --color-hue-purple-solid-hover: var(--studio-hue-purple-solid-hover);
+}
+
+/*
+ * The shadcn/ui colour names Studio's primitives are written in (`bg-popover`, `text-muted-foreground`,
+ * `border-border`, ...). Each reads the host's variable of that name when the host defines one, as a shadcn/ui
+ * app does, and Studio's `--studio-shadcn-*` value otherwise, so a host without shadcn/ui still gets readable
+ * menus, listboxes and dialogs, the parts Radix portals to `<body>` outside the workspace's scoped style included.
+ * The block is `default`, so a theme key of the same name the host declares in its own `@theme` block wins, before
+ * or after this file's import, and the host's own `bg-primary` keeps its colour. Standalone Studio maps the same
+ * names again in src/app/globals.css, after importing this file.
+ */
+@theme default inline {
+  --color-background: var(--background, var(--studio-shadcn-background));
+  --color-foreground: var(--foreground, var(--studio-shadcn-foreground));
+  --color-card: var(--card, var(--studio-shadcn-card));
+  --color-card-foreground: var(--card-foreground, var(--studio-shadcn-card-foreground));
+  --color-popover: var(--popover, var(--studio-shadcn-popover));
+  --color-popover-foreground: var(--popover-foreground, var(--studio-shadcn-popover-foreground));
+  --color-primary: var(--primary, var(--studio-shadcn-primary));
+  --color-primary-foreground: var(--primary-foreground, var(--studio-shadcn-primary-foreground));
+  --color-secondary: var(--secondary, var(--studio-shadcn-secondary));
+  --color-secondary-foreground: var(--secondary-foreground, var(--studio-shadcn-secondary-foreground));
+  --color-muted: var(--muted, var(--studio-shadcn-muted));
+  --color-muted-foreground: var(--muted-foreground, var(--studio-shadcn-muted-foreground));
+  --color-accent: var(--accent, var(--studio-shadcn-accent));
+  --color-accent-foreground: var(--accent-foreground, var(--studio-shadcn-accent-foreground));
+  --color-destructive: var(--destructive, var(--studio-shadcn-destructive));
+  --color-destructive-foreground: var(--destructive-foreground, var(--studio-shadcn-destructive-foreground));
+  --color-border: var(--border, var(--studio-shadcn-border));
+  --color-input: var(--input, var(--studio-shadcn-input));
+  --color-ring: var(--ring, var(--studio-shadcn-ring));
+  --color-chart-1: var(--chart-1, var(--studio-shadcn-chart-1));
+  --color-chart-2: var(--chart-2, var(--studio-shadcn-chart-2));
+  --color-chart-3: var(--chart-3, var(--studio-shadcn-chart-3));
+  --color-chart-4: var(--chart-4, var(--studio-shadcn-chart-4));
+  --color-chart-5: var(--chart-5, var(--studio-shadcn-chart-5));
 }
