@@ -7,6 +7,18 @@
 @layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 /*
+ * Tailwind scans every file under the repository root that git does not ignore for class names. These folders hold
+ * no markup of standalone Studio, and the class-like words in them added rules to its stylesheet: the tests, the
+ * end-to-end specs, the documents, the research papers, the database seeds, and the VS Code extension, whose webview
+ * compiles its own stylesheet.
+ */
+@source not "../../tests";
+@source not "../../e2e";
+@source not "../../docs";
+@source not "../../research";
+@source not "../../docker";
+@source not "../../vscode-extension";
+/*
  * Tailwind's default `dark` variant is the `prefers-color-scheme` media query, which follows the operating system.
  * The theme toggle writes a `dark` class on `<html>` (next-themes, `attribute="class"`), so `dark:` utilities match
  * that class instead. Declared here and not in src/styles/theme.css: the package ships that file, and a variant in it
