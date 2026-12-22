@@ -413,7 +413,7 @@ function PasskeyRow({
           variant="outline"
           size="sm"
           aria-label={`Remove ${passkey.name}`}
-          className="border-hairline-strong text-danger hover:bg-danger-tint/10 hover:text-danger"
+          className="border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
           onClick={onRemove}
         >
           Remove

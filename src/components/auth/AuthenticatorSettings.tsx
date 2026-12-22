@@ -324,7 +324,7 @@ export function AuthenticatorSettings({ onChange }: { onChange?: () => void } = 
             type="submit"
             variant="outline"
             disabled={busy}
-            className="justify-self-start border-hairline-strong text-danger hover:bg-danger-tint/10 hover:text-danger"
+            className="justify-self-start border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
           >
             {busy ? <Spinner aria-hidden /> : null}
             Turn off authenticator

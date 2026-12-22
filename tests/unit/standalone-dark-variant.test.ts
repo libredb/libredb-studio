@@ -1,12 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { compile } from "@tailwindcss/node";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+/** The part of `@tailwindcss/node` this file calls. */
+interface Compiler {
+  build(candidates: string[]): string;
+}
 
 const ROOT = join(import.meta.dir, "..", "..");
+const require = createRequire(join(ROOT, "package.json"));
+// Tailwind's compiler is the PostCSS plugin's own dependency, so it is resolved from the plugin's location.
+const { compile } = createRequire(require.resolve("@tailwindcss/postcss"))("@tailwindcss/node") as {
+  compile(css: string, options: { base: string; onDependency: (path: string) => void }): Promise<Compiler>;
+};
 const GLOBALS = join(ROOT, "src", "app", "globals.css");
 /** A `dark:` utility the shadcn primitives carry: inputs, selects, outline buttons and checkboxes. */
 const CANDIDATE = "dark:bg-input/30";
@@ -35,10 +47,34 @@ function enclosingBlocks(css: string, selector: string): string[][] {
   return found;
 }
 
-/** The class Create Table gives its primary-key checkbox (src/components/CreateTableModal.tsx). */
-const PRIMARY_KEY_CHECKBOX =
-  "border-edge data-[state=checked]:bg-hue-yellow-tint data-[state=checked]:border-hue-yellow-tint";
-const PRIMARY_KEY_FILL = '.data-\\[state\\=checked\\]\\:bg-hue-yellow-tint[data-state="checked"]';
+/** Each string literal in `file` (under src/) that contains `needle`: the class a call site gives a primitive. */
+function callSiteClasses(file: string, needle: string): string[] {
+  const source = readFileSync(join(ROOT, "src", file), "utf8");
+  return [...source.matchAll(/"([^"\n]*)"/g)].map((match) => match[1]).filter((literal) => literal.includes(needle));
+}
+
+/** The class list `element` renders. */
+function renderedClasses(element: ReactElement): string[] {
+  const markup = renderToStaticMarkup(element);
+  return /class="([^"]*)"/.exec(markup)?.[1]?.split(" ") ?? [];
+}
+
+/** A tab trigger with `className`, rendered active, or inactive beside an active one. */
+function tabTrigger(className: string, active: boolean): string[] {
+  const markup = renderToStaticMarkup(
+    createElement(
+      Tabs,
+      { value: active ? "shown" : "other" },
+      createElement(TabsList, null, createElement(TabsTrigger, { value: "shown", className })),
+    ),
+  );
+  const trigger = /<button[^>]*class="([^"]*)"/.exec(markup)?.[1];
+  if (trigger === undefined) throw new Error(`no trigger in ${markup}`);
+  return trigger.split(" ");
+}
+
+/** The classes Create Table gives its key, nullable and unique checkboxes, read from src/components/CreateTableModal.tsx. */
+const COLUMN_CHECKBOXES = callSiteClasses("components/CreateTableModal.tsx", "data-[state=checked]:bg-hue-");
 
 /**
  * The selector of each rule in the utilities layer that sets `background-color` itself, in source order, whether or not a
@@ -68,6 +104,64 @@ function backgroundRules(css: string): string[] {
   return found;
 }
 
+const DARK_CONDITION = ":where(.dark, .dark *)";
+
+/**
+ * The value of `property` that wins, among the utilities layer's rules in `css`, on an element that carries every class
+ * `css` was built from, with the `dark` class on an ancestor or not, and in the states `state` names (selector parts such
+ * as `:hover` or `[data-state="active"]`). A rule applies when each attribute and pseudo-class its selector adds to its
+ * class is in `state` and each at-rule around or inside it is `@supports` or `@media (hover: hover)`; the winner has the highest
+ * specificity, then comes last. The colour-scheme media query never applies, so a `dark:` rule counts only through the
+ * class.
+ */
+function paint(css: string, property: string, dark: boolean, state: string[] = []): string | undefined {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const open: string[] = [];
+  let start = 0;
+  let winner: { specificity: number; value: string } | undefined;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+    if (char === "{") {
+      open.push(source.slice(start, index).trim());
+      start = index + 1;
+    } else if (char === "}") {
+      open.pop();
+      start = index + 1;
+    } else if (char === ";") {
+      const declaration = source.slice(start, index).trim();
+      start = index + 1;
+      if (open[0] !== "@layer utilities" || !declaration.startsWith(`${property}:`)) continue;
+      const atRules = open.slice(1).filter((header) => header.startsWith("@"));
+      if (!atRules.every((header) => header.startsWith("@supports") || header === "@media (hover: hover)")) continue;
+      const selector = open.findLast((header) => !header.startsWith("@")) ?? "";
+      if (selector.includes(DARK_CONDITION) && !dark) continue;
+      const parts = classSelectorParts(selector.replace(DARK_CONDITION, ""));
+      if (!parts.every((part) => state.includes(part))) continue;
+      const specificity = 1 + parts.length;
+      if (winner === undefined || specificity >= winner.specificity) {
+        winner = { specificity, value: declaration.slice(property.length + 1).trim() };
+      }
+    }
+  }
+  return winner?.value;
+}
+
+/** The attribute selectors and pseudo-classes a one-class selector adds after its (escaped) class name. */
+function classSelectorParts(selector: string): string[] {
+  let index = 1;
+  while (index < selector.length && !":[".includes(selector[index])) index += selector[index] === "\\" ? 2 : 1;
+  return selector.slice(index).match(/\[[^\]]*\]|::?[a-z-]+(?:\([^)]*\))?/g) ?? [];
+}
+
+/**
+ * The stylesheet globals.css compiles for `classes` alone. Each call starts a new compiler: one compiler's `build` adds
+ * to the candidates of its earlier calls.
+ */
+async function buildGlobals(classes: string[]): Promise<string> {
+  const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
+  return compiler.build(classes);
+}
+
 /**
  * Standalone Studio switches themes with a `dark` class that next-themes writes on `<html>`, and Tailwind CSS 4's
  * default `dark` variant is the `prefers-color-scheme` media query. Without a class-based variant in globals.css every
@@ -76,9 +170,7 @@ function backgroundRules(css: string): string[] {
  */
 describe("standalone Studio's dark: utilities follow the theme class", () => {
   test("globals.css compiles a dark: utility under the dark class, with no colour-scheme media query", async () => {
-    const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
-
-    const blocks = enclosingBlocks(compiler.build([CANDIDATE]), SELECTOR);
+    const blocks = enclosingBlocks(await buildGlobals([CANDIDATE]), SELECTOR);
 
     expect(blocks.length).toBeGreaterThan(0);
     for (const headers of blocks) {
@@ -88,21 +180,128 @@ describe("standalone Studio's dark: utilities follow the theme class", () => {
   });
 
   /**
+   * The variant is Studio's own: the stylesheet the package ships (src/styles/theme.css, copied as `dist/styles.css`)
+   * is compiled inside an embedding app's Tailwind entry, where a variant would change that app's own `dark:` utilities.
+   */
+  test("the packaged theme declares no dark variant", () => {
+    expect(readFileSync(join(ROOT, "src", "styles", "theme.css"), "utf8")).not.toContain("@custom-variant");
+  });
+
+  /**
    * With the class-based variant a `dark:` utility applies to every dark-theme user, and one that sets the checked fill
    * comes after an instance's own `data-[state=checked]:` fill in the cascade at the same specificity (one class, one
    * attribute), so it wins: Create Table's key, nullable and unique checkboxes would paint the primary colour instead
    * of their hue.
    */
   test("a checkbox's own checked fill is the last checked background under the dark class", async () => {
-    const markup = renderToStaticMarkup(createElement(Checkbox, { checked: true, className: PRIMARY_KEY_CHECKBOX }));
-    const classes = /class="([^"]*)"/.exec(markup)?.[1]?.split(" ") ?? [];
-    const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
-
-    const checked = backgroundRules(compiler.build(classes)).filter((selector) =>
-      selector.includes('[data-state="checked"]'),
+    const sheets = await Promise.all(
+      COLUMN_CHECKBOXES.map((className) =>
+        buildGlobals(renderedClasses(createElement(Checkbox, { checked: true, className }))),
+      ),
     );
 
-    expect(checked).toContain(PRIMARY_KEY_FILL);
-    expect(checked.slice(checked.indexOf(PRIMARY_KEY_FILL) + 1)).toEqual([]);
+    expect(COLUMN_CHECKBOXES).toHaveLength(3);
+    for (const [index, className] of COLUMN_CHECKBOXES.entries()) {
+      const hue = /data-\[state=checked\]:bg-(hue-[a-z]+-tint)/.exec(className)?.[1];
+      const fill = `.data-\\[state\\=checked\\]\\:bg-${hue}[data-state="checked"]`;
+      const checked = backgroundRules(sheets[index]).filter((selector) => selector.includes('[data-state="checked"]'));
+
+      expect(checked).toContain(fill);
+      expect(checked.slice(checked.indexOf(fill) + 1)).toEqual([]);
+    }
+  });
+
+  /**
+   * A primitive's `dark:` rule sorts after a call site's class of the same specificity, so a call site whose colour
+   * carries meaning gives it a `dark:` counterpart, which tailwind-merge keeps in place of the primitive's (#1199). Each
+   * case reads the call site's class from its source file and checks that the dark theme paints the colour the light
+   * theme paints from it.
+   */
+  test("the admin Security and Audit sub-tabs keep their brand colours under the dark class", async () => {
+    const triggers = [
+      ...callSiteClasses("components/admin/tabs/SecurityTab.tsx", "data-[state=active]:text-brand"),
+      ...callSiteClasses("components/admin/tabs/AuditTab.tsx", "data-[state=active]:text-brand"),
+    ];
+
+    const sheets = await Promise.all(
+      triggers.map(async (className) => ({
+        active: await buildGlobals(tabTrigger(className, true)),
+        inactive: await buildGlobals(tabTrigger(className, false)),
+      })),
+    );
+
+    expect(triggers).toHaveLength(6);
+    for (const { active, inactive } of sheets) {
+      const activeState = ['[data-state="active"]'];
+      const inactiveState = ['[data-state="inactive"]'];
+
+      expect(paint(active, "color", false, activeState)).toBe("var(--studio-brand)");
+      expect(paint(active, "color", true, activeState)).toBe("var(--studio-brand)");
+      expect(paint(active, "border-color", true, activeState)).toBe("var(--studio-brand)");
+      expect(paint(active, "background-color", true, activeState)).toBe(
+        paint(active, "background-color", false, activeState),
+      );
+      expect(paint(inactive, "color", true, inactiveState)).toBe("var(--studio-fg-muted)");
+    }
+  });
+
+  test("the monitoring tab keeps its primary underline and no fill under the dark class", async () => {
+    const [className] = callSiteClasses(
+      "components/monitoring/MonitoringDashboard.tsx",
+      "data-[state=active]:border-primary",
+    );
+    const active = await buildGlobals(tabTrigger(className, true));
+    const state = ['[data-state="active"]'];
+
+    expect(paint(active, "border-color", false, state)).toBe("var(--primary)");
+    expect(paint(active, "border-color", true, state)).toBe("var(--primary)");
+    expect(paint(active, "background-color", true, state)).toBe(paint(active, "background-color", false, state));
+  });
+
+  test("a danger outline button keeps its danger border and hover fill under the dark class", async () => {
+    const buttons = [
+      ...callSiteClasses("components/admin/AdminDashboard.tsx", "border-danger-tint/20"),
+      ...callSiteClasses("components/admin/storage-owners/OwnerKeyCard.tsx", "border-danger-tint/20"),
+    ];
+
+    const sheets = await Promise.all(
+      buttons.map((className) =>
+        buildGlobals(renderedClasses(createElement(Button, { variant: "outline", className }))),
+      ),
+    );
+
+    expect(buttons).toHaveLength(2);
+    for (const css of sheets) {
+      expect(paint(css, "border-color", false)).toContain("var(--studio-danger-tint) 20%");
+      expect(paint(css, "border-color", true)).toBe(paint(css, "border-color", false));
+      expect(paint(css, "background-color", false, [":hover"])).toContain("var(--studio-danger-tint) 10%");
+      expect(paint(css, "background-color", true, [":hover"])).toBe(paint(css, "background-color", false, [":hover"]));
+    }
+  });
+
+  test("a hue hover fill on a ghost and an outline button holds under the dark class", async () => {
+    const uses = [
+      {
+        variant: "ghost",
+        className: callSiteClasses("components/studio/QueryToolbar.tsx", "hover:bg-success-tint/10")[0],
+      },
+      {
+        variant: "outline",
+        className: callSiteClasses("components/admin/tabs/OperationsTab.tsx", "hover:bg-hue-yellow-tint/10")[0],
+      },
+    ] as const;
+
+    const sheets = await Promise.all(
+      uses.map(({ variant, className }) =>
+        buildGlobals(renderedClasses(createElement(Button, { variant, className }))),
+      ),
+    );
+
+    for (const css of sheets) {
+      const light = paint(css, "background-color", false, [":hover"]);
+
+      expect(light).toMatch(/var\(--studio-(success|hue-yellow)-tint\) 10%/);
+      expect(paint(css, "background-color", true, [":hover"])).toBe(light);
+    }
   });
 });

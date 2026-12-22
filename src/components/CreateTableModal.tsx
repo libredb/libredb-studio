@@ -326,7 +326,7 @@ function CreateTableForm({
                 variant="ghost"
                 size="sm"
                 onClick={addColumn}
-                className="h-7 text-xs font-medium gap-2 hover:bg-success-tint/10 hover:text-success"
+                className="h-7 text-xs font-medium gap-2 hover:bg-success-tint/10 dark:hover:bg-success-tint/10 hover:text-success"
               >
                 <Plus strokeWidth={1.5} className="w-3 h-3" /> Add Column
               </Button>
@@ -420,7 +420,7 @@ function CreateTableForm({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 mb-0.5"
+                    className="h-8 w-8 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 mb-0.5"
                     onClick={() => removeColumn(index)}
                     aria-label={`Remove column ${index + 1}`}
                   >

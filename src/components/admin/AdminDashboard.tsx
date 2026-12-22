@@ -96,7 +96,7 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
             <Button
               variant="outline"
               size="sm"
-              className="border-danger-tint/20 text-danger hover:bg-danger-tint/10 hover:text-danger-bright"
+              className="border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright"
               onClick={handleLogout}
             >
               <LogOut className="mr-2 h-3.5 w-3.5" />

@@ -67,21 +67,21 @@ export function AuditTab() {
         <TabsList className="bg-transparent border-b border-hairline rounded-none p-0 h-10 w-full justify-start">
           <TabsTrigger
             value="operations"
-            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-brand text-fg-muted text-xs px-4"
+            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand dark:data-[state=active]:border-brand data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent data-[state=active]:text-brand dark:data-[state=active]:text-brand text-fg-muted dark:text-fg-muted text-xs px-4"
           >
             <Wrench className="h-3.5 w-3.5" />
             Operations
           </TabsTrigger>
           <TabsTrigger
             value="queries"
-            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-brand text-fg-muted text-xs px-4"
+            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand dark:data-[state=active]:border-brand data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent data-[state=active]:text-brand dark:data-[state=active]:text-brand text-fg-muted dark:text-fg-muted text-xs px-4"
           >
             <SearchIcon className="h-3.5 w-3.5" />
             Queries
           </TabsTrigger>
           <TabsTrigger
             value="stats"
-            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-brand text-fg-muted text-xs px-4"
+            className="gap-2 rounded-none border-b-2 border-transparent data-[state=active]:border-brand dark:data-[state=active]:border-brand data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent data-[state=active]:text-brand dark:data-[state=active]:text-brand text-fg-muted dark:text-fg-muted text-xs px-4"
           >
             <ChartColumn className="h-3.5 w-3.5" />
             Stats

@@ -257,7 +257,6 @@
     "@sigstore/bundle": "5.0.1",
     "@sigstore/protobuf-specs": "0.5.2",
     "@sigstore/verify": "4.1.5",
-    "@tailwindcss/node": "^4.3.5",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
