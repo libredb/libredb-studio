@@ -7,8 +7,8 @@
  * its node_modules is a link to the repository's (a junction on Windows, which needs no
  * privilege), so each tool runs from the repository's install; without it the root has no
  * node_modules, for a test that runs `bun install` there and must not write into the
- * repository's. Tools run by their JavaScript entry under node, so no `.bin` shim and no
- * shell is involved.
+ * repository's. Tools run by their JavaScript entry under node, and a command of Bun itself
+ * by the running Bun's executable, so no `.bin` shim and no shell is involved.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -71,14 +71,34 @@ export interface ToolRunOptions {
  * spawn error as its cause; any other spawn error is thrown as it is.
  */
 export function runTool(root: string, entry: string, args: readonly string[], options: ToolRunOptions): ToolRun {
-  const result = spawnSync("node", [path.join(root, "node_modules", entry), ...args], {
+  return boundedRun(root, entry, "node", [path.join(root, "node_modules", entry), ...args], options);
+}
+
+/**
+ * Runs a command of Bun itself (`bun lint` and its kind) in the root with the Bun that runs
+ * the test, `process.execPath`, so the command under test is the pinned Bun's and not
+ * whichever `bun` a PATH lookup finds. Bounded and reported as runTool is, the failure
+ * naming `bun` and the command.
+ */
+export function runBun(root: string, args: readonly string[], options: ToolRunOptions): ToolRun {
+  return boundedRun(root, `bun ${args[0]}`, process.execPath, args, options);
+}
+
+function boundedRun(
+  root: string,
+  name: string,
+  executable: string,
+  args: readonly string[],
+  options: ToolRunOptions,
+): ToolRun {
+  const result = spawnSync(executable, args, {
     cwd: root,
     encoding: "utf8",
     timeout: options.timeoutMs,
   });
   if (result.error) {
     if ((result.error as NodeJS.ErrnoException).code === "ETIMEDOUT") {
-      throw new Error(`${entry} did not finish within ${options.timeoutMs} ms`, { cause: result.error });
+      throw new Error(`${name} did not finish within ${options.timeoutMs} ms`, { cause: result.error });
     }
     throw result.error;
   }

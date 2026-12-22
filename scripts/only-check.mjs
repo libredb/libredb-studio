@@ -92,8 +92,11 @@ export const TEST_FILE = /\.(?:[cm]?js|tsx?)$/;
  * `test["only"](...)`, and a call with a comment written between the member and its
  * parenthesis, each write their own report and exit 0 on bun 1.4.2 with the sibling that
  * must fail unrun, and neither carries the spelling being searched for. This reads
- * spellings, not a program: a focus reached through a bracket lookup, an alias, or a
- * comment is out of its reach, and no text pattern reaches it.
+ * spellings, not a program: a focus reached through a bracket lookup, an alias of the
+ * focus itself, such as `const { only } = test`, or a comment is out of its reach, and no
+ * text pattern reaches it. The lint rule
+ * `bun:test/no-focused-tests` reads the bracket lookup and the comment in a file that
+ * imports `bun:test`.
  */
 export const FOCUSED = /\.only(?:\s*\.\s*[A-Za-z_$][\w$]*)*[ \t]*\(/;
 
@@ -222,7 +225,7 @@ export function runOnlyCheck(root, options = {}) {
   return {
     code: 1,
     lines: [
-      `only-check: FAIL — ${found.length} focused test(s) would hide the rest of their file from the run:`,
+      `only-check: FAIL. ${found.length} focused test(s) would hide the rest of their file from the run:`,
       ...found.map(report),
       "",
       "  Remove the `.only`. A committed one makes bun run that test alone and still exit 0,",

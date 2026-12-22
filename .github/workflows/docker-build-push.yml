@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/bun-install
 
-      - name: Run linters (oxlint)
+      - name: Run linters
         run: bun run lint
 
       - name: Run TypeScript type check

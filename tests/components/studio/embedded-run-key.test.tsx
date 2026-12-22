@@ -92,6 +92,7 @@ mock.module("@monaco-editor/react", () => {
   }) {
     // A keystroke reports to the current render's `onChange`.
     const latest = React.useRef(props);
+    // oxlint-disable-next-line react/immutability -- the stand-in keeps the latest render's props for a keystroke to read
     latest.current = props;
     // Monaco reads the first render's text and handlers once, at mount.
     const first = React.useRef({

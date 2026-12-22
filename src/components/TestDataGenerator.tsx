@@ -121,7 +121,6 @@ export function TestDataGenerator({
   useEffect(() => {
     if (!isOpen) {
       openingRef.current += 1;
-      // oxlint-disable-next-line react/set-state-in-effect -- the close is the host's own `isOpen` prop, an event no handler of this component carries.
       setIsRunning(false);
       setFailureMessage(null);
     }

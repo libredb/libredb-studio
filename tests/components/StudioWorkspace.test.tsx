@@ -242,6 +242,7 @@ mock.module("@/components/QueryEditor", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+    // oxlint-disable-next-line react/globals -- the stand-in records each render's props for the test to read
     capturedQueryEditorProps = props;
     // The editor's run target, which the toolbar's RUN reads through the ref.
     React.useImperativeHandle(ref, () => ({ getEffectiveQuery: () => "SELECT at the caret" }));

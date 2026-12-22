@@ -7,25 +7,37 @@ The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/
 ## Formatting (Biome)
 
 `bun run format` checks and `bun run format:fix` writes, with Biome ([`biome.json`](../biome.json)).
-Biome is the formatter only: its linter and its assist are off, so it never disagrees with oxlint about a rule.
+Biome is the formatter only: its linter and its assist are off, so it never disagrees with `bun lint` about a rule.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a line width of 120.
 CSS, JSON, Markdown and YAML are not formatted by it.
 It reads `.gitignore`, and its `files.includes` names the directories it formats, the VS Code extension among them, and leaves out generated and built files.
 
-## Linting (oxlint)
+## Linting (bun lint)
 
-`bun run lint` runs three steps in order: oxlint, oxlint's type-aware run, then the focused-test guard (`scripts/only-check.mjs`).
-oxlint is the only linter: ESLint, typescript-eslint and eslint-config-next are not installed.
+`bun run lint` runs four steps in order: a check that the running Bun is the one `packageManager` pins (`scripts/check-bun-version.ts`), Bun's built-in linter, its type-aware run, then the focused-test guard (`scripts/only-check.mjs`).
+Each linter step is written `bun lint --no-script`, because a bare `bun lint` in a project with a `lint` script runs that script instead.
+The version check runs first because on a Bun before 1.5 `bun lint` is not a built-in, so `bun lint --no-script` runs the `lint` script again without end, and the check stops it at the first level with a sentence naming both versions.
+`bun lint` is the only linter: ESLint, typescript-eslint, eslint-config-next, oxlint and `oxlint-tsgolint` are not installed.
+It reads oxlint's configuration files and carries its own copy of oxlint's rules, so a rule changes when a Bun release changes it and not with a package bump.
+Measured against oxlint 1.97 on this tree when oxlint was removed, Bun 1.5.0 reported the same findings except in the React Compiler rules, which behave as oxlint 1.87's.
+It is not the same rule for rule: Bun's `react-hooks/rules-of-hooks` misses a hook called under a condition when the function later has a `try` block that calls a function and returns, with a `finally`; both oxlint versions report it.
+Three rules that oxlint 1.97 turns on under the categories below are not in Bun's copy: `typescript/no-non-null-asserted-nullish-coalescing`, `typescript/no-unsafe-class-instance-assignment` and `typescript/no-unsafe-enum-assignment`.
+None of them reported anything at that point.
 [`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
 It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
 The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
-`react/no-danger` is named because `dangerouslySetInnerHTML` is an XSS sink, and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) fails when oxlint stops refusing it.
+As the React Compiler does, they skip a whole function that holds a `react-hooks/exhaustive-deps` or `rules-of-hooks` disable comment, so none of them reports inside it.
+`react/rule-suppression` is held at warning so that each such comment is listed on every run.
+`react/no-danger` is named because `dangerouslySetInnerHTML` is an XSS sink, and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) fails when `bun lint` stops refusing it.
 A disable comment is written `oxlint-disable`, with its reason, and one that suppresses nothing is reported.
 
-The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with the type checker, through `oxlint-tsgolint`, over the API routes, the database layer, the statement languages, the storage layer and the grant register.
+Two rules of Bun's test runner are named at error, and they read only a file that imports `bun:test`.
+`bun:test/valid-expect` refuses an `expect(...).resolves` or `.rejects` chain that is neither awaited nor returned, and an `expect` with no matcher, with no argument, or with a matcher that is not called.
+`bun:test/no-focused-tests` refuses a focused test.
+
+The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with Bun's own type checker over the API routes, the database layer, the storage layer and the grant register.
 It is narrow because those are the asynchronous paths where an unhandled promise does harm.
 It is a configuration of its own because type-aware linting in `.oxlintrc.json` would also turn on every other type-aware rule of the categories that file enables, over the whole tree.
-`bun run lint:oxc` runs the first step alone.
 
 Two rules ESLint held have no oxlint rule and are not held any more; neither reported anything when ESLint was removed.
 `react/no-deprecated` refused the React APIs an earlier React deprecated, such as the `componentWillMount` class lifecycle method.
@@ -35,6 +47,9 @@ One rule both tools hold reads differently: eslint-plugin-jsx-a11y's `role-has-r
 The focused-test guard refuses a committed `.only(` in any tracked test file.
 Bun honours `.only` and then reports the file as passing with only the focused test counted, so the run's own report cannot show the tests it skipped.
 The guard reads the source before the run instead, and reports a file and a line rather than a rule id.
+It and `bun:test/no-focused-tests` each see a form the other does not.
+The guard reads the tests of every runner, Playwright's under `e2e/` and Mocha's under `vscode-extension/test/` included, and a focus on a renamed test function, `const t = test; t.only(`.
+The rule reads a focus written as a bracket lookup, `test["only"](`, or with a comment before its parenthesis, which no text pattern reaches.
 
 ## Type checking
 
