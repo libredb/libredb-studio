@@ -46,6 +46,8 @@ interface FileRead {
 interface Names {
   readonly lines: ReadonlyMap<string, readonly number[]>;
   readonly constants: ReadonlyMap<string, ts.Expression>;
+  /** The names each name this file imports is declared among, when the check read the file it comes from. */
+  readonly imported: Map<string, Names>;
 }
 
 /** `node` with every parenthesis, `as`, `satisfies` and `!` around it stepped over. */
@@ -119,7 +121,7 @@ function namesOf(nodes: readonly ts.Node[], tree: ts.SourceFile): Names {
       constants.set(node.name.text, node.initializer);
     }
   }
-  return { lines, constants };
+  return { lines, constants, imported: new Map() };
 }
 
 /** Why `name` cannot be read by its text alone, or undefined when the file declares it at most once. */
@@ -144,7 +146,11 @@ function numberOf(node: ts.Expression, names: Names, seen: readonly string[] = [
     const ambiguous = ambiguity(at.text, names);
     if (ambiguous !== undefined) return ambiguous;
     const initializer = names.constants.get(at.text);
-    if (initializer === undefined) return at.text === "CHILD_START_ALLOWANCE_MS" ? CHILD_START_ALLOWANCE_MS : unread;
+    if (initializer === undefined) {
+      const from = names.imported.get(at.text);
+      if (from?.constants.has(at.text)) return numberOf(at, from);
+      return at.text === "CHILD_START_ALLOWANCE_MS" ? CHILD_START_ALLOWANCE_MS : unread;
+    }
     return seen.includes(at.text) ? unread : numberOf(initializer, names, [...seen, at.text]);
   }
   if (ts.isBinaryExpression(at)) {
@@ -291,6 +297,225 @@ function readFile(file: string, tree: ts.SourceFile): FileRead {
     else if (bound <= timeout) findings.push(`${where}, with a bound of ${bound} ms`);
   }
   return { findings, ran };
+}
+
+/** The calls that start a child, by the last name of the callee's chain: node:child_process's and Bun's. */
+const SPAWNS = /^(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)$/;
+
+/** The functions whose callback bun:test bounds: a test's, testIf of tests/helpers/posix-tools.ts included, or a hook's. */
+const BOUNDED = /^(?:test|it|testIf|beforeAll|beforeEach|afterEach|afterAll)$/;
+
+/** The functions that only group tests, so what their callback calls outside a test runs as the file loads. */
+const GROUPS = /^(?:describe|describeIf|describeIfPosixShell)$/;
+
+/** Bun's bound for a test or a hook that states none, everywhere but Windows (tests/runner/options.ts). */
+const BUN_DEFAULT_MS = 5_000;
+
+type FunctionNode = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
+
+/** One parsed file. */
+interface Module {
+  readonly path: string;
+  readonly tree: ts.SourceFile;
+  readonly names: Names;
+  readonly identifiers: readonly ts.Identifier[];
+  /** The `setDefaultTimeout` calls of the file. */
+  readonly defaults: readonly ts.CallExpression[];
+}
+
+/**
+ * A spawn's timeout: its milliseconds, the text that says why it is not read, or the parameter that holds it, itself or
+ * in its `member`, whose value each call of the function states.
+ */
+type Timeout = number | string | { readonly parameter: ts.ParameterDeclaration; readonly member?: string };
+
+function isFunction(node: ts.Node): node is FunctionNode {
+  return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node);
+}
+
+/** The name the callee's chain starts at, its calls stepped over too, as `test` for `test.skipIf(x).each(y)`. */
+function runnerName(callee: ts.Expression): string {
+  let at = inner(callee);
+  while (ts.isPropertyAccessExpression(at) || ts.isCallExpression(at)) at = inner(at.expression);
+  return ts.isIdentifier(at) ? at.text : "";
+}
+
+/** The value the object literal `object` states for `name`, or undefined. */
+function memberOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
+  for (const property of object.properties) {
+    if (property.name === undefined || !ts.isIdentifier(property.name) || property.name.text !== name) continue;
+    if (ts.isPropertyAssignment(property)) return property.initializer;
+    if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  }
+  return undefined;
+}
+
+/** The timeout the expression `value` gives a spawn. */
+function timeoutOf(value: ts.Expression, names: Names): Timeout {
+  const at = inner(value);
+  const root = ts.isPropertyAccessExpression(at) ? inner(at.expression) : at;
+  if (ts.isIdentifier(root)) {
+    const member = ts.isPropertyAccessExpression(at) ? at.name.text : undefined;
+    for (let around: ts.Node = root; around !== undefined; around = around.parent) {
+      const parameter = isFunction(around)
+        ? around.parameters.find(({ name }) => ts.isIdentifier(name) && name.text === root.text)
+        : undefined;
+      if (parameter !== undefined) return { parameter, member };
+    }
+  }
+  return numberOf(value, names);
+}
+
+/** The value `timeout` takes from `call`, a call in `caller` of the function `made` holds, or `timeout` itself. */
+function timeoutAt(
+  timeout: Timeout,
+  called: FunctionNode,
+  call: ts.CallExpression | undefined,
+  caller: Names,
+  made: Names,
+): Timeout {
+  if (typeof timeout !== "object" || timeout.parameter.parent !== called) return timeout;
+  const { parameter, member } = timeout;
+  const unread = `the call does not state ${member ?? parameter.name.getText()} in a way this check reads`;
+  if (call === undefined || call.arguments.some(ts.isSpreadElement)) return unread;
+  const argument = call.arguments[called.parameters.indexOf(parameter)];
+  if (argument === undefined) {
+    return parameter.initializer === undefined || member !== undefined
+      ? unread
+      : timeoutOf(parameter.initializer, made);
+  }
+  if (member === undefined) return timeoutOf(argument, caller);
+  const object = inner(argument);
+  if (ts.isObjectLiteralExpression(object) && !object.properties.some(ts.isSpreadAssignment)) {
+    const stated = memberOf(object, member);
+    return stated === undefined ? unread : timeoutOf(stated, caller);
+  }
+  const passed = timeoutOf(argument, caller);
+  return typeof passed === "object" && passed.member === undefined ? { ...passed, member } : unread;
+}
+
+/** The milliseconds a bound states, on the platform where it is lowest: platformTimeoutMs raises it on Windows only. */
+function boundOf(bound: ts.Expression, names: Names): number | string {
+  const at = inner(bound);
+  const raised = ts.isCallExpression(at) && chainRoot(at.expression) === "platformTimeoutMs";
+  return numberOf(raised ? at.arguments[0] : at, names);
+}
+
+/** The findings of every spawn of `sources` that states a timeout, followed to each test or hook that runs it. */
+async function spawnFindings(sources: readonly { path: string; text: string }[]): Promise<string[]> {
+  const trees = await parseSources(sources);
+  const modules = trees.map((tree, index): Module => {
+    const nodes = nodesUnder(tree);
+    return {
+      path: sources[index].path,
+      tree,
+      names: namesOf(nodes, tree),
+      identifiers: nodes.filter(ts.isIdentifier),
+      defaults: nodes.filter(ts.isCallExpression).filter((call) => chainRoot(call.expression) === "setDefaultTimeout"),
+    };
+  });
+  // Each import of a file read here, as the file that imports, the name there, and the name and the file it comes from.
+  const imports = modules.flatMap((module) =>
+    module.identifiers.flatMap((node) => {
+      const specifier = node.parent;
+      if (!ts.isImportSpecifier(specifier) || specifier.name !== node) return [];
+      const from = specifier.parent.parent.parent.moduleSpecifier;
+      if (!ts.isStringLiteral(from)) return [];
+      const target = path.posix.join(path.posix.dirname(module.path), from.text);
+      const source = modules.find((other) => other.path.replace(/\.[cm]?tsx?$/, "") === target);
+      return source === undefined
+        ? []
+        : [{ module, local: node.text, name: (specifier.propertyName ?? node).text, source }];
+    }),
+  );
+  for (const { module, local, source } of imports) module.names.imported.set(local, source.names);
+
+  const findings = new Set<string>();
+  const finding = (module: Module, node: ts.Node, text: string): void => {
+    findings.add(`${module.path}: line ${lineOf(node, module.tree)}: ${text}`);
+  };
+
+  /** Holds `timeout` to the bound of the test or hook whose callback is `callback`, an argument of `call`. */
+  const hold = (module: Module, call: ts.CallExpression, callback: ts.Node, spawn: string, timeout: Timeout): void => {
+    const own = call.arguments[call.arguments.findIndex((argument) => argument === callback) + 1];
+    const before = module.defaults.filter((set) => set.pos < call.pos);
+    const stated = own ?? before.at(-1)?.arguments[0];
+    const bound = stated === undefined ? BUN_DEFAULT_MS : boundOf(stated, module.names);
+    const runs = `${runnerName(call.expression)} runs ${spawn}`;
+    if (typeof timeout === "object") finding(module, call, `${runs}, whose timeout is a parameter of its caller`);
+    else if (typeof timeout === "string") finding(module, call, `${runs}, whose timeout is not read: ${timeout}`);
+    else if (typeof bound === "string") finding(module, call, `${runs}, with a bound that is not read: ${bound}`);
+    else if (bound <= timeout) {
+      const from = own === undefined ? (stated === undefined ? "bun's default" : "the file's default") : "a";
+      finding(module, call, `${runs}, whose timeout is ${timeout} ms, under ${from} bound of ${bound} ms`);
+    }
+  };
+
+  /** Follows what runs at `node` out to the test, the hook or the named function around it, and on to its callers. */
+  const follow = (
+    module: Module,
+    node: ts.Node,
+    spawn: string,
+    timeout: Timeout,
+    through: readonly ts.Node[],
+  ): void => {
+    let deferred = false;
+    for (let at = node; at.parent !== undefined; at = at.parent) {
+      const { parent } = at;
+      if (!isFunction(at)) {
+        // A method, an accessor or a constructor runs when something calls it, which its text does not say.
+        deferred ||= ts.isMethodDeclaration(at) || ts.isGetAccessorDeclaration(at) || ts.isConstructorDeclaration(at);
+        continue;
+      }
+      if (ts.isCallExpression(parent) && parent.expression !== at) {
+        const runner = runnerName(parent.expression);
+        if (BOUNDED.test(runner)) return hold(module, parent, at, spawn, timeout);
+        if (GROUPS.test(runner)) continue;
+      }
+      const name = ts.isFunctionDeclaration(at) ? at.name?.text : variableOf(at);
+      if (name === undefined) {
+        deferred = true;
+        continue;
+      }
+      if (through.includes(at)) return;
+      const ambiguous = ambiguity(name, module.names);
+      if (ambiguous !== undefined) return finding(module, at, `the callers of ${spawn} are not read: ${ambiguous}`);
+      const uses = [
+        { module, local: name },
+        ...imports.filter((entry) => entry.source === module && entry.name === name),
+      ];
+      for (const { module: user, local } of uses) {
+        for (const use of user.identifiers) {
+          if (use.text !== local || !isRead(use) || ts.isTypeQueryNode(use.parent)) continue;
+          if (ts.isImportSpecifier(use.parent) || ts.isExportSpecifier(use.parent)) continue;
+          const call = ts.isCallExpression(use.parent) && use.parent.expression === use ? use.parent : undefined;
+          const passed = timeoutAt(timeout, at, call, user.names, module.names);
+          if (call === undefined && variableOf(use) !== undefined) {
+            finding(user, use, `${local} is given another name, so the runs of ${spawn} are not read`);
+          } else follow(user, use, spawn, passed, [...through, at]);
+        }
+      }
+      return;
+    }
+    if (deferred) finding(module, node, `the run of ${spawn} is not in a test or a hook this check reads`);
+  };
+
+  for (const module of modules) {
+    for (const node of module.identifiers) {
+      const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
+      const call = callee.parent;
+      if (!SPAWNS.test(node.text) || !ts.isCallExpression(call) || call.expression !== callee) continue;
+      const spawn = `the ${node.text} of ${module.path} line ${lineOf(call, module.tree)}`;
+      for (const options of call.arguments.map(inner).filter(ts.isObjectLiteralExpression)) {
+        const timeout = memberOf(options, "timeout");
+        if (timeout !== undefined) follow(module, call, spawn, timeoutOf(timeout, module.names), []);
+        else if (options.properties.some(ts.isSpreadAssignment)) {
+          finding(module, call, "the spawn's options hold a spread, so a timeout in it is not read");
+        }
+      }
+    }
+  }
+  return [...findings];
 }
 
 /** What each of `sources` holds, in their order. */
@@ -554,5 +779,21 @@ describe("the bound of a test that runs a bounded child", () => {
     const makers = tracked.filter((file) => file.startsWith("tests/") && textOf(file).includes("boundedChild("));
     expect(makers.length).toBeGreaterThan(0);
     expect(named.filter((_, index) => read[index].ran).map((file) => file.path)).toEqual(makers);
+  });
+});
+
+describe("the bound of a test that runs a spawn with a timeout", () => {
+  test("every spawn with a timeout under tests/ has one below the bound of each test and hook that runs it", async () => {
+    const texts = trackedFiles(REPOSITORY_ROOT)
+      .filter((file) => /^tests\/.*\.(ts|tsx|mts|cts)$/.test(file) && !NOT_A_CALLER.has(file))
+      .map((file) => ({ path: file, text: readFileSync(path.join(REPOSITORY_ROOT, file), "utf8") }));
+    // A file that may hold such a spawn, then each file that names the module of a helper already chosen.
+    const chosen = new Set(texts.filter(({ text }) => /\b(?:spawn|exec|fork)/.test(text) && /\btimeout\b/.test(text)));
+    for (const { path: file } of chosen) {
+      if (/\.test\.[cm]?tsx?$/.test(file)) continue;
+      const module = `/${path.posix.basename(file).replace(/\.[cm]?tsx?$/, "")}"`;
+      for (const source of texts) if (source.text.includes(module)) chosen.add(source);
+    }
+    expect(await spawnFindings([...chosen])).toEqual([]);
   });
 });
