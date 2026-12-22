@@ -346,7 +346,7 @@ describe("Try again on the shell's line (#3765)", () => {
     expect(schemaErrorLine()?.textContent).not.toContain(MESSAGE);
   });
 
-  test("the line bounds a long message with the whole of it in the title, and the diagram draws it whole", async () => {
+  test("the line bounds a long message with the whole of it in the title, and so does the diagram", async () => {
     const long = `<html>${"gateway error ".repeat(600)}</html>`;
     await renderWorkspace(async () => {
       throw new Error(long);
@@ -358,8 +358,8 @@ describe("Try again on the shell's line (#3765)", () => {
     expect(bounded.className.split(" ")).not.toContain("block");
 
     await openDiagram();
-    const drawn = within(screen.getByTestId("diagram-read-failed")).getByText(long);
-    expect(drawn.className).not.toContain("line-clamp");
+    const drawn = within(screen.getByTestId("diagram-read-failed")).getByTitle(long);
+    expect(drawn.className.split(" ")).toContain("line-clamp-3");
   });
 });
 

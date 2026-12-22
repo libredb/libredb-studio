@@ -244,7 +244,7 @@ mock.module("@/hooks/use-all-connections", () => ({
 // ── Imports AFTER mocks ──────────────────────────────────────────────────────
 
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
-import { fireEvent, cleanup, act, waitFor } from "@testing-library/react";
+import { fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
@@ -350,6 +350,13 @@ function snapshotBanner(view: ReturnType<typeof render>) {
   );
   return span?.textContent ?? "";
 }
+
+/**
+ * Matches the one line that says `sentence`: its lead, then the read's message in an element of its own (#3832), so
+ * neither element's own text holds both.
+ */
+const failureLine = (sentence: string) => (_content: string, element: Element | null) =>
+  element?.tagName === "SPAN" && element.textContent.includes(sentence);
 
 describe("SchemaDiff", () => {
   beforeEach(() => {
@@ -660,6 +667,38 @@ describe("SchemaDiff", () => {
       expect(saved.schema.map((o) => o.name).sort()).toEqual(["added_after_open", "users"]);
     });
 
+    test("each of the three lines bounds a long message, with the whole of it in the title (#3832)", async () => {
+      const long = `<html>${"gateway error ".repeat(600)}</html>`;
+      const orig = globalThis.fetch;
+      globalThis.fetch = mock(() =>
+        Promise.resolve({ ok: false, json: () => Promise.resolve({ error: long }) }),
+      ) as unknown as typeof fetch;
+      try {
+        const view = renderDiff();
+        await act(async () => {});
+        fireEvent.click(view.getByText("Snapshot"));
+        await act(async () => {
+          fireEvent.click(view.getByText("Save"));
+        });
+        await act(async () => {
+          getTargetCallback()?.("conn:remote-1");
+        });
+        for (const lead of [
+          "Current Schema is the explorer's last copy, which may be out of date: ",
+          "No snapshot was saved: ",
+          "Nothing was fetched from Remote PG, so the comparison on screen is not that database: ",
+        ]) {
+          const line = view.getByText(failureLine(lead));
+          expect(line.textContent).toBe(`${lead}${long}`);
+          const bounded = within(line).getByTitle(long);
+          expect(bounded.textContent).toBe(long);
+          expect(bounded.className.split(" ")).toContain("line-clamp-3");
+        }
+      } finally {
+        globalThis.fetch = orig;
+      }
+    });
+
     test("saves nothing when that read fails, and says why", async () => {
       const first = answerSchemaReads([{ name: "users" }]);
       const { getByText, findByText } = renderDiff();
@@ -678,7 +717,7 @@ describe("SchemaDiff", () => {
 
       // A stale snapshot is the defect again with a longer fuse, so nothing is written.
       expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
-      expect(await findByText(/No snapshot was saved: the database refused the read/)).toBeTruthy();
+      expect(await findByText(failureLine("No snapshot was saved: the database refused the read"))).toBeTruthy();
     });
 
     test("Enter twice saves once, not twice", async () => {
@@ -774,7 +813,7 @@ describe("SchemaDiff", () => {
       });
       restore();
 
-      expect(await findByText(/No snapshot was saved: the browser refused to store it/)).toBeTruthy();
+      expect(await findByText(failureLine("No snapshot was saved: the browser refused to store it"))).toBeTruthy();
       // The read itself answered, so Current Schema is what it read and nothing says otherwise.
       expect(queryByText(/explorer's last copy/)).toBeNull();
       expect(queryByText("Reading...")).toBeNull();
@@ -799,7 +838,7 @@ describe("SchemaDiff", () => {
 
       expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
       expect(await findByText(/Current Schema is the explorer's last copy/)).toBeTruthy();
-      expect(await findByText(/No snapshot was saved: the database is unreachable/)).toBeTruthy();
+      expect(await findByText(failureLine("No snapshot was saved: the database is unreachable"))).toBeTruthy();
     });
 
     test("the same read becomes Current Schema, not just the snapshot", async () => {
@@ -1217,7 +1256,9 @@ describe("SchemaDiff", () => {
         await q.settle(2, { ok: false, error: "the database blinked" });
 
         expect(view.queryByTestId("schema-diff-reading-current")).toBeNull();
-        expect(view.getByText(/explorer's last copy, which may be out of date: the database blinked/)).toBeTruthy();
+        expect(
+          view.getByText(failureLine("explorer's last copy, which may be out of date: the database blinked")),
+        ).toBeTruthy();
         expect(snapshotBanner(view)).toBe("No snapshot was saved: the database blinked");
         expect(lastCurrentNames()).toEqual(mockSchema.map((object) => object.name));
         expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
@@ -1494,7 +1535,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
 
         // Same entry, pointed at another database. The read this provokes is a different
         // database's, and the report is still about the connection the user is looking at.
@@ -1540,7 +1581,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
 
         // The user moves to another database, which reads cleanly.
         const b = answerSchemaReads([{ name: "b_table" }]);
@@ -1559,7 +1600,7 @@ describe("SchemaDiff", () => {
           await new Promise((r) => setTimeout(r, 0));
         });
         c.restore();
-        expect(view.queryByText(/No snapshot was saved: the database blinked/)).not.toBeNull();
+        expect(view.queryByText(failureLine("No snapshot was saved: the database blinked"))).not.toBeNull();
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -1585,7 +1626,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
 
         // The panel reads this same connection again and it WORKS. That refreshes Current
         // Schema. It does not write the snapshot, so it does not answer the report.
@@ -1609,8 +1650,8 @@ describe("SchemaDiff", () => {
           await new Promise((r) => setTimeout(r, 0));
         });
 
-        expect(view.queryByText(/which may be out of date: the catalog is gone/)).not.toBeNull();
-        expect(view.queryByText(/No snapshot was saved: the database blinked/)).not.toBeNull();
+        expect(view.queryByText(failureLine("which may be out of date: the catalog is gone"))).not.toBeNull();
+        expect(view.queryByText(failureLine("No snapshot was saved: the database blinked"))).not.toBeNull();
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -1636,7 +1677,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
 
         // The panel's own read of this connection is failing at the same time. Asked for with
         // Refresh: a rebuilt connection object no longer reads, so it cannot be the trigger.
@@ -1644,14 +1685,14 @@ describe("SchemaDiff", () => {
           fireEvent.click(refreshButton(view)!);
           await new Promise((r) => setTimeout(r, 0));
         });
-        expect(view.queryByText(/which may be out of date: the database blinked/)).not.toBeNull();
+        expect(view.queryByText(failureLine("which may be out of date: the database blinked"))).not.toBeNull();
 
         await act(async () => {
           fireEvent.click(view.getByText("Dismiss"));
         });
         expect(view.queryByText(/No snapshot was saved/)).toBeNull();
         // The panel's own warning is not the snapshot report and is left where it was.
-        expect(view.queryByText(/which may be out of date: the database blinked/)).not.toBeNull();
+        expect(view.queryByText(failureLine("which may be out of date: the database blinked"))).not.toBeNull();
 
         // Dismissing one report does not silence the next. The label panel is still open -
         // a save that failed leaves what was typed where it was - so Save is still there to
@@ -1659,7 +1700,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -1684,7 +1725,7 @@ describe("SchemaDiff", () => {
         await act(async () => {
           fireEvent.click(view.getByText("Save"));
         });
-        expect(await view.findByText(/No snapshot was saved: the database blinked/)).toBeTruthy();
+        expect(await view.findByText(failureLine("No snapshot was saved: the database blinked"))).toBeTruthy();
 
         // The label panel is still open after a failure, so the same Save is pressed again.
         const b = answerSchemaReads([{ name: "users" }]);
@@ -5328,6 +5369,29 @@ describe("SchemaDiff on a session-scoped engine", () => {
     }
   });
 
+  test("a refusal is drawn whole on each of the three lines, for Studio wrote it and it says what to do (#3832)", async () => {
+    freshPanel();
+    const reads = scopedReads(
+      { "[]": noDatabase },
+      { containerLevels: levels, agentWalkScope: scope, schemaDiffScope: "agent-walk" },
+    );
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      await act(async () => {
+        getTargetCallback()?.("conn:remote-1");
+      });
+      expect(view.getAllByText(new RegExp(refusal))).toHaveLength(3);
+      expect(view.container.querySelector(".line-clamp-3")).toBeNull();
+    } finally {
+      reads.restore();
+    }
+  });
+
   test("an engine with no scope still reads every container, as before", async () => {
     const { inventoryBodies, listedParents } = await snapshot({}, { containerLevels: levels });
     expect(listedParents).toEqual([]);
@@ -5575,7 +5639,9 @@ describe("SchemaDiff on a session-container engine", () => {
       await act(async () => {
         fireEvent.click(view.getByText("Save"));
       });
-      expect(view.getByText(/explorer's last copy, which may be out of date: inventory refused/)).toBeTruthy();
+      expect(
+        view.getByText(failureLine("explorer's last copy, which may be out of date: inventory refused")),
+      ).toBeTruthy();
       expect(view.getByTestId("select-item-whole")).toBeTruthy();
     } finally {
       restore();

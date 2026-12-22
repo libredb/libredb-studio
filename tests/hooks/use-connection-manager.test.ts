@@ -3,7 +3,8 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
-import { act, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
@@ -31,6 +32,14 @@ import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-
 
 /** A built-in sample's seed id, of an engine the bundled catalog serves. */
 const SAMPLE_SEED_ID = "duckdb-embedded-sample";
+
+/** The description of the one "Schema Error" toast raised, drawn as the toaster draws it. */
+const schemaErrorToast = (): HTMLElement => {
+  const raised = (mockToastError.mock.calls as unknown[][]).filter(([title]) => title === "Schema Error");
+  expect(raised).toHaveLength(1);
+  const { description } = raised[0][1] as { description: ReactNode };
+  return render(description).container;
+};
 
 // ── Test Data ───────────────────────────────────────────────────────────────
 
@@ -362,7 +371,22 @@ describe("useConnectionManager", () => {
     expect(result.current.isLoadingSchema).toBe(false);
 
     // useToast calls sonnerToast.error for destructive variant
-    expect(mockToastError).toHaveBeenCalledWith("Schema Error", { description: "Connection refused" });
+    expect(schemaErrorToast().textContent).toBe("Connection refused");
+  });
+
+  test("a long failure's toast is bounded, with the whole of it in the title (#3832)", async () => {
+    const long = `<html>${"gateway error ".repeat(230)}</html>`;
+    mockGlobalFetch({ "/api/db/provider-meta": { ok: false, status: 502, json: { error: long } } });
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await act(async () => {
+      await openAndRead(result.current, makeConnection());
+    });
+
+    const bounded = schemaErrorToast().querySelector("[title]");
+    expect(bounded?.getAttribute("title")).toBe(long);
+    expect(bounded?.textContent).toBe(long);
+    expect(bounded?.className.split(" ")).toContain("line-clamp-3");
   });
 
   test("metadata that could not be read is the engine's own failure, and is reported as one", async () => {
@@ -760,7 +784,7 @@ describe("useConnectionManager", () => {
     });
 
     expect(result.current.isLoadingSchema).toBe(false);
-    expect(mockToastError).toHaveBeenCalledWith("Schema Error", { description: "Unknown error" });
+    expect(schemaErrorToast().textContent).toBe("Unknown error");
 
     globalThis.fetch = originalFetch;
   });

@@ -72,7 +72,7 @@ describe("CodeGenerator", () => {
   });
 
   test("a failed schema read is stated in place of the code, with nothing to copy (#3749)", () => {
-    const { container, getByTestId, getByTitle, queryByTestId } = render(
+    const { container, getAllByRole, getByTestId, getByTitle, queryByTestId, queryByText } = render(
       <CodeGenerator
         isOpen
         onClose={mock(() => {})}
@@ -86,6 +86,9 @@ describe("CodeGenerator", () => {
     expect(container.textContent).not.toContain("No schema available");
     expect(container.textContent).not.toContain("0 columns");
     expect(queryByTestId("code-generator-copy")).toBeNull();
+    // No code is drawn, so no language is offered for it (#3832).
+    expect(queryByText("TypeScript Interface")).toBeNull();
+    expect(getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Close"]);
   });
 
   test("renders TypeScript interface by default", () => {
