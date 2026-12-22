@@ -182,7 +182,7 @@ describe("the formatter's scope over planted files", () => {
   }, 60_000);
 
   /**
-   * One badly spaced template of ten kinds bun fmt formats as an embedded language by default, one file each, whose
+   * One badly spaced template of each of ten kinds bun fmt formats as an embedded language by default, one file each, whose
    * JavaScript is otherwise formatted, so a file fails the check only if its template's contents would be rewritten.
    */
   const EMBEDDED = {
@@ -293,7 +293,7 @@ describe("the callers of bun fmt", () => {
       text: "jobs:\n  lint:\n    steps:\n      - run: bun fmt --no-script --check\n",
     },
     { file: ".github/actions/format/action.yml", line: 3, text: "runs:\n  steps:\n    - run: bun fmt --no-script\n" },
-    { file: "scripts/format.sh", line: 3, text: "#!/usr/bin/env bash\necho '# not a comment'\nbun fmt --no-script\n" },
+    { file: "scripts/format.sh", line: 2, text: "#!/usr/bin/env bash\necho 'step # 1'; bun fmt --no-script\n" },
     { file: "scripts/spawn.mjs", line: 1, text: 'spawnSync("bun", ["fmt", "--no-script"]);\n' },
     {
       file: "tests/unit/planted.test.ts",
@@ -306,6 +306,25 @@ describe("the callers of bun fmt", () => {
       text: 'Bun.spawn({ cmd: [process.execPath, "fmt", "--no-script"] });\n',
     },
     { file: "tests/unit/text.test.ts", line: 1, text: 'execSync("bun fmt --no-script");\n' },
+    { file: "scripts/flag.sh", line: 1, text: "bun --silent fmt --no-script\n" },
+    { file: "scripts/variable.sh", line: 1, text: "${BUN} fmt --no-script\n" },
+    { file: "scripts/format.py", line: 2, text: '"""bun fmt"""\nos.system("bun fmt --no-script")\n' },
+    { file: "scripts/list.py", line: 2, text: 'subprocess.run(\n  ["bun", "fmt",\n   "--no-script"])\n' },
+    { file: "scripts/joined.cjs", line: 1, text: 'run("sh", ["-c", "cd x && " + ("bun fmt --no-script")]);\n' },
+    { file: "scripts/held.js", line: 1, text: 'const command = "bun fmt --no-script";\n' },
+    { file: "scripts/returned.mts", line: 1, text: 'const command = () => "bun fmt --no-script";\n' },
+    { file: "scripts/path.mjs", line: 1, text: "execSync(`${process.execPath} fmt --no-script`);\n" },
+    { file: "scripts/choice.mjs", line: 1, text: 'execSync(fix ? "bun fmt --no-script" : "ls");\n' },
+    { file: "scripts/property.mjs", line: 1, text: 'run({ cmd: ["sh", "-c", "bun fmt --no-script"] });\n' },
+    { file: "tests/unit/named.test.tsx", line: 1, text: 'Bun.spawnSync([BUN, "fmt", "--no-script"]);\n' },
+    { file: "tests/unit/bun-flag.test.ts", line: 1, text: 'run([process.execPath, "--bun", "fmt", "--no-script"]);\n' },
+    {
+      file: "tests/unit/loop.test.ts",
+      line: 1,
+      text: 'for (const args of [["fmt", "--no-script"], ["lint"]]) run(args);\n',
+    },
+    { file: "tests/unit/table.test.ts", line: 1, text: 'test.each([["fmt", "--no-script"], ["lint"]])("%s", run);\n' },
+    { file: "tests/unit/texts.test.ts", line: 1, text: 'test.each(["bun fmt --no-script", "ls"])("%s", run);\n' },
     { file: "tests/unit/tag.test.ts", line: 1, text: "await Bun.$`bun fmt ${flags}`;\n" },
     {
       file: "tests/unit/runner.test.ts",
@@ -333,13 +352,18 @@ describe("the callers of bun fmt", () => {
     expect(await callersIn(flagged)).toEqual([]);
   }, 60_000);
 
-  test("a comment, a test's title, an error's message, a Map's row and the excepted helper are not callers", async () => {
+  test("a comment, prose, a Map's row, another command and the excepted helper are not callers", async () => {
     const files = {
       ".github/workflows/ci.yml":
         "# bun fmt --check\njobs:\n  lint:\n    steps:\n      - run: |\n          # bun fmt\n          ls\n",
       "scripts/format.sh": "# bun fmt --check\nls # bun fmt\n",
       "scripts/format.mjs": '// spawnSync("bun", ["fmt"]);\n/* bun fmt */\nthrow new Error("bun fmt failed");\n',
       "tests/unit/a.test.ts": 'test("bun fmt lists a file", () => {\n  new Map([["fmt", fmt]]);\n});\n',
+      "tests/unit/b.test.ts": 'test.skip("bun fmt lists a file", run);\ndescribe.each(rows)("bun fmt on %s", run);\n',
+      "tests/unit/c.test.ts": 'expect(code, "bun fmt failed").toBe(0);\nexpect(text).toContain("bun fmt failed");\n',
+      "scripts/message.mjs": 'console.error("bun fmt left a file unformatted");\n',
+      "scripts/docstring.py": '"""Reads what\nbun fmt lists."""\nls()  # bun fmt\n',
+      "scripts/other.sh": "bun fmt-check\n",
       [EXCEPT.file]: 'function runFmt(args) {\n  return spawnSync(process.execPath, ["fmt", ...args]);\n}\n',
     };
 
@@ -351,9 +375,20 @@ describe("the callers of bun fmt", () => {
       await callersIn({
         "scripts/a.sh": "bun fmt --check # --no-config\n",
         "scripts/b.sh": "bun fmt --check && other --no-config\n",
+        "scripts/c.sh": "bun fmt --check --no-config-lookup\n",
         "scripts/continued.sh": "bun fmt --check \\\n  --no-config\n",
       }),
-    ).toEqual(["scripts/a.sh:1", "scripts/b.sh:1"]);
+    ).toEqual(["scripts/a.sh:1", "scripts/b.sh:1", "scripts/c.sh:1"]);
+  }, 60_000);
+
+  test("a listing without the root package.json fails the scan instead of passing it", async () => {
+    // Under GIT_LITERAL_PATHSPECS git reads each `:(glob)` pathspec as a file name and lists nothing for it.
+    const made = plantedRoot({ copy: [], files: {}, linkNodeModules: false });
+    roots.push(made);
+    trackPlantedFiles(made);
+    const env = { ...plantedGitEnvironment(made), GIT_LITERAL_PATHSPECS: "1" };
+
+    await expect(fmtCallersWithoutNoConfig(made, { except: EXCEPT, env })).rejects.toThrow("git lists no package.json");
   }, 60_000);
 });
 

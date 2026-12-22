@@ -6,11 +6,17 @@
  * workflows and of the composite actions they use, and the shell, Python, JavaScript and TypeScript files under
  * scripts/ and tests/. A comment is not a caller.
  *
+ * In shell and Python text a caller is `bun fmt`, with any flags of Bun's own between the two and with a variable in
+ * the place of `bun` too. A Python argument list is read as the command line it makes, and a triple-quoted Python
+ * string as prose.
+ *
  * In a JavaScript or TypeScript file a caller is one of two things. The first is an array literal whose first entry is
- * `"fmt"`, or whose first two are Bun and `"fmt"`; an array that is itself an entry of an array, such as a row of a
- * Map, is data. The second is a string that holds `bun fmt` and is the argument of a call, the template of a tag, the
- * initial value of a variable, or an entry of an array in one of those places. The title of a test is prose, and so is
- * the message of a `new Error`.
+ * `"fmt"`, after Bun and its flags if they are there; any entry that is not a string stands for Bun, and only a row of
+ * a `new Map([...])` is data. The second is a string that holds such a command line, wherever it stands except in
+ * prose: a test's title, an argument of `console` or `expect`, and an argument of a `new`.
+ *
+ * What it does not read: a string that is the value of a property and not in an array, such as
+ * `{ command: "bun fmt" }`, and a command put together from pieces that do not hold Bun and `fmt` side by side.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -29,13 +35,15 @@ const PATHSPECS = [
 ];
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const SHELL_OR_PYTHON = /\.(sh|py)$/;
 
-/** Bun, any flags of its own, `fmt`, and the rest of that command up to a separator. */
-const COMMAND = /\bbun(?:\s+-\S+)*\s+fmt(?![\w-])[^\n;&|)]*/g;
+/** Bun or a variable, any flags of its own, `fmt`, and the rest of that command up to a separator. */
+const COMMAND = /(?:\bbun|\$\{[^}]*\}|\$\w+)["']?(?:\s+-\S+)*\s+fmt(?![\w-])[^\n;&|)]*/g;
 
 /** The functions a test file calls with a title first. */
 const TITLED = ["test", "it", "describe"];
+
+/** The functions that take a message or a text to compare, and no command. */
+const PROSE = ["console", "expect"];
 
 export interface FmtCallerScan {
   /** The function that runs `bun fmt` without the flag on purpose, by its file and name. */
@@ -53,6 +61,7 @@ export async function fmtCallersWithoutNoConfig(root: string, scan: FmtCallerSca
   })
     .split("\0")
     .filter(Boolean);
+  if (!files.includes("package.json")) throw new Error(`git lists no package.json in ${root}`);
 
   const found: string[] = [];
   const code: { file: string; text: string }[] = [];
@@ -62,8 +71,10 @@ export async function fmtCallersWithoutNoConfig(root: string, scan: FmtCallerSca
     if (!text.includes("fmt")) continue;
     if (path.posix.basename(file) === "package.json" || file.startsWith(".github/")) {
       found.push(...yamlCallers(file, text).map((line) => `${file}:${line}`));
-    } else if (SHELL_OR_PYTHON.test(file)) {
+    } else if (file.endsWith(".sh")) {
       found.push(...commandLines(text).map((line) => `${file}:${line}`));
+    } else if (file.endsWith(".py")) {
+      found.push(...commandLines(text, pythonCommands(text)).map((line) => `${file}:${line}`));
     } else if (CODE.test(file)) {
       code.push({ file, text });
     }
@@ -86,9 +97,20 @@ function withoutHashComments(text: string): string {
     .replace(/\\\n/g, "  ");
 }
 
-/** The one-based line of each `bun fmt` command in shell text that lacks the flag. */
-function commandLines(text: string): number[] {
-  return [...withoutHashComments(text).matchAll(COMMAND)]
+/** Python text with comments and triple-quoted strings blanked and `"a", "b"` read as `"a b"`, every offset unchanged. */
+function pythonCommands(text: string): string {
+  const blank = (match: string): string => " ".repeat(match.length);
+  return text
+    .replace(
+      /("""|''')[\s\S]*?\1|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|#.*/g,
+      (match, _, quoted) => quoted ?? blank(match),
+    )
+    .replace(/["']\s*,\s*["']/g, blank);
+}
+
+/** The one-based line in `text` of each `bun fmt` command that lacks the flag, found in `shell`, its shell reading. */
+function commandLines(text: string, shell = withoutHashComments(text)): number[] {
+  return [...shell.matchAll(COMMAND)]
     .filter(([command]) => !/\s--no-config(?![\w-])/.test(command))
     .map(({ index }) => text.slice(0, index).split("\n").length);
 }
@@ -152,24 +174,31 @@ const isNoConfig = (node: ts.Node): boolean => stringText(node) === "--no-config
 
 /** Whether an array holds the arguments of a `bun fmt` run, with or without Bun itself in front. */
 function isFmtArray(node: ts.ArrayLiteralExpression): boolean {
-  if (ts.isArrayLiteralExpression(node.parent)) return false;
-  const [first, second] = node.elements;
-  if (first === undefined) return false;
-  if (stringText(first) === "fmt") return true;
-  const isBun = stringText(first) === "bun" || (ts.isPropertyAccessExpression(first) && first.name.text === "execPath");
-  return isBun && second !== undefined && stringText(second) === "fmt";
+  if (ts.isArrayLiteralExpression(node.parent) && ts.isNewExpression(node.parent.parent)) return false;
+  const texts = node.elements.map(stringText);
+  const bunFirst = texts.length > 0 && (texts[0] === undefined || texts[0] === "bun");
+  return texts.slice(bunFirst ? 1 : 0).find((text) => !text?.startsWith("-")) === "fmt";
 }
 
-/** Whether a string stands where a command line does, as the header of this file states. */
+/** Whether a string can be a command line: anywhere but in the places the header of this file names. */
 function isCommandPlace(node: ts.Node): boolean {
   const { parent } = node;
-  if (ts.isBinaryExpression(parent) || ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent)) {
+  if (
+    ts.isBinaryExpression(parent) ||
+    ts.isParenthesizedExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isConditionalExpression(parent)
+  ) {
     return isCommandPlace(parent);
   }
+  if (ts.isPropertyAssignment(parent)) return ts.isArrayLiteralExpression(node);
   if (ts.isCallExpression(parent)) {
-    return parent.expression !== node && !(parent.arguments[0] === node && TITLED.includes(calledName(parent)));
+    const name = calledName(parent);
+    // The first argument of `test.each(` is its table; the title comes in the call that follows.
+    const table = ts.isPropertyAccessExpression(parent.expression) && parent.expression.name.text === "each";
+    return !PROSE.includes(name) && (table || parent.arguments[0] !== node || !TITLED.includes(name));
   }
-  return ts.isTaggedTemplateExpression(parent) || ts.isVariableDeclaration(parent);
+  return !ts.isNewExpression(parent);
 }
 
 /** The leftmost name of what a call calls: `test` for `test(`, `test.skip(` and `test.each(rows)(`. */

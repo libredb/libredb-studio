@@ -19,10 +19,11 @@ CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
 The roots are `src`, `tests`, `e2e`, `scripts`, `bin` and the VS Code extension, plus the TypeScript and ESM files at the repository root; the generated YAML parser entry is left out.
 A line takes no brace group, so `*.{ts,tsx}` matches nothing and each extension has a line of its own.
-Built files and the extension's `dist/` and `node_modules/` stay out through the `.gitignore` files.
-It also skips every `*.min.js`, `*.min.mjs` and `*.min.cjs` file by a built-in rule, so the test below leaves them out of the files it expects listed.
+Built files and the extension's `dist/` stay out through the `.gitignore` files, and `node_modules/` by a built-in rule.
+bun fmt also skips every `*.min.js`, `*.min.mjs` and `*.min.cjs` file by a built-in rule, so the test below leaves them out of the files it expects listed.
 [`tests/unit/format-scope.test.ts`](../tests/unit/format-scope.test.ts) holds the list to a table of roots and extensions and shows that a CSS, JSON, Markdown or YAML file never fails the check, so a new root is one row in the test and one block of lines in `bunfig.toml`.
-It also finds every caller of `bun fmt` in the package scripts, the workflows, `scripts/` and `tests/`, and fails on one without `--no-config`.
+It also fails on a caller of `bun fmt` without `--no-config` in the package scripts, the workflows and composite actions, `scripts/` and `tests/`, except that file's own `runFmt`.
+It reads command lines and argument lists; the header of [`tests/helpers/bun-fmt-callers.ts`](../tests/helpers/bun-fmt-callers.ts) names the forms, and the two it does not read.
 `--no-script` runs the formatter itself even if a `fmt` script is ever added to `package.json`.
 
 ## Linting (bun lint)
@@ -39,7 +40,7 @@ Three rules that oxlint 1.97 turns on under the categories below are not on in B
 `typescript/no-unsafe-enum-assignment` is in it but off by default and needs types, and `typescript/no-unsafe-class-instance-assignment` is not in it; both are type-aware rules, which neither oxlint nor Bun runs over `.oxlintrc.json`, so neither was ever held.
 `bun lint` also reads a `[lint]` table of `bunfig.toml` over the configuration file it is given, so `bunfig.toml` holds none and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) refuses one.
 It also honours a root `oxlint-suppressions.json`, an `.eslintignore` in any directory and a configuration file in a directory below the root, so the tree tracks none and the same test refuses them.
-It skips every file a `.gitignore` names, even a tracked one, so the same test fails, naming the file, when one names a tracked source file that `ignorePatterns` in `.oxlintrc.json` does not leave out.
+In a run over the tree it skips every file a `.gitignore` names, even a tracked one, so the same test compares the linter's own list of files with the tracked source files and fails, naming the file, on one that is missing and that `ignorePatterns` in `.oxlintrc.json` does not leave out.
 [`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
 It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
 The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
