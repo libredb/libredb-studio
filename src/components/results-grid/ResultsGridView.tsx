@@ -58,15 +58,23 @@ import { pageOfferFor } from "@/components/results-grid/page-offer";
 import { useDismissOnOutsideClick } from "@/hooks/use-dismiss-on-outside-click";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
+import { sameEditedRow } from "@/lib/results/same-row";
 
 export interface CellChange {
   rowIndex: number;
   columnId: string;
   originalValue: unknown;
   newValue: string;
+  /**
+   * The row the edit was made on, set on every change the grid hands out. A change that carries it is drawn only while
+   * its place holds that row with the edited cell unchanged (`sameEditedRow`); one without it is drawn at its place,
+   * whatever row is there.
+   */
+  row?: Record<string, unknown>;
 }
 
 const CLEAR_FILTER_LABEL = "Clear filter";
@@ -292,6 +300,8 @@ export interface ResultsGridViewProps {
   maskingConfig?: MaskingConfig;
   // Inline editing props
   editingEnabled?: boolean;
+  /** Why no cell of these rows can be edited, shown on each as a refused column's reason is; absent where they can. */
+  rowsEditRefusal?: string;
   /** The provider's columns the editor must not write (`ProviderCapabilities.inlineEditRefusedColumns`). */
   inlineEditRefusedColumns?: ProviderCapabilities["inlineEditRefusedColumns"];
   /** The provider's columns the masking rules must leave alone (`ProviderCapabilities.maskingExemptColumns`). */
@@ -372,6 +382,7 @@ export function ResultsGridView({
   userRole,
   maskingConfig,
   editingEnabled,
+  rowsEditRefusal,
   inlineEditRefusedColumns,
   maskingExemptColumns,
   pendingChanges,
@@ -380,6 +391,7 @@ export function ResultsGridView({
   onApplyChanges,
 }: ResultsGridViewProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  /** The cell the editor is open on, by its row's place in `result.rows`, which no filter moves. */
   const [editingCell, setEditingCell] = useState<{ rowIndex: number; columnId: string } | null>(null);
   const [editValue, setEditValue] = useState<string>("");
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
@@ -447,8 +459,9 @@ export function ResultsGridView({
    * - A different RUN clears them all. The run is the statement that produced the rows
    *   (`resultQuery`, unchanged by Load More, which only appends a page to the same run); with none
    *   given, as for a hydrated result, the column set stands in for it.
-   * - Within one run a changed column set (Load More on a document engine re-derives it from the
-   *   rows) only drops the filters whose column is gone, so the user's filter survives the page.
+   * - Within one run a changed column set (a document engine derives it from the rows, so the same statement run
+   *   again can answer another) only drops the filters whose column is gone. Load More only adds columns, so every
+   *   filter survives the page.
    *
    * The same statement re-run keeps its filter on purpose: it is the same question asked again.
    */
@@ -469,16 +482,25 @@ export function ResultsGridView({
   }
   const columnFilters = typedFilters;
 
-  // Clear revealed cells when result changes
-  useEffect(() => {
-    setRevealedCells(new Set());
-  }, [result]);
-
-  // The copy menu names a row and a column, and a new result, a new sort or a new filter
-  // can retire either one while a menu still holds them.
-  useEffect(() => {
+  /**
+   * A reveal and the copy menu's cell name a position in one result, whatever the sort and the filters, so a new result
+   * ends both. During render, as the filters above do: ended in an effect, one frame drew the new result's masked value
+   * in clear at a position revealed in the old one (#3835).
+   *
+   * The open row sheet shows one row of the result under that result's fields and masks, so it ends with the result
+   * too, unless the new one only appends to it (Load More), where its row is still on screen under every field it had.
+   * So does the open cell editor, whose text was typed for the row at its place in the old result.
+   */
+  const [seenResult, setSeenResult] = useState(result);
+  if (seenResult !== result) {
+    setSeenResult(result);
     setContextCell(null);
-  }, [result, sorting, columnFilters]);
+    setRevealedCells(new Set());
+    if (!onlyAppendsTo(seenResult, result)) {
+      setSelectedRow(null);
+      setEditingCell(null);
+    }
+  }
 
   // Per-cell reveal with auto-hide
   const revealCell = useCallback((key: string) => {
@@ -567,12 +589,16 @@ export function ResultsGridView({
     return count;
   }, [columnFilters]);
 
-  // Check if a cell has a pending change
+  // The pending change of a cell: one made on the row now at its place, not on the row an earlier result had there.
   const getCellChange = useCallback(
     (rowIndex: number, columnId: string): CellChange | undefined => {
-      return pendingChanges?.find((c) => c.rowIndex === rowIndex && c.columnId === columnId);
+      return pendingChanges?.find((c) => {
+        if (c.rowIndex !== rowIndex || c.columnId !== columnId) return false;
+        const row = result.rows[rowIndex];
+        return c.row === undefined || (row !== undefined && sameEditedRow(c.row, row, columnId, result.fields));
+      });
     },
-    [pendingChanges],
+    [pendingChanges, result.rows, result.fields],
   );
 
   const getDisplayedCellValue = useCallback(
@@ -675,8 +701,10 @@ export function ResultsGridView({
   // The reason a column cannot be edited inline, keyed by field, for the columns whose declared
   // type the provider refuses (K24), and for the columns the result had to name itself:
   // an edit writes the field name into `UPDATE ... SET`, and `name (2)` or `(No column name)` is
-  // no column of the table. Such a cell opens no editor and shows the reason.
+  // no column of the table. Such a cell opens no editor and shows the reason. Rows that cannot be
+  // edited at all refuse in every column.
   const editRefusals = useMemo(() => {
+    if (rowsEditRefusal !== undefined) return new Map(result.fields.map((field) => [field, rowsEditRefusal]));
     const refusals = new Map<string, string>();
     for (const field of generatedFieldNames(result.fields)) refusals.set(field, GENERATED_FIELD_EDIT_REASON);
     if (inlineEditRefusedColumns === undefined) return refusals;
@@ -686,7 +714,7 @@ export function ResultsGridView({
       if (declared !== undefined && refused.test(declared)) refusals.set(field, inlineEditRefusedColumns.reason);
     }
     return refusals;
-  }, [inlineEditRefusedColumns, result.fields, result.columnTypes]);
+  }, [rowsEditRefusal, inlineEditRefusedColumns, result.fields, result.columnTypes]);
 
   // One comparator per numeric column, each with its own parse cache, built once per result
   // rather than on every render or edit keystroke.
@@ -873,7 +901,7 @@ export function ResultsGridView({
                   answered where the reader already looks for whether it is. */}
               {exemptReason !== undefined && (
                 <span title={exemptReason}>
-                  <LockOpen strokeWidth={1.5} className="w-3 h-3 text-text-muted shrink-0" />
+                  <LockOpen strokeWidth={1.5} className="w-3 h-3 text-fg-muted shrink-0" />
                 </span>
               )}
             </span>
@@ -905,9 +933,9 @@ export function ResultsGridView({
         // emits both go through the map rather than through `row.index`.
         // `row.index` only where `result.rows` holds this very row at that index, which is
         // every row with no filter; the map answers the rest. Under a filter `row.index` is
-        // the position the map exists to stop using, and trusting it there would restore the
-        // wrong-row write in the one path that reaches the database. Filtering keeps the row
-        // objects, so a miss cannot happen, and if it ever did, -1 addresses no row and the
+        // the position the map exists to stop using, and trusting it without that check would
+        // restore the wrong-row write in the one path that reaches the database. Filtering keeps
+        // the row objects, so a miss cannot happen, and if it ever did, -1 addresses no row and the
         // apply refuses rather than writing somewhere.
         const sourceIndex = resolveSourceIndex(row.original, row.index);
         const pendingChange = getCellChange(sourceIndex, column.id);
@@ -989,7 +1017,7 @@ export function ResultsGridView({
           <div
             className={cn("w-full cursor-text", valueFlow, pendingChange && "bg-warning-tint/10 rounded px-0.5")}
             onDoubleClick={() => {
-              setEditingCell({ rowIndex: row.index, columnId: column.id });
+              setEditingCell({ rowIndex: sourceIndex, columnId: column.id });
               setEditValue(pendingChange ? pendingChange.newValue : String(val ?? ""));
             }}
           >
@@ -1214,17 +1242,25 @@ export function ResultsGridView({
     if (getDisplayedCellValue(sourceIndex, row.original, field).isMasked) return;
     const pendingChange = getCellChange(sourceIndex, field);
     const value = Object.hasOwn(row.original, field) ? row.original[field] : undefined;
-    setEditingCell({ rowIndex: row.index, columnId: field });
+    setEditingCell({ rowIndex: sourceIndex, columnId: field });
     setEditValue(pendingChange ? pendingChange.newValue : String(value ?? ""));
   };
 
   /**
-   * Hands the editor's text to the pending changes when it differs from the cell's value, then closes the editor.
+   * Hands the editor's text to the pending changes when it differs from the cell's value, or from an edit pending there,
+   * which the cell's own value typed back takes away, then closes the editor.
    * `sourceIndex` is the row's place in `result.rows`, for the reason the cell's own pending-change lookup uses it.
    */
   const commitEdit = (sourceIndex: number, columnId: string, originalValue: unknown) => {
-    if (editValue !== String(originalValue ?? "") && onCellChange && editingEnabled) {
-      onCellChange({ rowIndex: sourceIndex, columnId, originalValue, newValue: editValue });
+    const changed = editValue !== String(originalValue ?? "") || getCellChange(sourceIndex, columnId) !== undefined;
+    if (changed && onCellChange && editingEnabled) {
+      onCellChange({
+        rowIndex: sourceIndex,
+        columnId,
+        originalValue,
+        newValue: editValue,
+        row: result.rows[sourceIndex],
+      });
     }
     setEditingCell(null);
   };
@@ -1509,7 +1545,7 @@ export function ResultsGridView({
                   {isSensitive && <Lock strokeWidth={1.5} className="w-2.5 h-2.5 text-hue-purple" />}
                   {exemptReason !== undefined && (
                     <>
-                      <LockOpen strokeWidth={1.5} className="w-2.5 h-2.5 text-text-muted" />
+                      <LockOpen strokeWidth={1.5} className="w-2.5 h-2.5 text-fg-muted" />
                       <span className="sr-only">, {exemptReason}</span>
                     </>
                   )}
@@ -1752,7 +1788,7 @@ export function ResultsGridView({
                                 {virtualRow.index + 1}
                               </span>
                             )}
-                            {editingCell?.rowIndex === row.index && editingCell.columnId === cell.column.id ? (
+                            {editingCell?.rowIndex === sourceIndex && editingCell.columnId === cell.column.id ? (
                               <CellEditor
                                 value={editValue}
                                 onChange={setEditValue}

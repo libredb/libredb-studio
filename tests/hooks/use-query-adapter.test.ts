@@ -267,6 +267,44 @@ describe("useQueryAdapter", () => {
     expect(tabs[0].result?.vectorColumns).toEqual(VECTOR_COLUMNS);
   });
 
+  test("a page that names other columns adds them, and the rows' own columns keep their declarations", async () => {
+    const firstPage = makeTab({
+      result: {
+        rows: [{ id: 1, email: "a@example.com" }],
+        fields: ["id", "email"],
+        rowCount: 1,
+        executionTime: 1,
+        pagination: { limit: 1, offset: 0, hasMore: true, totalReturned: 1, wasLimited: true },
+        columnTypes: { id: "BIGINT", email: "String" },
+      },
+    });
+    const { tabs, setTabs } = createMutableTabs([firstPage]);
+    const nextPage = makeQueryResult({
+      rows: [{ id: 2, total: 5 }],
+      fields: ["id", "total"],
+      columns: [
+        { name: "id", type: "BIGINT" },
+        { name: "total", type: "INTEGER" },
+      ],
+      pagination: { limit: 1, offset: 1, hasMore: false, totalReturned: 2, wasLimited: false },
+    });
+    const params = makeHookParams({
+      onQueryExecute: mock(() => Promise.resolve(nextPage)),
+      tabs,
+      setTabs,
+      currentTab: firstPage,
+    });
+    const { result } = renderHook(() => useQueryAdapter(params));
+
+    await act(async () => {
+      result.current.handleLoadMore();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+
+    expect(tabs[0].result?.fields).toEqual(["id", "email", "total"]);
+    expect(tabs[0].result?.columnTypes).toEqual({ id: "BIGINT", email: "String", total: "INTEGER" });
+  });
+
   test("a page that declares its own is believed", async () => {
     const pageColumns: NonNullable<WorkspaceQueryResult["vectorColumns"]> = {
       embedding: { kind: "dense", dtype: "float16", dimension: 3 },

@@ -267,6 +267,7 @@ import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import { getContentFitColumnSize, RESULT_COLUMN_RESIZE_MAX_SIZE } from "@/components/results-grid/column-sizing";
 import { keepJsonTexts } from "@/lib/results/json-texts";
+import { appendResultPage } from "@/lib/results/append-page";
 import type { QueryResult } from "@/lib/types";
 
 /** The width a field's header alone needs: the content fit over no values. */
@@ -1709,6 +1710,22 @@ describe("ResultsGrid", () => {
       expect(filteredCount?.textContent).toContain("1 filtered");
     });
 
+    test("opening and closing a filter panel keeps the column header mounted (#3824)", () => {
+      const { container } = render(React.createElement(ResultsGrid, { result: mockResult }));
+      const sortButton = () => findDesktopHeader(container, "name").querySelector('button[title="Sort"]');
+      const mounted = sortButton();
+      expect(mounted).not.toBeNull();
+      const funnel = () => container.querySelectorAll('button[title="Filter column"]')[1];
+
+      fireEvent.click(funnel());
+      expect(container.querySelector('input[placeholder="Filter name..."]')).not.toBeNull();
+      expect(sortButton() === mounted).toBe(true);
+
+      fireEvent.click(funnel());
+      expect(container.querySelector('input[placeholder="Filter name..."]')).toBeNull();
+      expect(sortButton() === mounted).toBe(true);
+    });
+
     test("typing in a column filter keeps its input, its focus and the column header mounted (#3700)", () => {
       // Each keystroke used to build new column definitions, and flexRender mounts a new header
       // function as a new component type, so the filter's input was replaced on every key: in a
@@ -2055,6 +2072,54 @@ describe("ResultsGrid", () => {
       });
     });
 
+    test("an open cell editor closes with the result it was opened in, and keeps its text while a page is appended", () => {
+      const onCellChange = mock(() => {});
+      const gridOf = (result: QueryResult) =>
+        React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges: [] });
+      const { container, getByTestId, rerender } = render(gridOf(mockResult));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.doubleClick(findDesktopCell(container, "Alice")!);
+      fireEvent.change(findEditInput(container)!, { target: { value: "Alicia" } });
+
+      const paged = appendResultPage(mockResult, {
+        ...mockResult,
+        rows: [{ id: 4, total: 7 }],
+        fields: ["id", "total"],
+      });
+      rerender(gridOf(paged));
+      expect(findEditInput(container)?.value).toBe("Alicia");
+      expect(document.activeElement).toBe(findEditInput(container)!);
+
+      rerender(gridOf({ ...mockResult, rows: [{ id: 77, name: "Zoe", email: "zoe@example.com" }], rowCount: 1 }));
+      expect(findEditInput(container)).toBeUndefined();
+      expect(findDesktopCell(container, "Zoe")).toBeDefined();
+      expect(onCellChange).not.toHaveBeenCalled();
+    });
+
+    test("an open cell editor stays on its row when an appended page's columns clear the filter it was opened under", () => {
+      const onCellChange = mock(() => {});
+      const gridOf = (result: QueryResult) =>
+        React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges: [] });
+      const { container, rerender } = render(gridOf(mockResult));
+      const desktop = within(container.querySelector<HTMLElement>("[data-desktop-grid]")!);
+      fireEvent.click(findDesktopHeader(container, "name").querySelector('[title="Filter column"]')!);
+      fireEvent.change(desktop.getByPlaceholderText("Filter name..."), { target: { value: "bob" } });
+      fireEvent.doubleClick(findDesktopCell(container, "Bob")!);
+      fireEvent.change(findEditInput(container)!, { target: { value: "Robert" } });
+
+      rerender(gridOf(appendResultPage(mockResult, { ...mockResult, rows: [{ total: 7 }], fields: ["total"] })));
+      expect(findDesktopCell(container, "Alice")).toBeDefined();
+      fireEvent.keyDown(findEditInput(container)!, { key: "Enter" });
+
+      expect((onCellChange.mock.calls as unknown[][])[0][0]).toEqual({
+        rowIndex: 1,
+        columnId: "name",
+        originalValue: "Bob",
+        newValue: "Robert",
+        row: mockResult.rows[1],
+      });
+    });
+
     test("Escape key cancels edit without calling onCellChange", () => {
       const onCellChange = mock(() => {});
       const { container, getByTestId } = render(
@@ -2100,6 +2165,98 @@ describe("ResultsGrid", () => {
 
       rerender(React.createElement(ResultsGrid, props({ ...first, rows: rows() })));
       expect(marked()).toEqual(["4"]);
+    });
+
+    test("a pending edit is drawn on the row it was made on, and on no other row that takes its place", () => {
+      const result = (rows: Record<string, unknown>[], fields: string[]): QueryResult => ({
+        rows,
+        fields,
+        rowCount: rows.length,
+        executionTime: 1,
+      });
+      const alice = { id: 1, name: "Alice", doc: { tags: ["a"] } };
+      const change = { rowIndex: 0, columnId: "name", originalValue: "Alice", newValue: "Alicia", row: alice };
+      const props = (rows: Record<string, unknown>[], fields = ["id", "name", "doc"]) => ({
+        result: result(rows, fields),
+        editingEnabled: true,
+        onCellChange: mock(() => {}),
+        pendingChanges: [change],
+      });
+      const { container, rerender } = render(React.createElement(ResultsGrid, props([alice])));
+      const drawn = () => container.querySelector("[data-desktop-grid]")!.textContent;
+      expect(drawn()).toContain("Alicia");
+
+      // The same row read again, in new objects.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, doc: { tags: ["a"] } }])));
+      expect(drawn()).toContain("Alicia");
+
+      // Another column of that row that moved since does not make it another row.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, doc: { tags: ["b"] } }])));
+      expect(drawn()).toContain("Alicia");
+
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, id: 77 }])));
+      expect(drawn()).not.toContain("Alicia");
+      expect(drawn()).toContain("Alice");
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, name: "Alina" }])));
+      expect(drawn()).not.toContain("Alicia");
+      expect(drawn()).toContain("Alina");
+
+      // With no key column on screen, every column of the row has to be the same.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice }], ["name", "doc"])));
+      expect(drawn()).toContain("Alicia");
+      for (const other of [
+        { ...alice, doc: { tags: ["b"] } },
+        { ...alice, doc: null },
+        { id: 1, name: "Alice" },
+        { id: 1, name: "Alice", note: { tags: ["a"] } },
+      ]) {
+        rerender(React.createElement(ResultsGrid, props([other], ["name", "doc"])));
+        expect(drawn()).not.toContain("Alicia");
+        expect(drawn()).toContain("Alice");
+      }
+    });
+
+    test("a cell typed back to its own value hands that out where an edit is pending, and nothing where none is", () => {
+      const row = { id: 1, name: "Alice" };
+      const type = (pendingChanges: CellChange[], text: string) => {
+        const onCellChange = mock((_change: CellChange) => {});
+        const result: QueryResult = { rows: [row], fields: ["id", "name"], rowCount: 1, executionTime: 1 };
+        const { container, unmount } = render(
+          React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges }),
+        );
+        fireEvent.doubleClick(container.querySelectorAll("[data-desktop-grid] .cursor-text")[1]);
+        const input = findEditInput(container)!;
+        fireEvent.change(input, { target: { value: text } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        unmount();
+        return onCellChange.mock.calls.map(([change]) => change);
+      };
+      const pending = { rowIndex: 0, columnId: "name", originalValue: "Alice", newValue: "oops", row };
+
+      expect(type([pending], "Alice")).toEqual([{ ...pending, newValue: "Alice" }]);
+      expect(type([], "Alice")).toEqual([]);
+    });
+
+    test("rows that cannot be edited open no editor in any cell, and say why on each", () => {
+      const reason = "These rows were read on another connection.";
+      const onCellChange = mock(() => {});
+      const result: QueryResult = {
+        rows: [{ id: 1, name: "Alice" }],
+        fields: ["id", "name"],
+        rowCount: 1,
+        executionTime: 1,
+      };
+      const props = { result, editingEnabled: true, onCellChange, pendingChanges: [] };
+      const { container, rerender } = render(React.createElement(ResultsGrid, { ...props, rowsEditRefusal: reason }));
+      const grid = container.querySelector("[data-desktop-grid]")!;
+
+      expect(grid.querySelectorAll(".cursor-text")).toHaveLength(0);
+      expect(grid.querySelectorAll(`[title="${reason}"]`)).toHaveLength(2);
+      fireEvent.doubleClick(grid.querySelector(`[title="${reason}"]`)!);
+      expect(findEditInput(container)).toBeUndefined();
+
+      rerender(React.createElement(ResultsGrid, props));
+      expect(grid.querySelectorAll(".cursor-text")).toHaveLength(2);
     });
 
     test("a filtered row's edit is addressed to its place in the result, not in the filter", () => {
@@ -2152,6 +2309,44 @@ describe("ResultsGrid", () => {
       expect(change.rowIndex).toBe(2);
       expect(change.originalValue).toBe("Charlie");
       expect(change.newValue).toBe("Charlize");
+    });
+
+    test("an edit opened by the keyboard under a filter is addressed to its place in the result", () => {
+      const onCellChange = mock(() => {});
+      const rows = [
+        { id: 1, name: "Zoe" },
+        { id: 2, name: "Bob" },
+        { id: 3, name: "Rob" },
+        { id: 4, name: "Robin" },
+      ];
+      const { container } = render(
+        React.createElement(ResultsGrid, {
+          result: { rows, fields: ["id", "name"], rowCount: 4, executionTime: 1 },
+          editingEnabled: true,
+          onCellChange,
+          pendingChanges: [],
+        }),
+      );
+      const grid = container.querySelector("[data-desktop-grid]") as HTMLElement;
+      fireEvent.click(grid.querySelectorAll('button[title="Filter column"]')[1]);
+      // Hides Zoe, so every row left is drawn one place above its place in the result.
+      fireEvent.change(grid.querySelector("input")!, { target: { value: "ob" } });
+
+      const cell = Array.from(grid.querySelectorAll('[role="gridcell"]')).find((c) => c.textContent === "Robin")!;
+      fireEvent.mouseDown(cell, { button: 0 });
+      fireEvent.mouseUp(document);
+      fireEvent.keyDown(grid, { key: "F2" });
+      const editor = findEditInput(container)!;
+      expect(editor.value).toBe("Robin");
+      fireEvent.change(editor, { target: { value: "Robin Hood" } });
+      fireEvent.keyDown(findEditInput(container)!, { key: "Enter" });
+
+      expect(onCellChange).toHaveBeenCalledTimes(1);
+      expect((onCellChange.mock.calls as unknown[][])[0][0]).toMatchObject({
+        rowIndex: 3,
+        originalValue: "Robin",
+        newValue: "Robin Hood",
+      });
     });
 
     test("blur commits a desktop-table edit when value changed", () => {
@@ -2289,6 +2484,94 @@ describe("ResultsGrid", () => {
 
       expect(container.textContent).not.toContain("charlie@example.com");
       expect(container.textContent).toContain("***");
+    });
+
+    /**
+     * What every committed render of a grid drew, read off its DOM at the commit. A test that looks after `act` sees
+     * only the last one, which is where an effect has already corrected the first.
+     */
+    function renderRecordingCommits(props: React.ComponentProps<typeof ResultsGrid>, read: (grid: Element) => boolean) {
+      const commits: boolean[] = [];
+      const frame = (next: typeof props) =>
+        React.createElement(
+          "div",
+          { "data-testid": "frame" },
+          React.createElement(
+            React.Profiler,
+            { id: "grid", onRender: () => commits.push(read(document.querySelector('[data-testid="frame"]')!)) },
+            React.createElement(ResultsGrid, next),
+          ),
+        );
+      const view = render(frame(props));
+      return {
+        container: view.container,
+        /** Hands the grid `next`, and answers what each commit it caused read. */
+        commitsOf: (next: typeof props) => {
+          commits.length = 0;
+          view.rerender(frame(next));
+          return commits;
+        },
+      };
+    }
+
+    const nextResult: QueryResult = {
+      ...mockResult,
+      rows: [{ id: 9, name: "Zoe", email: "zoe@example.com" }],
+      rowCount: 1,
+    };
+
+    test("no committed render of a new result shows a value at a revealed cell's position in clear", () => {
+      setupMasking();
+      const { container, commitsOf } = renderRecordingCommits(
+        maskingProps,
+        (grid) => grid.textContent?.includes("zoe@example.com") === true,
+      );
+      fireEvent.click(container.querySelector('button[title="Reveal value (10s)"]')!);
+      expect(container.textContent).toContain("alice@example.com");
+
+      const shownInClear = commitsOf({ ...maskingProps, result: nextResult });
+
+      expect(shownInClear.length).toBeGreaterThan(0);
+      expect(shownInClear).not.toContain(true);
+      expect(container.textContent).toContain("Zoe");
+    });
+
+    test("no committed render of a new result offers to copy the cell the menu was opened on", () => {
+      const { container, commitsOf } = renderRecordingCommits(
+        { result: mockResult, editingEnabled: true },
+        (grid) => within(grid as HTMLElement).queryByRole("menuitem", { name: "Copy Cell" }) !== null,
+      );
+      fireEvent.contextMenu(findDesktopCell(container, "Alice")!);
+      expect(within(container).getByRole("menuitem", { name: "Copy Cell" })).not.toBeNull();
+
+      const offered = commitsOf({ result: nextResult, editingEnabled: true });
+
+      expect(offered.length).toBeGreaterThan(0);
+      expect(offered).not.toContain(true);
+      expect(within(container).getByRole("menuitem", { name: "Copy Row as JSON" })).not.toBeNull();
+    });
+
+    test("Copy Cell still copies the cell the menu was opened on after a sort or a filter moved its row", async () => {
+      const { container } = render(React.createElement(ResultsGrid, { result: mockResult, editingEnabled: true }));
+      const desktop = container.querySelector<HTMLElement>("[data-desktop-grid]")!;
+      const grid = within(desktop);
+      const copiesAlice = async () => {
+        mockClipboardWriteText.mockClear();
+        fireEvent.click(within(container).getByRole("menuitem", { name: "Copy Cell" }));
+        await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledWith("Alice"));
+      };
+      const firstRow = () => desktop.querySelector("[data-index]")?.textContent;
+      fireEvent.contextMenu(findDesktopCell(container, "Alice")!);
+
+      fireEvent.click(grid.getByRole("button", { name: "name" }));
+      fireEvent.click(grid.getByRole("button", { name: "name, sorted ascending" }));
+      expect(firstRow()).toContain("Charlie");
+      await copiesAlice();
+
+      fireEvent.click(findDesktopHeader(container, "name").querySelector('[title="Filter column"]')!);
+      fireEvent.change(grid.getByPlaceholderText("Filter name..."), { target: { value: "li" } });
+      expect(findDesktopRow(container, "Bob")).toBeUndefined();
+      await copiesAlice();
     });
 
     test("desktop-table revealed cell auto-hides after timeout", () => {
@@ -2809,6 +3092,28 @@ describe("ResultsGrid", () => {
       const rowButton = within(mobileMenu).getByRole("button", { name: /Alice/ });
       fireEvent.click(rowButton);
       expect(queryByTestId("row-detail-sheet")).not.toBeNull();
+    });
+
+    test("an open row detail sheet closes with the result it was opened in, and stays open while a page is appended", () => {
+      const { container, getByTestId, queryByTestId, rerender } = render(
+        React.createElement(ResultsGrid, { result: mockResult }),
+      );
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(
+        within(findContextMenuForMode(container, "Alice", "mobile")).getByRole("button", { name: /Alice/ }),
+      );
+
+      const paged = appendResultPage(mockResult, {
+        ...mockResult,
+        rows: [{ id: 4, total: 7 }],
+        fields: ["id", "total"],
+      });
+      rerender(React.createElement(ResultsGrid, { result: paged }));
+      expect(queryByTestId("row-detail-sheet")).not.toBeNull();
+
+      const rerun = { ...paged, rows: paged.rows.map((row) => ({ ...row })) };
+      rerender(React.createElement(ResultsGrid, { result: rerun }));
+      expect(queryByTestId("row-detail-sheet")).toBeNull();
     });
 
     test("desktop-table column resize handles are hidden from assistive technology", () => {

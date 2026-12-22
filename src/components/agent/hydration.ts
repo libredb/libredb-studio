@@ -1,4 +1,5 @@
 import type { Plan } from "@libredb/provider-sdk/plan";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { readPlan } from "@/lib/plan/read-plan";
 import { keepJsonTexts } from "@/lib/results/json-texts";
 import type { AgentChartSpec, QueryResult } from "@/lib/types";
@@ -43,6 +44,11 @@ export interface AgentArtifactHydration {
   /** The plan the server drew for a plan artifact, the value the explain view draws; null for any other artifact. */
   readonly explainPlan: Plan | null;
   /**
+   * The columns the masking rules leave alone in these rows, as granted to the engine the RUN read, absent where it is
+   * granted none. The open connection's grant says nothing about them: another connection can be open by now.
+   */
+  readonly maskingExemptColumns?: ProviderCapabilities["maskingExemptColumns"];
+  /**
    * How the run said to draw this result, when it said to draw one at all.
    *
    * Null for every artifact shown from anywhere but an answer, which is what keeps
@@ -60,6 +66,12 @@ function isQueryResult(value: unknown): value is QueryResult {
   return Array.isArray(candidate.rows) && Array.isArray(candidate.fields);
 }
 
+function isMaskingExemption(value: unknown): value is NonNullable<ProviderCapabilities["maskingExemptColumns"]> {
+  if (typeof value !== "object" || value === null) return false;
+  const { column, reason } = value as { column?: unknown; reason?: unknown };
+  return typeof column === "string" && typeof reason === "string";
+}
+
 export function hydrateAgentArtifact(
   payload: unknown,
   /**
@@ -70,15 +82,30 @@ export function hydrateAgentArtifact(
   chartSpec?: AgentChartSpec,
 ): AgentArtifactHydration | null {
   if (typeof payload !== "object" || payload === null) return null;
-  const { runId, correlationId, operationId, result: answered, plan } = payload as Record<string, unknown>;
+  const {
+    runId,
+    correlationId,
+    operationId,
+    result: answered,
+    plan,
+    maskingExemptColumns,
+  } = payload as Record<string, unknown>;
   if (typeof runId !== "string" || typeof correlationId !== "string" || typeof operationId !== "string") return null;
   if (!isQueryResult(answered)) return null;
+  if (maskingExemptColumns !== undefined && !isMaskingExemption(maskingExemptColumns)) return null;
   const result = keepJsonTexts(answered);
+  const read = {
+    runId,
+    correlationId,
+    operationId,
+    result,
+    ...(maskingExemptColumns !== undefined && { maskingExemptColumns }),
+  };
 
   // The recorded presentation wins: an answer composed as a chart is a chart of its
   // rows, and there is no plan to render beside it.
   if (chartSpec !== undefined) {
-    return { runId, correlationId, operationId, surface: "charts", result, explainPlan: null, chartSpec };
+    return { ...read, surface: "charts", explainPlan: null, chartSpec };
   }
 
   // The plan the server drew, read by the reader the panel draws through: a value that is no plan would leave the
@@ -86,11 +113,8 @@ export function hydrateAgentArtifact(
   const drawn = readPlan(plan);
 
   return {
-    runId,
-    correlationId,
-    operationId,
+    ...read,
     surface: drawn === null ? "results" : "explain",
-    result,
     explainPlan: drawn,
     chartSpec: null,
   };

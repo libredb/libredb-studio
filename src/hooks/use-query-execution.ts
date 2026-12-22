@@ -2,7 +2,7 @@
 
 import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction, type RefObject } from "react";
-import type { DatabaseConnection, QueryTab } from "@/lib/types";
+import type { DatabaseConnection, QueryTab, ResultSource } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
@@ -27,20 +27,24 @@ import {
 } from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
+import { NO_ROWS_READ, reachSource, rowsRead, sameSource } from "@/lib/results/result-source";
 import { keepJsonTexts } from "@/lib/results/json-texts";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
-import { servedEngine } from "@/lib/catalog/client-catalog";
+import { declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
 import { executionUiOf, planOfferOf } from "@/lib/catalog/editor-facts";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { buildConnectionPayload } from "./use-connection-payload";
+import { buildConnectionPayload, connectionReadKey } from "./use-connection-payload";
 import { transactionGone } from "./use-transaction-control";
 
 export interface QueryExecutionOptions {
-  /** The database to run in on a server-level connection when not the active one: an object's (#1530). */
-  catalog?: string;
+  /**
+   * The database to run in on a server-level connection when not the active one: an object's (#1530), or the one the
+   * rows on screen were read in. Null names none, for rows read before any database was active.
+   */
+  catalog?: string | null;
   limit?: number;
   offset?: number;
   skipSafety?: boolean;
@@ -193,6 +197,13 @@ async function cancelConfirmed(response: Response): Promise<boolean> {
     return false;
   }
 }
+
+/** What the user is told where there is no connection to send a request to. */
+const NO_CONNECTION = {
+  title: "No Connection",
+  description: "Select a connection first.",
+  variant: "destructive" as const,
+};
 
 /** What the user is told when a SANDBOX run's changes were NOT rolled back. */
 const SANDBOX_NOT_ROLLED_BACK = {
@@ -474,7 +485,7 @@ export function useQueryExecution({
       }
 
       if (!activeConnection) {
-        toast({ title: "No Connection", description: "Select a connection first.", variant: "destructive" });
+        toast(NO_CONNECTION);
         return false;
       }
       // The connection manager opens only a served engine's connection, so any other type is refused by name here,
@@ -492,10 +503,7 @@ export function useQueryExecution({
       const showRefusal = (refusal: string, commit: (update: (tab: QueryTab) => QueryTab) => void) => {
         commit((t) => ({
           ...t,
-          result: null,
-          resultQuery: undefined,
-          allRows: undefined,
-          currentOffset: 0,
+          ...NO_ROWS_READ,
           runError: refusal,
           isExecuting: false,
           isLoadingMore: false,
@@ -538,8 +546,13 @@ export function useQueryExecution({
       // `payloadForRun`.
       const runPayload = payloadForRun(activeConnection, tabToExec.databaseOverride);
       // On a server-level connection, also its database: an object's, else the active one (#1530).
-      const catalog = executionOptions?.catalog ?? activeCatalog;
+      const catalog = executionOptions?.catalog === undefined ? activeCatalog : (executionOptions.catalog ?? undefined);
       if (catalog !== undefined) runPayload.catalog = catalog;
+      // Where this run's rows are read from, committed beside them.
+      const source: ResultSource = {
+        connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
+        ...(catalog !== undefined && { catalog }),
+      };
 
       // Safety check for dangerous queries (skip for explain, load-more, playground, and force-execute)
       //
@@ -1142,6 +1155,12 @@ export function useQueryExecution({
         commitToTab((t) => {
           // Load More mode: append rows
           if (isLoadMore && t.result) {
+            // An agent run's hand-over can replace the rows while their next page loads, and claims the tab from no
+            // run. The page is of the rows it was asked for: under others it would put its own statement's name on them,
+            // and an edit of one would be written to that statement's table.
+            if ((t.resultQuery ?? t.query) !== queryToExecute || !sameSource(t.resultSource, source)) {
+              return { ...t, isLoadingMore: false };
+            }
             const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the shape they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`.
@@ -1152,10 +1171,7 @@ export function useQueryExecution({
               // The page appended here is what this run fetched, so the tab names it for
               // the same reason the replace branch does: a reader of the rows must never
               // be handed a different statement's name for them.
-              resultQuery: queryToExecute,
-              result: merged,
-              allRows: merged.rows,
-              currentOffset: offset + resultData.rows.length,
+              ...rowsRead(merged, queryToExecute, source, offset + resultData.rows.length),
               isExecuting: false,
               isLoadingMore: false,
             };
@@ -1164,13 +1180,10 @@ export function useQueryExecution({
           // New query mode: replace
           return {
             ...t,
-            result: isExplain ? null : resultData, // Don't show EXPLAIN as results
-            // The rows and the statement that fetched them are committed together, so a
-            // reader of one can never be handed the other's (#881). An EXPLAIN leaves the
-            // results alone, so it leaves this alone too.
-            resultQuery: isExplain ? t.resultQuery : queryToExecute,
-            allRows: isExplain ? t.allRows : resultData.rows,
-            currentOffset: isExplain ? t.currentOffset : resultData.rows.length,
+            // The rows and what they were read with are committed together, so a reader of
+            // one can never be handed the other's (#881). An EXPLAIN shows no rows and
+            // leaves the rest of these alone.
+            ...(isExplain ? { result: null } : rowsRead(resultData, queryToExecute, source)),
             isExecuting: false,
             isLoadingMore: false,
             explainPlan: planCleared() || !isExplain ? t.explainPlan : (resultData.plan ?? undefined),
@@ -1297,10 +1310,7 @@ export function useQueryExecution({
         if (!isLoadMore && !isExplain) {
           commitToTab((t) => ({
             ...t,
-            result: null,
-            resultQuery: undefined,
-            allRows: undefined,
-            currentOffset: 0,
+            ...NO_ROWS_READ,
             runError: errorMessage,
           }));
         }
@@ -1410,7 +1420,7 @@ export function useQueryExecution({
   const executeHandedOverStatement = useCallback(
     async (runId: string, sql: string) => {
       if (!activeConnection) {
-        toast({ title: "No Connection", description: "Select a connection first.", variant: "destructive" });
+        toast(NO_CONNECTION);
         return;
       }
       const engine = servedEngine(engineCatalog, activeConnection.type);
@@ -1442,10 +1452,16 @@ export function useQueryExecution({
         });
         setHistoryKey((prev) => prev + 1);
 
+        // The statement and the database are the run's own, as the server answers them: the tab may have run another
+        // one before, and an edit of these rows, or their export, is about the table they came from.
+        const source: ResultSource = {
+          connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
+          ...(payload.catalog !== undefined && { catalog: payload.catalog }),
+        };
         setTabs((prev) =>
           prev.map((t) =>
             t.id === targetTabId
-              ? { ...t, result, allRows: result.rows, currentOffset: result.rows.length, isExecuting: false }
+              ? { ...t, ...rowsRead(result, payload.sql, source), runError: undefined, isExecuting: false }
               : t,
           ),
         );
@@ -1570,6 +1586,22 @@ export function useQueryExecution({
     // replacement for it, and a caller that renders no such control has to enforce the
     // invariant itself (#816).
     if (currentTab.isLoadingMore) return;
+    if (!activeConnection) {
+      toast(NO_CONNECTION);
+      return;
+    }
+
+    // And the next page of the DATABASE it was read in, on the connection it was read on: a page of the active one
+    // appended another database's rows under these.
+    const reach = reachSource(currentTab.resultSource, {
+      connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
+      catalog: activeCatalog,
+      transactionActive,
+    });
+    if (reach.refused !== undefined) {
+      toast({ title: "Cannot Load More", description: reach.refused, variant: "destructive" });
+      return;
+    }
 
     const currentOffset = currentTab.currentOffset || currentTab.result.rows.length;
     // The next page of the STATEMENT THAT BUILT THIS GRID, not of whatever has been typed
@@ -1583,8 +1615,9 @@ export function useQueryExecution({
       // ten times the first while the footer's own label promised 500 either way (#816).
       limit: currentTab.result.pagination.limit,
       offset: currentOffset,
+      ...reach,
     });
-  }, [currentTab, executeQuery]);
+  }, [currentTab, executeQuery, activeConnection, activeCatalog, engineCatalog, transactionActive, toast]);
 
   // The editor's run (`QueryEditor`'s `onExecute`): Cmd/Ctrl+Enter, its "Run Query" entry and Run Selected hand it the
   // statement they resolved, and an empty one runs nothing.

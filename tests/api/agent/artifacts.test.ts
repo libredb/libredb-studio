@@ -17,7 +17,7 @@ import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { PLANTED_PLAN_FUNCTIONS, withPlan } from "../../helpers/package-catalog";
+import { craftedCatalog, PLANTED_PLAN_FUNCTIONS, withCatalog, withPlan } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -230,6 +230,24 @@ describe("control 3.5: GET /api/agent/runs/[runId]/artifacts/[correlationId]", (
     const res = await GET(request(), params("arun_1", "corr_9"));
 
     expect(res.status).toBe(401);
+  });
+
+  // The rows are masked in the browser by the exemption of the engine that answered them, not of the open connection's.
+  test("answers the masking exemption the run's own engine is granted, and none where it is granted none", async () => {
+    const exemption = { column: "^total$", reason: `A register's total ${randomUUID()}.` };
+    const planted = plantedSqlEngine();
+    const { id } = planted.engine;
+    const read = async (engine: string | undefined, maskingExemptColumns: typeof exemption | null) => {
+      runs.set("arun_1", { ...fakeRun(), ...(engine !== undefined && { engine }) });
+      return withCatalog(craftedCatalog({ [id]: { maskingExemptColumns } }, {}, planted.server), async () =>
+        parseResponseJSON<Record<string, unknown>>(await GET(request(), params("arun_1", "corr_9"))),
+      );
+    };
+
+    expect((await read(id, exemption)).maskingExemptColumns).toEqual(exemption);
+    expect(await read(id, null)).not.toHaveProperty("maskingExemptColumns");
+    // A run header written before runs recorded an engine names nobody whose exemption could be read.
+    expect(await read(undefined, exemption)).not.toHaveProperty("maskingExemptColumns");
   });
 
   /*

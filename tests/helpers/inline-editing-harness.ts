@@ -9,9 +9,30 @@
 import { randomUUID } from "node:crypto";
 import { mock } from "bun:test";
 import { act } from "@testing-library/react";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { connectionReadKey } from "@/hooks/use-connection-payload";
 import { useInlineEditing } from "@/hooks/use-inline-editing";
+import { declaredFieldNames } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "./engine-catalog";
+
+/**
+ * `useInlineEditing` over a tab whose rows were read where the hook writes now: on its active connection, in its active
+ * database, which is what every test but those of the read's own place is about. A tab that states its `resultSource`
+ * keeps it.
+ */
+export function useInlineEditingOfRowsReadHere(params: Parameters<typeof useInlineEditing>[0]) {
+  const { activeConnection, activeCatalog, currentTab } = params;
+  const catalog = useEngineCatalog();
+  const resultSource =
+    activeConnection === null
+      ? undefined
+      : {
+          connection: connectionReadKey(activeConnection, declaredFieldNames(catalog, activeConnection.type)),
+          catalog: activeCatalog,
+        };
+  return useInlineEditing({ ...params, currentTab: { resultSource, ...currentTab } });
+}
 
 /** The connection's password, generated once per process so two connections compare equal. */
 const secret = randomUUID();
@@ -124,7 +145,7 @@ export function keyedApplier(executeQuery: () => (sql: string) => void) {
     declaredKeyType?: string,
   ) {
     const { result } = renderHook(() =>
-      useInlineEditing({
+      useInlineEditingOfRowsReadHere({
         activeConnection: makeConnection({ type }),
         currentTab: makeTab({
           result: makeResult({

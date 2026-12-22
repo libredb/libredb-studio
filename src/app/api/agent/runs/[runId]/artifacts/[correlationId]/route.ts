@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readAgentArtifact } from "@/lib/agent/runtime";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { storedPlanOf } from "@/lib/plan/server-plan";
 
@@ -65,6 +66,9 @@ export async function GET(req: Request, { params }: ArtifactParams) {
   // they would read as SQL NULL in the grid while the model's text said NaN.
   const rows = rowsWithNonFiniteWords(held.value.rows);
   const operationId = recorded.artifact.operationId;
+  const { engine } = access.report.record;
+  const exemption =
+    servedClientCatalog().catalog.engines.find((served) => served.id === engine)?.grants.maskingExemptColumns ?? null;
   return NextResponse.json({
     runId,
     correlationId,
@@ -75,10 +79,14 @@ export async function GET(req: Request, { params }: ArtifactParams) {
     // result the rows already carry, and two statements of one fact are two things
     // a reader could find disagreeing (the rule T2 states for the run record).
     result: { ...held.value, rows },
+    // The columns the masking rules leave alone in these rows, as Studio grants them to the engine that answered them.
+    // The browser's own copy is the open connection's, which can be another engine's; absent for an engine granted none
+    // and for a run that records no engine.
+    ...(exemption !== null && { maskingExemptColumns: exemption }),
     // A plan operation's plan, drawn on the server from those rows, so the browser draws what it is handed and reads
     // no row of it; null where none is drawn. Chosen by the ledger's operation, as the surface is.
     ...(operationId.startsWith(PLAN_OPERATION_PREFIX) && {
-      plan: storedPlanOf(access.report.record.engine, rows),
+      plan: storedPlanOf(engine, rows),
     }),
   });
 }

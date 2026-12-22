@@ -544,7 +544,7 @@ export default function Studio() {
     readRunControls,
     queryEditorRef,
   });
-  const { executeQuery, cancelQuery } = queryExec;
+  const { executeQuery, cancelQuery, setBottomPanelMode, setSafetyCheckQuery } = queryExec;
   const runEditorQuery = useCallback(() => executeQuery(), [executeQuery]);
   const cancelEditorQuery = useCallback(() => cancelQuery(), [cancelQuery]);
   // Closing a tab stops its run as Stop does (SF-023): the tab's Stop button goes with it, and the statement used to
@@ -555,21 +555,22 @@ export default function Studio() {
     if (tabMgr.closeTab(id, e)) void cancelQuery(id, { silent: true });
   });
 
+  const { updateCurrentTab } = tabMgr;
   // The mobile header is drawn OUTSIDE the query/source branch below, so its RUN, EXPLAIN and
   // clear gate on the active tab themselves; the toolbar's counterparts are inside the branch
   // and the branch is the gate. Each is a `useCallback` over values that do not change on a
   // keystroke (`runsTheActiveTab` is a boolean, `executeQuery` reads refs, `updateCurrentTab`
   // depends only on the active tab id), so the memoized header is handed the SAME handlers a
   // keystroke later (X5).
-  const handleClearQuery = useCallback(() => tabMgr.updateCurrentTab({ query: "" }), [tabMgr.updateCurrentTab]);
+  const handleClearQuery = useCallback(() => updateCurrentTab({ query: "" }), [updateCurrentTab]);
   const handleMobileExecuteQuery = useCallback(() => {
     if (!runsTheActiveTab) return;
-    queryExec.executeQuery();
-  }, [runsTheActiveTab, queryExec.executeQuery]);
+    executeQuery();
+  }, [runsTheActiveTab, executeQuery]);
   const handleMobileExplain = useCallback(() => {
     if (!runsTheActiveTab) return;
-    queryExec.executeQuery(undefined, undefined, true);
-  }, [runsTheActiveTab, queryExec.executeQuery]);
+    executeQuery(undefined, undefined, true);
+  }, [runsTheActiveTab, executeQuery]);
 
   // 6. Inline Editing
   const editing = useInlineEditing({
@@ -939,9 +940,9 @@ export default function Studio() {
   const handleLoadQuery = useCallback(
     (q: string) => {
       if (!runsTheActiveTab) return;
-      tabMgr.updateCurrentTab({ query: q });
+      updateCurrentTab({ query: q });
     },
-    [runsTheActiveTab, tabMgr.updateCurrentTab],
+    [runsTheActiveTab, updateCurrentTab],
   );
 
   /*
@@ -993,7 +994,7 @@ export default function Studio() {
   const closeCreateTable = useCallback(() => setCreateTableOpenedOn(null), []);
   const closeSaveQuery = useCallback(() => setIsSaveQueryModalOpen(false), []);
   const closeImport = useCallback(() => setImportOpenedOn(null), []);
-  const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
+  const closeSafety = useCallback(() => setSafetyCheckQuery(null), [setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the hook runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeProfiler = useCallback(() => setProfilerOpenedOn(null), []);
@@ -1021,20 +1022,21 @@ export default function Studio() {
   );
   // The import dialog stays open on a failure and shows its message (#1396), so it is handed both.
   const runImport = useCallback(
-    (sql: string, onFailure: (message: string) => void) => queryExec.executeQuery(sql, undefined, false, { onFailure }),
-    [queryExec.executeQuery],
+    (sql: string, onFailure: (message: string) => void) => executeQuery(sql, undefined, false, { onFailure }),
+    [executeQuery],
   );
 
+  const { connections, setConnections, setActiveConnection } = conn;
   const handleConnect = useCallback(
     (c: DatabaseConnection) => {
       storage.saveConnection(c);
       const userConns = storage.getConnections();
-      const managedConns = conn.connections.filter((mc) => mc.managed && !userConns.some((uc) => uc.id === mc.id));
-      conn.setConnections([...managedConns, ...userConns]);
-      conn.setActiveConnection(c);
+      const managedConns = connections.filter((mc) => mc.managed && !userConns.some((uc) => uc.id === mc.id));
+      setConnections([...managedConns, ...userConns]);
+      setActiveConnection(c);
       closeConnectionModal();
     },
-    [conn.connections, conn.setConnections, conn.setActiveConnection, closeConnectionModal],
+    [connections, setConnections, setActiveConnection, closeConnectionModal],
   );
 
   const handleNavigateMonitoring = useCallback(() => router.push("/monitoring"), [router]);
@@ -1044,20 +1046,21 @@ export default function Studio() {
   const handleLoadSavedQuery = useCallback(
     (q: string) => {
       if (!runsTheActiveTab) return;
-      tabMgr.updateCurrentTab({ query: q });
-      queryExec.setBottomPanelMode("results");
+      updateCurrentTab({ query: q });
+      setBottomPanelMode("results");
     },
-    [runsTheActiveTab, tabMgr.updateCurrentTab, queryExec.setBottomPanelMode],
+    [runsTheActiveTab, updateCurrentTab, setBottomPanelMode],
   );
   const handleLoadHistoryQuery = useCallback(
     (q: string) => {
       if (!runsTheActiveTab) return;
-      tabMgr.updateCurrentTab({ query: q });
-      queryExec.setBottomPanelMode("results");
+      updateCurrentTab({ query: q });
+      setBottomPanelMode("results");
     },
-    [runsTheActiveTab, tabMgr.updateCurrentTab, queryExec.setBottomPanelMode],
+    [runsTheActiveTab, updateCurrentTab, setBottomPanelMode],
   );
 
+  const maskingExemptColumns = metadata?.capabilities.maskingExemptColumns;
   /**
    * Write what is on screen to a file.
    *
@@ -1080,11 +1083,9 @@ export default function Studio() {
       // The same split the grid makes, from the same function: a column this engine excused must
       // not arrive starred out in the rows a run is handed, or the grid would draw it open over
       // values that are already asterisks.
-      const { masked: sensitiveColumns } = splitMaskedColumns(
-        fields,
-        maskingConfig,
-        metadata?.capabilities.maskingExemptColumns,
-      );
+      // A run's rows are read by the exemption of the engine that answered them, not of the open connection's.
+      const exemption = hydrated === null ? maskingExemptColumns : hydrated.maskingExemptColumns;
+      const { masked: sensitiveColumns } = splitMaskedColumns(fields, maskingConfig, exemption);
       const rows = effectiveMasking ? applyMaskingToRows(source.rows, fields, sensitiveColumns) : source.rows;
       return {
         rows,
@@ -1107,6 +1108,7 @@ export default function Studio() {
       tabMgr.currentTab.name,
       tabMgr.currentTab.resultQuery,
       maskingConfig,
+      maskingExemptColumns,
       effectiveMasking,
       activeEngine,
     ],
@@ -1505,7 +1507,6 @@ export default function Studio() {
    * One rail, two mounts: a panel of the group above the breakpoint, a bare child of
    * the shell below it. Declared once so the two placements cannot drift apart.
    */
-  const { updateCurrentTab } = tabMgr;
   const handleApplyStatement = useCallback(
     (sql: string) => {
       if (!runsTheActiveTab) return;
@@ -1958,6 +1959,7 @@ export default function Studio() {
                         userRole={user?.role}
                         maskingConfig={maskingConfig}
                         editingEnabled={editingEnabled}
+                        rowsEditRefusal={editing.rowsEditRefusal}
                         pendingChanges={editing.pendingChanges}
                         onCellChange={editing.handleCellChange}
                         onApplyChanges={editing.handleApplyChanges}

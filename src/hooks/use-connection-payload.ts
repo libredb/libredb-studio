@@ -239,6 +239,18 @@ export function connectionResolutionKey(conn: DatabaseConnection, declared: read
   return JSON.stringify(declared.length === 0 ? core : [...core, fields(conn, declared)]);
 }
 
+/**
+ * What rows read on `conn` are bound to (`ResultSource.connection`): its id and `connectionResolutionKey`.
+ *
+ * It is read from the browser's copy, while a request of a managed connection names only the seed. When the operator
+ * points that seed elsewhere, the open connection keeps its copy (`applyManagedRefresh` in
+ * src/hooks/use-connection-manager.ts) and so its key: rows read before can still be edited, and the edit is written at
+ * the new place.
+ */
+export function connectionReadKey(conn: DatabaseConnection, declared: readonly string[]): string {
+  return JSON.stringify([conn.id, connectionResolutionKey(conn, declared)]);
+}
+
 function reachesSameDatabase(
   conn: DatabaseConnection,
   served: ManagedConnectionPayload,
