@@ -170,6 +170,17 @@ describe("PostgresStorageProvider", () => {
     await refused.close();
   });
 
+  test("initialize refuses a key that names an option Studio sets for the pool, and builds no pool", async () => {
+    const refused = new PostgresStorageProvider("postgresql://db.example.com:5432/test?max=20");
+    const error = await refused.initialize().then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error,
+    );
+    expect(error?.message).toBe("STORAGE_POSTGRES_URL sets max, which Studio sets itself: remove it from the URL");
+    expect(mockPoolConstructor).not.toHaveBeenCalled();
+    await refused.close();
+  });
+
   test("initialize refuses a URL of only blanks and line breaks as empty, and builds no pool", async () => {
     const blank = new PostgresStorageProvider(" \t\r\n");
     const error = await blank.initialize().then(

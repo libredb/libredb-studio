@@ -43,7 +43,7 @@ const port = Number(process.argv[2]);
 const outcomes = {};
 for (const mode of ${JSON.stringify(RUNTIME_TRUST_MODES)}) {
   const url = \`postgresql://studio:pw@127.0.0.1:\${port}/app?sslmode=\${mode}\`;
-  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 1000 });
+  const pool = new Pool(pgConnection("STORAGE_POSTGRES_URL", url, { max: 1, connectionTimeoutMillis: 1000 }));
   pool.on("error", () => {});
   try {
     await pool.query("select 1");
@@ -129,7 +129,7 @@ async function fakePostgres(host: string, pair: TlsKeyPair): Promise<FakePostgre
 /** What the fake saw, and the error code the pool's first query ended with. */
 async function attempt(fake: FakePostgres, url: string): Promise<Seen & { code: string }> {
   fake.seen = { sslRequest: false, startupOverTls: false, plaintextStartup: false };
-  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 5000 });
+  const pool = new Pool(pgConnection("STORAGE_POSTGRES_URL", url, { max: 1, connectionTimeoutMillis: 5000 }));
   pool.on("error", () => {});
   let code: string;
   try {
@@ -307,7 +307,8 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
     async () => {
       expect(await attempt(wrongHost, url(wrongHost, "127.0.0.1", "sslmode=no-verify"))).toEqual(ACCEPTED);
       // A remote host without sslmode gets the very ssl option no-verify gets, so the dial above holds for it too.
-      const ssl = (query: string) => pgConnection("STORAGE_POSTGRES_URL", url(wrongHost, "db.example.com", query)).ssl;
+      const ssl = (query: string) =>
+        pgConnection("STORAGE_POSTGRES_URL", url(wrongHost, "db.example.com", query), {}).ssl;
       expect(ssl("")).toEqual(ssl("sslmode=no-verify"));
     },
     CASE_TIMEOUT_MS,
@@ -327,7 +328,7 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
     "ssl=false is refused before any connection, instead of ending the process at the first one",
     () => {
       trusted.seen = { sslRequest: false, startupOverTls: false, plaintextStartup: false };
-      expect(() => pgConnection("STORAGE_POSTGRES_URL", url(trusted, "127.0.0.1", "ssl=false"))).toThrow(
+      expect(() => pgConnection("STORAGE_POSTGRES_URL", url(trusted, "127.0.0.1", "ssl=false"), {})).toThrow(
         "STORAGE_POSTGRES_URL sets ssl, which Studio does not take",
       );
       expect(trusted.seen).toEqual({ sslRequest: false, startupOverTls: false, plaintextStartup: false });

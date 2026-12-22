@@ -16,18 +16,7 @@
  */
 import { Pool, type PoolClient } from "pg";
 import { logger } from "@/lib/logger";
-import { pgConnection } from "@/lib/pg-ssl";
-import { governancePostgresUrl } from "./config";
-
-/** The pool options docs/GOVERNANCE.md#operating-notes states, beside the URL and its TLS setting. */
-const POOL_OPTIONS = {
-  max: 4,
-  connectionTimeoutMillis: 5000,
-  query_timeout: 15000,
-  statement_timeout: 10000,
-  keepAlive: true,
-  application_name: "libredb-studio-governance",
-} as const;
+import { governancePoolConfig } from "./connection-config";
 
 /**
  * Where the pool lives. Next.js bundles instrumentation, which starts the loads, apart from each route handler that
@@ -43,7 +32,7 @@ function governancePool(): Pool {
   const holder = globalThis as PoolHolder;
   const open = holder[POOL_KEY];
   if (open !== undefined) return open;
-  const pool = new Pool({ ...pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl()), ...POOL_OPTIONS });
+  const pool = new Pool(governancePoolConfig());
   pool.on("error", (error: Error) => {
     logger.error("Governance pool client error", error, { route: "governance/db" });
   });
