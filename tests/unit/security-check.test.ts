@@ -195,6 +195,21 @@ describe("parseTables and findControlTable", () => {
     expect(parseTables(HEAD + line + AFTER)).toEqual([{ line: 1, header: ["A", "B"], rows: [["a", "b"]] }]);
   });
 
+  test("reads a header and a delimiter among a table's rows as rows of it, not as another table", () => {
+    expect(parseTables(HEAD + HEAD)).toEqual([
+      {
+        line: 1,
+        header: ["A", "B"],
+        rows: [
+          ["a", "b"],
+          ["A", "B"],
+          ["---", "---"],
+          ["a", "b"],
+        ],
+      },
+    ]);
+  });
+
   test("reads a table with no outer pipes, and one whose header follows other text", () => {
     const table = { header: ["A", "B"], rows: [["a", "b"]] };
     expect(parseTables("A | B\n--- | ---\na | b")).toEqual([{ line: 1, ...table }]);
