@@ -1264,6 +1264,26 @@ function StudioWorkspaceView({
               </output>
             )}
 
+            {/*
+              Why the open connection's schema read was rejected (#3749): the host's `onSchemaFetch` message, which
+              standalone Studio raises as a "Schema Error" toast. Drawn here and not toasted for the same reason as the
+              lines above, and in their style, so it is stated at every width without the diagram being opened. The
+              adapter withdraws it when the next read of that connection starts or another connection is opened, and
+              never hands over a message about a connection other than the open one, so this line has no Dismiss.
+            */}
+            {conn.schemaError !== null && (
+              <output
+                data-testid="workspace-schema-error"
+                className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span className="min-w-0 text-xs break-words">
+                  <span className="font-medium">The schema could not be read</span>
+                  <span className="block text-fg-muted">{conn.schemaError}</span>
+                </span>
+              </output>
+            )}
+
             <StudioTabBar
               tabs={tabBarTabs}
               activeTabId={tabMgr.activeTabId}

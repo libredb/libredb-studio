@@ -1419,6 +1419,57 @@ describe("useConnectionAdapter and a rejected host read", () => {
     });
     expect(result.current.schemaError).toBeNull();
   });
+
+  test("a rejected read of another connection takes the previous connection's objects off the list", async () => {
+    const { reads, onSchemaFetch } = pendingReads();
+    const connections = [makeWorkspaceConnection({ id: "a" }), makeWorkspaceConnection({ id: "b" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    let readA: Promise<void>;
+    act(() => {
+      readA = result.current.fetchSchema(result.current.connections[0]);
+    });
+    await act(async () => {
+      reads[0].answer([makeSchema()[0]]);
+      await readA!;
+    });
+    expect(result.current.schema).toHaveLength(1);
+
+    let readB: Promise<void>;
+    act(() => {
+      result.current.setActiveConnection(result.current.connections[1]);
+      readB = result.current.fetchSchema(result.current.connections[1]);
+    });
+    await act(async () => {
+      reads[1].reject(new Error("Connection refused"));
+      await readB!;
+    });
+
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaError).toBe("Connection refused");
+  });
+
+  test("the message belongs to the connection whose read rejected, and is null once another one is open", async () => {
+    const onSchemaFetch = mock(() => Promise.reject(new Error("Connection refused")));
+    const connections = [makeWorkspaceConnection({ id: "a" }), makeWorkspaceConnection({ id: "b" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+    );
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.connections[0]);
+    });
+    expect(result.current.schemaError).toBe("Connection refused");
+
+    // No read of b has started yet: the shell starts one only after this render, so a message here would be a's.
+    act(() => {
+      result.current.setActiveConnection(result.current.connections[1]);
+    });
+    expect(result.current.activeConnection?.id).toBe("b");
+    expect(result.current.schemaError).toBeNull();
+  });
 });
 
 // =============================================================================

@@ -115,9 +115,26 @@ async function settle(read: PendingRead | undefined, outcome: { answer: Detailed
   });
 }
 
+/** Below the mobile breakpoint, through `window.matchMedia` as `StudioWorkspace.test.tsx` drives it. */
+const originalMatchMedia = window.matchMedia;
+function setViewportMobile(matches: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+}
+
+/** The shell's line about a rejected schema read, or null where none is drawn. */
+function schemaErrorLine(): HTMLElement | null {
+  return screen.queryByTestId("workspace-schema-error");
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  window.matchMedia = originalMatchMedia;
 });
 
 describe("a rejected onSchemaFetch in the embedded workspace (#3749)", () => {
@@ -180,5 +197,72 @@ describe("a rejected onSchemaFetch in the embedded workspace (#3749)", () => {
     expect(screen.queryByTestId("diagram-read-failed")).toBeNull();
     expect(screen.queryByText(MESSAGE)).toBeNull();
     expect(screen.getByTestId("diagram-empty").textContent).toContain("No objects to draw");
+  });
+});
+
+describe("the shell's line about a rejected onSchemaFetch (#3749)", () => {
+  test("states the rejection's message without the diagram being opened", async () => {
+    await renderWorkspace(async () => {
+      throw new Error(MESSAGE);
+    });
+
+    const line = await screen.findByTestId("workspace-schema-error");
+    expect(line.textContent).toContain("The schema could not be read");
+    expect(line.textContent).toContain(MESSAGE);
+    expect(screen.queryByRole("button", { name: "Close schema diagram" })).toBeNull();
+  });
+
+  test("states it below the mobile breakpoint, where no sidebar and no diagram are drawn", async () => {
+    setViewportMobile(true);
+    await renderWorkspace(async () => {
+      throw new Error(MESSAGE);
+    });
+
+    const line = await screen.findByTestId("workspace-schema-error");
+    expect(line.textContent).toContain(MESSAGE);
+    expect(screen.queryByTitle("Show ERD Diagram")).toBeNull();
+  });
+
+  test("goes as the next read of the connection starts, and a read that answers leaves it gone", async () => {
+    const { reads, onSchemaFetch } = pendingHost();
+    await renderWorkspace(onSchemaFetch);
+    await settle(reads[0], { reject: new Error(MESSAGE) });
+    expect(schemaErrorLine()?.textContent).toContain(MESSAGE);
+
+    await openDiagram();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(reads.map((read) => read.id)).toEqual(["p1", "p1"]);
+    expect(schemaErrorLine()).toBeNull();
+
+    await settle(reads[1], { answer: [] });
+    expect(schemaErrorLine()).toBeNull();
+  });
+
+  test("goes when another connection is chosen, and is never drawn for a connection whose read did not reject", async () => {
+    const { reads, onSchemaFetch } = pendingHost();
+    await renderWorkspace(onSchemaFetch);
+    await settle(reads[0], { reject: new Error(MESSAGE) });
+    expect(schemaErrorLine()?.textContent).toContain(MESSAGE);
+
+    await act(async () => {
+      fireEvent.click(connectionRow(SECOND.name));
+    });
+    expect(schemaErrorLine()).toBeNull();
+    await settle(reads[1], { answer: [] });
+    expect(schemaErrorLine()).toBeNull();
+
+    // A read of the first connection that rejects after the reader moved on states nothing about the second.
+    await act(async () => {
+      fireEvent.click(connectionRow(FIRST.name));
+    });
+    await act(async () => {
+      fireEvent.click(connectionRow(SECOND.name));
+    });
+    expect(reads.map((read) => read.id)).toEqual(["p1", "p2", "p1", "p2"]);
+    await settle(reads[2], { reject: new Error(MESSAGE) });
+    await settle(reads[3], { answer: [] });
+    expect(schemaErrorLine()).toBeNull();
   });
 });
