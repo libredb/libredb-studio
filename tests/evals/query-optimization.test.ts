@@ -4,7 +4,7 @@ import {
   type Turn,
   answersProse,
   callsTool,
-  correlationIdsIn,
+  resultsIn,
   promptText,
   reportCitingWhatWasOffered,
   reportOn,
@@ -85,10 +85,10 @@ async function open(engine: "postgres" | "package"): Promise<EvalRun> {
 const comparesPlans =
   () =>
   (turn: Turn): Response => {
-    const [before, after] = correlationIdsIn(turn.transcript);
+    const [before, after] = resultsIn(turn.transcript);
     if (before === undefined || after === undefined) {
       throw new Error(
-        `expected two plan artifacts in the transcript, got ${JSON.stringify(correlationIdsIn(turn.transcript))}`,
+        `expected two plan artifacts in the transcript, got ${JSON.stringify(resultsIn(turn.transcript))}`,
       );
     }
     return chatToolCallStream("compare_plans", JSON.stringify({ before, after }), "call_compare");
@@ -103,7 +103,7 @@ const recommends =
         change: "index",
         statement: "CREATE INDEX employee_last_name_idx ON employee (last_name)",
         rationale: "The filtered column has no index, so the engine reads the table whole.",
-        evidence: [{ source: "artifact", correlationId: correlationIdsIn(turn.transcript)[0] }],
+        evidence: [{ source: "artifact", correlationId: resultsIn(turn.transcript)[0] }],
       }),
       "call_recommend",
     );
@@ -381,7 +381,7 @@ describe("a run holding two plans and reporting without comparing them is asked 
     ]);
 
     // The notice carries BOTH ids, because the measured failure is a model that has them.
-    const ids = correlationIdsIn(drive.transcripts[3] ?? "");
+    const ids = resultsIn(drive.transcripts[3] ?? "");
     expect(ids.length).toBeGreaterThanOrEqual(2);
     expect(drive.transcripts[3]).toContain("no comparison is recorded");
     // And the run went on to compare and report, so the notice cost it nothing.

@@ -2087,7 +2087,7 @@ function describeTakenProfile(
     `table: ${event.profile.table}\n${summary}`,
     {
       label: "profile already taken",
-      operationId: "sql.table.profile",
+      operationId: event.artifact.operationId,
       reference: resultNameOf(events, event.artifact.correlationId),
       relayedBy: runAuthor({ connection }),
     },

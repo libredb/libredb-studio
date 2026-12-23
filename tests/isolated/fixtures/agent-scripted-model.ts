@@ -138,19 +138,18 @@ export const answersProse =
     chatTextStream(...deltas);
 
 /**
- * The correlation id of a read this run performed, taken from the transcript the
- * way a model would have to take it: `executeAuditedOperation` mints a plain UUID,
- * and it reaches the transcript either in a fenced result's header or in the
+ * What the model calls a result this run stored, taken from the transcript the way a
+ * model would have to take it: `r1`, in the sentence that hands a result over or in the
  * prior-progress summary a resumed run is given.
  */
-export function correlationIdIn(transcript: string): string {
-  const match = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(transcript);
-  if (!match) throw new Error(`no artifact reference in the transcript: ${transcript.slice(0, 400)}`);
-  return match[0];
+export function resultIn(transcript: string): string {
+  const [first] = resultsIn(transcript);
+  if (first === undefined) throw new Error(`no artifact reference in the transcript: ${transcript.slice(0, 400)}`);
+  return first;
 }
 
 /**
- * Every DISTINCT correlation id in the transcript, oldest first.
+ * Every DISTINCT result named in the transcript, oldest first.
  *
  * Deduplicated here rather than at each call site (#350). One artifact now reaches
  * the model three times in one handover — in the fence header, in "Stored as
@@ -160,14 +159,8 @@ export function correlationIdIn(transcript: string): string {
  * set and wrapped this in `new Set`; making that the function's contract removes the
  * trap rather than leaving it for the next caller to step in.
  */
-export function correlationIdsIn(transcript: string): string[] {
-  return [
-    ...new Set(
-      [...transcript.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(
-        (match) => match[0],
-      ),
-    ),
-  ];
+export function resultsIn(transcript: string): string[] {
+  return [...new Set([...transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].map((match) => match[1]!))];
 }
 
 /** A report citing the FIRST result this run produced. */
@@ -177,7 +170,7 @@ export const reportOn =
     chatToolCallStream(
       "compose_report",
       JSON.stringify({
-        claims: [{ claim, evidence: [{ source: "artifact", correlationId: correlationIdIn(turn.transcript) }] }],
+        claims: [{ claim, evidence: [{ source: "artifact", correlationId: resultIn(turn.transcript) }] }],
       }),
       "call_report",
     );
@@ -236,7 +229,7 @@ export const reportCitingWhatWasOffered =
 export const reportOnAll =
   (claim: string): ScriptedTurn =>
   (turn: Turn): Response => {
-    const ids = correlationIdsIn(turn.transcript);
+    const ids = resultsIn(turn.transcript);
     if (ids.length === 0) throw new Error(`no artifact reference in the transcript: ${turn.transcript.slice(0, 400)}`);
     return chatToolCallStream(
       "compose_report",

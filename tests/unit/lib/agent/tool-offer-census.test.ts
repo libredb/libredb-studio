@@ -121,16 +121,20 @@ const namesOf = (tools: readonly { readonly name: string }[]): string[] => tools
 describe("what Studio offers beside a workflow's own list", () => {
   const schemaTools = ["search_schema", "describe_tables"];
 
-  test("the schema tools go to every agent run that holds an inventory, and to no operations run", () => {
+  test("the schema tools go to every agent run that holds an inventory, and to no operations run, and read_result to every agent run", () => {
     for (const language of LANGUAGES) {
       for (const { workflow } of variantsOf(language)) {
         const run = { mode: "agent", workflowType: workflow, statementLanguage: language } as const;
         const own = namesOf(selectAgentTools(run)).filter((tool) => tool !== "inspect_schema");
         const offered = namesOf(offeredTools(run, inventoryOf(["orders"])));
-        expect(offered, `${language} ${workflow}`).toEqual(workflow === "operations" ? own : [...own, ...schemaTools]);
+        expect(offered, `${language} ${workflow}`).toEqual([
+          ...own,
+          ...(workflow === "operations" ? [] : schemaTools),
+          "read_result",
+        ]);
         // Nothing to search: no inventory was captured, or the engine lists no name to the agent.
         for (const nothing of [null, inventoryOf([])]) {
-          expect(namesOf(offeredTools(run, nothing)), `${language} ${workflow}`).toEqual(own);
+          expect(namesOf(offeredTools(run, nothing)), `${language} ${workflow}`).toEqual([...own, "read_result"]);
         }
         expect(offeredTools({ ...run, mode: "planning" }, inventoryOf(["orders"]))).toEqual([]);
       }

@@ -8,8 +8,8 @@ import {
 import {
   type Turn,
   callsTool,
-  correlationIdIn,
-  correlationIdsIn,
+  resultIn,
+  resultsIn,
   reportOn,
   reportOnSchema,
 } from "../isolated/fixtures/agent-scripted-model";
@@ -118,11 +118,7 @@ const READS = callsTool(
 const presents =
   (presentation: unknown, callId = "call_answer") =>
   (turn: Turn): Response =>
-    chatToolCallStream(
-      "present_answer",
-      JSON.stringify({ artifact: correlationIdIn(turn.transcript), presentation }),
-      callId,
-    );
+    chatToolCallStream("present_answer", JSON.stringify({ artifact: resultIn(turn.transcript), presentation }), callId);
 
 const asTable = presents({ kind: "table" });
 const asChart = presents({
@@ -399,7 +395,7 @@ describe("the tightened verdict is producible, and the model is told it", () => 
 
   /** Presents the LATEST result, which is not the one `reportOn` will cite. */
   const presentsLatest = (turn: Turn): Response => {
-    const ids = correlationIdsIn(turn.transcript);
+    const ids = resultsIn(turn.transcript);
     return chatToolCallStream(
       "present_answer",
       JSON.stringify({ artifact: ids.at(-1), presentation: { kind: "table" } }),
@@ -462,7 +458,7 @@ describe("the tightened verdict is producible, and the model is told it", () => 
     expect(drive.transcripts[0] ?? "").toContain("At least one of those claims must cite the artifact you presented");
     const answer = drive.events.find((event) => event.kind === "answer-composed");
     if (answer?.kind !== "answer-composed") throw new Error("expected an answer on the ledger");
-    expect(drive.transcripts[2] ?? "").toContain(`At least one claim must cite ${answer.artifact.correlationId}`);
+    expect(drive.transcripts[2] ?? "").toContain(`At least one claim must cite r1`);
   });
 });
 
@@ -487,7 +483,7 @@ describe("a plan presented as the answer is refused, and the run recovers", () =
   const presentsThePlan = (turn: Turn): Response =>
     chatToolCallStream(
       "present_answer",
-      JSON.stringify({ artifact: correlationIdsIn(turn.transcript).at(-1), presentation: { kind: "table" } }),
+      JSON.stringify({ artifact: resultsIn(turn.transcript).at(-1), presentation: { kind: "table" } }),
       "call_answer_plan",
     );
 

@@ -1343,7 +1343,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     const told = transcriptOf(run.turns);
     // The row text a legacy provider's Buffer of the same bytes is written as, never the value codec's tag.
-    expect(told).toContain(String.raw`{"blob":"\\xdeadbeef"}`);
+    expect(told).toContain(String.raw`\xdeadbeef (4 bytes)`);
     expect(told).not.toContain("3q2+7w==");
     expect(told).not.toContain('"$":"bytes"');
   });

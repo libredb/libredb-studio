@@ -88,14 +88,13 @@ const callsTool = (name: string, input: unknown, callId: string) => (): Response
   chatToolCallStream(name, JSON.stringify(input), callId);
 
 /**
- * The correlation id of the LAST read whose result is in the transcript: the one the
- * model just received, which is the artifact a report about it has to cite. Taken from
- * the transcript the way a model would have to take it: `executeAuditedOperation` mints
- * a plain UUID and it reaches the model inside the fenced result's header.
+ * The name of the LAST read whose result is in the transcript: the one the model just
+ * received, which is the artifact a report about it has to cite. Taken from the
+ * transcript the way a model would have to take it: `r2`, in the sentence that hands it over.
  */
-function lastCorrelationIdIn(transcript: string): string {
-  const matches = transcript.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g);
-  if (!matches?.length) throw new Error(`no artifact reference in the transcript: ${transcript.slice(0, 400)}`);
+function lastResultIn(transcript: string): string {
+  const matches = [...transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].map((match) => match[1]!);
+  if (matches.length === 0) throw new Error(`no artifact reference in the transcript: ${transcript.slice(0, 400)}`);
   return matches[matches.length - 1]!;
 }
 
@@ -192,7 +191,7 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
   let citedCorrelationId = "";
   let storedAtReport: QueryResult | null = null;
   const composesReport = (turn: Turn): Response => {
-    citedCorrelationId = lastCorrelationIdIn(turn.transcript);
+    citedCorrelationId = lastResultIn(turn.transcript);
     storedAtReport = artifacts.get(citedCorrelationId, Date.now())?.value ?? null;
     return chatToolCallStream(
       "compose_report",
@@ -360,7 +359,7 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   // The rows themselves reached the model, fenced under the verified read's own
   // reference, not merely present somewhere in a cumulative transcript.
   expect(arc.transcripts[3]).toContain(expected.rowValue);
-  expect(arc.transcripts[3]).toContain(`reference ${referenceOf(verified)}`);
+  expect(arc.transcripts[3]).toContain("reference r1]");
 
   // …and the run's artifact store HELD them while the run was live, keyed by the id
   // the model cited, then released them with the run.
