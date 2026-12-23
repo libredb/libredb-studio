@@ -170,7 +170,8 @@ function range<T>(values: readonly { readonly text: string; readonly key: T }[],
     if (compare(value.key, highest.key) > 0) highest = value;
   }
   const [low, high] = [lowest.text, highest.text].map((text) => oneCell(text, CELL_MAX_CHARACTERS));
-  return low === high ? `only ${low}` : `${low} to ${high}`;
+  // Two values can differ after the part that is shown, so the values are compared and not the texts.
+  return lowest === highest ? `only ${low}` : `${low} to ${high}`;
 }
 
 /** The smallest and the largest number, or null where one value is no number. */
@@ -202,6 +203,8 @@ function dateRange(texts: readonly string[]): string | null {
 /** What one column holds over every stored row. */
 function columnFact(rows: readonly Row[], column: string): string {
   const texts: string[] = [];
+  /** By type and text: the number 1 and the text "1" are two values. */
+  const different = new Set<string>();
   let nulls = 0;
   let absent = 0;
   let blank = 0;
@@ -210,8 +213,12 @@ function columnFact(rows: readonly Row[], column: string): string {
     if (value === null) nulls += 1;
     else if (value === undefined) absent += 1;
     else if (value === "") blank += 1;
-    // Two binary values with one start are two values, so here they are read whole.
-    else texts.push(valueText(value, binaryText));
+    else {
+      // Two binary values with one start are two values, so here they are read whole.
+      const text = valueText(value, binaryText);
+      texts.push(text);
+      different.add(`${typeof value}:${text}`);
+    }
   }
   const empty = [
     [nulls, "NULL"],
@@ -222,15 +229,19 @@ function columnFact(rows: readonly Row[], column: string): string {
     number === 0 ? [] : [number === rows.length ? `all ${word}` : `${count(number)} ${word}`],
   );
   if (texts.length === 0) return missing.join(", ");
-  const held = numberRange(texts) ?? dateRange(texts) ?? counted(new Set(texts).size, "different value");
+  const held = numberRange(texts) ?? dateRange(texts) ?? counted(different.size, "different value");
   return [held, ...missing].join(", ");
 }
 
-/** The facts line, held to `weight`: the columns it has no room for are counted. One row is its own facts. */
+/**
+ * The facts line, held to `weight`: the columns it has no room for are counted, and where not even the first one fits
+ * the line says that. One row is its own facts.
+ */
 function factsLine(rows: readonly Row[], columns: readonly string[], weight: number): string {
   if (rows.length === 1) return "";
   const facts = columns.map((column) => `${columnName(column)}: ${columnFact(rows, column)}`);
-  return listWithin(`Over all ${counted(rows.length, "row")}: `, facts, "; ", "column", weight);
+  const all = `all ${counted(rows.length, "row")}`;
+  return listWithin(`Over ${all}: `, facts, "; ", "column", weight) || `The facts over ${all} do not fit here.`;
 }
 
 /** As many of `items` as fit `weight` behind `start`, with the number of those left out. Empty where none fits. */

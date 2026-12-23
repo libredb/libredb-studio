@@ -8042,6 +8042,30 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(answerTo(script.turns[3])).toBe(answerTo(script.turns[2]));
   });
 
+  test("a run's own window bounds the text of its results, and the text names read_result", async () => {
+    const texts = async (window: number) => {
+      const b = boot(freshDataDir(), { answer: async () => manyRows(200) });
+      const { runId } = await startRun(b);
+      const script = scriptedModel(read("SELECT 1"), readResult({ result: "r1", from: 60 }, "call_2"), ...done);
+      await runInvestigation(runId, {
+        service: b.service,
+        model: await modelOver(script.fetch),
+        resources: b.resources,
+        readWindow: async (): Promise<ModelWindow> => ({ total: window, basis: "served", overflow: "error" }),
+      });
+      return [answerTo(script.turns[1]), answerTo(script.turns[2])];
+    };
+    for (const text of await texts(16_384)) {
+      expect(budgetTokens(text)).toBeLessThanOrEqual(contextBudget(16_384).result);
+      expect(text).toContain('Read more with read_result({ result: "r1", from: ');
+      expect(text).toContain("200 rows is the most one read returns.");
+    }
+    // A larger window shows more, up to its own share.
+    const [first] = await texts(32_768);
+    expect(budgetTokens(first)).toBeGreaterThan(contextBudget(16_384).result);
+    expect(budgetTokens(first)).toBeLessThanOrEqual(contextBudget(32_768).result);
+  });
+
   test("read_result pages through every row once, sends nothing and records no step", async () => {
     const b = boot(freshDataDir(), { answer: async () => manyRows(200) });
     const { runId } = await startRun(b);

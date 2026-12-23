@@ -276,17 +276,15 @@ function isRecommendationShapeFailure(problems: string): boolean {
  * one would be this server writing a recommendation and attributing it to the model.
  */
 function exampleRecommendCall(events: readonly AgentRunEvent[]): string | undefined {
-  let plan: string | undefined;
-  for (const event of events) {
-    if (event.kind === "tool-completed" && PLAN_ESTIMATE_OPERATIONS.has(event.artifact.operationId))
-      plan = resultNameOf(events, event.artifact.correlationId);
-  }
-  if (plan === undefined) return undefined;
+  const plan = events.findLast(
+    (event) => event.kind === "tool-completed" && PLAN_ESTIMATE_OPERATIONS.has(event.artifact.operationId),
+  );
+  if (plan?.kind !== "tool-completed") return undefined;
   return JSON.stringify({
     change: "index",
     statement: "CREATE INDEX <name> ON <table> (<column>)",
     rationale: "<why this index answers the objective>",
-    evidence: [{ source: "artifact", correlationId: plan }],
+    evidence: [{ source: "artifact", correlationId: resultNameOf(events, plan.artifact.correlationId) }],
   });
 }
 

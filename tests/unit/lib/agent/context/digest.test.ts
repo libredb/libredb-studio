@@ -119,7 +119,8 @@ describe("the rows of a data read", () => {
     [200, true],
   ])("%d rows say that the limit was reached: %p", (count, said) => {
     const { head } = digest(stored(Array.from({ length: count }, (_, id) => ({ id }))));
-    expect(head.includes("200 rows is the most one read returns.")).toBe(said);
+    expect(head.includes(`${count} rows is the most one read returns.`)).toBe(said);
+    expect(head.includes("is the most one read returns")).toBe(said);
   });
 
   test("a tab, a line break and a control character in a cell or a name are spaces", () => {
@@ -220,9 +221,18 @@ describe("the range of a column", () => {
     ["a text in the form of a date that is none", ["2021-13-40", "2021-01-01"], "2 different values."],
     ["a date object that holds no date", [new Date("x"), new Date("x")], "1 different value."],
     ["true and false", [true, false, true], "2 different values."],
+    ["values of two types with one text", [true, "true", false], "3 different values."],
+    ["a number and its text beside a word", [1, "1", "a"], "3 different values."],
     ["documents", [{ a: 1 }, { a: 1 }, [1]], "2 different values."],
   ])("%s", (_name, values, expected) => {
     expect(fact(values)).toBe(expected);
+  });
+
+  test("two numbers that differ after the part a cell shows are not one", () => {
+    const start = "1".repeat(250);
+    const { body } = digest(stored([{ v: `${start}2` }, { v: `${start}3` }]), { share: 8_000 });
+    const shown = `${"1".repeat(200)}[+51 characters]`;
+    expect(body[0]).toBe(`Over all 2 rows: v: ${shown} to ${shown}.`);
   });
 });
 
@@ -251,6 +261,12 @@ describe("a row that is wider than the share", () => {
     expect(named).toMatch(/^Columns not shown: 在{100}\[\+21 characters\], and 298 more columns\.$/);
     expect(header).toMatch(/^在{50,}\[\+\d+ characters\]$/);
     expect(cell).toMatch(/^庫{50,}\[\+\d+ characters\]$/);
+  });
+
+  test("where not even the first fact fits, the text says that the facts are left out", () => {
+    const row = Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`${"在".repeat(120)}${at}`, at]));
+    const { body } = digest(stored([row, { ...row }]), { share: contextBudget(8_192).result });
+    expect(body[0]).toBe("The facts over all 2 rows do not fit here.");
   });
 
   test("where not even one name fits beside them, the columns left out are counted", () => {

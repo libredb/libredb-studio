@@ -1709,11 +1709,15 @@ export function readResultTool(
   if (stored === undefined) {
     const gone = `The rows of ${resultId} are no longer held.`;
     if (statement === undefined) return `${gone} They came from ${tool}.`;
-    return `${gone} Run its statement again: ${textWithin(statement, weightWithin(handover.share) / 2).text}`;
+    // The model's own statement, but a literal in it can be a value the model copied out of a row.
+    const again = textWithin(oneLineForPrompt(statement), weightWithin(handover.share) / 2).text;
+    return `${gone} Run its statement again: ${again}`;
   }
   const { rows } = stored.value;
   const { from = 1 } = request;
-  if (rows.length > 0 && from > rows.length) return `${resultId} has ${rows.length} rows, so there is no row ${from}.`;
+  if (rows.length > 0 && from > rows.length) {
+    return `${resultId} has ${rows.length} row${rows.length === 1 ? "" : "s"}, so there is no row ${from}.`;
+  }
   const every = resultColumns(stored.value);
   const columns = request.columns?.map((asked) => ({ asked, column: columnCalled(every, asked) }));
   const unknown = columns?.filter(({ column }) => column === undefined).map(({ asked }) => nameForPrompt(asked));
@@ -1731,7 +1735,7 @@ export function readResultTool(
     // Evidence is verified against the run that reports, so only a result of its own can be cited.
     ...(found.runId === context.runId ? { note: handoverText(resultId) } : {}),
     ...(request.rows === undefined ? {} : { rows: request.rows }),
-    ...(columns === undefined ? {} : { columns: columns.flatMap(({ column }) => column ?? []) }),
+    ...(columns === undefined ? {} : { columns: [...new Set(columns.flatMap(({ column }) => column ?? []))] }),
   }).text;
 }
 

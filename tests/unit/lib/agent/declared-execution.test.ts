@@ -645,6 +645,23 @@ describe("a package engine's declared curated reading", () => {
     expect(told[3]).toStartWith("The arguments did not match the shape this tool declares, so nothing was done.");
   });
 
+  test("a refused reading called again with the same values is answered from the ledger and sends nothing", async () => {
+    const seen = hooksOf(ENGINE, () => ({ kind: "refused", code: "SAMPLER_OFFLINE" }));
+    const { events, turns } = await drive([
+      callsTool("sample_widgets", { space: "w2" }),
+      callsTool("sample_widgets", { space: "w2" }, "call_2"),
+      answersProse("Nothing more."),
+    ]);
+
+    expect(seen.readings).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "tool-refused")).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "declared-evidence")).toHaveLength(1);
+    const last = ((turns[2]?.body.messages ?? []) as { role?: string; content?: string }[]).at(-1);
+    expect(last?.role).toBe("tool");
+    expect(last?.content).toStartWith("This exact call was already made in this run. Step ");
+    expect(last?.content).toContain("SAMPLER_OFFLINE");
+  });
+
   test("a resumed run is told each declared event its ledger holds in the reading's own words", async () => {
     hooksOf(ENGINE, () => rowsAnswer(1));
     const { turns } = await drive(
