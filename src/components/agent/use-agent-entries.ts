@@ -4,6 +4,7 @@ import { type Ref, type RefObject, useEffect, useMemo, useRef, useState } from "
 import { flushSync } from "react-dom";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { useToast } from "@/hooks/use-toast";
+import { answerLanguage } from "@/lib/agent/answer-language";
 import {
   attachFailedQuery,
   type Attaching,
@@ -15,8 +16,6 @@ import {
 } from "@/lib/agent/attach";
 import type { AgentEntry } from "@/lib/agent/entry-points";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
-import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
-import { lineCommentMarks } from "@/lib/catalog/editor-facts";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { TextRange } from "@/lib/editor/text-range";
 import type { QueryTab } from "@/lib/types";
@@ -119,10 +118,7 @@ export function useAgentEntries({
         onReplaced,
       }),
   );
-  const language = useMemo(
-    () => (engine === null ? null : { fenceTags: clientFenceTags(catalog), commentMarks: lineCommentMarks(engine) }),
-    [engine, catalog],
-  );
+  const language = useMemo(() => (engine === null ? null : answerLanguage(catalog, engine)), [engine, catalog]);
   useEffect(() => {
     desk.use({
       tabs: tabs.filter(isQueryTab).map(textOf),

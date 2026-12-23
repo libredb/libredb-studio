@@ -10,9 +10,8 @@ import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import { EditorDesk } from "@/components/agent/editor-desk";
 import { ResultRows } from "@/components/agent/result-rows";
 import { wholeTab } from "../../helpers/attached-tab";
+import { answerLanguage } from "@/lib/agent/answer-language";
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
-import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
-import { lineCommentMarks } from "@/lib/catalog/editor-facts";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import {
   AgentConversationServer,
@@ -777,7 +776,7 @@ describe("an answer beside the editor", () => {
     desk.use({
       tabs: [TAB],
       front: TAB,
-      language: { fenceTags: clientFenceTags(catalog), commentMarks: lineCommentMarks(engine!) },
+      language: answerLanguage(catalog, engine!),
     });
     return desk;
   };

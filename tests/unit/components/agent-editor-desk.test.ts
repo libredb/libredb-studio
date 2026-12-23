@@ -1,16 +1,14 @@
 /** The one edit of "Replace" while its tab is not in the editor yet (#3892). The rest is in studio-agent-ask.test.tsx. */
 import { describe, expect, mock, test } from "bun:test";
 import { EditorDesk, type EditorTabs } from "@/components/agent/editor-desk";
-import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
+import { answerLanguage } from "@/lib/agent/answer-language";
 import { defaultClientCatalog } from "../../helpers/engine-catalog";
 import { wholeTab } from "../../helpers/attached-tab";
 
 const ASKED = { id: "a", name: "Query 1", text: "SELECT 1" };
 const OTHER = { id: "b", name: "Query 2", text: "SELECT 9" };
-const language = {
-  fenceTags: clientFenceTags(defaultClientCatalog()),
-  commentMarks: ["--"],
-} satisfies EditorTabs["language"];
+const catalog = defaultClientCatalog();
+const language = answerLanguage(catalog, catalog.engines[0]);
 const ANSWER = "```sql\nSELECT 2\n```";
 const asked = [wholeTab(ASKED, ASKED.text)];
 

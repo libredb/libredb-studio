@@ -3,13 +3,25 @@ import { attachEditorText, attachFailedQuery, attachObject, attachResult, type A
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import { type AnswerLanguage, replacementOf } from "@/lib/agent/replacement";
 import { offsetsOf, rangeBetween, wholeRange } from "@/lib/editor/text-range";
+import { answerLanguage } from "@/lib/agent/answer-language";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+
+const CATALOG = publishedClientCatalog();
 
 const TEXT = "SELECT 1;\nSELECT id, nme\nFROM users;\nSELECT 3;\n";
 const TAB = { id: "tab-1", name: "Query 1", text: TEXT };
 const OTHER = { id: "tab-2", name: "Query 2", text: "SELECT 2" };
 
-/** What the SQL engines of the catalog give. */
-const SQL: AnswerLanguage = { fenceTags: new Map([["acmesql", "acmesql"]]), commentMarks: ["--", "#", "//"] };
+/** An SQL engine that knows every mark of a line comment. */
+const GRAMMAR = { ...DEFAULT_SQL_GRAMMAR, hash: "comment", doubleSlashComment: true } as const;
+const SQL: AnswerLanguage = { fenceTags: new Map([["acmesql", "acmesql"]]), grammar: GRAMMAR, commentMarks: ["--"] };
+/** What the desk hands over for an engine of the bundled set. */
+const languageOf = (id: string) =>
+  answerLanguage(
+    CATALOG,
+    CATALOG.engines.find((engine) => engine.id === id)!,
+  );
 
 const taken = (attaching: Attaching): AgentAttachment => {
   if (attaching === null || !("attachment" in attaching)) throw new Error("not attached");
@@ -22,8 +34,8 @@ const selected = (part: string, tab = TAB): AgentAttachment => {
 const fenced = (sql: string, tag = "sql") => `Here it is:\n\n\`\`\`${tag}\n${sql}\n\`\`\`\n\nIt reads one column.`;
 
 /** The tab's text after the replacement, as the editor writes it. */
-function written(attachments: readonly AgentAttachment[], answer: string, tab = TAB): string | null {
-  const replacement = replacementOf(attachments, answer, [OTHER, tab], SQL);
+function written(attachments: readonly AgentAttachment[], answer: string, tab = TAB, language = SQL): string | null {
+  const replacement = replacementOf(attachments, answer, [OTHER, tab], language);
   if (replacement === null) return null;
   const { start, end } = offsetsOf(tab.text, replacement.range)!;
   return tab.text.slice(0, start) + replacement.text + tab.text.slice(end);
@@ -82,9 +94,9 @@ describe("what an answer can replace", () => {
 
 describe("what follows the replaced text stays code", () => {
   const tabOf = (text: string) => ({ id: "tab-1", name: "Query 1", text });
-  const replaced = (text: string, part: string, block: string) => {
+  const replaced = (text: string, part: string, block: string, language = SQL) => {
     const tab = tabOf(text);
-    return written([selected(part, tab)], fenced(block), tab);
+    return written([selected(part, tab)], fenced(block), tab, language);
   };
 
   test.each([
@@ -111,20 +123,99 @@ describe("what follows the replaced text stays code", () => {
     ["SELECT a FROM t;", "a", "b, -- first\nc", "SELECT b, -- first\nc FROM t;"],
     // The line ends with the selection: nothing is added.
     ["SELECT a\nFROM t;", "SELECT a", "SELECT b -- only b", "SELECT b -- only b\nFROM t;"],
-    // Some dialects carry a line comment over a break behind a backslash.
-    ["SELECT a FROM t;", "SELECT a", "SELECT b -- c:\\", "SELECT b -- c:\\\n\n FROM t;"],
-    ["SELECT a\nFROM t;", "SELECT a", "SELECT b -- c:\\", "SELECT b -- c:\\\n\nFROM t;"],
   ])("%j with %j replaced by %j", (text, part, block, want) => {
     expect(replaced(text, part, block)).toBe(want);
   });
 
-  test("a comment counts by the marks of the conversation's own language", () => {
-    const tab = tabOf("GET key now");
-    const attachments = [selected("key", tab)];
-    const textIn = (commentMarks: AnswerLanguage["commentMarks"]) =>
-      replacementOf(attachments, fenced("key ~ old"), [tab], { ...SQL, commentMarks })?.text;
-    expect(textIn(["~"])).toBe("key ~ old\n");
-    expect(textIn(["#"])).toBe("key ~ old");
+  test.each([
+    // The three of the review's F13: the `;` stands in a comment or in a literal.
+    [
+      "UPDATE t\nSET a = a -- was: b;\nWHERE id = 1",
+      "UPDATE t\nSET a = a -- was: b;",
+      "UPDATE t\nSET a = 2",
+      "UPDATE t\nSET a = 2\nWHERE id = 1",
+    ],
+    [
+      "DELETE FROM t\n-- WHERE a;\nWHERE id = 1",
+      "DELETE FROM t\n-- WHERE a;",
+      "DELETE FROM u",
+      "DELETE FROM u\nWHERE id = 1",
+    ],
+    ["UPDATE t SET a = 'x; -- old' WHERE id = 7", "'x; -- old'", "'new'", "UPDATE t SET a = 'new' WHERE id = 7"],
+    // A mark inside the block's own literal is no comment, and a `;` in it no end.
+    ["UPDATE t SET a = 1 WHERE id = 1", "1", "'http://b -- #c'", "UPDATE t SET a = 'http://b -- #c' WHERE id = 1"],
+    ["UPDATE t SET a = 'x';", "UPDATE t SET a = 'x'", "UPDATE t SET a = 'a;#b'", "UPDATE t SET a = 'a;#b';"],
+    // The statement goes on behind the place, so the block's own end does not cut it.
+    ["DELETE FROM a WHERE id = 5", "DELETE FROM a", "DELETE FROM b;", "DELETE FROM b WHERE id = 5"],
+    // The blanks at the ends of a selection keep the words apart.
+    ["SELECT a FROM t", "SELECT a ", "SELECT b", "SELECT b FROM t"],
+    ["SELECT a FROM t", "SELECT a ", "SELECT b -- c", "SELECT b -- c\n FROM t"],
+    // A literal, a quoted name or a comment that is selected whole is replaced as any other part.
+    ["SELECT 'a' FROM t", "'a'", "b", "SELECT b FROM t"],
+    ["SELECT 1 /* a; */ FROM t", "/* a; */", "AS b", "SELECT 1 AS b FROM t"],
+  ])("read by the grammar: %j with %j replaced by %j", (text, part, block, want) => {
+    expect(replaced(text, part, block)).toBe(want);
+  });
+
+  test.each([
+    ["inside a literal", "SET a = '#ff0000' WHERE id = 1", "#ff0000", "#0000ff"],
+    ["from a literal into the code behind it", "SELECT 'a b', c FROM t", "b', c", "x"],
+    ["inside a quoted name", 'SELECT "a b" FROM t', "a", "c"],
+    ["inside a comment", "SELECT 1 -- a b\nFROM t", "a", "c"],
+    [
+      "the block opens a comment that never ends",
+      "DELETE FROM t WHERE id = 1",
+      "DELETE FROM t",
+      "DELETE FROM t /* the",
+    ],
+    ["the block opens a literal that never ends", "DELETE FROM t WHERE id = 1", "DELETE FROM t", "DELETE FROM 't"],
+    ["the block has no code", "SELECT 1;", "SELECT 1;", "-- nothing to change"],
+    [
+      "the block has two statements for a part of one",
+      "DELETE FROM a WHERE id = 1",
+      "DELETE FROM a",
+      "SELECT 1; DELETE FROM a",
+    ],
+    ["the block and what stands before it make a comment", "SELECT 5 -a FROM t", "a", "-1"],
+    ["the block and what follows it make one literal", "SELECT a'b' FROM t", "a", "'c'"],
+  ])("no button: %s", (_name, text, part, block) => {
+    expect(replaced(text, part, block)).toBeNull();
+  });
+
+  test("a comment that a backslash carries over the line's end is not let near what follows", () => {
+    const carries = { ...SQL, grammar: { ...GRAMMAR, lineCommentBackslashContinues: true } };
+    expect(replaced("SELECT a FROM t", "SELECT a", "SELECT b -- c:\\")).toBe("SELECT b -- c:\\\n FROM t");
+    expect(replaced("SELECT a FROM t", "SELECT a", "SELECT b -- c:\\", carries)).toBeNull();
+    expect(replaced("SELECT a\nFROM t", "SELECT a", "SELECT b -- c:\\", carries)).toBeNull();
+  });
+
+  test("a line that separates the statements of a script ends the one before it", () => {
+    expect(replaced("BEGIN NULL; END\n/\nSELECT 1", "BEGIN NULL; END", "BEGIN f; END;", languageOf("oracle"))).toBe(
+      "BEGIN f; END;\n/\nSELECT 1",
+    );
+    expect(replaced("SELECT 1\nGO\nSELECT 2", "SELECT 1", "USE b; SELECT 3;", languageOf("mssql"))).toBe(
+      "USE b; SELECT 3;\nGO\nSELECT 2",
+    );
+  });
+
+  test("what a mark means is the engine's own", () => {
+    expect(replaced("SELECT a FROM t", "a", "a # b", languageOf("mysql"))).toBe("SELECT a # b\n FROM t");
+    expect(replaced("SELECT a FROM t", "a", "a # b", languageOf("postgres"))).toBe("SELECT a # b FROM t");
+  });
+
+  test.each([
+    // A document: a `;` is an ordinary character, and a mark could begin a comment only where text follows.
+    ["mongodb", '{"a": 1}', '{"a": 1}', '{"a": "x;"}', '{"a": "x;"}'],
+    ["mongodb", '{"url": "http://a"}', "http://a", "https://b", null],
+    ["mongodb", '{\n"url": "http://a"\n}', '"http://a"', '"https://b"', '{\n"url": "https://b"\n}'],
+    // A console: its `;` is a part of the command.
+    ["redis", "GET a;", "GET a;", "GET b", "GET b"],
+    ["redis", "SET a 1\nGET a", "SET a 1", "SET a #b", "SET a #b\nGET a"],
+    ["redis", "SET a #ff0000 EX 60", "#ff0000", "#0000ff", null],
+    ["redis", "SET a #ff0000 EX 60", "#ff0000", "blue", "SET a blue EX 60"],
+  ])("a language that is not SQL, %s: %j with %j replaced by %j", (engine, text, part, block, want) => {
+    const tab = tabOf(text);
+    expect(written([selected(part, tab)], fenced(block, engine), tab, languageOf(engine))).toBe(want);
   });
 
   test.each([
@@ -140,7 +231,7 @@ describe("what follows the replaced text stays code", () => {
       "SELECT * FROM a;\nSELECT 2;",
       "SELECT * FROM a;",
       "SELECT id FROM b -- one",
-      "SELECT id FROM b -- one\n;\nSELECT 2;",
+      "SELECT id FROM b; -- one\nSELECT 2;",
     ],
     [
       "SELECT * FROM a;\nSELECT 2;",
@@ -193,6 +284,7 @@ describe("where nothing can be replaced", () => {
     ["the answer has no block", [selection], "SELECT 4"],
     ["it has two", [selection], `${fenced("SELECT 4")}\n${fenced("SELECT 5")}`],
     ["its block was cut", [selection], "```sql\nSELECT 4"],
+    ["a second block was cut", [selection], `${fenced("SELECT 4")}\n\`\`\`sql\nSELECT 5`],
     ["its block is empty", [selection], fenced(" ")],
     ["nothing was attached", [], fenced("SELECT 4")],
     [
