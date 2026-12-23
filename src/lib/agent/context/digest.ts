@@ -283,7 +283,7 @@ function shownSentence(id: string, total: number, columns: number, first: number
     : `${size} Rows ${count(first)} to ${count(last)} are shown.`;
 }
 
-export const NO_ROWS_SENTENCE = "The query ran and found no rows.";
+const NO_ROWS_SENTENCE = "The query ran and found no rows.";
 
 /**
  * The rows of a data read as the model sees them.

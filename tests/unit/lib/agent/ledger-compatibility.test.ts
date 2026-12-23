@@ -222,9 +222,8 @@ describe("a ledger written before a stored result had a name", () => {
     const read = (await service(store).status(runId))?.record.events;
     expect(completed(read).map(({ resultId }) => resultId)).toEqual(["r1", "r2", "r3"]);
     // Nothing else of it is another.
-    expect(read?.map((event) => (event.kind === "tool-completed" ? { ...event, resultId: undefined } : event))).toEqual(
-      events as AgentRunEvent[],
-    );
+    const unnamed = read?.map((event) => (event.kind === "tool-completed" ? { ...event, resultId: undefined } : event));
+    expect<unknown>(unnamed).toEqual(events);
   });
 
   test("a ledger that has the names folds to the same timeline as one that does not", async () => {

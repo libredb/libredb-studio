@@ -53,7 +53,10 @@ interface Turn {
 }
 
 /** A model whose every turn is a function of what it was actually sent. */
-function scriptedModel(...turns: readonly ((turn: Turn) => Response)[]): { fetch: FetchDouble; turns: Turn[] } {
+function scriptedModel(...turns: readonly ((turn: Turn) => Response | Promise<Response>)[]): {
+  fetch: FetchDouble;
+  turns: Turn[];
+} {
   const seen: Turn[] = [];
   const fetchImpl: FetchDouble = async (_input, init) => {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
