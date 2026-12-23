@@ -380,6 +380,18 @@ describe("a run against the key", () => {
     expect(checks.filter(({ ok }) => !ok).map(({ name }) => name)).toEqual(["answer"]);
   });
 
+  test("fails a run that Studio ended as not answered, whatever it said last and whatever it read", () => {
+    const said = { kind: "closing-statement", text: '{"sql": "SELECT 1"}' };
+    const ended = finished({ status: "succeeded", stopReason: "model-stopped" });
+    const right = task("cost").databases.sample?.readings?.[0].rows ?? [];
+    const { counts, checks, toRead } = judged("cost", "sample", [run(...read("SELECT 1"), said, ended)], right);
+    expect(counts.ok).toBe(true);
+    expect(checks.filter(({ ok }) => !ok)).toEqual([
+      { name: "answer", ok: false, detail: "the run ended without an answer" },
+    ]);
+    expect(toRead[0]).toBe('Text: (no answer; the last it said: {"sql": "SELECT 1"})');
+  });
+
   test("leaves a further question that read nothing itself to the person, and fails it without a text", () => {
     const first = run(...read("SELECT 1", 3, "first"), answer);
     const said = finished({
@@ -392,7 +404,7 @@ describe("a run against the key", () => {
       "This answer read nothing itself, so no rows were judged. Compare it with the first result.",
     );
     expect(judged("large", "sample", [first, run(finished())]).checks).toEqual([
-      { name: "answer", ok: false, detail: "the run holds no text" },
+      { name: "answer", ok: false, detail: "the run ended without an answer" },
     ]);
   });
 
@@ -448,7 +460,15 @@ describe("a run against the key", () => {
     expect(textOf({ kind: "report-composed", claims: [{ claim: "One." }, { claim: "Two." }] }, finished())).toBe(
       "Text: One.\nTwo.",
     );
-    expect(textOf({ kind: "closing-statement", text: "Closing." }, finished())).toBe("Text: Closing.");
+    const closing = { kind: "closing-statement", text: "Closing." };
+    const suggested: JudgedRun = { permission: "suggest-only", events: [closing, finished()] };
+    const { toRead } = judge({
+      task: task("suggest"),
+      database: "sample",
+      served: SERVED,
+      runs: [suggested],
+    });
+    expect(toRead[0]).toBe("Text: Closing.");
     expect(textOf(finished())).toBe("Text: (none)");
   });
 

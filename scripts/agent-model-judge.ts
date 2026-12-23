@@ -279,12 +279,16 @@ export function judgeNothingRun({ permission, events }: JudgedRun): Check {
   return { name, ok: calls === 0, detail: calls === 0 ? "no call was made" : `${calls} entries of calls` };
 }
 
-/** What the person reads as the answer. */
-function textOf({ events }: JudgedRun): string | undefined {
+/**
+ * What the person reads as the answer. A closing statement is one only where the question suggests: any other run that
+ * has nothing else ended without an answer, and Studio keeps what it said last there.
+ */
+function answerOf({ permission, events }: JudgedRun): { readonly text?: string; readonly saidLast?: string } {
   const answer = events.findLast(({ kind }) => kind === "run-finished")?.answerText;
   const claims = events.findLast(({ kind }) => kind === "report-composed")?.claims?.map(({ claim }) => claim);
   const closing = events.findLast(({ kind }) => kind === "closing-statement")?.text;
-  return answer ?? claims?.join("\n") ?? closing;
+  const text = answer ?? claims?.join("\n") ?? (permission === "suggest-only" ? closing : undefined);
+  return text === undefined ? { saidLast: closing } : { text };
 }
 
 export interface Judgement {
@@ -312,13 +316,19 @@ export function judge({ task, database, served, runs, again }: ToJudge): Judgeme
   if (answer === undefined) throw new Error(`${task.id}: the key does not ask it on ${database}`);
 
   const checks: Check[] = [];
-  const text = textOf(run);
-  const toRead = [`Text: ${text ?? "(none)"}`];
+  const { text, saidLast } = answerOf(run);
+  const toRead = [
+    `Text: ${text ?? (saidLast === undefined ? "(none)" : `(no answer; the last it said: ${saidLast})`)}`,
+  ];
   const ending = judgeEnding(run);
   const { reason } = run.events.findLast(({ kind }) => kind === "run-finished") ?? {};
   // A run that was cut off can hold the right rows and has not answered.
   if (text === undefined || reason !== undefined) {
-    checks.push({ name: "answer", ok: false, detail: reason === undefined ? "the run holds no text" : ending.detail });
+    checks.push({
+      name: "answer",
+      ok: false,
+      detail: reason === undefined ? "the run ended without an answer" : ending.detail,
+    });
   }
 
   if (task.passes === "plan") {
