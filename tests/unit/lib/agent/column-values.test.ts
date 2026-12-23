@@ -47,10 +47,10 @@ async function readingOf(values: Values, more: Case = {}) {
         }),
   });
   return await withCatalog(planted.catalog, async () => {
-    // One row for each table the answer holds: an answer of more tables than rows is refused.
+    // At least one row for each column the answer holds: an answer of more columns than rows is refused.
     const { context, requests } = plantedOverlayRun(planted, {
       mode: "agent",
-      estimates: 5,
+      estimates: 10,
       ...(more.answer === undefined ? {} : { answer: more.answer }),
     });
     const reading = await readColumnValues(
