@@ -399,6 +399,7 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/api/account-store-error":
       "error payload and message for account store read failures; data only, pure, opens no provider (#1942)",
     "@/lib/api/agent-history-page": "reads a history page's limit and cursor from the request; opens nothing",
+    "@/lib/api/no-such-conversation": "builds the fixed 404 body; touches nothing",
     "@/lib/api/agent-run-access": "resolves a run id to its ledger behind guardRoute; reads no provider",
     "@/lib/api/bounded-json": "reads a request body up to a byte limit; opens nothing",
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",

@@ -145,6 +145,23 @@ export function scrubProviderText(scrub: ProviderTextScrub, text: string): strin
   return holdsSecretForm(text, scrub.forms) ? PROVIDER_TEXT_WITHHELD : text;
 }
 
+/** An escape and what may belong to it at any level, or a control character the logger drops: what may read as less. */
+const MAY_READ_SHORTER = /\\[\\"/0-9A-Za-z\x00-\x1f]*|[\x00-\x08\x0b\x0c\x0e-\x1f]+/g;
+
+/**
+ * How many characters of a text that is still being written can be shown: no form of the connection's credential that
+ * a later character completes begins before that length. As many characters as the longest form has are held back,
+ * counting only those every reading of `holdsSecretForm` keeps as they are, because a form written with escapes or
+ * control characters takes more of them.
+ */
+export function secretFreeLength(scrub: ProviderTextScrub, text: string): number {
+  const longest = scrub.forms.reduce((length, form) => Math.max(length, form.length), 0);
+  const kept = text.replace(MAY_READ_SHORTER, (match) => "\0".repeat(match.length));
+  let length = text.length;
+  for (let counted = 0; counted < longest && length > 0; length -= 1) if (kept[length - 1] !== "\0") counted += 1;
+  return length;
+}
+
 /** Each warning with its message, a string code and its severity scrubbed; a numeric code is kept. */
 export function scrubProviderWarnings(scrub: ProviderTextScrub, warnings: readonly QueryWarning[]): QueryWarning[] {
   return warnings.map((warning) => {

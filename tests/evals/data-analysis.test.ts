@@ -531,11 +531,13 @@ describe("a plan presented as the answer is refused, and the run recovers", () =
  * the deadline arriving in evals at a spend no real run would have died at.
  */
 describe("a drive is bounded by its own workflow's wall clock, as production bounds it", () => {
-  /** Past `investigation`'s deadline, comfortably inside `data-analysis`'s. */
+  /** Past `query-optimization`'s deadline, comfortably inside `data-analysis`'s. */
   const BETWEEN =
-    (AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs + AGENT_WORKFLOW_BUDGETS["data-analysis"].runDeadlineMs) / 2;
+    (AGENT_WORKFLOW_BUDGETS["query-optimization"].runDeadlineMs +
+      AGENT_WORKFLOW_BUDGETS["data-analysis"].runDeadlineMs) /
+    2;
 
-  test("an analysis run still has time at a spend that would have ended an investigation", async () => {
+  test("an analysis run still has time at a spend that would have ended an optimization", async () => {
     const run = await open();
 
     const drive = await run.drive([READS, asChart, reportOn("The north region brought in the most revenue.")], {
@@ -546,10 +548,14 @@ describe("a drive is bounded by its own workflow's wall clock, as production bou
     expect(drive.verdict.outcome).toBe("answered");
   });
 
-  test("and the same spend does end an investigation, so the deadline is real", async () => {
+  test("and the same spend does end an optimization, so the deadline is real", async () => {
     // The pair is what makes the assertion above about the WORKFLOW rather than about
     // the clock never advancing.
-    const run = await openEvalRun({ engine: "postgres", objective: "Which department has the most employees?" });
+    const run = await openEvalRun({
+      engine: "postgres",
+      workflowType: "query-optimization",
+      objective: "Which department has the most employees?",
+    });
     runs.push(run);
 
     const drive = await run.drive([READS, reportOn("Engineering has the most employees.")], { spentMs: BETWEEN });

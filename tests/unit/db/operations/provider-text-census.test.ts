@@ -707,6 +707,9 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("bearer.ts")}: auditMcpDenial: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("account-check.ts")}: mcpTokenOwnerAllowed: logger.error(error)`]: "the account store's own failure",
   [`${api("classify", "route.ts")}: POST: createErrorResponse(error)`]: "an LLM classification error",
+  [`${api("conversations", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
+  [`${api("conversations", "[conversationId]", "route.ts")}: GET: createErrorResponse(error)`]:
+    "the run ledger's own failure",
   [`${api("runs", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
   [`${api("runs", "route.ts")}: POST: gate.refusal.message`]: "the capability gate's own refusal, Studio's",
   [`${api("runs", "route.ts")}: POST: logger.error(error)`]:

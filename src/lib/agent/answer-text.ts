@@ -9,8 +9,7 @@
  * batches, so as many characters as the longest secret has are held back until the turn ends, and the whole text of
  * the turn is looked at before each batch.
  */
-import { type ProviderTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { holdsSecretForm, secretFreeLength } from "@/lib/db/utils/server-text";
+import { type ProviderTextScrub, scrubProviderText, secretFreeLength } from "@/lib/db/operations/provider-text";
 
 export const AGENT_ANSWER_TEXT_STREAM_PREFIX = "agent-text-";
 
@@ -82,10 +81,10 @@ export class AnswerTextWriter {
     this.raw += delta;
     // The whole text of the turn is read again only once a batch can be full, not for every word of a long answer.
     if (this.raw.length - this.released >= BATCH_CHARACTERS) {
-      const safe = secretFreeLength(this.raw, this.scrub.forms);
+      const safe = secretFreeLength(this.scrub, this.raw);
       if (safe - this.released >= BATCH_CHARACTERS) return this.release(safe);
     }
-    this.timer ??= setTimeout(() => this.release(secretFreeLength(this.raw, this.scrub.forms)), BATCH_MS);
+    this.timer ??= setTimeout(() => this.release(secretFreeLength(this.scrub, this.raw)), BATCH_MS);
   }
 
   /** Hands the turn's text up to `end` to the store, or the scrub's sentence once the turn's text holds a secret. */
@@ -93,8 +92,9 @@ export class AnswerTextWriter {
     clearTimeout(this.timer);
     this.timer = undefined;
     if (this.withheld || end <= this.released) return;
-    this.withheld = holdsSecretForm(this.raw, this.scrub.forms);
-    const text = this.withheld ? PROVIDER_TEXT_WITHHELD : this.raw.slice(this.released, end);
+    const scrubbed = scrubProviderText(this.scrub, this.raw);
+    this.withheld = scrubbed !== this.raw;
+    const text = this.withheld ? scrubbed : this.raw.slice(this.released, end);
     this.released = end;
     this.open = true;
     const { turn } = this;

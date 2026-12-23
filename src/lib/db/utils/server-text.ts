@@ -107,19 +107,3 @@ export function holdsSecretForm(raw: string, forms: readonly string[]): boolean 
   for (const reading of readings(raw)) if (present.some((form) => reading.includes(form))) return true;
   return false;
 }
-
-/** An escape and what may belong to it at any level, or a control character the logger drops: what may read as less. */
-const MAY_READ_SHORTER = /\\[\\"/0-9A-Za-z\x00-\x1f]*|[\x00-\x08\x0b\x0c\x0e-\x1f]+/g;
-
-/**
- * How many characters of a text that is still being written can be shown: no form that a later character completes
- * begins before that length. As many characters as the longest form has are held back, counting only those every
- * reading keeps as they are, because a form written with escapes or control characters takes more of them.
- */
-export function secretFreeLength(raw: string, forms: readonly string[]): number {
-  const longest = forms.reduce((length, form) => Math.max(length, form.length), 0);
-  const kept = raw.replace(MAY_READ_SHORTER, (match) => "\0".repeat(match.length));
-  let length = raw.length;
-  for (let counted = 0; counted < longest && length > 0; length -= 1) if (kept[length - 1] !== "\0") counted += 1;
-  return length;
-}
