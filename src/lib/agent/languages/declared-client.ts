@@ -304,6 +304,8 @@ export function composeDeclaredClientPack(
     copy: Object.freeze({
       subject: filledText(text, "copy", "subject", {}),
       noun: filledText(text, "copy", "noun", {}),
+      // A language declared as data names its unit and no word for the text of one, so the unit stands for both.
+      written: filledText(text, "copy", "noun", {}),
       argument: "statement",
       writes: filledText(text, "copy", "writes", {}),
       reached: filledText(text, "copy", "reached", {}),

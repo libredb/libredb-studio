@@ -39,6 +39,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
   copy: Object.freeze({
     subject: "a database",
     noun: "statement",
+    written: "SQL",
     argument: "sql",
     writes: "writes and DDL",
     reached: "the database",

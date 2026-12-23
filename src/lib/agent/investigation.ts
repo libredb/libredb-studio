@@ -92,7 +92,7 @@ import {
 } from "./context/assemble";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
-import { closedTurn, type ReadForm } from "./context/history";
+import { closedTurn, earlierResultsRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
@@ -1780,10 +1780,12 @@ function systemPrompt(
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   // Said only to a run that holds them: an engine that lists no name leaves nothing to search.
   const schemaToolsRule = offer.some(({ name }) => name === "search_schema") ? ` ${SCHEMA_TOOLS_RULE}` : "";
-  const rules =
-    record.mode === "agent"
-      ? `${agentRules(serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}`
-      : planningRules;
+  const agentModeRules = (): string => {
+    const { copy } = serverLanguageClientPack(statementFamilyOf(record.statementLanguage));
+    const queryRule = offer.some(({ name }) => name === "run_read_query") ? ` ${earlierResultsRule(copy.written)}` : "";
+    return `${agentRules(copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}${queryRule}`;
+  };
+  const rules = record.mode === "agent" ? agentModeRules() : planningRules;
   // Said only where it can happen, on all THREE counts. A planning run has no tools;
   // a run opened without the setting hands nothing anywhere; and a workflow that is
   // not offered `present_answer` has no way to make the presentation this rule is

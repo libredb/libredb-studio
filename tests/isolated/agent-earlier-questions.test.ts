@@ -305,6 +305,23 @@ describe("a later question", () => {
   });
 });
 
+describe("the instructions", () => {
+  const RULES =
+    "To count, sum, average or filter an earlier result, run a new query built on the SQL of that result. Run a query for every question about the data, also when an earlier answer looks close.";
+  const instructions = async (more: Asked): Promise<string> => {
+    const { first } = await conversation().ask("How many are there?", done, more);
+    return first.messages.find(({ role }) => role === "system")!.text;
+  };
+
+  test("tell a run that may query to do so for every question, and no other", async () => {
+    expect(await instructions({})).toContain(RULES);
+    expect(await instructions({ workflow: "data-analysis" })).toContain(RULES);
+    expect(await instructions({ protocol: "prompted" })).toContain(RULES);
+    expect(await instructions({ mode: "planning" })).not.toContain("an earlier result");
+    expect(await instructions({ workflow: "operations" })).not.toContain("an earlier result");
+  });
+});
+
 describe("the digest of an earlier result", () => {
   const second = "How many of them are in Sales?";
   const digest = async (between: (talk: ReturnType<typeof conversation>) => void): Promise<string> => {

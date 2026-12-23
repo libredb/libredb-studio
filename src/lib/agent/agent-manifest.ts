@@ -77,6 +77,8 @@ export interface AgentLanguageCopy {
   readonly subject: string;
   /** What one unit the model sends is called. */
   readonly noun: string;
+  /** What a query of this language is written in, as a sentence names the text of an earlier one: "the SQL of r1". */
+  readonly written: string;
   /** The name of the model argument that carries it. Persisted event fields keep `sql` whatever this says. */
   readonly argument: AgentStatementArgument;
   /** What the boundary refuses, as the rules name it. */

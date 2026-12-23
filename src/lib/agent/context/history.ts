@@ -33,6 +33,13 @@ export type ReadForm =
     }
   | { readonly kind: "blocks"; readonly tag: string };
 
+/**
+ * Said to every run that may query, on a first question too, so that the instructions stay the same through a
+ * conversation. Without the second sentence a model counts in the digest or repeats an earlier answer.
+ */
+export const earlierResultsRule = (written: string): string =>
+  `To count, sum, average or filter an earlier result, run a new query built on the ${written} of that result. Run a query for every question about the data, also when an earlier answer looks close.`;
+
 /** What an answer keeps where its question is not sent in full. */
 const SHORT_ANSWER_CHARACTERS = 300;
 /** The ranges of a result with many columns are held to this, so one wide result does not take the whole share. */
