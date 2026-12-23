@@ -56,8 +56,16 @@ import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
 import { holdsUnnumbered, lastResultNumber, numberedEvents, resultId } from "./result-ids";
 import { AgentRunStoreError } from "./run-store";
-import type { AgentLedgerEntry, AgentRunLedgerView, AgentRunStore, AgentSettledStepEvent } from "./run-store";
+import type {
+  AgentLedgerEntry,
+  AgentRunLedgerView,
+  AgentRunStore,
+  AgentRunStoreReason,
+  AgentSettledStepEvent,
+} from "./run-store";
+import { isSameDatabase } from "./thread-context";
 import type { AgentOperationId, AgentToolName } from "./tools";
+import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
   AgentArtifactReference,
   AgentContextUse,
@@ -331,6 +339,9 @@ function report(view: AgentRunLedgerView): AgentRunStatusReport {
  * deadline must still be inside its claim when the loop checks it again.
  */
 const DRIVE_CLAIM_GRACE_MS = 60_000;
+
+/** Why a ledger that exists cannot be read by this Studio. Every other error is about the store and is raised. */
+const UNREADABLE_LEDGER: ReadonlySet<AgentRunStoreReason> = new Set(["MALFORMED_LEDGER", "RUN_UNAVAILABLE"]);
 
 /**
  * The runs this process is currently driving, and the drive id each one holds.
@@ -667,15 +678,55 @@ export class AgentRunService {
     return null;
   }
 
-  /** The run this one continues, null where it continues none or its ledger is gone. */
+  /**
+   * The ended runs this one continues, oldest first, each with the name of every result on its event and without its
+   * schema captures, which are large and no part of an earlier question (#3888).
+   */
+  async earlierRuns(record: AgentRunRecord): Promise<readonly AgentRunRecord[]> {
+    const newestFirst: AgentRunRecord[] = [];
+    for (let run = await this.previousRun(record); run !== null; run = await this.previousRun(run)) {
+      newestFirst.push({ ...run, events: run.events.filter((event) => event.kind !== "context-captured") });
+    }
+    let number = 0;
+    return newestFirst.reverse().flatMap((run) => {
+      const events = numberedEvents(run.events, number);
+      number = lastResultNumber(events) ?? number;
+      return AGENT_TERMINAL_STATUSES.has(run.status) ? [{ ...run, events }] : [];
+    });
+  }
+
+  /**
+   * The run this one continues, null where it continues none. A run that is not this one's to continue, or whose ledger
+   * this Studio cannot read, is passed over for the one before it: the run's own header names them all.
+   */
   private async previousRun(record: AgentRunRecord): Promise<AgentRunRecord | null> {
-    const step = record.thread.steps.at(-1);
-    if (step === undefined) return null;
-    const previous = (await this.store.read(step.runId))?.record;
-    // The route checked both when it derived the header. They are checked again here because this is where rows are read.
-    return previous?.actor.sessionId === record.actor.sessionId && previous.connectionId === record.connectionId
-      ? previous
-      : null;
+    for (const { runId } of record.thread.steps.toReversed()) {
+      // oxlint-disable-next-line no-await-in-loop -- the newest one that can be read ends the search.
+      const previous = await this.readableRun(runId);
+      // The route checked these when it derived the header. They are checked again here because this is where rows are read.
+      if (
+        previous?.actor.sessionId === record.actor.sessionId &&
+        previous.connectionId === record.connectionId &&
+        isSameDatabase(previous, record.connectionIdentity)
+      ) {
+        return previous;
+      }
+    }
+    return null;
+  }
+
+  /** A run of the conversation, null where it is gone or this Studio cannot read its ledger. */
+  private async readableRun(runId: string): Promise<AgentRunRecord | null> {
+    try {
+      return (await this.store.read(runId))?.record ?? null;
+    } catch (error) {
+      if (!(error instanceof AgentRunStoreError) || !UNREADABLE_LEDGER.has(error.reasonCode)) throw error;
+      logger.warn(`agent run ${runId}: a later question goes on without it, because its ledger cannot be read`, {
+        runId,
+        reason: error.reasonCode,
+      });
+      return null;
+    }
   }
 
   /** The record with the name of every stored result on its event, also where an older release wrote none. */

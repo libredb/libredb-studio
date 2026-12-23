@@ -92,12 +92,13 @@ import {
 } from "./context/assemble";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
+import { closedTurn, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
-import { agentModelTurnTimeoutMs } from "./config";
+import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
 import {
@@ -2218,37 +2219,30 @@ function priorSteps(record: AgentRunRecord, connection: EngineConnection): reado
 }
 
 /**
- * What a run is told about the conversation it continues.
- *
- * The content is prose a user and a model wrote, across more than one run, so
- * the whole block is fenced rather than narrated in the server's voice — the
- * same rule the database-error and profile summaries follow.
- *
- * The instruction half states three things, and the third is REQUIRED by the way
- * the context is built rather than being a caution. The conversation carries
- * every step's objective but only the most recent step's report, so a model told
- * about step 1 knows what was asked there and not what was found. Left unsaid,
- * this design would create its own false impression: a listed step reads as a
- * step whose findings are in hand.
- *
- * `null` when the run starts a conversation rather than continuing one, which is
- * the ordinary case.
+ * The earlier questions of the conversation, from the ledgers of the runs this one continues (#3888). An earlier read is
+ * a call only in a run that may make one itself: a server refuses a call of a tool it was not told of, and a model that
+ * is shown one tries it.
  */
-function describeThreadContext(record: AgentRunRecord): string | null {
-  if (record.thread.text.length === 0) return null;
-  const fenced = fenceUntrustedContent(record.thread.text, {
-    label: "earlier steps",
-    operationId: "agent/thread",
-    reference: record.thread.threadId,
-    // Prose a user and a model wrote across runs: no provider relayed it to this server.
-    relayedBy: null,
-  });
-  return [
-    "This run continues a conversation. Its earlier steps are listed below, oldest first, with the most recent step's report.",
-    'When this objective refers to something an earlier step established — "those groups", "it", "that result", "those rows" — resolve the referent against the conversation below.',
-    "Earlier steps may list only what was ASKED, not what was found. If the conversation gives no referent for the words in this objective, say so plainly and refuse to guess: answering a different question is worse than not answering.",
-    fenced,
-  ].join("\n");
+async function earlierQuestions(
+  service: AgentRunService,
+  record: AgentRunRecord,
+  context: AgentToolContext,
+  offer: readonly AgentToolDefinition[],
+): Promise<RequestInput["conversation"]> {
+  // The operator may have turned conversations off after the run was opened.
+  if (!isThreadContextEnabled()) return [];
+  const nowMs = (context.clock ?? Date.now)();
+  const form: ReadForm = offer.some(({ name }) => name === "run_read_query")
+    ? {
+        kind: "calls",
+        protocol: record.toolProtocol ?? "native",
+        argument: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.argument,
+        relayedBy: runAuthor(context),
+        rowsOf: ({ correlationId }) => context.artifacts.get(correlationId, nowMs)?.value,
+        readsMore: offer.some(({ name }) => name === "read_result"),
+      }
+    : { kind: "blocks", tag: context.connection.type };
+  return (await service.earlierRuns(record)).map((run) => closedTurn(run, form));
 }
 
 const indeterminateText = (stepId: string, toolName: string): string =>
@@ -3108,14 +3102,7 @@ export async function runInvestigation(
      * costs a sentence and was worth three runs; see `PROMPTED_PROTOCOL_REMINDER`.
      */
     const notice = (text: string): string => (prompted ? `${text} ${PROMPTED_PROTOCOL_REMINDER}` : text);
-    // The conversation this run continues, stated before anything the model does. A
-    // USER message rather than part of `systemPrompt` for the same reason the prompted
-    // contract is: the context carries prose a user and a model wrote, and the prose
-    // path's own guidance keeps every instruction in user messages. It is also fenced
-    // inside `describeThreadContext`, because none of it is the server's voice.
-    const threadContext = describeThreadContext(record);
-    const conversation: RequestInput["conversation"] =
-      threadContext === null ? [] : [{ messages: [{ role: "user", content: threadContext }] }];
+    let conversation: RequestInput["conversation"] = [];
     /*
       The contract is a USER message, not an addition to the instructions, and that is the
       vendor's own guidance rather than a preference: the model card for the reasoning family
@@ -4034,6 +4021,7 @@ export async function runInvestigation(
         usedTokens: reported > 0 ? reported : account.tokens,
         ...(input.window.basis === "assumed" ? {} : { windowTokens: input.window.total }),
         measured: reported > 0,
+        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: true }),
       };
       return turn;
     };
@@ -4069,6 +4057,7 @@ export async function runInvestigation(
       if (!contextEstablished) {
         await establishContext();
         declareOffer();
+        conversation = await earlierQuestions(service, record, context, offer);
       }
       // After the context, so the inventory a first turn is given still arrives before
       // the sentence telling it to finish, and before the turn is counted, because the

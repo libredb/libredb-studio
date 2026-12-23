@@ -58,6 +58,13 @@ const input = (more: Partial<RequestInput> = {}): RequestInput => ({
   ...more,
 });
 
+/** An earlier question, whose short form is its first words. */
+const earlier = (question: string): RequestInput["conversation"][number] => ({
+  question,
+  messages: [{ role: "user", content: question }],
+  short: [{ role: "user", content: question.slice(0, 40) }],
+});
+
 const schemaOf = (snapshot: AgentContextSnapshot, text = "Which issues are open?"): RequestInput["schema"] => ({
   snapshot,
   question: { text },
@@ -143,7 +150,7 @@ describe("the order of a request", () => {
         contract: "The tools, in prose.",
         schema: schemaOf(GITLAB),
         preface: [{ text: "A note about the statistics." }],
-        conversation: [{ messages: [{ role: "user", content: "An earlier question." }] }],
+        conversation: [earlier("An earlier question.")],
         openSteps: [{ assistant: [], answers: [], progress: ["An established fact."] }, readStep(1, 10)],
         notices: [
           { afterStep: 1, text: "Said before the first step." },
@@ -168,6 +175,24 @@ describe("the order of a request", () => {
     await expectValid(request.messages);
     expect(request.account.leftOut).toMatchObject({ results: 0, steps: 1, notices: 0 });
     expect(request.account.leftOut.tables).toBeGreaterThan(1_000);
+  });
+
+  test("the earlier questions are held to their share, and a smaller window shortens them again", () => {
+    const conversation = [earlier(`First. ${"word ".repeat(1_500)}`), earlier(`Second. ${"word ".repeat(1_500)}`)];
+    const large = assembleRequest(input({ conversation, window: windowOf(100_000) }));
+    expect(large.account.leftOut.questions).toBe(0);
+    expect(large.messages).toHaveLength(3);
+
+    const small = assembleRequest(input({ conversation, window: windowOf(16_384) }));
+    expect(small.account.leftOut.questions).toBe(2);
+    expect(small.account.parts.conversation).toBeLessThanOrEqual(contextBudget(16_384).history);
+    expect(textsOf(small).slice(0, 2)).toEqual([
+      expect.stringMatching(/^First\. .{33}$/),
+      expect.stringMatching(/^Second\. .{32}$/),
+    ]);
+
+    const again = assembleAfterOverflow(input({ conversation, window: windowOf(100_000) }), large, { limit: 16_384 });
+    expect(again?.request.account.leftOut.questions).toBe(2);
   });
 
   test("a schema that fits is one message, and nothing of it is left out", () => {
@@ -659,7 +684,7 @@ describe("over random questions, results, schemas and windows", () => {
       calibration: 0.7 + random(80) / 100,
       schema: random(3) === 0 ? null : schemaOf(random(3) === 0 ? snapshotOf([]) : firstTables(1 + random(60))),
       preface: random(1) === 0 ? [] : [{ text: text(2_000) }],
-      conversation: random(1) === 0 ? [] : [{ messages: [{ role: "user", content: `Earlier. ${text(3_000)}` }] }],
+      conversation: Array.from({ length: random(5) }, () => earlier(`Earlier. ${text(9_000)}`)),
       question: `Why? ${text(random(9) === 0 ? 200_000 : 2_000)}`,
       openSteps,
       notices,

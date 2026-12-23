@@ -402,6 +402,8 @@ export interface AgentContextUse {
   readonly windowTokens?: number;
   /** Whether the model server counted `usedTokens`. Otherwise it is Studio's estimate. */
   readonly measured: boolean;
+  /** An earlier question of the conversation was not sent in full (#3888). */
+  readonly earlierShortened?: true;
 }
 
 /**
@@ -1981,19 +1983,11 @@ export interface AgentThreadStep {
 }
 
 /**
- * What a run is told about the conversation it belongs to.
+ * The conversation a run belongs to, as its header names it.
  *
- * Two consumers, two fields. `steps` serves the RAIL, which renders the
- * conversation from the header with no additional request. `text` serves the
- * MODEL, and holds inert content only: the instruction lines and the fence are
- * added when the prompt is built, so improving that wording never requires
- * rewriting a stored ledger, and the server's own voice never enters one.
- *
- * `text` is derived once, at open, rather than re-derived at drive time. A resumed
- * drive must reason from byte-identical context to the first drive, and a
- * predecessor's ledger going unreadable in between must not silently shrink what
- * the run was told — the same instinct the held context snapshot follows by
- * having no TTL.
+ * `steps` is what the rail draws the conversation from with no further request, and where the runs are found again when
+ * the model is told of them: that is read from their own ledgers when the run is driven (`context/history.ts`, #3888).
+ * `text` is empty since then. A release before it wrote a note for the model there, which nothing reads any more.
  *
  * `declined` is set only when continuing a conversation was ASKED for and did not
  * happen. It is persisted rather than answered once, so a reload still shows the

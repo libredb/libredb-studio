@@ -10,7 +10,6 @@ import {
   AGENT_MAX_OBJECTIVE_LENGTH,
 } from "@/lib/agent/execution-policy";
 import { decodeHistoryCursor, type AgentHistoryCursor } from "@/lib/agent/history";
-import { threadContextMaxCharsFor } from "@/lib/agent/models";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
@@ -38,7 +37,6 @@ import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-s
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { admitCatalog } from "@/lib/db/factory";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { resolveConfig } from "@/lib/llm/utils/config";
 import { guardRoute } from "@/lib/api/require-session";
 import { logger } from "@/lib/logger";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
@@ -492,9 +490,10 @@ export async function POST(req: Request) {
     const service = await getAgentRunService();
 
     /*
-      A run may CONTINUE a conversation. The context is DERIVED on the server from the
-      predecessor's own ledger, never trusted from the request body, and a caller may
-      only continue a run its own session opened, on this connection, that has ended.
+      A run may CONTINUE a conversation. Which runs it continues is DERIVED on the server
+      from the predecessor's own ledger, never trusted from the request body, and a caller
+      may only continue a run its own session opened, on this connection, that has ended.
+      What the model is told of them is read from their ledgers when the run is driven.
 
       The rule that governs the failures is: a SHAPE error refuses, a RUNTIME condition
       DEGRADES. `previousRunId` is attached by the rail on its own — the user never
@@ -554,19 +553,11 @@ export async function POST(req: Request) {
         }
         thread =
           failed === null && previous !== null
-            ? // Sized for the model that will actually read it. The budget is resolved
-              // HERE rather than at drive time because the context is derived and
-              // persisted at open, and a resumed drive must reason from what its first
-              // drive was handed. `resolveConfig` is synchronous and reaches nothing.
-              // The database check is inside: a predecessor that read another database
-              // declines here rather than handing its claims to a run reading this one,
+            ? // The database check is inside: a predecessor that read another database
+              // declines here rather than handing its answers to a run reading this one,
               // under its own `declined: "repointed"` rather than this route's
               // `"unavailable"`.
-              threadContextFor(
-                previous.record,
-                connectionIdentityOfRun,
-                threadContextMaxCharsFor(resolveConfig().model),
-              )
+              threadContextFor(previous.record, connectionIdentityOfRun)
             : { steps: [], text: "", declined: failed ?? "unavailable" };
       }
     }

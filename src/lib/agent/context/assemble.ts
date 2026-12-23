@@ -19,6 +19,7 @@ import { citeArtifact } from "../tool-contracts";
 import type { AgentContextSnapshot, RequestPart } from "../types";
 import { RequestTooLargeError } from "../window-errors";
 import { contextBudget } from "./budget";
+import { type ClosedTurn, fitConversation } from "./conversation";
 import { budgetTokens, estimateTokens, tokenWeight } from "./estimate";
 import type { RankedQuestion } from "./rank";
 import { schemaBlock, type SchemaBlockOptions } from "./schema-block";
@@ -40,11 +41,6 @@ const RETRY_PERCENT = 75;
 /** A sentence of Studio's about the database, such as what could not be read. It is paid from the schema's share. */
 export interface ContextNote {
   readonly text: string;
-}
-
-/** An earlier question of the conversation, as it is sent. */
-export interface ClosedTurn {
-  readonly messages: readonly ModelMessage[];
 }
 
 /** The answer to one call. */
@@ -111,7 +107,7 @@ export interface RequestInput {
     readonly options: Omit<SchemaBlockOptions, "budget" | "taken">;
   } | null;
   readonly preface: readonly ContextNote[];
-  /** The earlier questions, oldest first. */
+  /** The earlier questions, oldest first. They are held to their share here. */
   readonly conversation: readonly ClosedTurn[];
   readonly question: string;
   readonly openSteps: readonly OpenStep[];
@@ -142,6 +138,8 @@ export interface ContextAccount {
     /** Steps that are lines of "Work so far". */
     readonly steps: number;
     readonly notices: number;
+    /** Earlier questions that are not sent in full. */
+    readonly questions: number;
   };
 }
 
@@ -242,7 +240,10 @@ const answerText = ({ tool, text, short, shortened }: StepAnswer, now: Now): str
  * An answer stands in a `tool` message only for a call the model's own message declares: a server refuses a result for a
  * call it was not sent. A call that was written as text is answered the way it was made.
  */
-function stepMessages({ assistant, answers }: OpenStep, now: Now): readonly ModelMessage[] {
+export function stepMessages(
+  { assistant, answers }: Pick<OpenStep, "assistant" | "answers">,
+  now: Now,
+): readonly ModelMessage[] {
   const declared = new Set(
     assistant.flatMap(({ content }) =>
       typeof content === "string"
@@ -418,7 +419,11 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
 
   const contract = input.contract === undefined ? [] : [user(input.contract)];
   const names = schema === null ? [] : [user(schema.names)];
-  const conversation = input.conversation.flatMap((turn) => turn.messages);
+  const { messages: conversation, shortened: questions } = fitConversation(
+    input.conversation,
+    budget.history,
+    estimateMessages,
+  );
   const tables = schema === null || schema.tables === null ? [] : [user(schema.tables)];
   const notes = input.preface.map(({ text }) => user(text));
   const question = [user(input.question)];
@@ -494,6 +499,7 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
         results: steps.openSteps.flatMap((step) => step.answers).filter((answer) => answer.shortened === true).length,
         steps: steps.openSteps.filter(isFolded).length,
         notices: steps.notices.filter((notice) => notice.dropped === true).length,
+        questions,
       },
     },
     ...steps,

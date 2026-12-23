@@ -200,8 +200,16 @@ function dateRange(texts: readonly string[]): string | null {
   return range(dates, compareInstants);
 }
 
-/** What one column holds over every stored row. */
-function columnFact(rows: readonly Row[], column: string): string {
+interface ColumnValues {
+  readonly texts: readonly string[];
+  /** How many different values it holds. */
+  readonly different: number;
+  /** What of it holds no value, in words. */
+  readonly missing: readonly string[];
+}
+
+/** The values of one column as text. */
+function columnValues(rows: readonly Row[], column: string): ColumnValues {
   const texts: string[] = [];
   /** By type and text: the number 1 and the text "1" are two values. */
   const different = new Set<string>();
@@ -228,9 +236,28 @@ function columnFact(rows: readonly Row[], column: string): string {
   const missing = empty.flatMap(([number, word]) =>
     number === 0 ? [] : [number === rows.length ? `all ${word}` : `${count(number)} ${word}`],
   );
+  return { texts, different: different.size, missing };
+}
+
+/** What one column holds over every stored row. */
+function columnFact(rows: readonly Row[], column: string): string {
+  const { texts, different, missing } = columnValues(rows, column);
   if (texts.length === 0) return missing.join(", ");
-  const held = numberRange(texts) ?? dateRange(texts) ?? counted(different.size, "different value");
+  const held = numberRange(texts) ?? dateRange(texts) ?? counted(different, "different value");
   return [held, ...missing].join(", ");
+}
+
+/**
+ * The lowest and the highest value of every column of numbers or dates, over all stored rows: `amount: 83290 to 136004.`
+ * It is what an earlier result is told by where its rows are not shown. Empty where no column has a range.
+ */
+export function rangesLine(stored: StoredRows, tokens: number): string {
+  const ranges = resultColumns(stored).flatMap((column) => {
+    const { texts, missing } = columnValues(stored.rows, column);
+    const held = texts.length === 0 ? null : (numberRange(texts) ?? dateRange(texts));
+    return held === null ? [] : [`${columnName(column)}: ${[held, ...missing].join(", ")}`];
+  });
+  return listWithin("", ranges, "; ", "column", weightWithin(tokens));
 }
 
 /**
@@ -294,7 +321,7 @@ function shownSentence(id: string, total: number, columns: number, first: number
     : `${size} Rows ${count(first)} to ${count(last)} are shown.`;
 }
 
-const NO_ROWS_SENTENCE = "The query ran and found no rows.";
+export const NO_ROWS_SENTENCE = "The query ran and found no rows.";
 
 /**
  * The rows of a data read as the model sees them.

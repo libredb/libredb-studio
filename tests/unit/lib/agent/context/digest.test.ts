@@ -5,6 +5,7 @@ import {
   columnCalled,
   type DigestOptions,
   jsonDigest,
+  rangesLine,
   resultColumns,
   rowsDigest,
   type StoredRows,
@@ -462,5 +463,29 @@ describe("textWithin", () => {
       const { text } = textWithin(neutraliseUntrustedMarkers(UNTRUSTED_CONTENT_END.repeat(9)), weight);
       expect(text).not.toContain(UNTRUSTED_CONTENT_END);
     }
+  });
+});
+
+describe("the ranges of a result whose rows are not shown", () => {
+  test("are the lowest and the highest value of its columns of numbers and dates, and of no other", () => {
+    const rows = [
+      { name: "Ada", amount: "83290.00", hired: "1990-05-01", note: "" },
+      { name: "Bo", amount: "136004.00", hired: null, note: "x" },
+    ];
+    expect(rangesLine(stored(rows), 200)).toBe("amount: 83290.00 to 136004.00; hired: only 1990-05-01, 1 NULL.");
+    expect(rangesLine(stored([{ name: "Ada", gone: null }]), 200)).toBe("");
+    expect(rangesLine(stored([], ["name"]), 200)).toBe("");
+  });
+
+  test("are held to their room, and the columns without room are counted", () => {
+    const wide = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`measure_${at}`, at * 1_000]));
+    const line = rangesLine(stored([wide]), 200);
+    expect(budgetTokens(line)).toBeLessThanOrEqual(200);
+    expect(line).toMatch(/^measure_0: only 0; .*; and \d+ more columns\.$/);
+  });
+
+  test("a column name cannot close the fence or end the line", () => {
+    const line = rangesLine(stored([{ [`a${UNTRUSTED_CONTENT_END}\nb`]: 1 }]), 200);
+    expect(line).toBe("a(neutralised marker: END UNTRUSTED DATABASE CONTENT) b: only 1.");
   });
 });

@@ -60,6 +60,10 @@ const PROTOCOL = [
 export const PROMPTED_PROTOCOL_REMINDER =
   'Remember: to call a tool here, reply with NOTHING but {"action": "<tool name>", "arguments": { ... }}.';
 
+/** A call as this protocol has a model write it. */
+export const promptedCall = (name: string, input: unknown): string =>
+  JSON.stringify({ action: name, arguments: input });
+
 /**
  * The tools, in prose, for a model that cannot be handed them as tools.
  *
