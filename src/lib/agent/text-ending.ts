@@ -41,7 +41,7 @@ export function markerText(name: string, amongOthers: boolean, rowCount: number)
 export const POINT_AT_RESULT =
   "If your answer rests on one of these results, end it with the name of that result alone on a last line, [r1] for example.";
 
-/** Said wherever a reply that is only JSON is asked about, because the JSON can be what the person asked for. */
+/** Said about a reply that is only JSON where the same JSON can be the answer, because the person may have asked for it. */
 export const JSON_AGAIN = "If the person asked for JSON, give it again in a fenced block.";
 
 export const TEXT_ANSWER_NOTICES = Object.freeze({
@@ -57,6 +57,8 @@ export const TEXT_ANSWER_NOTICES = Object.freeze({
     "Your last turn says what you will do next and calls no tool, so nothing was done. Make that tool call now. If there is nothing left to do, answer the question in text.",
   writtenQuery:
     "Your last turn holds a query that reads data, and it was not run: writing a query in your answer does not run it. Run it now with your tool and answer the question with what it returns. If the person asked for the query itself, give your answer again.",
+  onlyArguments:
+    "Your last turn holds only JSON, and no tool was called with it. If you meant to call a tool, call it now. Otherwise answer the question in text, in one to four short sentences.",
   jsonReply: `Your last turn holds only JSON, and no tool was called with it. If you meant to call a tool, call it now. ${JSON_AGAIN} Otherwise answer the question in text, in one to four short sentences.`,
   enoughRead:
     "You have read enough for this question, and no further query will be run for it. Answer it now, in text, with what the results say.",

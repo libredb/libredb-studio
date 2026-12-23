@@ -360,10 +360,18 @@ describe("a turn that is no answer yet", () => {
 
   test("bare arguments inside an answer are a part of it, and are not run", async () => {
     const shown = 'This would list them, and I did not run it:\n```json\n{"sql": "SELECT 1", "rationale": "list"}\n```';
-    const run = await drive([answersProse(shown)]);
+    const run = await drive([answersProse(shown), answersProse(shown)]);
     expect(run.modelStatements).toEqual([]);
     expect(run.verdict).toEqual(ANSWERED);
     expect(endingOf(run.events).answerText).toBe(shown);
+    // Behind a sentence they can also be a call the model meant to make, so that is asked once.
+    expect(noticesOf(run.events)).toEqual(["announced-call"]);
+    const meant = await drive([answersProse(shown), reads(), answersProse("Engineering, 41.")]);
+    expect(meant.modelStatements).toEqual([SQL]);
+    expect(endingOf(meant.events).answerText).toBe("Engineering, 41.");
+    for (const plain of [`${shown}\nIt reads one row.`, 'The settings are:\n```json\n{"size": 41}\n```']) {
+      expect(noticesOf((await drive([answersProse(plain)])).events), plain).toEqual([]);
+    }
     // A reply that is the object and nothing else is still a call, as it is for a run that files a report.
     for (const alone of [
       '{"sql": "SELECT 1", "rationale": "list"}',
@@ -375,21 +383,37 @@ describe("a turn that is no answer yet", () => {
     }
   });
 
-  test("bare arguments are read only against the tools the request offered", async () => {
+  test("the same bare arguments are made as a call once, and are the answer when they come again", async () => {
     const reply = '```json\n{"tables": ["employees"]}\n```';
     const run = await drive([reads(), ...Array.from({ length: 20 }, () => answersProse(reply))]);
     expect(run.verdict).toEqual(ANSWERED);
     expect(endingOf(run.events).answerText).toBe(reply);
+    // The first is a call. The same again is not made a second time: it can be the JSON the person asked for.
+    expect(run.turns).toBe(4);
+    expect(run.sent[2]?.transcript).toContain("The server ran describe_tables");
+    expect(noticesOf(run.events)).toEqual(["json-reply"]);
+    expect(run.sent.at(-1)?.transcript).toContain("If the person asked for JSON, give it again in a fenced block.");
+  });
+
+  test("a tool the request did not offer takes no arguments out of a reply", async () => {
+    const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
+    const reply = '{"tables": ["employees"]}';
+    const run = await drive([...twelve, answersProse(reply), answersProse(reply)]);
     expect(toolsOf(run.sent.at(-1))).toEqual(["read_result"]);
     expect(noticesOf(run.events)).toEqual(["answer-due", "json-reply"]);
+    expect(endingOf(run.events).answerText).toBe(reply);
   });
 
   test("JSON in the shape of a call that no tool can be named for is never the answer", async () => {
     for (const sql of ["SELECT count(*) FROM employees", "DELETE FROM employees"]) {
       const bare = JSON.stringify({ sql });
-      for (const reply of [bare, `\`\`\`json\n${bare}\n\`\`\``, bare.slice(0, -1)]) {
+      const fenced = `\`\`\`json // the call\n${bare}\n\`\`\``;
+      for (const reply of [bare, `\`\`\`json\n${bare}\n\`\`\``, fenced, bare.slice(0, -1)]) {
         const run = await drive([answersProse(reply), answersProse(reply)]);
         expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
+        // It would not be the answer a second time, so it is not asked for again.
+        expect(run.sent.at(-1)?.transcript).toContain("If you meant to call a tool, call it now.");
+        expect(run.sent.at(-1)?.transcript).not.toContain("give it again");
         expect(run.modelStatements).toEqual([]);
         expect(run.stopReason).toBe("model-stopped");
         expect(run.verdict).toEqual(UNANSWERED);
@@ -439,6 +463,19 @@ describe("a turn that is no answer yet", () => {
         /Run it now with your tool|make the tool call you need|make one tool call|Make the (?:same )?call again/i,
       );
     }
+  });
+
+  test("a run that files a report keeps its own words in the last turns", async () => {
+    const written = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
+    const run = await drive(
+      [answersProse(written), answersProse("Engineering.")],
+      { verifier: "agent-investigation.1" },
+      { maxTurns: 2 },
+    );
+    expect(noticesOf(run.events).slice(0, 2)).toEqual(["report-reserve", "tool-call-as-text"]);
+    const asked = promptText(run.sent.at(-1) as Turn);
+    expect(asked).toContain("Make the same call again as a tool call");
+    expect(asked).not.toContain("Answer now, in text");
   });
 
   test("a plan is given its name only, and no rows the person would see", async () => {

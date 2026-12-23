@@ -128,6 +128,7 @@ import {
   PROMPTED_PROTOCOL_REMINDER,
   promptedToolContract,
   readPromptedAction,
+  endsInArguments,
   isOnlyArguments,
   onlyObjectIn,
   readPromptedPayload,
@@ -4191,6 +4192,21 @@ export async function runInvestigation(
       return narrowed ? TEXT_ANSWER_NOTICES.enoughRead : null;
     };
 
+    /** The bare arguments this drive made a call of in a run that ends in text, as the model wrote them. */
+    const argumentsMade = new Set<string>();
+    type ReplyForm = "arguments" | "json" | "announced" | "text";
+    /**
+     * What a reply without a call is, read from what the model wrote without its result markers. Arguments a call was
+     * already made of are JSON like any other when they come again: a person may have asked for just that.
+     */
+    const formOf = (reply: string, requestTools: readonly AgentToolDefinition[]): ReplyForm => {
+      if (isOnlyArguments(reply, requestTools)) {
+        return argumentsMade.has(onlyObjectIn(reply) ?? "") ? "json" : "arguments";
+      }
+      if (isOnlyJson(reply)) return "json";
+      return announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools) ? "announced" : "text";
+    };
+
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
@@ -4198,13 +4214,11 @@ export async function runInvestigation(
      * JSON may be meant as they stand. So each is asked about once. A run in its last turns or that was narrowed is to
      * call nothing more, so it is told to answer.
      *
-     * @param reply What the model wrote, without its result markers. Only the server reads it.
-     * @param onlyArguments Whether that is nothing but the arguments of a tool the request offered.
+     * @param form What the model wrote, as `formOf` reads it.
      */
     const lacking = (
       { answerText, suggestedQueries = [] }: AgentTextAnswer,
-      reply: string,
-      onlyArguments: boolean,
+      form: ReplyForm,
       events: readonly AgentRunEvent[],
     ): AnswerAsk | null => {
       const now = answerNow();
@@ -4215,10 +4229,11 @@ export async function runInvestigation(
       }
       const once = (why: AnswerAsk["why"], sentence: string): AnswerAsk | null =>
         answerAsks[why] > 0 ? null : { why, sentence };
-      if (onlyArguments || isOnlyJson(reply)) {
+      if (form === "arguments") return once("json-reply", now ?? TEXT_ANSWER_NOTICES.onlyArguments);
+      if (form === "json") {
         return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
-      if (announcesACall(reply, holdsTool)) return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
+      if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
       return wroteARead && resultsIn(events) === 0
         ? once("query-not-run", now ?? TEXT_ANSWER_NOTICES.writtenQuery)
@@ -4239,7 +4254,7 @@ export async function runInvestigation(
     ): Promise<AgentInvestigationResult | null> => {
       const { record: sofar } = await service.resume(runId);
       const reply = readAnswerText(written).text;
-      const onlyArguments = isOnlyArguments(reply, requestTools);
+      const form = formOf(reply, requestTools);
       const engineRecord = runEngine(context);
       const fenceTags = clientFenceTags(servedClientCatalog().catalog);
       const answer = await composeTextAnswer({
@@ -4255,16 +4270,13 @@ export async function runInvestigation(
           return named !== null && named !== engineRecord.id ? "unknown" : suggestedQueryEffect(sql, engineRecord);
         },
       });
-      const due =
-        turns < maxTurns && resources.deadline.remainingMs() > 0
-          ? lacking(answer, reply, onlyArguments, sofar.events)
-          : null;
+      const due = turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, form, sofar.events) : null;
       if (due !== null) {
         keepStep(assistant, [], []);
         await askForAnswer(due);
         return null;
       }
-      if (answer.answerText === "" || onlyArguments || stoppedWithAToolCall(written, holdsTool)) {
+      if (answer.answerText === "" || form === "arguments" || stoppedWithAToolCall(written, holdsTool)) {
         return conclude("succeeded", "model-stopped");
       }
       return conclude("succeeded", "answered-in-text", { answer });
@@ -4554,9 +4566,13 @@ export async function runInvestigation(
       */
       const payloadText = inText ? onlyObjectIn(turn.text) : turn.text;
       const writtenPayload =
-        promptedAction === null && turn.toolCalls.length === 0 && payloadText !== null
+        promptedAction === null &&
+        turn.toolCalls.length === 0 &&
+        payloadText !== null &&
+        !argumentsMade.has(payloadText)
           ? readPromptedPayload(payloadText, inText ? requestTools : offer)
           : null;
+      if (inText && writtenPayload !== null && payloadText !== null) argumentsMade.add(payloadText);
       const recovered = promptedAction ?? writtenPayload;
       // Said here, because a report ends the run and the loop then says nothing of this turn.
       if (recovered !== null) await answerText.notTheAnswer();
