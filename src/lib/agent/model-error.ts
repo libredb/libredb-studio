@@ -39,6 +39,26 @@ const withoutMaskedWords = (message: string): string =>
     .map((word) => (MASKED.test(word) ? "***" : word))
     .join("");
 
+/** A text of the model's server without its key and without a credential of the connection. */
+function withoutSecrets(message: string, connection: ProviderTextScrub): string {
+  return scrubProviderText(modelScrub(), message) === message
+    ? withoutMaskedWords(scrubProviderText(connection, message))
+    : KEY_WITHHELD;
+}
+
+/**
+ * A failure as a log line may hold it (#3891): the same value where its text holds no secret, otherwise an error of the
+ * same name whose message and stack are the scrubbed text. The failure given is never changed.
+ */
+export function loggedModelFailure(error: unknown, connection: ProviderTextScrub): unknown {
+  if (!(error instanceof LLMError)) return error;
+  const message = withoutSecrets(error.message, connection);
+  if (message === error.message) return error;
+  const logged = new Error(message);
+  logged.name = error.name;
+  return logged;
+}
+
 /**
  * The record of a failure the model's server caused, undefined for any other. A setting Studio refused is another:
  * no server was asked.
@@ -46,17 +66,12 @@ const withoutMaskedWords = (message: string): string =>
 export function modelErrorOf(error: unknown, connection: ProviderTextScrub): AgentModelError | undefined {
   if (!(error instanceof LLMError) || error instanceof LLMConfigError) return undefined;
   const { status, code, message = error.message } = error.stated ?? {};
-  const model = modelScrub();
-  // Scrubbed whole and cut after it: a key the cut goes through would no longer be found.
-  const scrubbed =
-    scrubProviderText(model, message) === message
-      ? withoutMaskedWords(scrubProviderText(connection, message))
-      : KEY_WITHHELD;
-  const kept = recordedProviderCode(connection, recordedProviderCode(model, code));
+  const kept = recordedProviderCode(connection, recordedProviderCode(modelScrub(), code));
   return {
     ...(status === undefined ? {} : { status }),
     ...(kept === undefined ? {} : { code: bounded(kept) }),
-    message: bounded(scrubbed),
+    // Scrubbed whole and cut after it: a key the cut goes through would no longer be found.
+    message: bounded(withoutSecrets(message, connection)),
   };
 }
 

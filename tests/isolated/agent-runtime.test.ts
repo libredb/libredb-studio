@@ -17,7 +17,8 @@ import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as realRunStore from "@/lib/agent/run-store";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
-import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMRateLimitError } from "@/lib/llm/types";
+import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import { logger } from "@/lib/logger";
 import {
   ConnectionError,
   type ExecutionProfileDenyCode,
@@ -465,11 +466,44 @@ describe("a drive that fails before the loop", () => {
       throw new LLMAuthError(`Incorrect key ${key}`, "gemini");
     });
 
-    await expect(driveAgentRun("arun_repeatedkey")).rejects.toThrow(LLMAuthError);
+    await expect(driveAgentRun("arun_repeatedkey")).rejects.toThrow("contained the key of the model server");
 
     expect(await finishedEvent("arun_repeatedkey")).toMatchObject({ reason: "model-unauthorized" });
     const report = await (await getAgentRunService()).status("arun_repeatedkey");
     expect(JSON.stringify(report)).not.toContain(key);
+  });
+
+  test.each([
+    ["the drive's failure, which the callers log", LLMAuthError, "model-unauthorized"],
+    ["the line of a failure no other reason fits", LLMError, "model-unavailable"],
+  ] as const)("a key the model server repeats is on no line of the log: %s", async (_, Raised, reason) => {
+    const key = `sk-${crypto.randomUUID()}`;
+    process.env.LLM_API_KEY = key;
+    const runId = `arun_loggedkey_${reason.replace("-", "_")}`;
+    await openRun(runId);
+    // Behind the 200 characters the line is cut at too: a part of a key is of the key.
+    const failure = new Raised(`Incorrect key ${key} ${"x".repeat(150)} ${key}`, "gemini");
+    mockCreateAgentModel.mockImplementationOnce(async () => {
+      throw failure;
+    });
+    const lines: string[] = [];
+    const print = (...parts: unknown[]) => void lines.push(parts.map(String).join(" "));
+    const spies = [spyOn(console, "warn").mockImplementation(print), spyOn(console, "error").mockImplementation(print)];
+    try {
+      const thrown = await driveAgentRun(runId).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      logger.error("Agent run drive ended in failure", thrown, { runId });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+
+    const log = lines.join("\n");
+    expect(log).toContain(`${failure.name}: (Studio withheld this text because it contained the key`);
+    expect(log).not.toContain(key.slice(0, 12));
+    expect(log.includes("message=(Studio withheld this text")).toBe(reason === "model-unavailable");
+    expect(failure.message).toContain(key);
   });
 
   test("records an engine the agent cannot execute on read-only", async () => {
