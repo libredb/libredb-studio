@@ -18,6 +18,7 @@ import { servedResolveOver } from "../../helpers/served-resolve";
 import * as realGate from "@/lib/agent/capability-gate";
 import { AGENT_THREAD_CONTEXT_ENV } from "@/lib/agent/config";
 import type { AgentConversationView } from "@/lib/agent/conversations";
+import { historyStreamName } from "@/lib/agent/history";
 import { AgentRunService } from "@/lib/agent/run-service";
 import * as realRunStore from "@/lib/agent/run-store";
 import * as realRuntime from "@/lib/agent/runtime";
@@ -371,6 +372,31 @@ describe("a question in a conversation", () => {
     const after = await asked({ conversationId: first });
     expect((await recordOf(after)).thread).toEqual({ threadId: first, steps: [], text: "", declined: "error" });
     expect((await conversation(first)).turns.map(({ runId }) => runId)).toEqual([first, moved, alone, foreign, after]);
+  });
+
+  test("a question that was indexed and never opened neither makes a conversation nor ends one", async () => {
+    const index = async (runId: string, threadId: string) => {
+      const line = {
+        kind: "history-opened",
+        atMs: Date.now(),
+        runId,
+        sessionId: "ada",
+        threadId,
+        objective: "lost",
+        workflowType: "investigation",
+        mode: "agent",
+        connectionId: "seed:sales",
+      };
+      await world.streams.write(runId, historyStreamName("ada"), `${JSON.stringify(line)}\n`);
+    };
+    await index("arun_crashed", "arun_crashed");
+    expect((await ask({ permission: "read-data", conversationId: "arun_crashed" })).status).toBe(404);
+
+    const first = await asked();
+    await answered(first);
+    await index("arun_crashed_later", first);
+    const second = await asked({ conversationId: first });
+    expect((await recordOf(second)).thread.steps.map((step) => step.runId)).toEqual([first]);
   });
 
   test("a conversation and a previous run are not named together, and an id is a string", async () => {

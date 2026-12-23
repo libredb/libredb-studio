@@ -78,6 +78,8 @@ export type AgentDeclaredShortfall = string & { readonly [declaredShortfall]: tr
  */
 export type AgentGoalVerifierId =
   | "agent-planning.1"
+  /** #3890: a question that may only suggest is answered when its run ended in words, with a statement or without. */
+  | "agent-planning.2"
   | "agent-investigation.1"
   /**
    * Retired by #356 and kept in the union anyway: verdicts recorded under it are on
@@ -263,6 +265,9 @@ export interface AgentGoalVerdict {
 /** The rule for the mode that has no tools and therefore no evidence to cite. */
 export const AGENT_PLANNING_VERIFIER: AgentGoalVerifierId = "agent-planning.1";
 
+/** The rule for a question asked with the permission `suggest-only`, which a plan opened by mode and workflow is not. */
+const AGENT_SUGGESTION_VERIFIER: AgentGoalVerifierId = "agent-planning.2";
+
 /**
  * A rule and the id that names it, which are two halves of ONE decision.
  *
@@ -281,7 +286,7 @@ export interface AgentWorkflowGoal {
 /** Everything the verdict is a function of, and nothing else. */
 export type VerifiableAgentRun = Pick<
   AgentRunRecord,
-  "mode" | "workflowType" | "status" | "events" | "statementLanguage" | "verifier"
+  "mode" | "permission" | "workflowType" | "status" | "events" | "statementLanguage" | "verifier"
 >;
 
 /**
@@ -333,6 +338,16 @@ function verifyPlanningGoal(run: VerifiableAgentRun, packs: AgentClientPacks): r
   if (run.events.some((event) => event.kind === "plan-statement-drafted")) return [];
   if (closing.some((text) => isPlanRefusal(text))) return [];
   return run.status === "cancelled" ? ["cancelled"] : ["no-statement"];
+}
+
+/**
+ * `agent-planning.2`: the run ended by itself and said something. What it holds is not asked, because "What is in this
+ * database?" is answered from the schema and needs no statement.
+ */
+function verifySuggestionGoal(run: VerifiableAgentRun): readonly AgentGoalShortfall[] {
+  if (run.status === "cancelled") return ["cancelled"];
+  const said = run.events.some((event) => event.kind === "closing-statement" && event.text.trim() !== "");
+  return run.status === "succeeded" && said ? [] : ["no-plan"];
 }
 
 /**
@@ -664,6 +679,9 @@ function goalOf(verifier: AgentGoalVerifierId): AgentWorkflowGoal {
  * is the SQL workflow's: the rule that judged every run written then.
  */
 function goalFor(run: VerifiableAgentRun, packs: AgentClientPacks): AgentWorkflowGoal {
+  if (run.mode === "planning" && run.permission === "suggest-only") {
+    return { verifier: AGENT_SUGGESTION_VERIFIER, verify: verifySuggestionGoal };
+  }
   if (run.mode === "planning") {
     return { verifier: AGENT_PLANNING_VERIFIER, verify: (planned) => verifyPlanningGoal(planned, packs) };
   }

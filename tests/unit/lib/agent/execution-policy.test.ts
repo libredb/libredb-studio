@@ -79,12 +79,13 @@ const DECIDED: Readonly<
     { turns: number; statements: number; runDeadlineMs: number; databaseMs: number; version: string }
   >
 > = {
+  // Raised by #3890, where one question stands in place of the four workflows that read data.
   investigation: {
-    turns: 36,
-    statements: 30,
-    runDeadlineMs: 450_000,
-    databaseMs: 90_000,
-    version: "agent-read-only.investigation.1",
+    turns: 60,
+    statements: 45,
+    runDeadlineMs: 900_000,
+    databaseMs: 180_000,
+    version: "agent-read-only.investigation.2",
   },
   "query-optimization": {
     turns: 36,

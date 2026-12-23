@@ -354,6 +354,36 @@ describe("a planning run is judged by what planning mode can produce", () => {
   });
 });
 
+describe("a question that may only suggest is judged by whether it was answered in words", () => {
+  const suggesting = (status: AgentRunRecord["status"], events: readonly AgentRunEvent[]) =>
+    verifyRunGoal({ ...run("planning", status, events), permission: "suggest-only" }, BUNDLED_CLIENT_PACKS);
+
+  test("words without a statement are an answer, because what is in a database needs none", () => {
+    for (const events of [[lecture], [closingWithStatement, statementDrafted], [closingRefusing]]) {
+      expect(suggesting("succeeded", events)).toEqual({ outcome: "answered", verifier: "agent-planning.2", unmet: [] });
+    }
+  });
+
+  test("a run that ended without words, or was stopped, or failed, is none", () => {
+    const blank: AgentRunEvent = { kind: "closing-statement", atMs: 1, text: "  " };
+    for (const events of [[], [blank]]) {
+      expect(suggesting("succeeded", events)).toEqual({
+        outcome: "unanswered",
+        verifier: "agent-planning.2",
+        unmet: ["no-plan"],
+      });
+    }
+    expect(suggesting("cancelled", [lecture]).unmet).toEqual(["cancelled"]);
+    expect(suggesting("failed", [lecture]).unmet).toEqual(["no-plan"]);
+  });
+
+  test("a plan run opened by mode and workflow keeps its rule", () => {
+    expect(verifyRunGoal(run("planning", "succeeded", [lecture]), BUNDLED_CLIENT_PACKS).verifier).toBe(
+      "agent-planning.1",
+    );
+  });
+});
+
 describe("a query-optimization run is judged by its own artifact as well as the baseline", () => {
   const planComparison: AgentRunEvent = {
     kind: "plan-comparison",

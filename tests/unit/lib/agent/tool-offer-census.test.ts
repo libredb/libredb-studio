@@ -23,6 +23,7 @@ import {
 import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages, declaredClientPack } from "@/lib/agent/languages/declared-registry";
 import { composeDeclaredClientPack, offeredDeclaredReadings } from "@/lib/agent/languages/declared-client";
+import { fillAgentText } from "@/lib/agent/languages/declared-words";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
@@ -44,7 +45,12 @@ import {
 import { SCHEMA_TOOLS_RULE, STUDIO_OFFERED_TOOL_NAMES } from "@/lib/agent/schema-tools";
 import type { AgentContextSnapshot, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
-import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngines,
+  serverCatalogInstalled,
+} from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
 import {
@@ -138,6 +144,47 @@ describe("what Studio offers beside a workflow's own list", () => {
         }
         expect(offeredTools({ ...run, mode: "planning" }, inventoryOf(["orders"]))).toEqual([]);
       }
+    }
+  });
+
+  test("a question that may read data is offered every reading of its language and engine, and no tool of a verdict", () => {
+    installServerCatalog(publishedServerCatalog());
+    try {
+      let curated = 0;
+      let withoutOperations = 0;
+      for (const { id: engine, grants } of servedEngines().values()) {
+        if (!grants.agentExecution || grants.statementLanguage === null) continue;
+        const statementLanguage = grants.statementLanguage as AgentStatementLanguageId;
+        const run = { mode: "agent", workflowType: "investigation", statementLanguage, engine } as const;
+        const base = namesOf(offeredTools(run, inventoryOf(["orders"])));
+        const offer = offeredTools({ ...run, permission: "read-data" }, inventoryOf(["orders"]));
+        const agent = servedLanguageData().find(({ name }) => name === statementLanguage)?.agent ?? null;
+        const readings = agent === null ? [] : offeredDeclaredReadings(agent).map(({ tool }) => tool);
+        curated += readings.length;
+        if (grants.agentReadings.length === 0) withoutOperations += 1;
+
+        expect(namesOf(offer).toSorted(), engine).toEqual(
+          [
+            ...base,
+            ...(statementLanguage === "sql" ? ["profile_table"] : []),
+            ...readings.map(({ name }) => name),
+            ...(grants.agentReadings.length === 0 ? [] : ["inspect_operations"]),
+          ].toSorted(),
+        );
+        expect(new Set(namesOf(offer)).size, engine).toBe(offer.length);
+        for (const { name, description } of readings) {
+          expect(offer.find((tool) => tool.name === name)?.description, `${engine} ${name}`).toBe(
+            fillAgentText(description, {}),
+          );
+        }
+        // Without the permission the run is one a mode and a workflow opened, and its list is what it was.
+        expect(namesOf(offeredTools({ ...run, permission: "suggest-only", mode: "planning" }, null))).toEqual([]);
+      }
+      // The census reads both: a language that declares readings, and an engine that offers none of its own.
+      expect(curated).toBeGreaterThan(0);
+      expect(withoutOperations).toBeGreaterThan(0);
+    } finally {
+      forgetServerCatalog();
     }
   });
 

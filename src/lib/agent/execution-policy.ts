@@ -228,13 +228,17 @@ function workflowBudget(input: {
  *
  * The reasoning behind each row, in the order the rows are written:
  *
- * - **`investigation` and `query-optimization`, 36 turns / 30 statements / 450 s /
- *   90 s.** These two were 16 / 20 / 300 s / 60 s, chosen when 16 was a backstop "well
- *   above the number of turns a real investigation takes". §1.3 of the design shows
- *   why the pair had to move together: at 300 s the turn ceiling bound every run
- *   whatever it was set to, so a wider turn ceiling alone would only have changed the
- *   word in the ledger. 450 s − 90 s of database time is 360 s of model time, which is
- *   36 turns at the slow end of the latency this workload has been seen at.
+ * - **`investigation`, 60 / 45 / 900 s / 180 s.** The row of every question asked with the permission `read-data`
+ *   (#3890), which stands in place of the four workflows that read data. So it holds the widest of what they had: the
+ *   turns and the two clocks of `data-analysis` and the statements of `database-assessment`, whose rows say below why.
+ *   It was the row below until then, and `.2` names the change.
+ * - **`query-optimization`, 36 turns / 30 statements / 450 s / 90 s.** It was 16 / 20 /
+ *   300 s / 60 s, chosen when 16 was a backstop "well above the number of turns a real
+ *   investigation takes". §1.3 of the design shows why the pair had to move together: at
+ *   300 s the turn ceiling bound every run whatever it was set to, so a wider turn ceiling
+ *   alone would only have changed the word in the ledger. 450 s − 90 s of database time is
+ *   360 s of model time, which is 36 turns at the slow end of the latency this workload
+ *   has been seen at.
  * - **`database-assessment`, 48 / 45 / 630 s / 135 s.** It profiles many tables, so it
  *   spends many statements on small results; the statement ceiling is what binds it and
  *   the wall clock follows from the turns those statements need.
@@ -300,10 +304,11 @@ function workflowBudget(input: {
 export const AGENT_WORKFLOW_BUDGETS: Readonly<Record<AgentRunWorkflowType, AgentWorkflowBudget>> = Object.freeze({
   investigation: workflowBudget({
     workflowType: "investigation",
-    maxModelTurns: 36,
-    maxStatementsPerRun: 30,
-    runDeadlineMs: 450_000,
-    maxTotalRunMs: 90_000,
+    policyRevision: 2,
+    maxModelTurns: 60,
+    maxStatementsPerRun: 45,
+    runDeadlineMs: 900_000,
+    maxTotalRunMs: 180_000,
   }),
   "query-optimization": workflowBudget({
     workflowType: "query-optimization",

@@ -1256,6 +1256,22 @@ const PLANNING_NO_STATEMENT_RULE = [
 ].join(" ");
 
 /**
+ * What a plan is asked to produce. `optional` on a question asked with the permission `suggest-only` (#3890): it is a
+ * question like any other, so it is answered in words where it needs no statement, and a person reads the answer, so
+ * it carries no marker for a reader of ours.
+ */
+interface PlanningDeliverable {
+  readonly noun: string;
+  readonly optional?: boolean;
+}
+
+const SUGGESTION_RULE =
+  "You run nothing here: what you write is a suggestion the user may run. If the question needs no statement, answer it in words from what this conversation shows you and write none.";
+
+const SUGGESTION_MISSING_RULE =
+  "If what you were given does not support an answer, say exactly what is missing and ask the ONE question that would let you give it.";
+
+/**
  * The deliverable, said to a run that HAS an inventory.
  *
  * The fence tag is the connection's canonical type-id and not the word `sql`, because
@@ -1290,14 +1306,15 @@ const PLANNING_NO_STATEMENT_RULE = [
  * relational schema it can join.
  */
 const planningStatementContract = (
-  deliverable: { readonly noun: string },
+  deliverable: PlanningDeliverable,
   engine: PlanningEngine,
   inventory: boolean = true,
 ): string =>
   [
+    ...(deliverable.optional === true ? [SUGGESTION_RULE] : []),
     engine.language === "sql"
-      ? `Produce ONE runnable statement: ${deliverable.noun}.`
-      : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
+      ? `${deliverable.optional === true ? "Otherwise produce" : "Produce"} ONE runnable statement: ${deliverable.noun}.`
+      : `${deliverable.optional === true ? "Otherwise produce" : "Produce"} ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
     // Only where the engine states one (`PlanningEngine.statementLanguage`): its SQL
     // statement facts' words, or a granted declared language's writtenIn. For the search
     // engines `queryLanguage: "sql"` is true and settles nothing for a
@@ -1321,7 +1338,7 @@ const planningStatementContract = (
           "A statement built only from names in the inventory is still not a statement that is certain to run: the inventory records what EXISTS in this database, not what the user's role is permitted to read.",
         ]
       : []),
-    PLANNING_NO_STATEMENT_RULE,
+    deliverable.optional === true ? SUGGESTION_MISSING_RULE : PLANNING_NO_STATEMENT_RULE,
   ].join(" ");
 
 /**
@@ -1492,7 +1509,7 @@ const planningDerivedGroupingsRule = (noun: AgentInventoryNoun): string =>
 
 function planningSchemaRules(
   grounding: PlanningGrounding,
-  deliverable: { readonly noun: string },
+  deliverable: PlanningDeliverable,
   engine: PlanningEngine,
 ): string {
   return [
@@ -1505,7 +1522,7 @@ function planningSchemaRules(
     // "Write the plan against it" until 2026-08-15, which asked for the lecture the
     // whole design exists to remove. What survives is the half that was right: the
     // real names, rather than tables in general.
-    `Write the statement against it. Name the real ${engine.noun.plural}, columns and relations it reads instead of writing about ${engine.noun.plural} in general.`,
+    `${deliverable.optional === true ? "Answer from it, and write a statement against it." : "Write the statement against it."} Name the real ${engine.noun.plural}, columns and relations it reads instead of writing about ${engine.noun.plural} in general.`,
     planningStatementContract(deliverable, engine),
   ].join(" ");
 }
@@ -1531,6 +1548,14 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
     `You were asked for ${deliverable.noun}, and you cannot write one from this: invent no ${noun.singular} or column names, and do not guess a schema from the wording of the objective.`,
     `So answer with the refusal instead — begin a line with \`${PLAN_NO_STATEMENT_MARKER}\`, say that this run was given no inventory of this database, and ask the ONE question that would let you write the statement.`,
     "A general inspection plan is not an answer here: a plan that would read identically against any database in the world says nothing about this one.",
+  ].join(" ");
+
+/** The same for a question that may only suggest (#3890): it owes no statement, so it owes no refusal of one. */
+const suggestionNoSchemaRules = (noun: AgentInventoryNoun): string =>
+  [
+    `No schema inventory is available to this run, so you have not seen this database at all: not one ${noun.singular} name, not one column, not one relation.`,
+    `You run nothing here. Invent no ${noun.singular} or column names, and do not guess a schema from the wording of the question.`,
+    "Answer in words what can be answered without the schema, and otherwise say that this run was given none and ask the ONE question that would let you answer.",
   ].join(" ");
 
 /**
@@ -1762,7 +1787,9 @@ function systemPrompt(
   // where the others are — the engine decides it and nothing else — so a prose run
   // that was told the grounded sentence on an engine that could not be read would be
   // pointed at an inventory it does not have.
-  const deliverable = planDeliverableOf(record.statementLanguage, record.workflowType, servedClientPacks());
+  const planned = planDeliverableOf(record.statementLanguage, record.workflowType, servedClientPacks());
+  const deliverable: typeof planned & { readonly optional?: boolean } =
+    planned.kind === "statement" && record.permission === "suggest-only" ? { ...planned, optional: true } : planned;
   const planningDeliverableRules =
     deliverable.kind === "prose"
       ? grounding.schemaKnown
@@ -1771,7 +1798,9 @@ function systemPrompt(
       : grounding.schemaKnown
         ? planningSchemaRules(grounding, deliverable, engine)
         : engine.ungroundedPlanning === undefined
-          ? planningNoSchemaRules(deliverable, engine.noun)
+          ? deliverable.optional === true
+            ? suggestionNoSchemaRules(engine.noun)
+            : planningNoSchemaRules(deliverable, engine.noun)
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
   // The language sentence is said only where the engine states the words its statements are
@@ -3884,6 +3913,8 @@ export async function runInvestigation(
      */
     const askForPlanStatement = async (assistant: readonly ModelMessage[]): Promise<boolean> => {
       if (record.mode === "agent" || record.workflowType === "operations") return false;
+      // Its question may need none ("What is in this database?"), and its rule asks for none.
+      if (record.permission === "suggest-only") return false;
       if (planStatementAsks >= planStatementAsksFor(model.modelId)) return false;
       // Grounded runs only. A run shown no inventory has nothing to write a statement FROM,
       // and asking it for one is the impossible ask this file records having paid for before.
@@ -4793,7 +4824,13 @@ export async function runInvestigation(
           else if (++planlessCalls >= 2) planBarDue = true;
         }
         const reading = declaredReadingTool(record.statementLanguage, call.toolName);
-        if (reading?.declared.heldNotice !== undefined && !heldNoticeAnnounced && heldNoticeDue === null) {
+        // The notice says what the reading's own workflow is judged on, which holds for no other run that takes it.
+        if (
+          reading?.declared.heldNotice !== undefined &&
+          reading.declared.reading.workflow.type === record.workflowType &&
+          !heldNoticeAnnounced &&
+          heldNoticeDue === null
+        ) {
           const { record: sofar } = await service.resume(context.runId);
           const spelling = reading.declared.evidence;
           const holds = sofar.events.some(

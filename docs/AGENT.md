@@ -264,13 +264,33 @@ Every run belongs to one workflow, and the workflow decides the tools, the instr
 | `operations` | The live state of the server, from the curated readings its engine declares. |
 | `data-analysis` | A question whose answer is a result set, which may be handed to the editor. |
 
+### A permission in place of mode and workflow
+
+A request can name a `permission` instead, and the server decides the rest from it (`src/lib/agent/permission.ts`):
+
+| Permission | Recorded as | Tools |
+| --- | --- | --- |
+| `read-data` | Agent mode, `investigation` | That workflow's tools, and the ones below. |
+| `suggest-only` | Plan mode, `investigation` | None. |
+| `server-activity` | Agent mode, `operations` | That workflow's tools. |
+
+A `read-data` question also gets what other workflows hold: `profile_table` and the curated readings of the connection's language, and `inspect_operations` where the engine offers agent mode a reading (`offeredTools` in `src/lib/agent/tools.ts`).
+A curated reading keeps the description its package gives it, and the rule and the notice of its own workflow are not applied.
+
+A `suggest-only` question may need no statement: "What is in this database?" is answered from the schema.
+So it is judged by a rule of its own, `agent-planning.2`, which asks only that the run ended in words.
+A plan opened by mode and workflow keeps `agent-planning.1`, which asks for a statement or an explicit refusal.
+
+The permission is written on the run, and a run opened by mode and workflow has none.
+A request that names it together with `mode`, `workflowType`, `workflowSource`, `workflowReading` or `autoExecute` is refused, and so is a permission the engine cannot give, in the sentence a mode and workflow are refused with.
+
 ## What bounds a run
 
 Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/execution-policy.ts`):
 
 | Workflow | Model turns | Statements | Database time | Wall clock |
 | --- | --- | --- | --- | --- |
-| `investigation` | 36 | 30 | 90 s | 450 s |
+| `investigation` | 60 | 45 | 180 s | 900 s |
 | `query-optimization` | 36 | 30 | 90 s | 450 s |
 | `database-assessment` | 48 | 45 | 135 s | 630 s |
 | `operations` | 20 | 18 | 80 s | 360 s |
@@ -406,7 +426,7 @@ Mount a volume on `/app/data` in Docker, or keep `persistence.enabled` in the He
 The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, mounts `/app/data` in every render, and refuses to render more than one replica while the agent can run; its README section "Agent Runtime" has the values (`agent.enabled`, `agent.threadContext`, `agent.modelTuning`).
 
 A reverse proxy in front of Studio must let the run stream stay open: `GET /api/agent/runs/<runId>/stream` is newline-delimited JSON that stays open until the run ends.
-A `data-analysis` run may last 900 seconds, far past a common proxy read timeout such as nginx's default of 60 seconds, so raise the proxy's timeout on that path.
+An `investigation` or `data-analysis` run may last 900 seconds, far past a common proxy read timeout such as nginx's default of 60 seconds, so raise the proxy's timeout on that path.
 
 ## HTTP surface
 
@@ -427,6 +447,21 @@ Every route needs a signed-in session.
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
 | `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
+
+### One question at a time in a conversation
+
+`POST /api/agent/runs` with a `conversationId` asks a further question of that conversation, and without one starts a conversation.
+The model gets the earlier questions and the last answer, as a follow-up in the panel does, also where the last run was stopped or its process died.
+Where they cannot be handed over, because the connection now reads another database or an operator switched the context off, the question is asked in the same conversation without them and `thread.declined` says why.
+
+While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.
+A run works while it has not ended and a drive holds a claim on it that has not expired, or for 60 seconds after it was opened or resumed where no drive has claimed it yet.
+A paused run and a run that was asked to stop do not work, so Stop always frees a conversation, also when the run's process is gone.
+Checking and opening are one step within a Studio process.
+Two replicas can let two questions pass, and both are then kept and shown in their order.
+
+A conversation stays on its connection and database, so a question on another one is refused.
+Another person's conversation is answered with the same 404 as one that does not exist.
 
 ### The text of an answer while it is written
 

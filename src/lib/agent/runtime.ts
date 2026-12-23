@@ -95,7 +95,7 @@ const AGENT_ARTIFACT_TTL_MS =
 /**
  * The entry cap of the process-wide artifact store, computed rather than picked:
  * `45 statements × 4 runs = 180`. 45 is the largest per-workflow statement
- * ceiling the frozen decision table admits (`database-assessment`); 4 is the
+ * ceiling the frozen decision table admits (`investigation` and `database-assessment`); 4 is the
  * number of runs this single agent process is assumed to carry at once.
  *
  * What that product bounds is FOUR DRIVES, not four runs, and the distinction was
