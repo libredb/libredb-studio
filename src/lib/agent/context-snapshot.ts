@@ -24,8 +24,7 @@
  *    This one has all four: `db.schema.read` is a canonical R0 descriptor, the call
  *    is admitted by the run deadline, costs a statement out of `maxStatementsPerRun`,
  *    is denied or allowed by the same policy as every other reach, and lands on the
- *    audit stream under its own operation id — which an operator can deny on its own
- *    without denying any other agent read. So a snapshot still costs the run
+ *    audit stream under its own operation id. So a snapshot still costs the run
  *    something, is still refusable, and there is still no seam for a faster path.
  *
  *    The two paths are a real asymmetry rather than a transitional state, and the
