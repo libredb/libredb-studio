@@ -514,6 +514,8 @@ export interface AgentToolContext {
    * then named by its correlation id and written for the assumed window.
    */
   readonly handover?: AgentResultHandover;
+  /** Whether the run may call `run_read_query` at this moment. Absent where nobody asks a model. */
+  readonly mayQuery?: boolean;
   /** Injected for the audited-execution elapsed measurement, as in `execution.ts`. */
   readonly clock?: () => number;
 }
@@ -4962,7 +4964,7 @@ export function recommendChangeTool(
     // and both now name WHICH citation failed, for the same reason.
     return unavailable(
       "UNVERIFIABLE_EVIDENCE",
-      unverifiableCitation(run.events, [{ evidence: parsed.value.evidence }]),
+      unverifiableCitation(context, run.events, [{ evidence: parsed.value.evidence }]),
     );
   }
   return card.record(run.events, parsed.value, runAuthor(context), runEngine(context));
@@ -5251,6 +5253,7 @@ function readMisfiledEvidence(
  * loop when the id was right all along.
  */
 function unverifiableCitation(
+  { mayQuery }: AgentToolContext,
   events: readonly AgentRunEvent[],
   claims: readonly { readonly evidence: readonly AgentEvidenceReference[] }[],
 ): string | undefined {
@@ -5268,10 +5271,12 @@ function unverifiableCitation(
       const offer = citableEvidence(events);
       // The model reads the names of earlier results in its conversation (#3888) and repeats earlier answers as claims.
       // Told only that r1 matches nothing, one sent the same report until its turns ran out.
-      const fault =
-        reference.source === "artifact" && isEarlierResult(events, reference.correlationId)
-          ? `cites ${reference.correlationId}, a result of an earlier question, and a report cites only what this question read. Leave out the claims that repeat earlier answers and answer this question`
-          : "does not match anything this run produced";
+      const name = reference.source === "artifact" ? reference.correlationId : "";
+      const again =
+        mayQuery === true ? `. Where the answer needs ${name}, run its query again and cite the new result` : "";
+      const fault = isEarlierResult(events, name)
+        ? `cites ${name}, a result of an earlier question, and a report cites only what this question read. Leave out the claims that repeat earlier answers${again}`
+        : "does not match anything this run produced";
       return [`${path} ${fault}`, offer].filter((part) => part !== undefined).join(" — ");
     }
   }
@@ -5779,7 +5784,7 @@ export function composeReportTool(
       // and models go on citing something else - one `granite4.2:3b` optimize run was refused here
       // fourteen times and spent its whole 450-second budget in the loop. The paths cannot say
       // what it cited instead, and that is the only thing that would explain the loop.
-      return unavailable("UNVERIFIABLE_EVIDENCE", unverifiableCitation(run.events, parsed.value.claims));
+      return unavailable("UNVERIFIABLE_EVIDENCE", unverifiableCitation(context, run.events, parsed.value.claims));
     }
     claims.push({
       claim: claim.claim,

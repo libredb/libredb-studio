@@ -156,6 +156,6 @@ describe("a run is told about the conversation it continues", () => {
     // about the conversation rather than about nothing having happened.
     expect(drive.verdict.outcome).toBe("answered");
     expect(sentFrom(drive.transcripts, question)).toHaveLength(1);
-    expect(drive.transcripts[0]).not.toContain("not in this conversation");
+    expect(drive.transcripts[0]).not.toContain("read_result shows its rows again");
   });
 });

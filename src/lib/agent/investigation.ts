@@ -4867,6 +4867,7 @@ async function handleCall(input: {
   const context: AgentToolContext = {
     ...input.context,
     handover: { share: answerShare, readsMore: offered.has("read_result") },
+    mayQuery: offered.has("run_read_query"),
   };
 
   // The ledger-only tools, before any step identity is derived: they settle no step

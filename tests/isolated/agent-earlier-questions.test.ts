@@ -249,7 +249,7 @@ describe("a later question", () => {
     expect(first.messages[at + 2]?.text).toContain(
       "r1: 200 rows, columns name, department, amount. amount: 83290 to 83489.",
     );
-    expect(first.messages[at + 2]?.text).toEndWith("The rows are not in this conversation; read_result shows them.");
+    expect(first.messages[at + 2]?.text).toEndWith("read_result shows its rows again.");
     expect(first.messages[at + 3]).toEqual({ role: "assistant", text: "Here are the 200 highest salaries." });
     expect(first.messages.at(-1)).toEqual({ role: "user", text: "How many of them are in Sales?" });
   });
@@ -300,7 +300,7 @@ describe("a later question", () => {
   test("starts with no conversation in the request where it continues none", async () => {
     const { first, record } = await conversation().ask("How many are there?", done);
     expect(first.messages.filter(({ role }) => role !== "system").at(-1)?.text).toBe("How many are there?");
-    expect(textOf(first)).not.toMatch(/earlier question|not in this conversation/);
+    expect(textOf(first)).not.toMatch(/earlier question|read_result shows/);
     expect(record.thread.steps).toEqual([]);
   });
 });
@@ -344,7 +344,7 @@ describe("the digest of an earlier result", () => {
     const text = await digest(between);
     expect(text).toContain("\nr1: 200 rows, columns name, department, amount.\n");
     expect(text).not.toContain("83290");
-    expect(text).toEndWith("The rows are no longer held.");
+    expect(text).toEndWith("Its rows are no longer held. Its statement can be run again.");
   });
 
   test("says the same in a question that is driven again after a restart", async () => {
@@ -356,7 +356,7 @@ describe("the digest of an earlier result", () => {
     const { first } = await talk.drive(runId, done);
     const at = placeOf(first, "List the highest salaries.");
     expect(first.messages[at + 1]?.role).toBe("assistant");
-    expect(first.messages[at + 2]?.text).toEndWith("The rows are no longer held.");
+    expect(first.messages[at + 2]?.text).toEndWith("Its rows are no longer held. Its statement can be run again.");
   });
 });
 
@@ -444,7 +444,7 @@ describe("what an earlier question was", () => {
     const told = (turn: number): string => String((server.turns[turn]!.body.messages as SentMessage[]).at(-1)?.content);
     expect(told(2)).toContain(
       "claims.0.evidence.0 cites r1, a result of an earlier question, and a report cites only what this question read. " +
-        "Leave out the claims that repeat earlier answers and answer this question",
+        "Leave out the claims that repeat earlier answers. Where the answer needs r1, run its query again and cite the new result",
     );
     expect(told(3)).toContain("claims.1.evidence.0 does not match anything this run produced");
   });

@@ -53,6 +53,7 @@ const calls = (more: Partial<Calls> = {}): Calls => ({
   argument: "sql",
   relayedBy: "Example provider",
   rowsOf: () => ROWS,
+  readsMore: true,
   ...more,
 });
 const BLOCKS: ReadForm = { kind: "blocks", tag: "example" };
@@ -104,11 +105,23 @@ describe("an earlier question of a run with tools", () => {
       "read result; relayed by the Example provider; operation sql.query.read; reference r3",
     );
     expect(held.inside).toBe("r3: 2 rows, columns name, amount. amount: 83290 to 136004.");
-    expect(held.after).toBe("The rows are not in this conversation; read_result shows them.");
+    expect(held.after).toBe("read_result shows its rows again.");
 
     const gone = digestIn(record, calls({ rowsOf: () => undefined }));
     expect(gone.inside).toBe("r3: 2 rows, columns name, amount.");
-    expect(gone.after).toBe("The rows are no longer held.");
+    expect(gone.after).toBe("Its rows are no longer held. Its statement can be run again.");
+  });
+
+  test("a run without read_result is not told to call it", () => {
+    expect(digestIn(run([...read(3), closing("Bo does.")]), calls({ readsMore: false })).after).toBe("");
+  });
+
+  test("a wide result names its first columns and counts the others", () => {
+    const columnNames = Array.from({ length: 14 }, (_, at) => `c${at + 1}`);
+    const record = run([...read(1, { ...SHAPE, rowCount: 1, columnNames }), closing("One.")]);
+    expect(digestIn(record, calls({ rowsOf: () => undefined })).inside).toBe(
+      "r1: 1 row, columns c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12 and 2 more.",
+    );
   });
 
   test("a result without rows says that the query found none, held or not", () => {
