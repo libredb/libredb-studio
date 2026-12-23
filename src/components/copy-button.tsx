@@ -119,7 +119,7 @@ const OUTCOME_LABELS: Readonly<Record<Exclude<CopyOutcome, "idle">, string>> = O
 const ACCESSIBLE_NAMES: Readonly<Record<CopyOutcome, string | undefined>> = Object.freeze({
   idle: undefined,
   copied: "Copied",
-  failed: "Copy failed — select the text and copy it yourself",
+  failed: "Copy failed: select the text and copy it yourself",
 });
 
 export function CopyButton({ text, testId, label = "Copy", className }: CopyButtonProps) {

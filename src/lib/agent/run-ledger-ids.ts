@@ -71,7 +71,7 @@ export interface AgentRunHeaderRefusal {
   /**
    * What is refused, as a noun phrase with every id quoted by `quoteTypeId`: `the statement language "cobol"`, or, for a
    * workflow this build holds but not on the run's language, `the workflow "data-analysis" in the statement language
-   * "acmecli"`, or on the run's engine, `the workflow "operations" on the engine "acme"`. The store's error message and the sentence both name the refusal by it.
+   * "acmecli"`, or on the run's engine, `the workflow "operations" on the engine "acme"`. The store's error message names the refusal by it.
    */
   readonly named: string;
   /** What the run's owner is told. */
@@ -137,7 +137,7 @@ export const RUN_HEADER_VOCABULARY: AgentRunHeaderVocabulary = Object.freeze({
   hasReading: (engine: string) => servedEngineRecord(engine).grants.agentReadings.length > 0,
 });
 
-/** The noun each field is named by. */
+/** The noun each field is named by in the store's error, which the server's log shows. */
 const FIELD_NOUN: Readonly<Record<AgentRunHeaderField, string>> = Object.freeze({
   statementLanguage: "statement language",
   workflowType: "workflow",
@@ -145,11 +145,12 @@ const FIELD_NOUN: Readonly<Record<AgentRunHeaderField, string>> = Object.freeze(
   engine: "engine",
 });
 
+/** How the sentence its owner reads begins, in the words of the agent's panel. */
 const SUBJECT: Readonly<Record<AgentRunHeaderField, string>> = Object.freeze({
-  statementLanguage: "This run was recorded in",
-  workflowType: "This run is for",
-  verifier: "This run is judged by",
-  engine: "This run was recorded on",
+  statementLanguage: "This answer was written in the query language",
+  workflowType: "This question is of the kind",
+  verifier: "This answer is checked by the rule",
+  engine: "This answer was read from the engine",
 });
 
 /** How this build holds a refused id, after "which this LibreDB Studio". */
@@ -158,7 +159,12 @@ export const RUN_HEADER_REASON_VERB: Readonly<Record<AgentRunHeaderRefusal["reas
   retired: "has retired",
 });
 
-const KEPT = "The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.";
+const KEPT = "It is kept as it was, and this LibreDB Studio does not open, continue or stop it.";
+
+/** The language or the engine that makes a workflow unresolvable, for the log and for the sentence. */
+type Pairing = { readonly named: string; readonly said: string };
+
+const ON_ITS_OWN: Pairing = { named: "", said: "" };
 
 /**
  * The refusal of `id`. `held` is the clause after the named id; by default it says how this build holds the id, and a
@@ -168,16 +174,16 @@ function refusal(
   field: AgentRunHeaderField,
   reason: AgentRunHeaderRefusal["reason"],
   id: string,
-  context = "",
+  pairing: Pairing = ON_ITS_OWN,
   held = `which this LibreDB Studio ${RUN_HEADER_REASON_VERB[reason]}`,
 ): AgentRunHeaderRefusal {
-  const named = `the ${FIELD_NOUN[field]} ${quoteTypeId(id)}${context}`;
+  const quoted = quoteTypeId(id);
   return {
     field,
     reason,
     id,
-    named,
-    sentence: `${SUBJECT[field]} ${named}, ${held}. ${KEPT}`,
+    named: `the ${FIELD_NOUN[field]} ${quoted}${pairing.named}`,
+    sentence: `${SUBJECT[field]} ${quoted}${pairing.said}, ${held}. ${KEPT}`,
   };
 }
 
@@ -200,8 +206,11 @@ function workflowRefusal(
   if (header.mode === "planning" || vocabulary.hasVariant(header.statementLanguage, workflow)) return null;
   // A reading's variant goes with its rule when a package drops the reading, so a run whose rule is withdrawn is read.
   if (namesWithdrawnRule(header, vocabulary)) return null;
-  const language = statementFamilyOf(header.statementLanguage as AgentStatementLanguageId | undefined);
-  return refusal("workflowType", "unknown", workflow, ` in the statement language ${quoteTypeId(language)}`);
+  const language = quoteTypeId(statementFamilyOf(header.statementLanguage as AgentStatementLanguageId | undefined));
+  return refusal("workflowType", "unknown", workflow, {
+    named: ` in the statement language ${language}`,
+    said: ` in the query language ${language}`,
+  });
 }
 
 /**
@@ -243,12 +252,13 @@ function engineRefusal(header: AgentRunHeaderIds, vocabulary: AgentRunHeaderVoca
   if (header.mode === "planning" || workflow !== "operations" || vocabulary.hasReading(engine)) return null;
   // This build has the operations workflow on other engines, so the sentence names what this engine lacks rather than
   // saying the build does not have the workflow.
+  const on = ` on the engine ${quoteTypeId(engine)}`;
   return refusal(
     "workflowType",
     "unknown",
     workflow,
-    ` on the engine ${quoteTypeId(engine)}`,
-    "and that engine offers no agent reading in this LibreDB Studio",
+    { named: on, said: on },
+    "and this LibreDB Studio has no reading of that engine for the agent",
   );
 }
 

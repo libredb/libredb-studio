@@ -1,0 +1,186 @@
+/** The steps of a turn, one from each recorded reading (#3891). Every entry changes the list by one rule below. */
+import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import type { AgentArtifactReference, AgentInventoryGaps, AgentRunEvent, AgentToolRefusal } from "@/lib/agent/types";
+import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { AgentTimelineItem } from "./timeline";
+import type { AgentTurnFact, AgentTurnResult, AgentTurnResultKind, AgentTurnStep, AgentWorkingStep } from "./turn";
+
+type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
+type ReadStep = Extract<AgentTurnStep, { kind: "read" }>;
+
+/** What each of Studio's own tools reads. A tool that is not here is a reading an engine's package declares. */
+const READ_BY: ReadonlyMap<string, AgentTurnResultKind> = new Map([
+  ["run_read_query", "query"],
+  ["inspect_plan", "plan"],
+  ["profile_table", "values"],
+  ["inspect_operations", "activity"],
+  ["inspect_schema", "schema"],
+]);
+
+const DOING: Readonly<Record<AgentTurnResultKind, AgentWorkingStep>> = {
+  query: { kind: "query" },
+  plan: { kind: "plan" },
+  values: { kind: "values", table: null },
+  activity: { kind: "activity" },
+  reading: { kind: "activity" },
+  schema: { kind: "schema" },
+};
+
+export function resultOf(
+  { runId, correlationId, summary }: AgentArtifactReference,
+  kind: AgentTurnResultKind,
+  statement: string | null,
+): AgentTurnResult {
+  const { rowCount, columnNames, elapsedMs } = summary;
+  return { runId, correlationId, kind, statement, rowCount, columns: columnNames, elapsedMs, chart: null };
+}
+
+/** How a refused reading ended, and what whoever refused it said. An internal code is nobody's words. */
+function refusedAs(refusal: AgentToolRefusal, headline: string): Pick<ReadStep, "outcome" | "message" | "elapsedMs"> {
+  switch (refusal.class) {
+    case "policy-denied":
+    case "approval-required":
+      return { outcome: "refused", message: null, elapsedMs: null };
+    case "reading-refused":
+      return { outcome: "failed", message: headline, elapsedMs: refusal.elapsedMs ?? null };
+    case "not-sent":
+      return { outcome: "not-sent", message: refusal.detail, elapsedMs: null };
+    case "database-error":
+      return {
+        outcome: refusal.sent === false ? "not-sent" : "failed",
+        message: refusal.message,
+        elapsedMs: refusal.elapsedMs ?? null,
+      };
+  }
+}
+
+export class TurnSteps {
+  readonly list: AgentTurnStep[] = [];
+  /** What the last entry says the agent does. */
+  working: AgentWorkingStep = { kind: "window" };
+  /** The rows of each result the model was shown, by the result, where the run recorded it. */
+  readonly rowsShown = new Map<string, number>();
+  private gaps: readonly AgentTurnFact[] = [];
+  private hasContext = false;
+  private readonly drafts = new Map<string, string>();
+  /** The place in the list of each step that was started. */
+  private readonly places = new Map<string, number>();
+
+  get results(): readonly AgentTurnResult[] {
+    return this.list.flatMap((step) => (step.kind === "read" && step.result !== null ? [step.result] : []));
+  }
+
+  /** What could not be read of the schema, for the reader of the answer. */
+  get schemaFacts(): readonly AgentTurnFact[] {
+    return this.gaps;
+  }
+
+  driver(): void {
+    this.working = this.hasContext ? { kind: "waiting" } : { kind: "schema" };
+  }
+
+  schema(objectCount: number, { named, notNamed }: AgentInventoryGaps): void {
+    this.list.push({ kind: "schema", objectCount });
+    for (const { part, reason } of named) this.list.push({ kind: "schema-part-unread", part, reason });
+    this.context([
+      ...named.map(({ part }) => ({ kind: "schema-incomplete", part }) as const),
+      ...(notNamed === 0
+        ? []
+        : [{ kind: "schema-incomplete", part: `${notNamed} more ${notNamed === 1 ? "part" : "parts"}` } as const]),
+    ]);
+  }
+
+  captured({ snapshot, tableCount }: EventOf<"context-captured">): void {
+    const unlisted = snapshot === undefined ? undefined : unlistedInventoryReason(snapshot);
+    if (unlisted !== undefined) {
+      this.list.push({ kind: "schema-part-unread", part: "the schema", reason: unlisted });
+      this.context([{ kind: "schema-incomplete", part: "the schema" }]);
+      return;
+    }
+    this.schema(tableCount, snapshot === undefined ? { named: [], notNamed: 0 } : inventoryGaps(snapshot));
+  }
+
+  /** The recorded detail holds the engine's own text and is not repeated. */
+  schemaUnread(): void {
+    this.list.push({ kind: "schema-unread" });
+    this.context([{ kind: "schema-incomplete", part: "the schema" }]);
+  }
+
+  private context(gaps: readonly AgentTurnFact[]): void {
+    this.gaps = gaps;
+    this.hasContext = true;
+    this.working = { kind: "waiting" };
+  }
+
+  drafted({ stepId, sql }: EventOf<"statement-drafted">): void {
+    this.drafts.set(stepId, sql);
+  }
+
+  invoked({ stepId, tool }: EventOf<"tool-invoked">): void {
+    const of = READ_BY.get(tool) ?? "reading";
+    this.places.set(stepId, this.list.length);
+    this.list.push({
+      kind: "read",
+      of,
+      table: null,
+      words: null,
+      outcome: "working",
+      statement: this.drafts.get(stepId) ?? null,
+      result: null,
+      elapsedMs: null,
+      message: null,
+    });
+    this.working = DOING[of];
+  }
+
+  completed({ stepId, artifact, rowsShown }: EventOf<"tool-completed">): void {
+    if (rowsShown !== undefined) this.rowsShown.set(artifact.correlationId, rowsShown);
+    this.change(stepId, (step) => ({
+      outcome: "done",
+      result: resultOf(artifact, step.of, step.statement),
+      elapsedMs: artifact.summary.elapsedMs,
+    }));
+    this.working = { kind: "waiting" };
+  }
+
+  refused({ stepId, refusal }: EventOf<"tool-refused">, item: AgentTimelineItem): void {
+    const ended = refusedAs(refusal, item.headline);
+    this.change(stepId, () => ended);
+    this.working = { kind: refusal.class === "database-error" && ended.outcome === "failed" ? "retrying" : "waiting" };
+  }
+
+  profiled({ artifact, profile }: EventOf<"table-profiled">): void {
+    this.changeResult(artifact.correlationId, { table: profile.table });
+  }
+
+  /** A reading a package declares, or its refusal of one, in the words the run's engine states for it. */
+  declared(
+    { event, artifact }: EventOf<"declared-evidence">,
+    { headline, detail = "" }: AgentTimelineItem,
+    words: ClientAgentReadingWords | undefined,
+  ): void {
+    const stated = artifact === undefined ? words?.refusalEvents : words?.evidence;
+    if (stated === undefined || !Object.hasOwn(stated, event)) return;
+    if (artifact === undefined) this.list.push({ kind: "noted", headline, detail });
+    else this.changeResult(artifact.correlationId, { words: headline, message: detail });
+  }
+
+  /** The question ended: nothing works any more. */
+  end(): void {
+    this.list.forEach((step, index) => {
+      if (step.kind === "read" && step.outcome === "working") this.list[index] = { ...step, outcome: "unfinished" };
+    });
+  }
+
+  private change(stepId: string, next: (step: ReadStep) => Partial<ReadStep>): void {
+    const place = this.places.get(stepId);
+    const step = place === undefined ? undefined : this.list[place];
+    if (place !== undefined && step?.kind === "read") this.list[place] = { ...step, ...next(step) };
+  }
+
+  private changeResult(correlationId: string, next: Partial<ReadStep>): void {
+    const place = this.list.findIndex((step) => step.kind === "read" && step.result?.correlationId === correlationId);
+    const step = this.list[place];
+    if (step?.kind === "read") this.list[place] = { ...step, ...next };
+  }
+}

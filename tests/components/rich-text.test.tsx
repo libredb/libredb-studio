@@ -337,3 +337,89 @@ describe("renderProse and CRLF line ends", () => {
     expect(container.querySelectorAll("p")).toHaveLength(1);
   });
 });
+
+describe("renderProse numbered lists", () => {
+  const prose = (text: string) => render(<div>{renderProse(text)}</div>).container;
+
+  test("consecutive numbered lines are one ordered list, with either mark", () => {
+    const container = prose("Do this:\n1. Open **orders**\n2) Add `total`\nDone.");
+    const items = [...container.querySelectorAll("ol > li")];
+    expect(items.map((item) => item.textContent)).toEqual(["Open orders", "Add total"]);
+    expect(container.querySelectorAll("ol")).toHaveLength(1);
+    expect(items[0].querySelector("strong")?.textContent).toBe("orders");
+    expect([...container.querySelectorAll("p")].map((line) => line.textContent)).toEqual(["Do this:", "Done."]);
+  });
+
+  test("a list that something interrupts goes on with the number the model wrote", () => {
+    const container = prose("1. One\n   - detail\n2. Two\n\n3. Three");
+    expect([...container.querySelectorAll("ol")].map((list) => list.start)).toEqual([1, 2, 3]);
+    expect(container.querySelector("ul")?.textContent).toBe("detail");
+  });
+
+  test("a number inside a sentence starts no list", () => {
+    expect(prose("1.5 seconds\n2024 was better\n3.").querySelector("ol")).toBeNull();
+  });
+});
+
+describe("renderProse tables", () => {
+  const prose = (text: string) => render(<div>{renderProse(text)}</div>).container;
+  const texts = (container: Element, selector: string) =>
+    [...container.querySelectorAll(selector)].map((cell) => cell.textContent);
+
+  test("a header, its rule and the rows below are a table", () => {
+    const container = prose(
+      "Top two:\n| Name | Total |\n| --- | ---: |\n| **Emma** | 10 |\n| Noah | 9 |\nThat is all.",
+    );
+    expect(texts(container, "th")).toEqual(["Name", "Total"]);
+    expect(texts(container, "td")).toEqual(["Emma", "10", "Noah", "9"]);
+    expect(container.querySelector("td strong")?.textContent).toBe("Emma");
+    expect(container.querySelectorAll("th")[1].className).toContain("text-right");
+    expect(texts(container, "p")).toEqual(["Top two:", "That is all."]);
+  });
+
+  test("a table without outer pipes, and one that ends in CRLF, are read as well", () => {
+    expect(texts(prose("a | b\r\n--- | ---\r\n1 | 2\r\n"), "td")).toEqual(["1", "2"]);
+  });
+
+  test("a short row is filled and a long one loses nothing", () => {
+    expect(texts(prose("| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |"), "td")).toEqual(["1", "", "1", "2 | 3"]);
+  });
+
+  test("an escaped pipe belongs to its cell", () => {
+    expect(texts(prose("| a | b |\n|---|---|\n| x \\| y | 2 |"), "td")).toEqual(["x | y", "2"]);
+  });
+
+  test("a line with a pipe and no rule under it stays the characters the model typed", () => {
+    for (const text of ["a | b\nc | d", "| a | b |\n|---|", "a\n---"]) {
+      expect(prose(text).querySelector("table")).toBeNull();
+      cleanup();
+    }
+    expect(texts(prose("a | b"), "p")).toEqual(["a | b"]);
+  });
+
+  test("a table inside a fence is text, and HTML in a cell never becomes an element", () => {
+    expect(prose(`${FENCE}\n| a |\n|---|\n${FENCE}`).querySelector("table")).toBeNull();
+    cleanup();
+    const container = prose("| a | b |\n|---|---|\n| <img src=x onerror=alert(1)> | 2 |");
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("td")?.textContent).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("renderProse for the agent's answer", () => {
+  test("the reading size has no text under twelve pixels", () => {
+    const text = `# Title\nWords.\n- one\n1. one\n| a | b |\n|---|---|\n| 1 | 2 |\n${FENCE}sql\nselect 1\n${FENCE}`;
+    const { container } = render(<div>{renderProse(text, { size: "reading" })}</div>);
+    expect(container.innerHTML).not.toContain("0.625rem");
+    expect(container.querySelector("p")?.className).toContain("text-sm");
+    expect(container.querySelector("li")?.className).toContain("text-sm");
+    expect(container.querySelector("pre")?.className).toContain("text-xs");
+  });
+
+  test("each of several statements shown beside the text is left out of it, also with its last semicolon", () => {
+    const fence = (sql: string) => `${FENCE}sql\n${sql}\n${FENCE}`;
+    const text = ["Use one:", fence("select 1;"), fence("select 2"), fence("select 3")].join("\n");
+    const { container } = render(<div>{renderProse(text, { cardedStatement: ["select 1", "select 2;"] })}</div>);
+    expect([...container.querySelectorAll("pre")].map((block) => block.textContent)).toEqual(["select 3"]);
+  });
+});

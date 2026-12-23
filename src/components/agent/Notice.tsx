@@ -1,0 +1,118 @@
+import { Info, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { factSentence } from "./copy";
+import {
+  ACTIONS,
+  type AgentFailureAction,
+  ASK_ADMINISTRATOR,
+  describeFailure,
+  HOW_TO_FIX,
+  KEPT_BELOW,
+  PACKAGE_WORDS,
+} from "./failure-copy";
+import { Fold } from "./Fold";
+import type { AgentTurnFact, AgentTurnFailure } from "./turn";
+
+/**
+ * What the server knows and the model's text does not say. Set apart from that text by a mark and a smaller size, and
+ * never folded.
+ */
+export function FactLines({ facts }: { readonly facts: readonly AgentTurnFact[] }) {
+  if (facts.length === 0) return null;
+  return (
+    <ul className="space-y-1">
+      {facts.map((fact, index) => (
+        <li key={index} className="flex items-start gap-1.5 text-xs text-fg-secondary">
+          <Info aria-hidden strokeWidth={1.5} className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{factSentence(fact)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Words of a database, a check or a provider package, which are never Studio's own. */
+export function Quoted({ children }: { readonly children: string }) {
+  return (
+    <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-hairline-strong pl-2 text-xs text-fg-secondary">
+      {children}
+    </blockquote>
+  );
+}
+
+/** An action that asks a new question or leaves the panel happens once; checking a server can be tried again. */
+const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again", "details"]);
+
+function ActionButton({ action, onPress }: { readonly action: AgentFailureAction; readonly onPress: () => void }) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      // Not `disabled`, which would drop the focus of the person who pressed it.
+      aria-disabled={pressed}
+      className="h-7 px-2.5 text-xs aria-disabled:opacity-50"
+      onClick={() => {
+        if (pressed) return;
+        setPressed(!REPEATABLE.has(action));
+        onPress();
+      }}
+    >
+      {ACTIONS[action]}
+    </Button>
+  );
+}
+
+/** Why there is no answer, and the one thing to do about it. */
+export function Notice({
+  failure,
+  connection,
+  model,
+  keeps,
+  announced = true,
+  fix,
+  actions,
+}: {
+  readonly failure: AgentTurnFailure;
+  readonly connection: string;
+  readonly model: string;
+  /** Whether something the question read stands under the notice. */
+  readonly keeps: boolean;
+  /** False for a question that had already ended when the page read it: it is not news. */
+  readonly announced?: boolean;
+  /** How the server says to repair the model's window, where it does. */
+  readonly fix?: string;
+  /** What the panel can do here. An action it cannot do is not offered. */
+  readonly actions: Partial<Readonly<Record<AgentFailureAction, () => void>>>;
+}) {
+  const { sentence, action } = describeFailure(failure, { connection, model });
+  const onPress = action === null ? undefined : actions[action];
+  return (
+    <div className="space-y-1.5" data-testid="agent-notice">
+      <div className="flex items-start gap-1.5 text-sm text-fg">
+        <TriangleAlert aria-hidden strokeWidth={1.5} className="mt-0.5 size-4 shrink-0 text-warning-bright" />
+        <p role={announced ? "alert" : undefined} className="min-w-0 break-words">
+          {sentence}
+        </p>
+      </div>
+      {failure.packageSentence !== null && (
+        <div className="text-xs text-fg-tertiary">
+          {PACKAGE_WORDS}
+          <Quoted>{failure.packageSentence}</Quoted>
+        </div>
+      )}
+      {keeps && <p className="text-xs text-fg-secondary">{KEPT_BELOW}</p>}
+      {action === "details" && onPress === undefined && (
+        <p className="text-xs text-fg-secondary">{ASK_ADMINISTRATOR}</p>
+      )}
+      {fix !== undefined && (
+        <Fold label={HOW_TO_FIX}>
+          <p className="break-words text-xs text-fg-secondary">{fix}</p>
+        </Fold>
+      )}
+      {action !== null && onPress !== undefined && <ActionButton action={action} onPress={onPress} />}
+    </div>
+  );
+}

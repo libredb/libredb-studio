@@ -238,7 +238,7 @@ describe("AgentHistory", () => {
 
   test("a run this Studio cannot read says why, in the server's sentence", async () => {
     const sentence =
-      'This run was recorded in the statement language "cobol", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.';
+      'This answer was written in the query language "cobol", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.';
     mockGlobalFetch({
       "/api/agent/runs/arun_t_1": {
         ok: false,

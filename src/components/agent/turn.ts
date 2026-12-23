@@ -1,0 +1,157 @@
+/**
+ * One question of a conversation as the panel draws it (#3891): what `fold-turn.ts` makes of a run's recorded entries,
+ * and what `copy.ts` says about it. Types only.
+ */
+import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
+import type { AgentQuestionState } from "@/lib/agent/run-state";
+import type { AgentChartSpec, AgentPermission, AgentRunFailureReason, AgentRunStopReason } from "@/lib/agent/types";
+
+/** What the person attached to a question, by the name the question says it with. */
+export interface AgentTurnAttachment {
+  /** "Query 1", or an object's own name. */
+  readonly name: string;
+  readonly lines?: { readonly from: number; readonly to: number };
+}
+
+/** What a result came from: a query of the model's, or a reading Studio composed for it. */
+export type AgentTurnResultKind = "query" | "plan" | "values" | "activity" | "reading" | "schema";
+
+/** One stored result. Its rows are read from the run that stored it. */
+export interface AgentTurnResult {
+  readonly runId: string;
+  readonly correlationId: string;
+  readonly kind: AgentTurnResultKind;
+  /** Exactly as it was sent; null for a reading that sent no statement of the model's. */
+  readonly statement: string | null;
+  readonly rowCount: number;
+  readonly columns: readonly string[];
+  readonly elapsedMs: number;
+  /** How the answer said to draw it, where it said so. */
+  readonly chart: AgentChartSpec | null;
+}
+
+/** What a query does to the data, as the server's own classifier recorded it. */
+export type AgentQueryEffect = "read" | "change" | "unknown";
+
+/** A query the model wrote and nobody ran. */
+export interface AgentTurnQuery {
+  readonly statement: string;
+  readonly effect: AgentQueryEffect;
+  /** Why the model proposed it, in the model's words, where it is not already the turn's text. */
+  readonly reason: string | null;
+  /** The sentence of the engine's own check, where that check refused the query. */
+  readonly refusal: string | null;
+  /** Whether it can go into a tab. A change a provider package describes in its own words cannot. */
+  readonly opens: boolean;
+  readonly facts: readonly AgentTurnFact[];
+}
+
+/** Something the server knows that the model's text does not say. None of these is ever folded. */
+export type AgentTurnFact =
+  | { readonly kind: "no-query" }
+  | { readonly kind: "row-limit"; readonly rowCount: number }
+  | { readonly kind: "part-read"; readonly shown: number; readonly rowCount: number }
+  | { readonly kind: "unknown-result" }
+  | { readonly kind: "reply-cut" }
+  | { readonly kind: "schema-incomplete"; readonly part: string }
+  | { readonly kind: "names-compared" }
+  | { readonly kind: "not-checked" }
+  | { readonly kind: "not-run" }
+  | { readonly kind: "unknown-names"; readonly names: readonly string[] };
+
+/** One line of the fold under an answer. */
+export type AgentTurnStep =
+  | { readonly kind: "schema"; readonly objectCount: number }
+  | { readonly kind: "schema-unread" }
+  | { readonly kind: "schema-part-unread"; readonly part: string; readonly reason: string }
+  | {
+      readonly kind: "read";
+      readonly of: AgentTurnResultKind;
+      readonly table: string | null;
+      /** What the engine's own words call this reading, where they state it. */
+      readonly words: string | null;
+      readonly outcome: "working" | "unfinished" | "done" | "failed" | "not-sent" | "refused";
+      readonly statement: string | null;
+      /** Present exactly on a step that is done. */
+      readonly result: AgentTurnResult | null;
+      readonly elapsedMs: number | null;
+      /** What the database, the check or the engine's words said of the step, shown as a quotation. */
+      readonly message: string | null;
+    }
+  /** What was recorded in words of its own: a reading of a provider package, a change no package describes any more. */
+  | { readonly kind: "noted"; readonly headline: string; readonly detail: string }
+  | { readonly kind: "plans-compared"; readonly statement: string }
+  /** Text the model wrote before it called a tool. */
+  | { readonly kind: "text"; readonly text: string };
+
+/** What a question that is being answered is doing now. */
+export type AgentWorkingStep =
+  | {
+      readonly kind:
+        "window" | "schema" | "query" | "plan" | "activity" | "retrying" | "shortening" | "answer" | "waiting";
+    }
+  | { readonly kind: "looking-up" | "values"; readonly table: string | null };
+
+/** The endings of a run that are no answer and no failure of the server. */
+type EndedWithoutAnswer = Exclude<AgentRunStopReason, "report-composed" | "model-stopped" | "cancelled">;
+
+/**
+ * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
+ * learns without a run: a question that is too long to send, a model that cannot call tools, a session that ended.
+ */
+export type AgentFailureCause =
+  | Exclude<AgentRunFailureReason, "model-unavailable">
+  | EndedWithoutAnswer
+  | "model-not-set-up"
+  | "model-unreachable"
+  | "question-too-long"
+  | "model-cannot-read"
+  | "session-ended"
+  | "no-answer"
+  | "unexplained";
+
+export interface AgentTurnFailure {
+  readonly cause: AgentFailureCause;
+  /** The tokens of a request that did not fit, and of the window, where the ending recorded them. */
+  readonly tokens: { readonly requested: number; readonly limit: number } | null;
+  /** Studio's own sentence where the server already wrote one: about a window, or a run it cannot read. */
+  readonly sentence: string | null;
+  /** The provider package's words about a refused connection, quoted and never mixed into Studio's. */
+  readonly packageSentence: string | null;
+}
+
+export interface AgentTurnModel {
+  readonly id: string;
+  /** The fullest request of the question, null where the run did not record it. */
+  readonly used: { readonly tokens: number; readonly window: number } | null;
+}
+
+export interface AgentTurn {
+  readonly runId: string;
+  readonly question: string;
+  readonly attachments: readonly AgentTurnAttachment[];
+  readonly permission: AgentPermission | null;
+  readonly state: AgentQuestionState;
+  /** The answer in the model's words, also while it is written. */
+  readonly text: string | null;
+  /** The result that is open under the text. It can be one of an earlier question. */
+  readonly opened: AgentTurnResult | null;
+  /** The queries nobody ran, each a card of its own. */
+  readonly queries: readonly AgentTurnQuery[];
+  readonly facts: readonly AgentTurnFact[];
+  readonly steps: readonly AgentTurnStep[];
+  /** Null once the question has ended. */
+  readonly working: AgentWorkingStep | null;
+  readonly failure: AgentTurnFailure | null;
+  /** How many queries ran, and the tables they name; null where nothing can read the tables of a query. */
+  readonly queryCount: number;
+  readonly tables: readonly string[] | null;
+  /** From the question to its end, null while it is answered and where no end was recorded. */
+  readonly durationMs: number | null;
+  /** When the newest entry was recorded. */
+  readonly lastNewsAtMs: number;
+  readonly model: AgentTurnModel | null;
+  readonly earlierShortened: boolean;
+  /** What this engine calls its tables. */
+  readonly noun: AgentInventoryNoun;
+}

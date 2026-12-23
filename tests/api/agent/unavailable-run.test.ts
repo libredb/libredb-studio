@@ -272,7 +272,7 @@ describe("a run whose ledger names an id this Studio does not have", () => {
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: string };
     expect(body.error).toBe(
-      'This run is judged by the goal rule "agent-operations.1", which this LibreDB Studio has retired. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
+      'This answer is checked by the rule "agent-operations.1", which this LibreDB Studio has retired. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
     );
     expect(warn.mock.calls[0]?.[1]).toMatchObject({ field: "verifier", reason: "retired" });
   });

@@ -1,0 +1,376 @@
+/**
+ * One question of a conversation, folded from the entries its run recorded (#3891).
+ *
+ * The same function reads a question that is being answered, one that was read again after a reload, and one an earlier
+ * release answered: a report's claims are its text, a plan's statement is a query card. It adds nothing that was not
+ * recorded, and it builds on `timeline.ts`, which knows how each entry of every release is worded.
+ */
+import type { AgentConversationTurn } from "@/lib/agent/conversations";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
+import type { AgentFollowedEntry } from "@/lib/agent/run-follow";
+import type { AgentArtifactReference, AgentPermission, AgentRunEvent } from "@/lib/agent/types";
+import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
+import type {
+  AgentFailureCause,
+  AgentTurn,
+  AgentTurnFact,
+  AgentTurnFailure,
+  AgentTurnModel,
+  AgentTurnQuery,
+  AgentTurnResult,
+} from "./turn";
+import { namedAttachment, type RecordedAttachment } from "./turn-attachments";
+import { plannedQuery, recommendedQuery, sameQuery, type SuggestedQuery, suggestedQuery } from "./turn-queries";
+import { resultOf, TurnSteps } from "./turn-steps";
+
+export type TurnEntry = AgentFollowedEntry;
+
+/** What a run's ending records of the answer itself, each absent on a run of a release that did not write it. */
+interface RecordedAnswer {
+  readonly answerText?: string;
+  /** The result the answer opens with, which can be one of an earlier question. */
+  readonly answerResult?: { readonly resultId: string; readonly artifact: AgentArtifactReference };
+  readonly answerFacts?: readonly Extract<
+    AgentTurnFact,
+    { kind: "no-query" | "row-limit" | "part-read" | "unknown-result" | "reply-cut" }
+  >[];
+  readonly suggestedQueries?: readonly SuggestedQuery[];
+  readonly contextUse?: {
+    readonly usedTokens: number;
+    readonly windowTokens: number;
+    readonly earlierShortened?: true;
+  };
+}
+
+type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
+type Ending = EventOf<"run-finished"> & RecordedAnswer;
+
+export interface TurnSource {
+  readonly runId: string;
+  readonly question: string;
+  readonly attachments?: readonly RecordedAttachment[];
+  readonly permission: AgentPermission | null;
+  readonly askedAtMs: number;
+  /** The state the server gave the question, which only entries that say more can change. */
+  readonly state?: AgentQuestionState;
+  readonly stateReason?: string;
+  readonly entries: readonly TurnEntry[];
+}
+
+/** What reading a turn needs of its engine. */
+export interface TurnReading {
+  /** The words of the readings the engine's package declares. */
+  readonly words?: ClientAgentReadingWords;
+  /** Reads the tables of a query. Left out where nothing reads the engine's language, and then no table is named. */
+  readonly tablesOf?: (statement: string) => readonly string[];
+}
+
+/** The most rows one reading returns, the same for every kind of question. */
+const ROW_LIMIT = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows;
+
+/** What the walk over the entries gathers. */
+interface Gathered {
+  readonly steps: TurnSteps;
+  readonly queries: AgentTurnQuery[];
+  ending: Ending | null;
+  answer: EventOf<"answer-composed"> | null;
+  report: EventOf<"report-composed"> | null;
+  /** The newest closing words, without the marker of a refusal. */
+  closing: string | null;
+  lastWords: string | null;
+  /** Text that nothing has said is no answer, by the model's turn. */
+  readonly writing: Map<number, string>;
+  modelId: string | null;
+  lastNewsAtMs: number;
+}
+
+function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
+  const steps = new TurnSteps();
+  const found: Gathered = {
+    steps,
+    queries: [],
+    ending: null,
+    answer: null,
+    report: null,
+    closing: null,
+    lastWords: null,
+    writing: new Map(),
+    modelId: null,
+    lastNewsAtMs: askedAtMs,
+  };
+  let recorded = 0;
+  for (const entry of entries) {
+    if (entry.kind === "answer-text") {
+      found.writing.set(entry.turn, `${found.writing.get(entry.turn) ?? ""}${entry.text}`);
+      steps.working = { kind: "answer" };
+      continue;
+    }
+    if (entry.kind === "answer-text-end") {
+      const text = found.writing.get(entry.turn);
+      found.writing.delete(entry.turn);
+      if (text !== undefined) steps.list.push({ kind: "text", text });
+      steps.working = { kind: "waiting" };
+      continue;
+    }
+    const item = timeline.items[recorded++];
+    if (entry.kind !== "event") continue;
+    const { event } = entry;
+    found.lastNewsAtMs = Math.max(found.lastNewsAtMs, event.atMs);
+    switch (event.kind) {
+      case "driver-resolved":
+        found.modelId = event.modelId;
+        steps.driver();
+        break;
+      case "run-resumed":
+        steps.working = { kind: "window" };
+        break;
+      case "context-captured":
+        steps.captured(event);
+        break;
+      case "context-reused":
+        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 });
+        break;
+      case "context-unavailable":
+        steps.schemaUnread();
+        break;
+      case "statement-drafted":
+        steps.drafted(event);
+        break;
+      case "tool-invoked":
+        steps.invoked(event);
+        break;
+      case "tool-completed":
+        steps.completed(event);
+        break;
+      case "tool-refused":
+        steps.refused(event, item);
+        break;
+      case "table-profiled":
+        steps.profiled(event);
+        break;
+      case "declared-evidence":
+        steps.declared(event, item, words);
+        break;
+      case "plan-comparison":
+        steps.list.push({ kind: "plans-compared", statement: event.after.sql });
+        break;
+      case "recommendation": {
+        const tried = steps.results.flatMap(({ statement }) => (statement === null ? [] : [statement]));
+        const query = recommendedQuery(event, item, tried);
+        if (query === null) steps.list.push({ kind: "noted", headline: item.headline, detail: event.rationale });
+        else found.queries.push(query);
+        break;
+      }
+      case "plan-statement-drafted":
+        found.queries.push(plannedQuery(event));
+        break;
+      case "answer-composed":
+        found.answer = event;
+        break;
+      case "report-composed":
+        found.report = event;
+        break;
+      case "closing-statement":
+        found.closing = item.prose ?? event.text;
+        break;
+      case "model-stopped-saying":
+        found.lastWords = event.text;
+        break;
+      case "run-finished":
+        found.ending = event;
+        break;
+      // What Studio and the model said to each other on the way is no part of the answer.
+      case "run-started":
+      case "run-paused":
+      case "call-held":
+      case "call-declined":
+      case "guidance-issued":
+        break;
+    }
+  }
+  return found;
+}
+
+function stateOf(source: TurnSource, timeline: AgentRunTimeline, ending: Ending | null): AgentQuestionState {
+  if (ending !== null) {
+    const verdict = ending.goalVerdict;
+    return stateOfEnding(ending.status, verdict === undefined ? null : verdict.outcome === "answered");
+  }
+  if (timeline.status === "paused" || timeline.stopRequested) return "stopped";
+  return source.state ?? "working";
+}
+
+function textOf({ ending, report, closing, writing, lastWords }: Gathered): string | null {
+  const claims = report?.claims.map(({ claim }) => claim).join("\n\n");
+  return ending?.answerText ?? claims ?? closing ?? [...writing.values()].at(-1) ?? lastWords;
+}
+
+const citedIn = (report: EventOf<"report-composed"> | null): readonly string[] =>
+  (report?.claims ?? []).flatMap(({ evidence }) =>
+    evidence.flatMap((reference) => (reference.source === "artifact" ? [reference.correlationId] : [])),
+  );
+
+/** The result the answer names, else the last read that returned rows, else the last read. The schema is none. */
+function openedResult({ ending, answer, report, steps }: Gathered): AgentTurnResult | null {
+  const held = (artifact: AgentArtifactReference, statement: string | null): AgentTurnResult =>
+    steps.results.find(({ correlationId }) => correlationId === artifact.correlationId) ??
+    resultOf(artifact, "query", statement);
+  if (ending?.answerResult !== undefined) return held(ending.answerResult.artifact, null);
+  if (answer !== null) {
+    const { presentation, artifact, sql } = answer;
+    return { ...held(artifact, sql), chart: presentation.kind === "chart" ? presentation.spec : null };
+  }
+  const cited = citedIn(report);
+  const named = cited
+    .map((id) => steps.results.find(({ correlationId }) => correlationId === id))
+    .find((result) => result !== undefined);
+  if (named !== undefined) return named;
+  const shown = steps.results.filter(({ kind }) => kind !== "schema");
+  const queries = shown.filter(({ kind }) => kind === "query");
+  return queries.findLast(({ rowCount }) => rowCount > 0) ?? queries.at(-1) ?? shown.at(-1) ?? null;
+}
+
+/** What the entries say of an answer whose ending does not state its facts itself. */
+function derivedFacts(
+  { report, ending, steps }: Gathered,
+  opened: AgentTurnResult | null,
+  answers: boolean,
+): readonly AgentTurnFact[] {
+  const facts: AgentTurnFact[] = [];
+  const held = new Set(steps.results.map(({ correlationId }) => correlationId));
+  if (citedIn(report).some((id) => !held.has(id))) facts.push({ kind: "unknown-result" });
+  else if (answers && held.size === 0) facts.push({ kind: "no-query" });
+  if (opened?.kind === "query") {
+    const { rowCount, correlationId } = opened;
+    if (rowCount >= ROW_LIMIT) facts.push({ kind: "row-limit", rowCount });
+    const shown = steps.rowsShown.get(correlationId);
+    if (shown !== undefined && shown < rowCount) facts.push({ kind: "part-read", shown, rowCount });
+  }
+  if (ending?.stopReason === "model-output-limit") facts.push({ kind: "reply-cut" });
+  return facts;
+}
+
+/** Why a question that ended has no whole answer, or null where it has one or the person stopped it. */
+function causeOf(
+  state: AgentQuestionState,
+  { ending, modelId }: Gathered,
+  answered: boolean,
+): AgentFailureCause | null {
+  if (state === "failed") {
+    const reason = ending?.reason;
+    if (reason === "model-unavailable") return modelId === null ? "model-not-set-up" : "model-unreachable";
+    return reason ?? "unexplained";
+  }
+  if (state !== "not-answered") return null;
+  switch (ending?.stopReason) {
+    case "deadline-exceeded":
+    case "model-timeout":
+    case "turn-limit":
+      return ending.stopReason;
+    case "model-output-limit":
+      return answered ? null : "model-output-limit";
+    default:
+      return answered ? null : "no-answer";
+  }
+}
+
+function failureOf(
+  cause: AgentFailureCause,
+  { ending }: Gathered,
+  { windowEnding, packageRefusal }: AgentRunTimeline,
+  stateReason: string | undefined,
+): AgentTurnFailure {
+  const requested = ending?.modelWindow?.requestedTokens;
+  const limit = ending?.modelWindow?.limitTokens;
+  return {
+    cause,
+    tokens:
+      cause === "context-overflow" && requested !== undefined && limit !== undefined ? { requested, limit } : null,
+    sentence:
+      cause === "context-window-too-small" ? windowEnding : cause === "unexplained" ? (stateReason ?? null) : null,
+    packageSentence: packageRefusal,
+  };
+}
+
+function modelOf({ modelId, ending }: Gathered): AgentTurnModel | null {
+  if (modelId === null) return null;
+  const use = ending?.contextUse;
+  return { id: modelId, used: use === undefined ? null : { tokens: use.usedTokens, window: use.windowTokens } };
+}
+
+/** The tables the queries name, in the order they were first named. */
+function tablesIn(statements: readonly string[], tablesOf: (statement: string) => readonly string[]): string[] {
+  const tables = new Map<string, string>();
+  for (const table of statements.flatMap((statement) => tablesOf(statement))) {
+    if (!tables.has(table.toLowerCase())) tables.set(table.toLowerCase(), table);
+  }
+  return [...tables.values()];
+}
+
+export function foldTurn(source: TurnSource, { words, tablesOf }: TurnReading = {}): AgentTurn {
+  const timeline = foldLedgerEntries(
+    source.entries.filter((entry) => entry.kind !== "answer-text" && entry.kind !== "answer-text-end"),
+    words,
+  );
+  const found = gather(source, timeline, words);
+  const { steps, ending } = found;
+  const state = stateOf(source, timeline, ending);
+  const ended = state !== "working";
+  if (ended) steps.end();
+
+  const text = textOf(found);
+  const queries = [...found.queries];
+  for (const suggested of ending?.suggestedQueries ?? []) {
+    if (!queries.some(({ statement }) => sameQuery(statement, suggested.sql))) queries.push(suggestedQuery(suggested));
+  }
+  const cause = causeOf(state, found, text !== null || queries.length > 0 || found.answer !== null);
+  const opened = ended ? openedResult(found) : null;
+  // A question that was only to suggest a query ran none, and says so on the query's own card.
+  const answers =
+    text !== null &&
+    cause === null &&
+    state !== "stopped" &&
+    source.permission !== "suggest-only" &&
+    timeline.mode === "agent";
+  const ran = steps.results.filter(({ kind }) => kind === "query");
+
+  return {
+    runId: source.runId,
+    question: source.question,
+    attachments: (source.attachments ?? []).map(namedAttachment),
+    permission: source.permission,
+    state,
+    text,
+    opened,
+    queries,
+    facts: ended ? [...(ending?.answerFacts ?? derivedFacts(found, opened, answers)), ...steps.schemaFacts] : [],
+    steps: steps.list,
+    working: ended ? null : steps.working,
+    failure: cause === null ? null : failureOf(cause, found, timeline, source.stateReason),
+    queryCount: ran.length,
+    tables:
+      tablesOf === undefined
+        ? null
+        : tablesIn(
+            ran.flatMap(({ statement }) => (statement === null ? [] : [statement])),
+            tablesOf,
+          ),
+    durationMs: ending === null ? null : Math.max(0, ending.atMs - source.askedAtMs),
+    lastNewsAtMs: found.lastNewsAtMs,
+    model: modelOf(found),
+    earlierShortened: ending?.contextUse?.earlierShortened === true,
+    noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
+  };
+}
+
+/** A question as the server serves it with its conversation. */
+export function foldConversationTurn(
+  turn: AgentConversationTurn & { readonly attachments?: readonly RecordedAttachment[] },
+  reading: TurnReading = {},
+): AgentTurn {
+  const { events, ...source } = turn;
+  return foldTurn({ ...source, entries: events.map((event) => ({ kind: "event", event })) }, reading);
+}

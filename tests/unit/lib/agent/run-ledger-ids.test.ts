@@ -301,7 +301,7 @@ describe("runHeaderRefusal", () => {
       reason: "unknown",
       id,
       named: `the statement language ${quoted}`,
-      sentence: `This run was recorded in the statement language ${quoted}, which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+      sentence: `This answer was written in the query language ${quoted}, which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
     });
   });
 
@@ -317,7 +317,7 @@ describe("runHeaderRefusal", () => {
       id: "kubectl",
       named: 'the statement language "kubectl"',
       sentence:
-        'This run was recorded in the statement language "kubectl", which this LibreDB Studio has retired. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
+        'This answer was written in the query language "kubectl", which this LibreDB Studio has retired. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
     });
   });
 
@@ -327,7 +327,7 @@ describe("runHeaderRefusal", () => {
       reason: "retired",
       id,
       named: `the goal rule "${id}"`,
-      sentence: `This run is judged by the goal rule "${id}", which this LibreDB Studio has retired. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+      sentence: `This answer is checked by the rule "${id}", which this LibreDB Studio has retired. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
     });
   });
 
@@ -339,7 +339,7 @@ describe("runHeaderRefusal", () => {
         reason: "unknown",
         id,
         named: `the goal rule "${id}"`,
-        sentence: `This run is judged by the goal rule "${id}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+        sentence: `This answer is checked by the rule "${id}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
       });
     },
   );
@@ -365,7 +365,7 @@ describe("runHeaderRefusal", () => {
         reason: "unknown",
         id: workflow,
         named: `the workflow "${workflow}" in the statement language "${language}"`,
-        sentence: `This run is for the workflow "${workflow}" in the statement language "${language}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+        sentence: `This question is of the kind "${workflow}" in the query language "${language}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
       });
     },
   );
@@ -379,7 +379,7 @@ describe("runHeaderRefusal", () => {
         id: "schema-review",
         named: 'the workflow "schema-review"',
         sentence:
-          'This run is for the workflow "schema-review", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
+          'This question is of the kind "schema-review", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
       });
     },
   );
@@ -443,7 +443,7 @@ describe("runHeaderRefusal", () => {
         reason: "unknown",
         id: engine,
         named: `the engine ${quoted}`,
-        sentence: `This run was recorded on the engine ${quoted}, which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+        sentence: `This answer was read from the engine ${quoted}, which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
       });
     },
   );
@@ -457,7 +457,7 @@ describe("runHeaderRefusal", () => {
           reason: "unknown",
           id: "operations",
           named: `the workflow "operations" on the engine "${engine}"`,
-          sentence: `This run is for the workflow "operations" on the engine "${engine}", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+          sentence: `This question is of the kind "operations" on the engine "${engine}", and this LibreDB Studio has no reading of that engine for the agent. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
         });
       });
     },
@@ -496,7 +496,7 @@ describe("runHeaderRefusal", () => {
   ])("the sentence quotes %s escaped, on one line", (_name, id, quoted) => {
     const refusal = runHeaderRefusal({ ...AGENT, statementLanguage: id });
     expect(refusal?.id).toBe(id);
-    expect(refusal?.sentence).toContain(`statement language ${quoted}, which`);
+    expect(refusal?.sentence).toContain(`query language ${quoted}, which`);
     expect(refusal?.sentence).not.toMatch(/[\n\u2028]/);
   });
 });
@@ -602,7 +602,7 @@ describe("the engine a run header names, read against the installed catalog", ()
     reason: "unknown",
     id: engine,
     named: `the engine "${engine}"`,
-    sentence: `This run was recorded on the engine "${engine}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+    sentence: `This answer was read from the engine "${engine}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
   });
 
   test("a run header naming an engine the installed catalog serves is read; one naming an engine it no longer serves is history, refused for a new step by name", async () => {
@@ -630,7 +630,7 @@ describe("the engine a run header names, read against the installed catalog", ()
         id: "operations",
         named: 'the workflow "operations" on the engine "acmebare"',
         sentence:
-          'This run is for the workflow "operations" on the engine "acmebare", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
+          'This question is of the kind "operations" on the engine "acmebare", and this LibreDB Studio has no reading of that engine for the agent. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
       });
       // A legacy engine was served beside the packages until LibreDB's move: no catalog serves one since (backlog PP398).
     });
@@ -675,7 +675,7 @@ describe("the engine a run header names, read against the installed catalog", ()
       reason: "unknown",
       id: data.name,
       named: `the statement language "${data.name}"`,
-      sentence: `This run was recorded in the statement language "${data.name}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+      sentence: `This answer was written in the query language "${data.name}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
     };
 
     await withCatalog(composeServerCatalog([spoken], [], granted), () => {
@@ -688,7 +688,7 @@ describe("the engine a run header names, read against the installed catalog", ()
         reason: "unknown",
         id: "query-optimization",
         named: `the workflow "query-optimization" in the statement language "${data.name}"`,
-        sentence: `This run is for the workflow "query-optimization" in the statement language "${data.name}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+        sentence: `This question is of the kind "query-optimization" in the query language "${data.name}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
       });
     });
 
@@ -730,7 +730,7 @@ describe("the goal rule a run header names, stated by a provider package's curat
     reason: "unknown",
     id,
     named: `the goal rule "${id}"`,
-    sentence: `This run is judged by the goal rule "${id}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+    sentence: `This answer is checked by the rule "${id}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
   });
 
   test("a header naming a declared verifier resolves while its language is served and is refused by name when it is not", async () => {
@@ -744,7 +744,7 @@ describe("the goal rule a run header names, stated by a provider package's curat
       reason: "unknown",
       id: LANGUAGE,
       named: `the statement language "${LANGUAGE}"`,
-      sentence: `This run was recorded in the statement language "${LANGUAGE}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+      sentence: `This answer was written in the query language "${LANGUAGE}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
     });
   });
 
@@ -772,7 +772,7 @@ describe("the goal rule a run header names, stated by a provider package's curat
       reason: "unknown",
       id: header.workflowType,
       named: `the workflow "${header.workflowType}" in the statement language "${LANGUAGE}"`,
-      sentence: `This run is for the workflow "${header.workflowType}" in the statement language "${LANGUAGE}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+      sentence: `This question is of the kind "${header.workflowType}" in the query language "${LANGUAGE}", which this LibreDB Studio does not have. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.`,
     };
     await withCatalog(stating(false), () => {
       const { verifier: _verifier, ...unjudged } = header;

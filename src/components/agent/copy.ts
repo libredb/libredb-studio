@@ -1,0 +1,315 @@
+/**
+ * Every sentence of the agent's panel (#3891), so that one word is changed in one place and no component writes its own.
+ * What is said of a question that was not answered is in `failure-copy.ts`.
+ *
+ * Two sentences stay where the server writes them too: a window's (`windowSentence`, `windowRangeSentence`). What a model,
+ * a database or a provider package said is never written here: the components show it as a quotation.
+ */
+import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
+import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
+import type { AgentPermission } from "@/lib/agent/types";
+import type {
+  AgentQueryEffect,
+  AgentTurn,
+  AgentTurnAttachment,
+  AgentTurnFact,
+  AgentTurnModel,
+  AgentTurnResultKind,
+  AgentTurnStep,
+  AgentWorkingStep,
+} from "./turn";
+
+export const figure = (value: number): string => value.toLocaleString("en-US");
+
+const counted = (value: number, singular: string, plural = `${singular}s`): string =>
+  `${figure(value)} ${value === 1 ? singular : plural}`;
+
+const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** At most three names, and how many more there are. */
+const shortList = (names: readonly string[]): string =>
+  names.length <= 4 ? listed(names) : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+
+/** Tenths of a second under ten, whole seconds from there. */
+function seconds(ms: number): string {
+  if (ms < 50) return "under 0.1 s";
+  return ms < 9_950 ? `${(ms / 1_000).toFixed(1)} s` : `${figure(Math.round(ms / 1_000))} s`;
+}
+
+const after = (text: string, ms: number | null): string => (ms === null ? text : `${text}, ${seconds(ms)}`);
+
+export const BUTTONS = Object.freeze({
+  copy: "Copy",
+  copyAnswer: "Copy answer",
+  show: "Show",
+  showChart: "Show chart",
+  query: "Query",
+  openInNewTab: "Open in new tab",
+  correct: "Correct this answer",
+  stop: "Stop",
+  send: "Send",
+  history: "History",
+  new: "New",
+  back: "Back",
+  latest: "Latest",
+  startNew: "Start new",
+  readAgain: "Read the rows again",
+});
+
+export const FIRST_OPEN = "Ask for data, or for help with a query.";
+export const WAITING_TO_SEND = "Send when this answer is done, or stop it.";
+export const CORRECT_PLACEHOLDER = "Say what is wrong, for example: only this year";
+export const WORKING = "Working";
+
+export const boxPlaceholder = (connection: string, hasTurns: boolean): string =>
+  hasTurns ? "Ask a follow-up" : `Ask about ${connection}`;
+
+export const SUGGESTIONS = Object.freeze({
+  contents: "What is in this database?",
+  newest: (table: string): string => `Show the newest rows in ${table}`,
+  health: "Is anything wrong with this server?",
+});
+
+export const PERMISSIONS: Readonly<Record<AgentPermission, { readonly name: string; readonly body: string }>> = {
+  "read-data": {
+    name: "Can read data",
+    body: "Runs read-only queries to answer. It cannot change anything.",
+  },
+  "suggest-only": {
+    name: "Only suggests queries",
+    body: "Reads table and column names from the database. Does not read your rows and does not run the query it writes.",
+  },
+  "server-activity": {
+    name: "Reads server activity",
+    body: "Reads server activity. It reads what the server reports about itself and runs no query.",
+  },
+};
+
+export function sendName(permission: AgentPermission): string {
+  const { name } = PERMISSIONS[permission];
+  return `Send, ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+}
+
+export const readsUnavailable = (connection: string): string => `Reads are not available on ${connection}.`;
+export const WRITES_AND_YOU_RUN = "The agent can write a query and you run it.";
+
+const SENT: Readonly<Record<AgentPermission, string>> = {
+  "read-data": "your questions, table and column names, and the rows it reads",
+  "suggest-only": "your questions, table and column names",
+  "server-activity": "your questions, and what the server reports about itself",
+};
+
+/** What leaves for the model, said before the first question. `window` is null while nobody has read it. */
+export function dataNotice(model: string, permission: AgentPermission, window: ModelWindow | null): string {
+  const sent = `Sent to ${model}: ${SENT[permission]}.`;
+  if (permission !== "read-data" || window === null) return sent;
+  return window.basis === "served" && window.setting === undefined
+    ? `${sent} Its window is ${figure(window.total)} tokens, read from the model server.`
+    : `${sent} ${windowSentence(window)}`;
+}
+
+const WORKING_LINES: Readonly<Record<Exclude<AgentWorkingStep["kind"], "looking-up" | "values">, string>> = {
+  window: "Loading the model to read its window.",
+  schema: "Reading the schema.",
+  query: "Running a query.",
+  plan: "Reading the query plan.",
+  activity: "Reading the server's activity.",
+  retrying: "The query failed, trying again.",
+  shortening: "Shortening earlier messages.",
+  answer: "Writing the answer.",
+  waiting: "Waiting for the model.",
+};
+
+export function workingLine(step: AgentWorkingStep): string {
+  if (step.kind === "looking-up") return step.table === null ? "Looking up names." : `Looking up ${step.table}.`;
+  if (step.kind === "values") return `Checking the values${step.table === null ? "" : ` in ${step.table}`}.`;
+  return WORKING_LINES[step.kind];
+}
+
+/** What a step of each kind is called: while it works, once it is done, and as the subject of what went wrong. */
+const READS: Readonly<Record<AgentTurnResultKind, { doing: string; done: string; name: string }>> = {
+  query: { doing: "Running a query", done: "Ran a query", name: "A query" },
+  plan: { doing: "Reading a query plan", done: "Read a query plan", name: "A query plan" },
+  values: { doing: "Checking the values", done: "Checked the values", name: "A check of the values" },
+  activity: {
+    doing: "Reading the server's activity",
+    done: "Read the server's activity",
+    name: "A reading of the server's activity",
+  },
+  reading: { doing: "Reading the server", done: "Read the server", name: "A reading of the server" },
+  schema: { doing: "Reading the schema", done: "Read the schema", name: "A reading of the schema" },
+};
+
+type ReadStep = Extract<AgentTurnStep, { kind: "read" }>;
+
+function readLine({ of, table, words, outcome, result, elapsedMs }: ReadStep): string {
+  const { doing, done, name } = READS[of];
+  switch (outcome) {
+    case "working":
+      return doing;
+    case "unfinished":
+      return `${name} did not finish`;
+    case "failed":
+      return after(`${name} failed`, elapsedMs);
+    case "not-sent":
+      return `${name} was not sent`;
+    case "refused":
+      return `Studio did not allow ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+    case "done": {
+      const what = words ?? (table === null ? done : `${done} in ${table}`);
+      return after(of === "query" && result !== null ? `${what}, ${counted(result.rowCount, "row")}` : what, elapsedMs);
+    }
+  }
+}
+
+/** One line of the opened summary. */
+export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string {
+  switch (step.kind) {
+    case "schema":
+      return `Read the names of ${counted(step.objectCount, noun.singular, noun.plural)}`;
+    case "schema-unread":
+      return "The schema could not be read";
+    case "schema-part-unread":
+      return `Could not read ${step.part}`;
+    case "read":
+      return readLine(step);
+    case "noted":
+      return step.headline;
+    case "plans-compared":
+      return "Compared two estimated query plans";
+    case "text":
+      return "Said before it went on";
+  }
+}
+
+export const lookedUp = (found: number, total: number, noun: AgentInventoryNoun): string =>
+  `Looked up ${figure(found)} of ${counted(total, noun.singular, noun.plural)}`;
+
+export const modelLine = ({ id, used }: AgentTurnModel): string =>
+  used === null ? `Model: ${id}` : `Model: ${id}, used ${figure(used.tokens)} of ${figure(used.window)} tokens`;
+
+/** The name of a step's Show, which many steps of one fold have. */
+export const showName = (line: string): string => `${BUTTONS.show}: ${line}`;
+
+export const EARLIER_ROWS = "The model has the earlier questions, answers and queries, not their rows.";
+export const EARLIER_NOT_SENT = "Earlier questions are not sent to the model on this server.";
+export const EARLIER_SHORTENED = "Earlier messages were shortened for the model. You still see all.";
+
+type Summarised = Pick<AgentTurn, "state" | "steps" | "queryCount" | "tables" | "durationMs" | "noun">;
+
+/** The one line under an answer. Only what was recorded as read is counted. */
+export function summaryLine({ state, steps, queryCount, tables, durationMs, noun }: Summarised): string {
+  const queries = counted(queryCount, "query", "queries");
+  if (state === "stopped") {
+    return `${queryCount === 0 ? "Stopped" : `Stopped after ${queries}`}. Nothing was changed.`;
+  }
+  if (queryCount > 0) {
+    const on = tables === null || tables.length === 0 ? "" : ` on ${shortList(tables)}`;
+    return after(`Ran ${queries}${on}`, durationMs);
+  }
+  const other = steps.find((step): step is ReadStep => step.kind === "read" && step.outcome === "done");
+  if (other !== undefined) return after(READS[other.of].done, durationMs);
+  return steps.some((step) => step.kind === "schema")
+    ? after(`Read ${noun.singular} and column names`, durationMs)
+    : after("Nothing was read", durationMs);
+}
+
+export const answerReady = (rows: number | null): string =>
+  rows === null ? "Answer ready" : `Answer ready, ${counted(rows, "row")}`;
+
+export function rowCount(shown: number, total: number): string {
+  if (total === 0) return "The query ran and found no rows.";
+  return shown < total ? `${figure(shown)} of ${figure(total)} rows shown` : counted(total, "row");
+}
+
+export const showAllRows = (total: number): string => `Show all ${counted(total, "row")}`;
+
+export const showAllColumns = (total: number): string => `Show all ${counted(total, "column")}`;
+
+/** The columns a narrow card leaves out, by name, so that nobody takes the ones it shows for all. */
+export const moreColumns = (names: readonly string[]): string =>
+  `${counted(names.length, "more column")}: ${names.length > 4 ? shortList(names) : names.join(", ")}`;
+
+/** What a card of rows is called to somebody who does not see its frame. */
+export const RESULT_NAME = "Result";
+export const ROWS_NOT_HELD = "The rows are no longer held.";
+export const READING_ROWS = "Reading the rows.";
+export const ROWS_UNREADABLE = "The rows could not be read.";
+
+export const readAgainAt = (time: string): string => `Read again at ${time}. They may differ from the answer above.`;
+
+export const gridBar = (question: string): string => `Rows from the agent's answer to "${question}". Read-only.`;
+
+export const QUERY_HEADINGS: Readonly<Record<AgentQueryEffect, string>> = {
+  read: "Query",
+  change: "Changes data. Not run.",
+  unknown: "May change data. Not run.",
+};
+
+export const changeBody = (connection: string): string =>
+  `The agent cannot run this. Open it in a new tab, check it, and run it there on ${connection}.`;
+
+/** The accessible name of "Open in new tab", which says what the heading says to somebody who reads the button alone. */
+export const OPEN_NAMES: Readonly<Record<AgentQueryEffect, string>> = {
+  read: BUTTONS.openInNewTab,
+  change: `${BUTTONS.openInNewTab}. This query changes data.`,
+  unknown: `${BUTTONS.openInNewTab}. This query may change data.`,
+};
+
+export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the query:";
+
+export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
+
+export const REPLY_CUT = "The answer was cut at the model's limit.";
+
+export function factSentence(fact: AgentTurnFact): string {
+  switch (fact.kind) {
+    case "no-query":
+      return "No query was run for this answer.";
+    case "row-limit":
+      return `${counted(fact.rowCount, "row")} is the most the agent reads at once. There may be more.`;
+    case "part-read":
+      return `The model read ${figure(fact.shown)} of these ${counted(fact.rowCount, "row")}.`;
+    case "unknown-result":
+      return "The answer names a result that this conversation does not have.";
+    case "reply-cut":
+      return REPLY_CUT;
+    case "schema-incomplete":
+      return `Studio could not read ${fact.part} of this database.`;
+    case "names-compared":
+      return "Not run. Names were compared with the schema.";
+    case "not-checked":
+      return "Not run. Studio cannot check this query.";
+    case "not-run":
+      return "Not run.";
+    case "unknown-names":
+      return `Not found in your schema: ${fact.names.join(", ")}.`;
+  }
+}
+
+export const HISTORY = Object.freeze({
+  title: "Conversations",
+  find: "Find",
+  today: "Today",
+  yesterday: "Yesterday",
+  working: WORKING,
+  failed: "Failed",
+  empty: "No conversations yet.",
+  older: "Older conversations are not listed.",
+});
+
+export const conversationLine = (connection: string, questions: number, time: string): string =>
+  `${connection}, ${counted(questions, "question")}, ${time}`;
+
+export const continuesDay = (day: string): string => `Continues the conversation of ${day}.`;
+export const aboutConnection = (connection: string): string => `This conversation is about ${connection}.`;
+export const switchTo = (connection: string): string => `Switch to ${connection}`;
+
+export function attachmentName({ name, lines }: AgentTurnAttachment): string {
+  if (lines === undefined) return name;
+  return lines.from === lines.to ? `${name}, line ${lines.from}` : `${name}, lines ${lines.from} to ${lines.to}`;
+}
+
+export const withAttachments = (attachments: readonly AgentTurnAttachment[]): string =>
+  `with ${listed(attachments.map(attachmentName))}`;

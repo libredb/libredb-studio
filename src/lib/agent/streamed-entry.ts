@@ -17,9 +17,18 @@ import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentLedgerEntry } from "./run-store";
 import type { AgentContextSnapshot, AgentRunEvent } from "./types";
 
-/** `event` as the browser is sent it: itself, except a capture that carries its inventory. */
+/**
+ * `event` as the browser is sent it: itself, except a capture that carries its inventory.
+ *
+ * The inventory of a release before the object model lists tables and holds no objects. It says nothing of parts that
+ * were not read, so all a reader learns of it is the count, which the event itself carries.
+ */
 export function streamedEvent(event: AgentRunEvent): AgentRunEvent {
   if (event.kind !== "context-captured" || event.snapshot === undefined) return event;
+  if (!("objects" in event.snapshot)) {
+    const { snapshot: _, ...counted } = event;
+    return counted;
+  }
   const snapshot: AgentContextSnapshot & InventoryReading = {
     ...event.snapshot,
     objects: [],
