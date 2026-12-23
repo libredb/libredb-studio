@@ -78,6 +78,7 @@ class MockLLMStreamError extends MockLLMError {
     this.name = "LLMStreamError";
   }
 }
+class MockLLMContextLengthError extends MockLLMStreamError {}
 
 const mockCreateLLMProvider = mock(async () => {
   throw new Error("createLLMProvider must not be reached: the guardRoute guard should have returned 401 first");
@@ -103,6 +104,7 @@ mock.module("@/lib/llm/types", () => ({
   LLMRateLimitError: MockLLMRateLimitError,
   LLMSafetyError: MockLLMSafetyError,
   LLMStreamError: MockLLMStreamError,
+  LLMContextLengthError: MockLLMContextLengthError,
   /*
     Mirrors the real predicate over the classes mocked above, and it is here because a module mock
     is WHOLE: `mock.module` replaces the module, so an export this object omits does not fall

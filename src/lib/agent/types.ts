@@ -379,6 +379,19 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 );
 
 /**
+ * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
+ * stated: an absent one is unknown, never zero.
+ */
+export interface AgentModelWindow {
+  /** The window as the provider's refusal states it. */
+  readonly limitTokens?: number;
+  /** The size of the refused request, as the provider counted it. */
+  readonly requestedTokens?: number;
+  /** The part of a request the model read, where that was measured. Nothing writes it yet. */
+  readonly readTokens?: number;
+}
+
+/**
  * Why a drive could not carry a run, in terms a user can act on.
  *
  * A closed union rather than the error's own message, and that is the point: the
@@ -405,6 +418,11 @@ export type AgentRunFailureReason =
   | "model-rate-limited"
   /** The provider rejected the credentials. An operator fixes this; retrying does not. */
   | "model-unauthorized"
+  /**
+   * The provider answered that the request holds more tokens than the model's context window. The question, or the way
+   * the model is served, has to change. `run-finished.modelWindow` holds the numbers the provider stated.
+   */
+  | "context-overflow"
   /**
    * The connection's engine has no read-only statement path under a declared boundary,
    * or is not on Studio's review record of the engines agent statements run on
@@ -1843,6 +1861,8 @@ export type AgentRunEvent =
        * before it existed.
        */
       readonly packageSentence?: string;
+      /** The model's context window at a `context-overflow` ending. Absent on every other, and when nothing was stated. */
+      readonly modelWindow?: AgentModelWindow;
       /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13
        * in #347).

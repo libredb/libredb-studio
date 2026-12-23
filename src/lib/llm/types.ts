@@ -3,6 +3,8 @@
  * Strategy Pattern implementation for multi-provider LLM support
  */
 
+import { type ContextOverflowTokens, readContextOverflow } from "./context-overflow";
+
 // ============================================================================
 // Provider Types
 // ============================================================================
@@ -183,6 +185,25 @@ export class LLMStreamError extends LLMError {
   }
 }
 
+/**
+ * The request was larger than the model's context window, and the endpoint said so.
+ *
+ * A stream error, so every caller that answers one keeps doing so, and never retryable: the same bytes cannot fit the
+ * second time. `limit` and `requested` are token counts, each present only where the endpoint stated it.
+ */
+export class LLMContextLengthError extends LLMStreamError {
+  public readonly limit?: number;
+  public readonly requested?: number;
+
+  constructor(message: string, provider?: LLMProviderType, stated: ContextOverflowTokens = {}) {
+    super(message, provider);
+    this.name = "LLMContextLengthError";
+    this.limit = stated.limit;
+    this.requested = stated.requested;
+    Object.setPrototypeOf(this, LLMContextLengthError.prototype);
+  }
+}
+
 // ============================================================================
 // Type Guards
 // ============================================================================
@@ -222,11 +243,17 @@ export function isRetryableError(error: unknown): boolean {
 /** Maximum character budget for schema context in AI documentation */
 export const MAX_SCHEMA_CONTEXT_CHARS = 30_000;
 
-/** Whether an error indicates the prompt exceeded the model's available context window */
+/**
+ * Whether an error says the request was larger than the model's context window.
+ *
+ * The class says it on its own. Any other error is read by its sentence (`readContextOverflow`), because the chat
+ * providers hand on the endpoint's sentence and no class.
+ */
 export function isContextLengthError(error: unknown): boolean {
   if (!error) return false;
-  const msg = error instanceof Error ? error.message : String(error);
-  return msg.includes("exceeds the available context size");
+  if (error instanceof LLMContextLengthError) return true;
+  const status = isLLMError(error) ? error.statusCode : undefined;
+  return readContextOverflow({ status, message: error instanceof Error ? error.message : String(error) }) !== null;
 }
 
 /**

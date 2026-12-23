@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { generateText, streamText, stepCountIs, tool, LoadAPIKeyError } from "ai";
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
 import {
   type AgentModel,
   agentProviderOptions,
@@ -19,10 +20,17 @@ import {
   type LLMModelEffort,
   LLMAuthError,
   LLMConfigError,
+  LLMContextLengthError,
   LLMError,
   LLMRateLimitError,
   LLMStreamError,
 } from "@/lib/llm/types";
+import {
+  OPENAI_RESPONSE_FAILED_FRAME,
+  OTHER_REFUSALS,
+  OVERFLOW_ANSWERS,
+  type OverflowAnswer,
+} from "../fixtures/llm/context-overflow";
 
 /**
  * T4's bar in one sentence: the agent's model instances are built from the
@@ -669,6 +677,98 @@ describe("mapAgentModelError maps SDK failures onto src/lib/llm's error classes"
 
     expect(mapped).toBeInstanceOf(LLMError);
   });
+});
+
+/** The failure of one streamed turn, as `takeTurn` reads it, against a server that answers over HTTP. */
+async function streamedFailure(provider: LLMConfig["provider"], answer: () => Response): Promise<unknown> {
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: answer });
+  try {
+    const { model } = await createAgentModel({
+      config: { provider, model: "test-model", apiKey: randomUUID(), apiUrl: `http://127.0.0.1:${server.port}/v1` },
+    });
+    let failure: unknown;
+    const stream = streamText({ model, prompt: "ping", maxRetries: 0, onError: () => {} });
+    for await (const part of stream.fullStream) if (part.type === "error") failure ??= part.error;
+    return failure;
+  } finally {
+    await server.stop(true);
+  }
+}
+
+function eventStream(...frames: unknown[]): Response {
+  const body = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("");
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+describe("a request larger than the model's window, through the real adapter over HTTP", () => {
+  const expectOverflow = (mapped: LLMError, answer: Pick<OverflowAnswer, "limit" | "requested">) => {
+    expect(mapped).toBeInstanceOf(LLMContextLengthError);
+    const { limit, requested } = mapped as LLMContextLengthError;
+    expect({ limit, requested }).toEqual({ limit: answer.limit, requested: answer.requested });
+  };
+
+  // Every kind meets every body: a gateway can stand behind any of them.
+  const kinds = ["custom", "ollama", "openai", "gemini"] as const;
+  const cases = kinds.flatMap((kind) => OVERFLOW_ANSWERS.map((answer) => [kind, answer.server, answer] as const));
+
+  test.each(cases)("%s, answered by %s: an overflow with the numbers it states", async (kind, _server, answer) => {
+    const failure = await streamedFailure(kind, () => jsonResponse(answer.body, answer.status));
+    const mapped = mapAgentModelError(failure, kind);
+
+    expectOverflow(mapped, answer);
+    expect(mapped.provider).toBe(kind);
+  });
+
+  test("the Responses API's failure frame, before and after the answer started", async () => {
+    const started = { type: "response.output_text.delta", item_id: "msg_1", output_index: 0, delta: "Looking" };
+    const item = {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { type: "message", id: "msg_1", role: "assistant", status: "in_progress", content: [] },
+    };
+    for (const before of [[], [item, started]]) {
+      const failure = await streamedFailure("openai", () => eventStream(...before, OPENAI_RESPONSE_FAILED_FRAME));
+      expectOverflow(mapAgentModelError(failure, "openai"), {});
+    }
+  });
+
+  const chunk = {
+    id: "chatcmpl-1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "test-model",
+    choices: [{ index: 0, delta: { role: "assistant", content: "Looking" }, finish_reason: null }],
+  };
+
+  test.each(OVERFLOW_ANSWERS.map((answer) => [answer.server, answer] as const))(
+    "%s, sent as an error frame inside a stream",
+    async (_server, answer) => {
+      for (const before of [[], [chunk]]) {
+        const failure = await streamedFailure("custom", () => eventStream(...before, answer.body));
+        expectOverflow(mapAgentModelError(failure, "custom"), answer);
+      }
+    },
+  );
+
+  test("the error keeps the server's own sentence for the log, also where the SDK drops it", async () => {
+    const lmStudio = OVERFLOW_ANSWERS.find((answer) => answer.server === "LM Studio");
+    if (lmStudio === undefined) throw new Error("the fixture has no LM Studio row");
+    const failure = await streamedFailure("custom", () => jsonResponse(lmStudio.body, lmStudio.status));
+
+    expect((failure as Error).message).toBe("Bad Request");
+    expect(mapAgentModelError(failure, "custom").message).toContain("Trying to keep the first 40012 tokens");
+  });
+
+  test.each(OTHER_REFUSALS.map((refusal) => [refusal.name, refusal] as const))(
+    "%s is not an overflow",
+    async (_name, refusal) => {
+      const failure = await streamedFailure("custom", () => jsonResponse(refusal.body, refusal.status));
+      const mapped = mapAgentModelError(failure, "custom");
+
+      expect(mapped).not.toBeInstanceOf(LLMContextLengthError);
+      if (refusal.status === 429) expect(mapped).toBeInstanceOf(LLMRateLimitError);
+    },
+  );
 });
 
 // ─── the openai kind speaks the Responses API, statelessly ──────────────────

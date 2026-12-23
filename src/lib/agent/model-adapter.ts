@@ -14,6 +14,7 @@
  */
 
 import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError } from "ai";
+import { readContextOverflow } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -21,6 +22,7 @@ import {
   LLMAuthError,
   LLM_MODEL_EFFORTS,
   LLMConfigError,
+  LLMContextLengthError,
   LLMError,
   LLMRateLimitError,
   LLMStreamError,
@@ -344,6 +346,22 @@ function withTransportCause(error: APICallError): string {
 }
 
 /**
+ * The overflow an SDK failure states, or null.
+ *
+ * The body is read and not only the message: the SDK keeps a refusal's sentence only where the body has the shape its
+ * schema expects, and never the fields beside it. An error frame that arrives after the answer started carries its
+ * body as `data` and its status on an error class the SDK does not export, so both are read by name.
+ */
+function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
+  if (!(error instanceof Error)) return null;
+  const { statusCode, responseBody, data } = error as Partial<
+    Pick<APICallError, "statusCode" | "responseBody" | "data">
+  >;
+  const overflow = readContextOverflow({ status: statusCode, message: error.message, body: responseBody ?? data });
+  return overflow === null ? null : new LLMContextLengthError(overflow.sentence, provider, overflow);
+}
+
+/**
  * Translate an SDK failure into this repository's error vocabulary, so the agent
  * run loop catches the same classes every other LLM caller does. Errors already
  * in that vocabulary pass through unchanged.
@@ -358,8 +376,12 @@ export function mapAgentModelError(error: unknown, provider: LLMProviderType): L
   if (APICallError.isInstance(error)) {
     if (error.statusCode === 401 || error.statusCode === 403) return new LLMAuthError(error.message, provider);
     if (error.statusCode === 429) return new LLMRateLimitError(error.message, provider);
-    return new LLMStreamError(withTransportCause(error), provider);
   }
+
+  const overflow = overflowOf(error, provider);
+  if (overflow !== null) return overflow;
+
+  if (APICallError.isInstance(error)) return new LLMStreamError(withTransportCause(error), provider);
 
   return new LLMStreamError(error instanceof Error ? error.message : String(error), provider);
 }

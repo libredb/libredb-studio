@@ -22,6 +22,7 @@ import {
   LLMConfigError,
   LLMRateLimitError,
   LLMSafetyError,
+  LLMContextLengthError,
   LLMStreamError,
 } from "@/lib/llm/types";
 import { VaultError } from "@/lib/seed/vault-client";
@@ -243,6 +244,27 @@ describe("createErrorResponse", () => {
     expect(body.code).toBe("LLM_STREAM");
     expect(body.error).toBe("The request is too large for the configured model's context.");
     expect(body.retryable).toBe(false);
+  });
+
+  test.each([
+    new LLMContextLengthError("Bad Request", "custom", { limit: 32_768 }),
+    new LLMStreamError(
+      "Custom API error: This model's maximum context length is 32768 tokens. However, your prompt contains 40012 input tokens",
+      "custom",
+    ),
+    new LLMStreamError(
+      "OpenAI API error: Your input exceeds the context window of this model. Please adjust your input and try again.",
+      "openai",
+    ),
+  ])("an overflow in any known form keeps the AI routes' own sentence: %p", async (err) => {
+    const res = createErrorResponse(err);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      error: "The request is too large for the configured model's context.",
+      code: "LLM_STREAM",
+      statusCode: 502,
+      retryable: false,
+    });
   });
 
   test("LLMError (base) uses statusCode or 500", async () => {

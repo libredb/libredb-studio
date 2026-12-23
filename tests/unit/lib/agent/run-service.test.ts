@@ -475,6 +475,22 @@ describe("AgentRunService — finishing a run", () => {
     expect("packageSentence" in silentEnding).toBe(false);
   });
 
+  test("finish records the model's window beside the reason, and an ending without one writes no such member", async () => {
+    const h = harness();
+    const stated = await h.service.start(START_INPUT);
+    const silent = await h.service.start(START_INPUT);
+    const modelWindow = { limitTokens: 32_768, requestedTokens: 40_012 };
+
+    await h.service.finish(stated.runId, "failed", { reason: "context-overflow", modelWindow });
+    await h.service.finish(silent.runId, "failed", { reason: "context-overflow" });
+
+    const statedEnding = (await h.service.status(stated.runId))?.record.events.at(-1);
+    expect(statedEnding).toMatchObject({ kind: "run-finished", reason: "context-overflow", modelWindow });
+    const silentEnding = (await h.service.status(silent.runId))?.record.events.at(-1);
+    if (silentEnding?.kind !== "run-finished") throw new Error("expected an ending");
+    expect("modelWindow" in silentEnding).toBe(false);
+  });
+
   test("the log says a run ended before it began, rather than that it failed to answer", async () => {
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {

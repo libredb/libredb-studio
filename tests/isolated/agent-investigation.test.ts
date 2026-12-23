@@ -31,7 +31,8 @@ import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/l
 import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtures/provider-labels";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LLMAuthError, LLMConfigError, LLMStreamError } from "@/lib/llm/types";
+import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMStreamError } from "@/lib/llm/types";
+import { OVERFLOW_ANSWERS } from "../fixtures/llm/context-overflow";
 import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
   forgetServerCatalog,
@@ -3648,6 +3649,30 @@ describe("the run loop is bounded", () => {
       // One turn only: the second scripted entry is never reached.
       expect(script.turns).toHaveLength(1);
     });
+
+    test.each(OVERFLOW_ANSWERS.map((answer) => [answer.server, answer] as const))(
+      "a request %s found larger than the model's window is sent once, because the same bytes cannot fit",
+      async (_server, answer) => {
+        const b = boot(freshDataDir());
+        const run = await startRun(b);
+        const refused = () =>
+          new Response(JSON.stringify(answer.body), {
+            status: answer.status,
+            headers: { "content-type": "application/json" },
+          });
+        const script = scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), refused, refused);
+
+        await expect(
+          runInvestigation(run.runId, {
+            service: b.service,
+            model: await modelOver(script.fetch),
+            resources: b.resources,
+          }),
+        ).rejects.toThrow(LLMContextLengthError);
+        // The read, and the one request that did not fit.
+        expect(script.turns).toHaveLength(2);
+      },
+    );
 
     /*
       The other half, and the reason the re-ask above is not enough on its own.

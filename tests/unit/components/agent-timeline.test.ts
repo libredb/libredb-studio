@@ -261,6 +261,8 @@ describe("foldLedgerEntries", () => {
     "model-unavailable": "The model provider is not configured or could not be reached.",
     "model-rate-limited": "The model provider is limiting this key's requests. Waiting a minute usually clears it.",
     "model-unauthorized": "The model provider rejected the configured credentials.",
+    "context-overflow":
+      "This question and its data did not fit the model's context window. Ask for fewer rows or columns, or serve the model with a larger window.",
     "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
     "agent-credential-unusable":
       "This connection's agent credential cannot be used: check that it has the form its database takes (an agent user and password; an agent token or service-account key alone where the database takes one; an agent user other than the connection's own where it asks for one; none where it takes none), that the password still decrypts under the current secret key, and that no connection string is set beside it.",
@@ -293,6 +295,48 @@ describe("foldLedgerEntries", () => {
       expect(failureDetail(reason)).toBe(sentence);
     },
   );
+
+  const overflowed = (modelWindow: unknown, reason: AgentRunFailureReason = "context-overflow") =>
+    foldLedgerEntries([
+      OPENED,
+      event({
+        kind: "event",
+        event: { kind: "run-finished", atMs: 9, status: "failed", reason, modelWindow } as never,
+      }),
+    ]);
+
+  test("an overflow is described with the two numbers the server gave, on the timeline and outside it", () => {
+    const view = overflowed({ limitTokens: 32_768, requestedTokens: 40_012 });
+    const sentence =
+      "This question and its data did not fit the model's context window (40,012 of 32,768 tokens). Ask for fewer rows or columns, or serve the model with a larger window.";
+
+    expect(view.items.at(-1)?.detail).toBe(sentence);
+    expect(describeRunFailure(view)).toBe(sentence);
+  });
+
+  // The ledger line is a wire value, so a number that is no token count is no number.
+  test.each([
+    undefined,
+    null,
+    "32768",
+    {},
+    { limitTokens: 32_768 },
+    { requestedTokens: 40_012 },
+    { limitTokens: "32768", requestedTokens: 40_012 },
+    { limitTokens: 0, requestedTokens: 40_012 },
+    { limitTokens: 32_768, requestedTokens: 1.5 },
+  ])("an overflow recorded with %p is described without numbers", (modelWindow) => {
+    const view = overflowed(modelWindow);
+
+    expect(view.items.at(-1)?.detail).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
+    expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
+  });
+
+  test("a window recorded beside another reason changes nothing about that reason's sentence", () => {
+    const view = overflowed({ limitTokens: 32_768, requestedTokens: 40_012 }, "model-unavailable");
+
+    expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["model-unavailable"]);
+  });
 
   // A failure sentence is the repair any engine's user follows, so an engine's own spelling of that repair belongs to
   // its package's refusal text, never to Studio's sentence.

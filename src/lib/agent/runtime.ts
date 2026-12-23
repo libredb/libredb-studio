@@ -40,7 +40,7 @@ import {
   scrubProviderText,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { LLMAuthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import { LLMAuthError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
 import {
   type ExecutionProfileDenyCode,
   ExecutionProfileError,
@@ -72,7 +72,7 @@ import { runActorIdentity } from "./run-actor";
 import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-connection-identity";
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
-import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunFailureReason } from "./types";
+import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentModelWindow, type AgentRunFailureReason } from "./types";
 
 /**
  * How long a run's results stay readable. Sized against the run deadline rather than
@@ -407,11 +407,25 @@ async function recordDriveFailure(
 ): Promise<void> {
   const reason = classifyDriveFailure(error);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
+  const modelWindow = error instanceof LLMContextLengthError ? statedWindow(error) : undefined;
   try {
-    await service.finish(runId, "failed", { reason, ...(sentence === undefined ? {} : { packageSentence: sentence }) });
+    await service.finish(runId, "failed", {
+      reason,
+      ...(sentence === undefined ? {} : { packageSentence: sentence }),
+      ...(modelWindow === undefined ? {} : { modelWindow }),
+    });
   } catch (recordingError) {
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
+}
+
+/** The token counts an overflow stated, as the run's ending records them; undefined where the provider stated none. */
+function statedWindow({ limit, requested }: LLMContextLengthError): AgentModelWindow | undefined {
+  if (limit === undefined && requested === undefined) return undefined;
+  return {
+    ...(limit === undefined ? {} : { limitTokens: limit }),
+    ...(requested === undefined ? {} : { requestedTokens: requested }),
+  };
 }
 
 /**
@@ -528,6 +542,9 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   */
   if (error instanceof LLMRateLimitError) return "model-rate-limited";
   if (error instanceof LLMAuthError) return "model-unauthorized";
+  // Nor is a request the model has no room for: the provider answered, and the next move is a smaller question or a
+  // larger window.
+  if (error instanceof LLMContextLengthError) return "context-overflow";
   if (error instanceof LLMError) {
     /*
       A run collapsed to the widest reason still says why, in the log if not in the ledger.
@@ -541,7 +558,7 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
 
       An operator reading a run that died "model-unavailable" is in the same position. So the error
       is named at warn level - its class and the first 200 characters, which is what distinguishes a
-      refused connection from a context overflow from a model that was pulled mid-run - while the
+      refused connection from a model that was pulled mid-run - while the
       reason returned to the run is unchanged.
     */
     logger.warn("LLMError mapped to model-unavailable", {

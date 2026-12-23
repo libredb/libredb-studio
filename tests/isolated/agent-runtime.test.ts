@@ -17,7 +17,7 @@ import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as realRunStore from "@/lib/agent/run-store";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
-import { LLMAuthError, LLMConfigError, LLMRateLimitError } from "@/lib/llm/types";
+import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMRateLimitError } from "@/lib/llm/types";
 import {
   ConnectionError,
   type ExecutionProfileDenyCode,
@@ -350,6 +350,40 @@ describe("a drive that fails before the loop", () => {
       status: "failed",
       reason: "model-rate-limited",
     });
+  });
+
+  test.each([
+    ["both numbers", { limit: 32_768, requested: 40_012 }, { limitTokens: 32_768, requestedTokens: 40_012 }],
+    ["the window alone", { limit: 32_768 }, { limitTokens: 32_768 }],
+    ["the size alone", { requested: 40_012 }, { requestedTokens: 40_012 }],
+  ])(
+    "records a request larger than the window as itself, with %s the server stated",
+    async (name, stated, recorded) => {
+      const runId = `arun_overflow_${name.replaceAll(" ", "_")}`;
+      await openRun(runId);
+      mockCreateAgentModel.mockImplementationOnce(async () => {
+        throw new LLMContextLengthError("request (40012 tokens) exceeds the available context size", "custom", stated);
+      });
+
+      await expect(driveAgentRun(runId)).rejects.toThrow(LLMContextLengthError);
+
+      const finished = await finishedEvent(runId);
+      expect(finished).toMatchObject({ status: "failed", reason: "context-overflow" });
+      expect(finished?.modelWindow).toEqual(recorded);
+    },
+  );
+
+  test("records an overflow whose server stated no number without one", async () => {
+    await openRun("arun_overflow_silent");
+    mockCreateAgentModel.mockImplementationOnce(async () => {
+      throw new LLMContextLengthError("Your input exceeds the context window of this model.", "openai");
+    });
+
+    await expect(driveAgentRun("arun_overflow_silent")).rejects.toThrow(LLMContextLengthError);
+
+    const finished = (await finishedEvent("arun_overflow_silent")) ?? {};
+    expect(finished).toMatchObject({ status: "failed", reason: "context-overflow" });
+    expect("modelWindow" in finished).toBe(false);
   });
 
   test("records refused model credentials as itself", async () => {
