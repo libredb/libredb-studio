@@ -16,12 +16,15 @@ type MonacoWindow = { monaco: { editor: { getEditors(): { setValue(text: string)
 async function openWith(page: Page, text: string): Promise<void> {
   await openSample(page);
   await expect.poll(() => editorValue(page), { timeout: 30_000 }).toBe("");
-  await page.evaluate((value) => {
-    const [editor] = (window as unknown as MonacoWindow).monaco.editor.getEditors();
-    editor.setValue(value);
-    editor.focus();
-  }, text);
-  await expect(page.getByRole("button", { name: "Attach Query 1" })).toBeVisible();
+  // The page listens to the editor a moment after the editor is there, and a text written before that is not heard.
+  await expect(async () => {
+    await page.evaluate((value) => {
+      const [editor] = (window as unknown as MonacoWindow).monaco.editor.getEditors();
+      editor.setValue(value);
+      editor.focus();
+    }, text);
+    await expect(page.getByRole("button", { name: "Attach Query 1" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 const chip = (page: Page, place: string) => panel(page).getByRole("button", { name: `Remove ${place}` });
@@ -125,13 +128,4 @@ test("a failed query is repaired by keyboard", async ({ page, model }) => {
   await expect(box(page)).toBeFocused();
   await pressUntil(page, "Shift+Tab", "Replace my query");
   await expectReplaced(page);
-});
-
-test("the palette gives the box the focus and attaches nothing", async ({ page }) => {
-  await openWith(page, TEXT);
-  await page.keyboard.press("ControlOrMeta+K");
-  await page.keyboard.type("Ask the agent");
-  await page.keyboard.press("Enter");
-  await expect(box(page)).toBeFocused();
-  await expect(panel(page).getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });

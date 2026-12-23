@@ -1,5 +1,5 @@
 /** The question that is not sent yet (#3891): a change of width keeps it, and it carries the text of the tab. */
-import { box, ended, expect, lastSent, openSample, says, test, turn, typeInEditor } from "./helpers/agent-panel";
+import { box, ended, expect, lastSent, openSample, panel, says, test, turn, typeInEditor } from "./helpers/agent-panel";
 
 test("a change of width keeps the typed text, and the sheet gives the focus back", async ({ page }) => {
   await openSample(page);
@@ -20,14 +20,20 @@ test("a change of width keeps the typed text, and the sheet gives the focus back
   await expect(box(page)).toHaveValue("Which customers spent the most?");
 });
 
-test("the palette attaches the tab's text, the model reads it, and the question names it", async ({ page, model }) => {
+test("the palette gives the box the focus, and what is attached there is read by the model and named", async ({
+  page,
+  model,
+}) => {
   model.play(says("It reads every department."));
   await openSample(page);
   await typeInEditor(page, "SELECT dept_name FROM department");
   // Inside the editor the keys begin a chord of the editor's own.
-  await box(page).focus();
+  await panel(page).getByRole("button", { name: "History" }).focus();
   await page.keyboard.press("Control+k");
-  await page.getByText("Ask the agent about this query").click();
+  await page.getByText("Ask the agent", { exact: true }).click();
+  await expect(box(page)).toBeFocused();
+  await expect(page.getByRole("list", { name: "Attached to your question" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Attach Query 1" }).click();
   await expect(page.getByRole("list", { name: "Attached to your question" })).toHaveText("Query 1");
   await expect(box(page)).toBeFocused();
   expect(model.turns).toEqual([]);
