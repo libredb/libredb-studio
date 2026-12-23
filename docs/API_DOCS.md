@@ -155,8 +155,10 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
 `status` and `code` are there only when the server stated them, and `message` is cut at 512 characters and says so.
-A message that holds the model's key or a credential of the connection is replaced whole, and a key the server masked in part is written `***`.
-The request and its headers are never recorded.
+A message that holds the model's key, a user name or a password of `LLM_API_URL` or a credential of the connection is replaced whole, and a key the server masked in part is written `***`.
+A message that repeats 24 or more characters in a row of what the request held (the question, an attachment, a query or a result) is replaced whole too, and its status and code stay.
+The headers are never recorded.
+A connection that failed may name the server's address.
 
 Only an administrator's session is sent the field, and only for a run of its own, because no other session can read one.
 For anyone else the answer has no `modelError` and does not say that one was recorded.

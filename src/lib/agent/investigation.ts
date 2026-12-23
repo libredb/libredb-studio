@@ -2854,10 +2854,10 @@ async function takeTurn(
       else if (part.type === "abort") aborted = true;
     }
   } catch (error) {
-    throw mapAgentModelError(error, agentModel.provider);
+    throw mapAgentModelError(error, agentModel.provider, request.messages);
   }
 
-  if (failure !== undefined) throw mapAgentModelError(failure, agentModel.provider);
+  if (failure !== undefined) throw mapAgentModelError(failure, agentModel.provider, request.messages);
   if (aborted) return { text, toolCalls: [], aborted: true, finishReason: null, assistantMessages: [] };
 
   // Only awaited on the path where the request succeeded; the SDK's own assistant

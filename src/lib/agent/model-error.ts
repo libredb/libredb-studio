@@ -1,9 +1,10 @@
 /**
  * What the model's server said when it failed a run, as the run's ending records it for an administrator (#3891).
  *
- * Only what the server answered: never the request, a header or an address. The message and the code pass the scrub of
- * the run's connection, as every text of a provider and of a model does, and before it that of the model's own key,
- * which some servers repeat. `readerEvent` (streamed-entry.ts) hands the record to an administrator only.
+ * What the server answered, or how the connection to it failed, which may name its address: never a header, and no text
+ * that repeats what was sent (`sent-text.ts`). The message and the code pass the scrub of the run's connection, as every
+ * text of a provider and of a model does, and before it that of the model's own key, which some servers repeat.
+ * `readerEvent` (streamed-entry.ts) hands the record to an administrator only.
  */
 import {
   type ProviderTextScrub,
@@ -23,24 +24,36 @@ const CUT = " (cut here by Studio)";
 const KEY_WITHHELD =
   "(Studio withheld this text because it contained the key of the model server. A key that is also a word of the text causes this too)";
 
+const REPEATS_WITHHELD = "(Studio withheld this text because it repeated part of the question or of the rows.)";
+
 /** A word a server masked in part, as in "sk-ab****wxyz" and "sk-...wxyz": what it left readable is of the key. */
 const MASKED = /\*{3}|(?:\.{3}|\u2026)\w/;
 
-/** The forms of the model's key, and of a password in the address of its server. */
+/** A word that ends in dots, with what stands before them. The start of a key is masked from this length. */
+const CUT_SHORT = /([\w-]{4,})(?:\.{3}|\u2026)/;
+
+/** The forms of the model's key, and of a user name and a password in the address of its server. */
 function modelScrub(): ProviderTextScrub {
   const { apiKey, apiUrl } = resolveConfig();
-  const password = apiUrl !== undefined && URL.canParse(apiUrl) ? new URL(apiUrl).password : "";
-  return secretsTextScrub([apiKey ?? "", password]);
+  const address = apiUrl !== undefined && URL.canParse(apiUrl) ? new URL(apiUrl) : null;
+  return secretsTextScrub([apiKey ?? "", ...(address === null ? [] : [address.username, address.password])]);
 }
 
-const withoutMaskedWords = (message: string): string =>
-  message
+function withoutMaskedWords(message: string): string {
+  const key = resolveConfig().apiKey ?? "";
+  const startsTheKey = (word: string): boolean => {
+    const stem = CUT_SHORT.exec(word)?.[1];
+    return stem !== undefined && key.startsWith(stem);
+  };
+  return message
     .split(/(\s+)/)
-    .map((word) => (MASKED.test(word) ? "***" : word))
+    .map((word) => (MASKED.test(word) || startsTheKey(word) ? "***" : word))
     .join("");
+}
 
-/** A text of the model's server without its key and without a credential of the connection. */
-function withoutSecrets(message: string, connection: ProviderTextScrub): string {
+/** A text of the model's server without its key, a credential of the connection, and what the request held. */
+function withoutSecrets(message: string, connection: ProviderTextScrub, { repeatsSent }: LLMError): string {
+  if (repeatsSent === true) return REPEATS_WITHHELD;
   return scrubProviderText(modelScrub(), message) === message
     ? withoutMaskedWords(scrubProviderText(connection, message))
     : KEY_WITHHELD;
@@ -52,7 +65,7 @@ function withoutSecrets(message: string, connection: ProviderTextScrub): string 
  */
 export function loggedModelFailure(error: unknown, connection: ProviderTextScrub): unknown {
   if (!(error instanceof LLMError)) return error;
-  const message = withoutSecrets(error.message, connection);
+  const message = withoutSecrets(error.message, connection, error);
   if (message === error.message) return error;
   const logged = new Error(message);
   logged.name = error.name;
@@ -71,7 +84,7 @@ export function modelErrorOf(error: unknown, connection: ProviderTextScrub): Age
     ...(status === undefined ? {} : { status }),
     ...(kept === undefined ? {} : { code: bounded(kept) }),
     // Scrubbed whole and cut after it: a key the cut goes through would no longer be found.
-    message: bounded(withoutSecrets(message, connection)),
+    message: bounded(withoutSecrets(message, connection, error)),
   };
 }
 

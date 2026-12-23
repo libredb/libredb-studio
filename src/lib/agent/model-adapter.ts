@@ -13,7 +13,14 @@
  * fallbacks stay unread, is the registry's concern and is documented there.
  */
 
-import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError, type TypeValidationError } from "ai";
+import {
+  AISDKError,
+  APICallError,
+  type CallWarning,
+  LoadAPIKeyError,
+  type ModelMessage,
+  type TypeValidationError,
+} from "ai";
 import { type EndpointRefusal, readContextOverflow, readEndpointStatement } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
@@ -36,6 +43,7 @@ import {
   resolveAgentProviderAdapter,
 } from "./provider-registry";
 import type { AgentSampling } from "./models/profile";
+import { repeatsSentText } from "./sent-text";
 
 /** A model plus the resolved identity it was built from, for audit and logging. */
 export interface AgentModel {
@@ -371,11 +379,20 @@ function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLength
  * Translate an SDK failure into this repository's error vocabulary, so the agent
  * run loop catches the same classes every other LLM caller does. Errors already
  * in that vocabulary pass through unchanged.
+ *
+ * @param sent - the messages of the failed request, where they hold what a person asked or what was read for them
  */
-export function mapAgentModelError(error: unknown, provider: LLMProviderType): LLMError {
+export function mapAgentModelError(
+  error: unknown,
+  provider: LLMProviderType,
+  sent: readonly ModelMessage[] = [],
+): LLMError {
   if (error instanceof LLMError) return error;
   const mapped = classOfFailure(error, provider);
   if (error instanceof Error) mapped.stated = readEndpointStatement(refusalOf(error));
+  if ([mapped.message, mapped.stated?.message ?? ""].some((said) => repeatsSentText(said, sent))) {
+    mapped.repeatsSent = true;
+  }
   return mapped;
 }
 

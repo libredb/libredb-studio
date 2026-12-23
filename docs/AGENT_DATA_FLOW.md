@@ -124,8 +124,9 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
 
 - Not into the server log: the SDK's default error handler, which would print the whole prompt, is replaced where Studio calls the SDK.
 - Not into the audit trail: an agent audit event carries the operation id, an `agent:<role>` actor, the outcome, a reason code, the elapsed time and a correlation id, and never the statement.
-- Not into the browser as provider text: a drive failure reaches the panel as a label, and the provider's message stays in the server log after the credential scrub above.
-  The one exception is a provider package's own sentence for a read-only profile it refused: the panel quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
+- Not into the browser as provider text: a drive failure reaches the panel as a label. There are two exceptions.
+  An administrator also sees what the model's server said, which the run stores up to 512 characters of ([API_DOCS.md](API_DOCS.md#what-the-models-server-said)); a message that repeats part of the question or of the rows is withheld there and in the server log.
+  A provider package's own sentence for a read-only profile it refused is quoted beside the label only where the engine's manifest grants its own words, and after the credential scrub above.
 
 What the model writes is stored on the server beside the run's ledger while it comes, and sent to the browser of the person who asked, after the same scrub (`src/lib/agent/answer-text.ts`).
 The same place keeps short notes on the work: what the model wrote before a tool call, the tables it looked up in the schema, and that older messages are sent short.

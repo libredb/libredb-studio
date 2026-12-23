@@ -118,6 +118,8 @@ export interface LLMProvider {
 export class LLMError extends Error {
   /** What the endpoint itself answered, where the agent's adapter could read it. Never the request or a header. */
   public stated?: EndpointStatement;
+  /** The endpoint's words repeat what a person asked or what was read for them, so they are kept nowhere. */
+  public repeatsSent?: true;
 
   constructor(
     message: string,

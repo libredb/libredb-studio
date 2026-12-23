@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { generateText } from "ai";
 import { randomUUID } from "node:crypto";
 import { createAgentModel, mapAgentModelError } from "@/lib/agent/model-adapter";
-import { MODEL_ERROR_CHARACTERS, modelErrorOf } from "@/lib/agent/model-error";
+import { loggedModelFailure, MODEL_ERROR_CHARACTERS, modelErrorOf } from "@/lib/agent/model-error";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { LLMConfigError } from "@/lib/llm/types";
@@ -85,6 +85,16 @@ describe("what the model server said", () => {
   });
 });
 
+test("what was sent is withheld from an error frame inside a stream too", () => {
+  const data = { error: { message: `bad input: ${QUESTION}`, code: "invalid_input" } };
+  const frame = Object.assign(new Error("The stream broke."), { data });
+  const failure = mapAgentModelError(frame, "custom", [{ role: "user", content: QUESTION }]);
+  expect(modelErrorOf(failure, scrub())).toEqual({
+    code: "invalid_input",
+    message: "(Studio withheld this text because it repeated part of the question or of the rows.)",
+  });
+});
+
 describe("the key is never recorded", () => {
   test("a server that answers 401 and repeats it, in any form", async () => {
     for (const form of secretForms([key])) {
@@ -111,6 +121,26 @@ describe("the key is never recorded", () => {
     process.env.LLM_API_URL = `http://studio:${inAddress}@model.test/v1`;
     const error = await recorded(500, { error: { message: `no route to studio:${inAddress}` } });
     expect(JSON.stringify(error)).not.toContain(inAddress);
+  });
+
+  test("a user name in the address, which some gateways take the key as", async () => {
+    const inAddress = `tok-${randomUUID()}`;
+    process.env.LLM_API_URL = `http://${inAddress}@model.test/v1`;
+    const refused = `Request cannot be constructed from a URL that includes credentials: ${process.env.LLM_API_URL}`;
+    const failure = mapAgentModelError(new TypeError(refused), "custom");
+    expect(modelErrorOf(failure, scrub())?.message).toContain("contained the key of the model server");
+    expect(String(loggedModelFailure(failure, scrub()))).not.toContain(inAddress);
+  });
+
+  test("the start of it, where the server masked the rest", async () => {
+    for (const dots of ["...", "\u2026"]) {
+      const said = `Incorrect API key provided: "${key.slice(0, 10)}${dots}" Check it.`;
+      expect((await recorded(401, { error: { message: said } }))?.message).toBe(
+        "Incorrect API key provided: *** Check it.",
+      );
+    }
+    const said = "Still loading model... sk... wait.";
+    expect((await recorded(503, { error: { message: said } }))?.message).toBe(said);
   });
 
   test("nor a credential of the connection the question was about", async () => {

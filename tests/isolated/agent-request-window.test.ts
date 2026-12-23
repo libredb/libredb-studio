@@ -15,6 +15,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { runInvestigation } from "@/lib/agent/investigation";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { createAgentModel } from "@/lib/agent/model-adapter";
+import { loggedModelFailure, modelErrorOf } from "@/lib/agent/model-error";
 import { resetTuning } from "@/lib/agent/model-tuning";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
@@ -34,6 +35,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
+import { secretsTextScrub } from "@/lib/db/operations/provider-text";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -918,6 +920,38 @@ describe("what a person attached", () => {
     );
     expect(failure).toMatchObject({ name: "RequestTooLargeError", largest: { part: "attachments" } });
     expect(server.turns).toEqual([]);
+  });
+});
+
+describe("a server that writes the refused input into its error", () => {
+  const WITHHELD = "(Studio withheld this text because it repeated part of the question or of the rows.)";
+  /** The newest message, as vLLM's validation error quotes it. */
+  const quoting = (request: StandInRequest) => ({
+    status: 400,
+    body: {
+      error: { message: `1 validation error: 'input': '${request.messages.at(-1)!.text}'`, code: "invalid_input" },
+    },
+  });
+
+  test.each([
+    ["the question", quoting, "Which issues"],
+    ["the rows", (request: StandInRequest) => (answered() <= 1 ? read(1) : quoting(request)), "Issue 7 about"],
+  ])("records its status and its code, and not %s", async (_what, script, repeated) => {
+    const { failure } = await ask({ script });
+
+    expect((failure as Error).message).toContain(repeated);
+    const scrub = secretsTextScrub([]);
+    expect(modelErrorOf(failure, scrub)).toEqual({ status: 400, code: "invalid_input", message: WITHHELD });
+    const logged = loggedModelFailure(failure, scrub) as Error;
+    expect(logged.message).toBe(WITHHELD);
+    expect(logged.stack).not.toContain(repeated);
+  });
+
+  test("a text of its own is recorded", async () => {
+    const { failure } = await ask({
+      script: () => ({ status: 400, body: { error: { message: "Unknown field: top_k" } } }),
+    });
+    expect(modelErrorOf(failure, secretsTextScrub([]))).toEqual({ status: 400, message: "Unknown field: top_k" });
   });
 });
 
