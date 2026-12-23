@@ -307,7 +307,7 @@ describe("a later question", () => {
 
 describe("the instructions", () => {
   const RULES =
-    "To count, sum, average or filter an earlier result, run a new query built on the SQL of that result. Run a query for every question about the data, also when an earlier answer looks close.";
+    "To count, sum, average or filter an earlier result, run a new query built on your SQL for that result. Run a query for every question about the data, also when an earlier answer looks close.";
   const instructions = async (more: Asked): Promise<string> => {
     const { first } = await conversation().ask("How many are there?", done, more);
     return first.messages.find(({ role }) => role === "system")!.text;

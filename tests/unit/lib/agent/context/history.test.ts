@@ -209,10 +209,8 @@ test("a marker of the fence in anything a person, a model or a database wrote is
 });
 
 test("the rule about earlier results uses the language's own word for a statement", () => {
-  expect(earlierResultsRule({ argument: "sql", noun: "statement" })).toStartWith(
-    "To count, sum, average or filter an earlier result, run a new query built on the SQL of that result. Run a query",
+  expect(earlierResultsRule({ defect: "your SQL" })).toStartWith(
+    "To count, sum, average or filter an earlier result, run a new query built on your SQL for that result. Run a query",
   );
-  expect(earlierResultsRule({ argument: "statement", noun: "command" })).toContain(
-    "built on the command of that result.",
-  );
+  expect(earlierResultsRule({ defect: "your command" })).toContain("built on your command for that result.");
 });

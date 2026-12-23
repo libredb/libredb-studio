@@ -36,12 +36,10 @@ export type ReadForm =
 /**
  * Said to every run that may query, on a first question too, so that the instructions stay the same through a
  * conversation. Without the second sentence a model counts in the digest or repeats an earlier answer.
- *
- * What a query is written as is the name of the argument that carries it where that is a language, and the language's own
- * word for one statement where the argument is named for no language.
+ * `defect` is the language's own phrase for what the model wrote: "your SQL".
  */
-export const earlierResultsRule = ({ argument, noun }: Pick<AgentLanguageCopy, "argument" | "noun">): string =>
-  `To count, sum, average or filter an earlier result, run a new query built on the ${argument === "sql" ? "SQL" : noun} of that result. Run a query for every question about the data, also when an earlier answer looks close.`;
+export const earlierResultsRule = ({ defect }: Pick<AgentLanguageCopy, "defect">): string =>
+  `To count, sum, average or filter an earlier result, run a new query built on ${defect} for that result. Run a query for every question about the data, also when an earlier answer looks close.`;
 
 /** What an answer keeps where its question is not sent in full. */
 const SHORT_ANSWER_CHARACTERS = 300;
