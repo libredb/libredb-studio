@@ -160,6 +160,17 @@ describe("the first text without a call is the answer", () => {
     expect(eleven?.split(`The person sees all 11 of its rows in a table below your answer: ${LONG}`)).toHaveLength(4);
   });
 
+  test("a result that holds nothing sends it to the values of the column, however its text comes back", async () => {
+    const LOOK = "Select its distinct values";
+    const again = callsTool("read_result", { result: "r1" }, "call_2");
+    const drives = [[{ count: "0" }], [], [{ count: "4" }]].map(async (rows) => {
+      const answer = async () => ({ rows, fields: ["count"], rowCount: rows.length, executionTime: 1 });
+      const run = await drive([reads(), again, reads(undefined, "call_3"), answersProse("None.")], { answer });
+      return run.sent.at(-1)?.transcript.split(LOOK).length;
+    });
+    expect(await Promise.all(drives)).toEqual([4, 4, 1]);
+  });
+
   test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {
     const answer = async (sql: string) => {
       const row = sql.includes("count(") ? { row_count: 1000, present_0: 1000, present_1: 400 } : { x: 1 };

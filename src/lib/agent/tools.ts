@@ -207,7 +207,7 @@ import { endsInText } from "./goal-rule-of-run";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
 import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
 import type { ShownRows } from "./text-answer";
-import { markerText, OUT_OF_TIME, resultNameText } from "./text-ending";
+import { holdsNothing, LOOK_AT_THE_VALUES, markerText, OUT_OF_TIME, resultNameText } from "./text-ending";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -545,11 +545,13 @@ const resultNote = (
   { answersInText }: AgentToolContext,
   { resultId, results }: Required<AgentResultHandover>,
   { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
+  { rows }: Pick<QueryResult, "rows">,
   earlier = false,
 ): string => {
   if (answersInText !== true) return handoverText(resultId);
   if (!isStatementReadOperation(operationId)) return resultNameText(resultId);
-  return markerText(resultId, earlier || results > 1, summary.rowCount);
+  const marker = markerText(resultId, earlier || results > 1, summary.rowCount);
+  return holdsNothing(rows) ? `${marker} ${LOOK_AT_THE_VALUES}` : marker;
 };
 
 /**
@@ -1723,7 +1725,7 @@ export function heldResultText(
     handover,
     operationId: artifact.operationId,
     label: storedLabel(artifact.operationId),
-    note: resultNote(context, handover, artifact),
+    note: resultNote(context, handover, artifact, stored.value),
   }).text;
 }
 
@@ -1804,7 +1806,7 @@ export function readResultTool(
     // Evidence is verified against the run that reports, so only a result of its own can be cited. An answer in text
     // may point at any result of the conversation.
     ...(found.runId === context.runId || context.answersInText === true
-      ? { note: resultNote(context, handover, artifact, found.runId !== context.runId) }
+      ? { note: resultNote(context, handover, artifact, stored.value, found.runId !== context.runId) }
       : {}),
     ...(request.rows === undefined ? {} : { rows: request.rows }),
     ...(columns === undefined ? {} : { columns: [...new Set(columns.flatMap(({ column }) => column ?? []))] }),
@@ -2660,7 +2662,7 @@ export async function runAuditedAgentCall(
   // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
   // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
   // server's own, so nothing untrusted is spliced into this sentence.
-  const note = resultNote(context, handover, artifact);
+  const note = resultNote(context, handover, artifact, result);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
   const { text, rowsShown } = resultText(context, result, {

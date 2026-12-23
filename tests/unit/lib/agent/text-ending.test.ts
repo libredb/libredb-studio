@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   announcesACall,
+  holdsNothing,
   isOnlyBrackets,
   markerText,
   OUT_OF_TIME,
@@ -45,6 +46,22 @@ describe("what the run is told", () => {
     }
     expect(readAnswerText(markerText("r1", false, 11)).named).toEqual([]);
     expect(readAnswerText(markerText("r12", true, 11)).named).toEqual(["r12"]);
+  });
+
+  test.each([
+    ["no row", [], true],
+    ["a count of nothing", [{ count: 0 }], true],
+    ["the same as an engine writes a large number", [{ count: "0" }], true],
+    ["the same as a bigint", [{ count: BigInt(0) }], true],
+    ["a sum of nothing beside its count", [{ count: "0", total: null, average: "0.00" }], true],
+    ["a test for a row", [{ exists: false }], true],
+    ["a count", [{ count: 3 }], false],
+    ["a count beside a sum of nothing", [{ count: 3, total: null }], false],
+    ["an empty text, which is a value somebody stored", [{ note: "" }], false],
+    ["a name", [{ name: "0-9" }], false],
+    ["two rows", [{ count: 0 }, { count: 0 }], false],
+  ] as const)("a result holds nothing: %s", (_, rows, nothing) => {
+    expect(holdsNothing(rows)).toBe(nothing);
   });
 
   test("the marker alone on the last line leaves the sentences before it whole", () => {
