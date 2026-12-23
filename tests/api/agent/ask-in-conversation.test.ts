@@ -400,7 +400,7 @@ describe("a question in a conversation", () => {
     expect((await recordOf(second)).thread.steps.map((step) => step.runId)).toEqual([first]);
   });
 
-  test("a paused question is not resumed while another one is being answered, and is resumed afterwards", async () => {
+  test("a paused question is resumed only while it is the last of its conversation", async () => {
     const resume = (runId: string) =>
       PATCH(createMockRequest(`/api/agent/runs/${runId}`, { method: "PATCH", body: { action: "resume" } }), {
         params: Promise.resolve({ runId }),
@@ -420,10 +420,45 @@ describe("a question in a conversation", () => {
     expect((await recordOf(paused)).status).toBe("paused");
     expect(driven).toEqual([]);
 
+    // The later question went on without it, and its results have the names this one would give.
     await answered(working);
-    expect((await resume(paused)).status).toBe(200);
-    expect((await recordOf(paused)).status).toBe("running");
-    expect(driven).toEqual([paused]);
+    const late = await resume(paused);
+    expect(late.status).toBe(409);
+    expect(await late.json()).toEqual({
+      error: "A later question continued this conversation, so this one cannot be resumed. Ask it again.",
+    });
+    expect((await recordOf(paused)).status).toBe("paused");
+    expect(driven).toEqual([]);
+
+    const last = await asked({ conversationId: paused });
+    await at().service.markRunning(last);
+    await at().service.pause(last);
+    driven.length = 0;
+    expect((await resume(last)).status).toBe(200);
+    expect(driven).toEqual([last]);
+  });
+
+  test("a question that names the previous run waits for the one at work in its conversation too", async () => {
+    const first = await asked();
+    await answered(first);
+    const working = await asked({ conversationId: first });
+    const refused = await ask({ mode: "agent", previousRunId: first });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      error: "A question of this conversation is still being answered",
+      workingRunId: working,
+    });
+    expect(await runCount()).toBe(2);
+
+    await answered(working);
+    const both = await Promise.all([1, 2].map(() => ask({ mode: "agent", previousRunId: first })));
+    expect(both.map(({ status }) => status).toSorted()).toEqual([202, 409]);
+    expect((await conversation(first)).turns).toHaveLength(3);
+
+    // Where conversations are off, the question starts one of its own.
+    process.env[AGENT_THREAD_CONTEXT_ENV] = "false";
+    expect((await ask({ mode: "agent", previousRunId: first })).status).toBe(202);
+    delete process.env[AGENT_THREAD_CONTEXT_ENV];
   });
 
   test("a conversation and a previous run are not named together, and an id is a string", async () => {

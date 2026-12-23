@@ -781,6 +781,23 @@ describe("AgentRunService — cancellation", () => {
 
 // ─── the write-ahead invariant ──────────────────────────────────────────────
 
+describe("AgentRunService: two endings at the same moment", () => {
+  test.each(["queued", "paused"] as const)("two stops of a %s run write one ending, and both see it", async (state) => {
+    const h = harness();
+    const { runId } = await h.service.start(START_INPUT);
+    if (state === "paused") {
+      await h.service.markRunning(runId);
+      await h.service.pause(runId);
+    }
+    // A service is built for each request, so the second stop comes from another one.
+    const other = new AgentRunService({ store: h.store, resources: { tracker: h.tracker, artifacts: h.artifacts } });
+    const reports = await Promise.all([h.service.cancel(runId, ACTOR), other.cancel(runId, ACTOR)]);
+    expect(reports.map(({ record }) => record.status)).toEqual(["cancelled", "cancelled"]);
+    const events = (await h.reader().read(runId))!.record.events;
+    expect(events.filter(({ kind }) => kind === "run-finished")).toHaveLength(1);
+  });
+});
+
 describe("AgentRunService — a tool execution is in the ledger before its effect", () => {
   test("a reader sees the invocation before the effect happens, and the outcome only after", async () => {
     const h = harness();

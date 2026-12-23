@@ -155,8 +155,10 @@ import {
   untakenEffortError,
 } from "./model-adapter";
 import { modelToolSchema } from "./model-tool-schema";
+import { scrubModelWords } from "./model-words";
 import {
   type AgentRunInvocation,
+  type AgentRunNarrative,
   type AgentRunService,
   AgentRunServiceError,
   type AgentRunStepSettlement,
@@ -2506,6 +2508,9 @@ const unknownToolText = (name: string): string =>
 // ============================================================================
 
 /** What one model turn produced. */
+/** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
+type SaidTurn = ModelTurn & { readonly said: string };
+
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
@@ -3916,7 +3921,7 @@ export async function runInvestigation(
      * keep exactly one ask and see byte-identical drives, and a profile may still RAISE the bound.
      * It may no longer silence a sentence the server is holding for a run it has already failed.
      */
-    const askForPlanStatement = async (assistant: readonly ModelMessage[]): Promise<boolean> => {
+    const askForPlanStatement = async (turn: ModelTurn): Promise<boolean> => {
       if (record.mode === "agent" || record.workflowType === "operations") return false;
       // Its question may need none ("What is in this database?"), and its rule asks for none.
       if (record.permission === "suggest-only") return false;
@@ -3925,11 +3930,11 @@ export async function runInvestigation(
       // and asking it for one is the impossible ask this file records having paid for before.
       if (planningInventory === null || planningInventory.objects.length === 0) return false;
       if (turns >= maxTurns || resources.deadline.remainingMs() <= 0) return false;
-      if (text.length === 0 || readServedPlanStatement(text, runEngine(context)).kind !== "absent") {
+      if (turn.text.length === 0 || readServedPlanStatement(turn.text, runEngine(context)).kind !== "absent") {
         return false;
       }
       planStatementAsks += 1;
-      keepStep(assistant, [], []);
+      keepStep(turn.assistantMessages, [], []);
       say(notice(BASELINE_NOTICES.planStatement));
       await issueGuidance("plan-statement");
       return true;
@@ -4032,8 +4037,6 @@ export async function runInvestigation(
       // paused run that was stopped.
       const left = leftMeanwhile(await service.status(runId), turns, text);
       if (left !== null) return left;
-      // Once, for everything that is recorded of it: the statement below is read from the same text.
-      text = scrubProviderText(runTextScrub(context), text);
       if (text.length > 0) {
         await service.recordEvent(runId, { kind: "closing-statement", text });
         // After the prose, in the order a reader folds them: the statement is a fact
@@ -4052,7 +4055,7 @@ export async function runInvestigation(
     };
 
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
-    const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<ModelTurn> => {
+    const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
@@ -4095,7 +4098,7 @@ export async function runInvestigation(
      * window it was built for is the run's from then on. If that is refused too, or nothing smaller can be sent, the
      * run ends with the refusal.
      */
-    const ask = async (input: RequestInput, budgetMs: number): Promise<ModelTurn> => {
+    const ask = async (input: RequestInput, budgetMs: number): Promise<SaidTurn> => {
       const request = assembleRequest(input, blockOf);
       try {
         return await send(input, request, budgetMs);
@@ -4183,7 +4186,7 @@ export async function runInvestigation(
         openSteps,
         notices,
       };
-      let turn: ModelTurn;
+      let turn: SaidTurn;
       try {
         turn = await ask(input, turnBudgetMs);
       } catch (error) {
@@ -4245,7 +4248,7 @@ export async function runInvestigation(
         });
         return null;
       }
-      text = turn.text;
+      text = turn.said;
       // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
       if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
@@ -4380,6 +4383,8 @@ export async function runInvestigation(
       const writtenPayload =
         promptedAction === null && turn.toolCalls.length === 0 ? readPromptedPayload(turn.text, offer) : null;
       const recovered = promptedAction ?? writtenPayload;
+      // Said here, because a report ends the run and the loop then says nothing of this turn.
+      if (recovered !== null) await answerText.notTheAnswer();
       const calls =
         recovered === null
           ? turn.toolCalls
@@ -4420,7 +4425,7 @@ export async function runInvestigation(
         // A plan that answered the question and skipped the deliverable, where this model was
         // measured needing the reminder. Before `conclude`, because conclude is where the prose
         // becomes the run's closing statement and there is no second reading of it.
-        if (await askForPlanStatement(turn.assistantMessages)) return null;
+        if (await askForPlanStatement(turn)) return null;
         /*
           What it said as it stopped, recorded before the ending that discards it.
 
@@ -4460,12 +4465,12 @@ export async function runInvestigation(
           keepStep(turn.assistantMessages, [], []);
           return null;
         }
-        if (record.mode === "agent" && turn.text.trim().length > 0) {
+        if (record.mode === "agent" && turn.said.trim().length > 0) {
           await service.recordEvent(runId, {
             kind: "model-stopped-saying",
             // Bounded, because a stopping turn can carry an essay and this is a diagnostic
             // rather than a transcript.
-            text: turn.text.trim().slice(0, 2_000),
+            text: turn.said.trim().slice(0, 2_000),
           });
         }
         /*
@@ -4542,9 +4547,8 @@ export async function runInvestigation(
       }
 
       // Beside a native call only: the text of a call that was read out of a reply is the call itself.
-      if (recovered === null && turn.text.trim().length > 0) {
-        const said = scrubProviderText(runTextScrub(context), turn.text).trim();
-        await service.recordEvent(runId, { kind: "text-before-call", text: said });
+      if (recovered === null && turn.said.trim().length > 0) {
+        await service.recordEvent(runId, { kind: "text-before-call", text: turn.said.trim() });
       }
       const answers: StepAnswer[] = [];
       const progress: string[] = [];
@@ -4934,6 +4938,10 @@ function leftMeanwhile(
     : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns, text };
 }
 
+/** Records an event that holds words of the model's. Every tool that takes such words records through here. */
+const recordWords = (service: AgentRunService, context: AgentToolContext, event: AgentRunNarrative): Promise<void> =>
+  service.recordEvent(context.runId, scrubModelWords(runTextScrub(context), event));
+
 async function handleCall(input: {
   readonly service: AgentRunService;
   readonly context: AgentToolContext;
@@ -4982,7 +4990,7 @@ async function handleCall(input: {
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
     const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
-    if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
+    if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
     const { tables, found } = outcome;
     await service.recordEvent(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
     return {
@@ -5019,7 +5027,7 @@ async function handleCall(input: {
     // worth the read: a pause means "take no new step", and narrating a draft the
     // user will never see run would record a step the drive then refuses to perform.
     if (live?.record.status === "paused") return { kind: "paused" };
-    await service.recordEvent(record.runId, { kind: "statement-drafted", stepId, ...draft });
+    await recordWords(service, context, { kind: "statement-drafted", stepId, ...draft });
   }
   known.add(stepId);
   // A run that vanished has no snapshot, and `runStep` below refuses it by name.
@@ -5192,7 +5200,7 @@ async function readDeclaredReading(
             : outcome.kind === "refused"
               ? tool.refused(outcome.refusal, covered)
               : null;
-      if (event !== null) await service.recordEvent(context.runId, event);
+      if (event !== null) await recordWords(service, context, event);
       if (outcome.kind === "completed") short = stored(resultId, outcome.artifact, tool.name);
       return settlementOf(outcome);
     },
@@ -5243,11 +5251,11 @@ async function readDeclaredReading(
  */
 async function declined(
   service: AgentRunService,
-  runId: string,
+  context: AgentToolContext,
   tool: AgentToolName,
   outcome: { readonly reasonCode: string; readonly modelText: string; readonly detail?: string },
 ): Promise<CallResult> {
-  await service.recordEvent(runId, {
+  await recordWords(service, context, {
     kind: "call-declined",
     tool,
     reasonCode: outcome.reasonCode,
@@ -5259,7 +5267,7 @@ async function declined(
 async function comparePlans(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = comparePlansTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "compare_plans", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "compare_plans", outcome);
 
   await service.recordEvent(context.runId, {
     kind: "plan-comparison",
@@ -5275,7 +5283,7 @@ async function comparePlans(service: AgentRunService, context: AgentToolContext,
  */
 async function readResult(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const asked = readResultRequest(context, input);
-  if (asked.kind === "unavailable") return await declined(service, context.runId, "read_result", asked);
+  if (asked.kind === "unavailable") return await declined(service, context, "read_result", asked);
   const { record } = await service.resume(context.runId);
   const found = await service.findResult(record, asked.request.result);
   const text = readResultTool(context, found, asked.request);
@@ -5297,9 +5305,9 @@ async function recommendChange(
 ): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = recommendChangeTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "recommend_change", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "recommend_change", outcome);
 
-  await service.recordEvent(context.runId, { kind: "recommendation", ...outcome.recommendation });
+  await recordWords(service, context, { kind: "recommendation", ...outcome.recommendation });
   return { kind: "answered", text: outcome.modelText };
 }
 
@@ -5318,9 +5326,9 @@ async function recommendChange(
 async function presentAnswer(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = presentAnswerTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "present_answer", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "present_answer", outcome);
 
-  await service.recordEvent(context.runId, { kind: "answer-composed", ...outcome.answer });
+  await recordWords(service, context, { kind: "answer-composed", ...outcome.answer });
   return { kind: "answered", text: outcome.modelText };
 }
 
@@ -5347,8 +5355,8 @@ async function composeReport(service: AgentRunService, context: AgentToolContext
   const { record } = await service.resume(context.runId);
 
   const outcome = composeReportTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "compose_report", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "compose_report", outcome);
 
-  await service.recordEvent(context.runId, { kind: "report-composed", claims: outcome.claims });
+  await recordWords(service, context, { kind: "report-composed", claims: outcome.claims });
   return { kind: "reported" };
 }

@@ -7,9 +7,15 @@
  *
  * The text is scrubbed of the connection's secrets as every provider text is. A secret can fall on the border of two
  * batches, so as many characters as the longest secret has are held back until the turn ends, and the whole text of
- * the turn is looked at before each batch.
+ * the turn is looked at before each batch. A turn that did not end by itself can have been cut inside a secret, so what
+ * is held back of it is never written. The ledger records what `during` gives it (`said`), so the two cannot differ.
  */
-import { type ProviderTextScrub, scrubProviderText, secretFreeLength } from "@/lib/db/operations/provider-text";
+import {
+  PROVIDER_TEXT_WITHHELD,
+  type ProviderTextScrub,
+  scrubProviderText,
+  secretFreeLength,
+} from "@/lib/db/operations/provider-text";
 
 export const AGENT_ANSWER_TEXT_STREAM_PREFIX = "agent-text-";
 
@@ -17,6 +23,9 @@ export const AGENT_ANSWER_TEXT_STREAM_PREFIX = "agent-text-";
 export type AgentAnswerTextEntry =
   | { readonly kind: "answer-text"; readonly turn: number; readonly text: string }
   | { readonly kind: "answer-text-end"; readonly turn: number; readonly final: false };
+
+/** The endings that are the model's own. After every other one, and after none, the text may lack its end. */
+const OWN_ENDINGS: ReadonlySet<string | null> = new Set(["stop", "tool-calls"]);
 
 /** A batch is written at this many characters, or this long after its first one, whichever comes first. */
 const BATCH_CHARACTERS = 400;
@@ -48,26 +57,29 @@ export class AnswerTextWriter {
   }
 
   /**
-   * Writes the text of one turn while `take` runs it. When this settles every character is stored, also where the turn
-   * failed, and a turn that called a tool is ended as not the answer. A store that fails fails the turn.
+   * Writes the text of one turn while `take` runs it, and answers the turn with its text as it may be shown and recorded
+   * (`said`). When this settles all of that is stored, also where the turn failed, and a turn that called a tool is ended
+   * as not the answer. A store that fails fails the turn.
    */
-  async during<Turn extends { readonly toolCalls: readonly unknown[] }>(
+  async during<Turn extends { readonly toolCalls: readonly unknown[]; readonly finishReason: string | null }>(
     take: (onText: (delta: string) => void) => Promise<Turn>,
-  ): Promise<Turn> {
+  ): Promise<Turn & { readonly said: string }> {
     this.turn += 1;
     this.raw = "";
     this.released = 0;
     this.withheld = false;
     this.open = false;
     let turn: Turn;
+    let whole = false;
     try {
       turn = await take((delta) => this.add(delta));
+      whole = OWN_ENDINGS.has(turn.finishReason);
     } finally {
-      this.release(this.raw.length);
+      this.release(whole ? this.raw.length : secretFreeLength(this.scrub, this.raw));
       await this.writes;
     }
     if (turn.toolCalls.length > 0) await this.notTheAnswer();
-    return turn;
+    return { ...turn, said: this.withheld ? PROVIDER_TEXT_WITHHELD : this.raw.slice(0, this.released) };
   }
 
   /** Says that the last turn's text was not the answer. Nothing is written where it had none, or where it was said. */

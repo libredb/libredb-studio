@@ -58,6 +58,7 @@ import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { QueryResult } from "@/lib/types";
 import { holdsUnnumbered, lastResultNumber, numberedEvents, resultId } from "./result-ids";
+import { oneAtATime } from "./one-at-a-time";
 import { registerDrive, stopDrive, unregisterDrive } from "./run-stops";
 import { AgentRunStoreError } from "./run-store";
 import type { AgentRunLedgerView, AgentRunStore, AgentRunStoreReason, AgentSettledStepEvent } from "./run-store";
@@ -945,6 +946,15 @@ export class AgentRunService {
     reported: AgentRunTerminalStatus,
     reportedEnding: AgentRunEnding,
   ): Promise<AgentRunLedgerView> {
+    // One ending at a time, so the second of two finds the first (#3890): two stops at the same moment are two calls.
+    return oneAtATime(["ending", runId], () => this.end(runId, reported, reportedEnding));
+  }
+
+  private async end(
+    runId: string,
+    reported: AgentRunTerminalStatus,
+    reportedEnding: AgentRunEnding,
+  ): Promise<AgentRunLedgerView> {
     await this.resources.tracker.whenIdle(runId);
     const live = this.resources.tracker.usage(runId).activeExecutions;
     if (live > 0) {
@@ -971,7 +981,9 @@ export class AgentRunService {
       chance to, so the field is omitted and the failure reason speaks alone. Found by
       review on #347.
     */
-    const { record, cancellationRequestedAtMs } = await this.readOrThrow(runId);
+    const before = await this.readOrThrow(runId);
+    if (before.terminal) return before;
+    const { record, cancellationRequestedAtMs } = before;
     const stopped = cancellationRequestedAtMs !== null;
     const status = stopped ? "cancelled" : reported;
     const ending: AgentRunEnding = stopped

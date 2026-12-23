@@ -8355,6 +8355,125 @@ describe("the text of each turn while it is written (#3890)", () => {
     expect(await textLines(b, runId)).toEqual([{ kind: "answer-text", turn: 1, text: PROVIDER_TEXT_WITHHELD }]);
   });
 
+  /** A reply that streams `text` and then neither ends nor goes on, or whose socket breaks. */
+  const says =
+    (text: string, then: () => void, breaks = false): ScriptedTurn =>
+    (turn: Turn) => {
+      const chunk = {
+        id: "c",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "m",
+        choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }],
+      };
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          turn.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+          setTimeout(() => (breaks ? controller.error(new Error("socket hang up")) : then()), 50);
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    };
+
+  test.each(["stopped", "broken", "cut at its length", "timed out"] as const)(
+    "a turn that is %s keeps the start of a credential to itself, on the stream and on the ledger",
+    async (how) => {
+      const b = boot(freshDataDir());
+      const password = `P${randomUUID()}-${randomUUID()}`;
+      const { runId } = await startRun(b, "planning");
+      const START = "The database has these tables, and I list each of them. ".repeat(5);
+      const text = `${START}The password is ${password.slice(0, -6)}`;
+      const turns: ScriptedTurn[] = {
+        stopped: [says(text, () => void b.service.cancel(runId, ACTOR))],
+        broken: [says(text, () => {}, true), answersProse(PLAN)],
+        "cut at its length": [() => chatTextCutStream(text)],
+        "timed out": [says(text, () => {})],
+      }[how];
+      await runInvestigation(runId, {
+        service: b.service,
+        model: await modelOver(scriptedModel(...turns).fetch),
+        resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+        ...(how === "timed out" ? { turnTimeoutMs: 200 } : {}),
+      });
+      const lines = await textLines(b, runId);
+      const events = await eventsOf(b.store, runId);
+      const streamed = lines.flatMap((line) => (line.kind === "answer-text" && line.turn === 1 ? [line.text] : []));
+      // What is free of it is still shown.
+      expect(streamed.join("")).toStartWith("The database has these tables");
+      expect(JSON.stringify(lines)).not.toContain(password.slice(0, 6));
+      expect(JSON.stringify(events)).not.toContain(password.slice(0, 6));
+      const closing = events.find((event) => event.kind === "closing-statement");
+      // The ledger holds the very text the stream showed. A broken turn is asked again, so its own closing text is PLAN.
+      expect(closing?.kind === "closing-statement" && closing.text).toBe(how === "broken" ? PLAN : streamed.join(""));
+    },
+  );
+
+  test("what the model writes into the ledger is withheld where it holds a credential", async () => {
+    const b = boot(freshDataDir(), {
+      answer: async () => queryResult({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }], rowCount: 3 }),
+    });
+    const password = `P${randomUUID()}`;
+    const { runId } = await startRun(b, "agent", "data-analysis");
+    const told = `The password is ${password}.`;
+    await runInvestigation(runId, {
+      service: b.service,
+      model: await modelOver(
+        scriptedModel(
+          callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: told }),
+          (turn: Turn) =>
+            callsTool(
+              "present_answer",
+              {
+                artifact: resultIn(turn.transcript),
+                presentation: { kind: "chart", spec: { type: "bar", x: "id", y: ["id"], caption: told } },
+              },
+              "call_2",
+            )(turn),
+          reportOn(told),
+        ).fetch,
+      ),
+      resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+    });
+    const events = await eventsOf(b.store, runId);
+    const kinds = kindsOf(events);
+    for (const kind of ["statement-drafted", "answer-composed", "report-composed"] as const)
+      expect(kinds).toContain(kind);
+    expect(JSON.stringify(events)).not.toContain(password);
+    expect(JSON.stringify(events).split(PROVIDER_TEXT_WITHHELD)).toHaveLength(4);
+    expect(events.find((event) => event.kind === "statement-drafted")).toMatchObject({ sql: "SELECT id FROM orders" });
+    const view = await b.service.conversation(ACTOR.sessionId, runId);
+    expect(view?.turns[0]?.answerText).toBe(PROVIDER_TEXT_WITHHELD);
+  });
+
+  test.each(["prompted", "native"] as const)(
+    "a report that a %s model wrote as text is ended as not the answer",
+    async (protocol) => {
+      const b = boot(freshDataDir());
+      const { runId } = await startRun(b, "agent", undefined, undefined, protocol);
+      const report = (turn: Turn) => {
+        const claims = [
+          {
+            claim: "There are two orders.",
+            evidence: [{ source: "artifact", correlationId: resultIn(turn.transcript) }],
+          },
+        ];
+        return chatTextStream(
+          JSON.stringify(protocol === "prompted" ? { action: "compose_report", arguments: { claims } } : { claims }),
+        );
+      };
+      const read =
+        protocol === "prompted"
+          ? answersProse(JSON.stringify({ action: "run_read_query", arguments: { sql: "SELECT id FROM orders" } }))
+          : callsTool("run_read_query", { sql: "SELECT id FROM orders" });
+      const { stopReason } = await drive(b, runId, read, report);
+      expect(stopReason).toBe("report-composed");
+      const lines = await textLines(b, runId);
+      expect(lines.some((line) => line.kind === "answer-text" && line.turn === 2)).toBe(true);
+      expect(lines.at(-1)).toEqual({ kind: "answer-text-end", turn: 2, final: false });
+    },
+  );
+
   test("a drive that takes the run over ends the text a dead one left open, and goes on after its number", async () => {
     const b = boot(freshDataDir());
     const { runId } = await startRun(b, "planning");

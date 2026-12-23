@@ -634,11 +634,17 @@ export async function POST(req: Request) {
       a person, so of two questions that arrive together the second sees the run of the first. It is one step in this
       process only: two replicas can let two questions pass, and both are then kept and shown in their order.
     */
+    const continued = conversationId ?? thread?.threadId;
     const opened =
-      conversationId === undefined
+      continued === undefined
         ? await service.start(input)
-        : await oneAtATime([input.actor.sessionId, conversationId], async () => {
-            const head = await service.conversationHead(input.actor.sessionId, conversationId);
+        : await oneAtATime([input.actor.sessionId, continued], async () => {
+            const head = await service.conversationHead(input.actor.sessionId, continued);
+            // Named by its previous run (`previousRunId`): the earlier questions were read above.
+            if (conversationId === undefined) {
+              const working = head?.workingRunId ?? null;
+              return working === null ? service.start(input) : questionAtWork(working);
+            }
             if (head === null) return noSuchConversation();
             if (head.connectionId !== connection.id || head.catalog !== catalog) {
               return badRequest("This conversation is about another connection or database: start a new one");

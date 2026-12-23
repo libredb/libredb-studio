@@ -478,6 +478,8 @@ The model gets the earlier questions and the last answer, as a follow-up in the 
 Where they cannot be handed over, because the connection now reads another database or an operator switched the context off, the question is asked in the same conversation without them and `thread.declined` says why.
 
 While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.
+The same holds for a question that names an earlier run in `previousRunId`, as the panel asks.
+A paused question that a later one continued cannot be resumed, because the later one's results were named without it: 409, and it is asked again.
 A run works while it has not ended and a drive holds a claim on it that has not expired, or for 60 seconds after it was opened or resumed where no drive has claimed it yet.
 A paused run and a run that was asked to stop do not work, so Stop always frees a conversation, also when the run's process is gone.
 Resuming a paused question is asking it again, so it is answered 409 too while another question of the conversation works.
@@ -521,8 +523,10 @@ The text of every model turn is stored while it comes, on a stream of the run be
 It is no ledger event and no run reasons from it: when the run has ended, its ledger says what the answer is.
 A turn that turns out not to be the answer, because it called a tool or because the run went on, is ended with a line that says so.
 
-The text is scrubbed of the connection's secrets as provider text is, and the ledger's closing text is scrubbed the same way when it is recorded.
+The text is scrubbed of the connection's secrets as provider text is, and the ledger records the text of a turn as the stream shows it.
+The words the model gives a tool, such as a report's claims, are scrubbed when they are recorded (`src/lib/agent/model-words.ts`); a statement is stored as it was written, because it is run again by it.
 A secret can fall on the border of two batches, so as many characters as the longest form of a secret has are held back until the turn ends.
+A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
 On a connection whose secret is a long key file, a short answer is therefore shown only when its turn ends.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 

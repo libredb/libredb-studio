@@ -20,10 +20,10 @@ function harness(scrub: ProviderTextScrub = NO_SECRET, lastTurn = 0) {
       entry.kind === "answer-text" && (turn === undefined || entry.turn === turn) ? [entry.text] : [],
     );
   /** A turn that says `deltas` one after the other and calls `calls` tools. */
-  const say = (deltas: readonly string[], calls = 0) => {
+  const say = (deltas: readonly string[], calls = 0, finishReason: string | null = "stop") => {
     const turn = writer.during(async (onText) => {
       for (const delta of deltas) onText(delta);
-      return { toolCalls: Array.from({ length: calls }) };
+      return { toolCalls: Array.from({ length: calls }), finishReason };
     });
     writers.push(turn);
     return turn;
@@ -48,7 +48,7 @@ describe("batches", () => {
       onText("There ");
       onText("are 12");
       await new Promise<void>((resolve) => (end = resolve));
-      return { toolCalls: [] };
+      return { toolCalls: [], finishReason: "stop" };
     });
     await pause(100);
     expect(h.written).toEqual([]);
@@ -75,7 +75,7 @@ describe("batches", () => {
     const text = Array.from({ length: 200 }, (_, n) => `${n} is a number. `);
     await writer.during(async (onText) => {
       text.forEach(onText);
-      return { toolCalls: [] };
+      return { toolCalls: [], finishReason: "stop" };
     });
     expect(written.length).toBeGreaterThan(3);
     expect(written.join("")).toBe(text.join(""));
@@ -143,7 +143,7 @@ describe("a failure", () => {
     const turn = writer.during(async (onText) => {
       onText("x".repeat(900));
       await pause(5);
-      return { toolCalls: [] };
+      return { toolCalls: [], finishReason: "stop" };
     });
     await expect(turn).rejects.toThrow("the disk is full");
   });
@@ -194,6 +194,34 @@ describe("a secret of the connection", () => {
     expect(leaked(h.texts().slice(0, -1), spelled)).toBeNull();
     expect(h.texts().at(-1)).toBe(PROVIDER_TEXT_WITHHELD);
   });
+
+  test("whose rest is still coming is held back when the 250 ms are over", async () => {
+    const h = harness(scrub);
+    const start = "-".repeat(20);
+    const turn = h.writer.during(async (onText) => {
+      onText(start.repeat(5) + secret.slice(0, -2));
+      await pause(400);
+      expect(h.texts().join("")).toStartWith(start);
+      expect(leaked(h.texts(), secret)).toBeNull();
+      return { toolCalls: [], finishReason: "stop" };
+    });
+    writers.push(turn);
+    await turn;
+  });
+
+  test.each([null, "length", "content-filter", "error", "other"])(
+    "is held back by a turn that did not end by itself (%p), in what is recorded of it too",
+    async (finishReason) => {
+      const h = harness(scrub);
+      const start = "-".repeat(100);
+      const { said } = await h.say([start, secret.slice(0, -2)], 0, finishReason);
+      expect(said.length).toBeGreaterThan(0);
+      expect(h.texts().join("")).toBe(said);
+      expect(leaked([said], secret)).toBeNull();
+      expect((await harness(scrub).say([start, secret.slice(0, -2)])).said).toBe(start + secret.slice(0, -2));
+      expect((await harness(scrub).say([start, secret, start], 0, finishReason)).said).toBe(PROVIDER_TEXT_WITHHELD);
+    },
+  );
 
   test("ends the text of its turn, and the next turn is written again", async () => {
     const h = harness(scrub);

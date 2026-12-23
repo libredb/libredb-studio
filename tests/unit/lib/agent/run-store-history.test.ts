@@ -369,4 +369,32 @@ describe("AgentRunStore — the history index", () => {
     expect(counted?.record.events[1]).toMatchObject({ text: "Çok büyük \u{1F600}" });
     expect(await store.readCounted("arun_nobody")).toBeNull();
   });
+
+  test("a counted read asks for at most 20 entries at a time", async () => {
+    const world = localWorldAt(freshDataDir());
+    const { runId } = await new AgentRunStore({ world }).openRun(OPENED);
+    for (let at = 0; at < 44; at += 1) {
+      const said = { kind: "event", event: { kind: "closing-statement", atMs: at, text: `${at}` } };
+      await world.streams.write(runId, `agent-ledger-${runId}`, `${JSON.stringify(said)}\n`);
+    }
+    const asked: { readonly limit: number | undefined; readonly got: number }[] = [];
+    const watched: typeof world = {
+      ...world,
+      streams: {
+        ...world.streams,
+        getChunks: async (...given) => {
+          const page = await world.streams.getChunks(...given);
+          asked.push({ limit: given[2]?.limit, got: page.data.length });
+          return page;
+        },
+      },
+    };
+    const counted = await new AgentRunStore({ world: watched }).readCounted(runId);
+    expect(counted?.record.events).toHaveLength(44);
+    expect(asked).toEqual([
+      { limit: 20, got: 20 },
+      { limit: 20, got: 20 },
+      { limit: 20, got: 5 },
+    ]);
+  });
 });

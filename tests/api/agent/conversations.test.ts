@@ -7,7 +7,7 @@
  * exist are one answer byte for byte, the state of a question without an end, and what a turn carries.
  */
 
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 import { createMockRequest } from "../../helpers/mock-next";
@@ -334,6 +334,43 @@ describe("one conversation", () => {
       event({ kind: "report-composed", atMs: 3, claims: [{ claim: "12 orders." }, { claim: "7 shipped." }] }),
     );
     expect((await opened(runId)).turns[0]?.answerText).toBe("12 orders.\n\n7 shipped.");
+  });
+
+  test("20 questions, each with the capture of a large schema, are read a page at a time and sent without it", async () => {
+    // Small enough for CI: the time at the real size is measured by hand.
+    const objects = Array.from({ length: 60 }, (_, n) => ({ name: `public.table_${n}`, kind: "table" }));
+    const runs: string[] = [];
+    for (let n = 0; n < 20; n += 1) {
+      const runId = await ask({ ago: 40_000 - n * 1_000, question: `Question ${n}`, after: runs.slice(0, 1) });
+      runs.push(runId);
+      await at().service.markRunning(runId);
+      const captured = {
+        kind: "context-captured",
+        fingerprint: "f",
+        tableCount: 60,
+        snapshot: { connectionId: "seed:sales", capturedAtMs: 1, fingerprint: "f", objects },
+      };
+      await at().service.recordEvent(runId, event(captured) as never);
+      await at().service.recordEvent(runId, { kind: "closing-statement", text: `Answer ${n}` });
+      await at().service.finish(runId, "succeeded", { stopReason: "model-stopped" });
+    }
+    const real = world.streams.getChunks.bind(world.streams);
+    const limits: (number | undefined)[] = [];
+    const ledgers = spyOn(world.streams, "getChunks").mockImplementation((runId, name, options) => {
+      if (name.startsWith("agent-ledger-")) limits.push(options?.limit);
+      return real(runId, name, options);
+    });
+    const body = await (await one(runs[0]!)).text();
+    ledgers.mockRestore();
+    const { turns } = JSON.parse(body) as AgentConversationView;
+    expect(turns.map(({ question, answerText }) => [question, answerText])).toEqual(
+      runs.map((_, n) => [`Question ${n}`, `Answer ${n}`]),
+    );
+    expect(limits).toEqual(Array(20).fill(20));
+    expect(turns[19]?.events.find(({ kind }) => kind === "context-captured")).toMatchObject({
+      snapshot: { objects: [], objectCount: 60 },
+    });
+    expect(body).not.toContain("public.table_");
   });
 
   test("a question this Studio cannot read keeps its place and says why", async () => {

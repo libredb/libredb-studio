@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
-import { questionAtWork } from "@/lib/api/conversation-answers";
+import { continuedWithout, questionAtWork } from "@/lib/api/conversation-answers";
 import { createErrorResponse } from "@/lib/api/errors";
 import { oneAtATime } from "@/lib/agent/one-at-a-time";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
@@ -76,8 +76,12 @@ export async function PATCH(req: Request, { params }: RunParams) {
       // answer as asking has (`POST /api/agent/runs`).
       const { actor, thread } = access.report.record;
       const resumed = await oneAtATime([actor.sessionId, thread.threadId], async () => {
-        const working = (await access.service.conversationHead(actor.sessionId, thread.threadId))?.workingRunId ?? null;
-        return working === null || working === runId ? access.service.unpause(runId) : questionAtWork(working);
+        const head = await access.service.conversationHead(actor.sessionId, thread.threadId);
+        const working = head?.workingRunId ?? null;
+        if (working !== null && working !== runId) return questionAtWork(working);
+        // The later question's results were numbered without it, so two results would have one name.
+        if (head !== null && head.last?.runId !== runId) return continuedWithout();
+        return access.service.unpause(runId);
       });
       if (resumed instanceof NextResponse) return resumed;
       const record = resumed;

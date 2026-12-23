@@ -15,3 +15,11 @@ export function questionAtWork(workingRunId: string): NextResponse {
     { status: 409 },
   );
 }
+
+/** The answer to the resume of a paused question that a later one went on without. */
+export function continuedWithout(): NextResponse {
+  return NextResponse.json(
+    { error: "A later question continued this conversation, so this one cannot be resumed. Ask it again." },
+    { status: 409 },
+  );
+}
