@@ -89,7 +89,8 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Rules:** an admin adds, edits, enables and disables patterns in the Security tab; the settings are kept like Studio's other settings, in the browser and, with server storage, on the server.
 - **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
 - **Reveal:** a revealed cell shows its value for ten seconds.
-- **Exports:** files and clipboard copies carry the masked values while masking is on, and SQL INSERT is not offered then.
+- **Exports:** files and clipboard copies of the grid carry the masked values while masking is on, and SQL INSERT is not offered then.
+- **Answers of the agent:** their rows are masked, and their text is not, also when it is copied.
 - **Definitions and files:** an object's Source tab, and an object downloaded as a file, hold what the server stores, unmasked.
 - **Not server enforced:** the API still returns full values to a signed-in user.
 

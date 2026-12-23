@@ -506,7 +506,8 @@ What it had read and said until then stays.
 
 Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
 A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.
-A statement the database is already running is waited for, for at most the 10 seconds a statement has, and so is a model that is being loaded into its server's memory before the first turn.
+The run then waits in the background for a statement the database is already running, for at most the 10 seconds a statement has, and for a model that is being loaded into its server's memory before the first turn.
+The panel does not wait: the question reads as stopped, and the next one can be asked.
 
 ### Reading the rows of an answer again
 

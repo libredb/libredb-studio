@@ -71,7 +71,7 @@ Your browser remembers the choice for each connection, also after **New** and af
 | **Only suggests queries** | Reads table and column names from the database. It does not read your rows and does not run the query it writes. |
 | **Reads server activity** | Reads what the server reports about itself and runs no query. It is offered where that is the only reading an engine allows. |
 
-![The permission menu open under the box, with Can read data chosen above Only suggests queries](../public/screenshots/agent-permission.png)
+![The permission menu open over the box, with Can read data chosen above Only suggests queries](../public/screenshots/agent-permission.png)
 
 With **Only suggests queries** the model is also sent the estimates the database keeps about its tables, where it keeps any, such as how many rows one has.
 
