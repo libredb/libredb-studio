@@ -394,9 +394,31 @@ describe("the values of columns", () => {
     expect(described(["labels"], new Map([["gone", new Map()]]))).toEqual(described(["labels"]));
   });
 
+  const withoutValues = (lines: readonly string[]) =>
+    lines
+      .filter((line) => !line.startsWith("The values after a column's in"))
+      .map((line) => line.replaceAll(" in ('one', 'two')", ""));
+
   test("they leave no table out of an answer", () => {
     const names = GITLAB.objects.slice(0, 40).map(({ name }) => name);
-    expect(described(names, every)).toEqual(described(names));
+    expect(withoutValues(described(names, every))).toEqual([...described(names)]);
+  });
+
+  test("they take no column out of the line of another table", () => {
+    const wide = GITLAB.objects.find(({ columns }) => columns.length > 100)!;
+    expect(withoutValues(described(["labels", wide.name], every))).toEqual([...described(["labels", wide.name])]);
+  });
+
+  test("they take the room the lines leave, the first table first", () => {
+    const names = ["labels", "milestones", "releases"];
+    // Room for the three whole lines, and for the values of the first table and no more than some of the second.
+    const share = 620;
+    const plain = described(names, undefined, share);
+    const [note, first, second, third] = described(names, every, share);
+    expect(note).toStartWith("The values");
+    expect(first).toContain(" in ('one', 'two')");
+    expect(third).toBe(plain[2]);
+    expect(withoutValues([first, second, third])).toEqual([...plain]);
   });
 
   test("a table too wide for its values keeps its columns", () => {

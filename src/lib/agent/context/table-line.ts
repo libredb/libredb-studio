@@ -132,8 +132,8 @@ export function tableLines(inventory: AgentInventory, names: TableNames, values?
 
   const valuesText = (table: AgentInventoryObject, column: ColumnSchema): string => {
     const held = values?.get(table.name)?.get(column.name) ?? [];
-    const listed = held.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ");
-    return listed === "" || [...listed].length > VALUES_MAX_CHARACTERS ? "" : ` in (${oneLineForPrompt(listed)})`;
+    const listed = oneLineForPrompt(held.map((value) => `'${value.replaceAll("'", "''")}'`).join(", "));
+    return listed === "" || [...listed].length > VALUES_MAX_CHARACTERS ? "" : ` in (${listed})`;
   };
 
   const indexText = (table: AgentInventoryObject): string => {

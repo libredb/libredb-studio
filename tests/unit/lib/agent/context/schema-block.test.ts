@@ -518,7 +518,14 @@ describe("the values of columns", () => {
     const shown = schemaBlock(shop, QUESTION, options(32_768, { values: valuesOf(table, { state, kind }) })).text;
     expect(shown).toContain(`state text in ('${state[0]}'), kind text)`);
     const without = schemaBlock(shop, QUESTION, options(32_768)).text;
-    for (const values of [new Map(), valuesOf(table, { kind }), valuesOf("other", { state })]) {
+    // A line end and a control character are written out, so 100 of them are more than 240 characters.
+    const escaped = ["\u0085".repeat(100)];
+    for (const values of [
+      new Map(),
+      valuesOf(table, { kind }),
+      valuesOf(table, { state: escaped }),
+      valuesOf("other", { state }),
+    ]) {
       expect(schemaBlock(shop, QUESTION, options(32_768, { values })).text).toBe(without);
     }
   });
