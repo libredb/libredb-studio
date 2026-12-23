@@ -748,6 +748,43 @@ describe("KeyBrowser", () => {
       expect(body).toMatchObject({ pattern: "app:*", cursor: "0" });
     });
 
+    test("uses aria-disabled while loading and ignores a second press without disabling the button", async () => {
+      let resolveSecond!: (value: Response) => void;
+      let call = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          if (call === 1) return page(["app:env"], "9");
+          return new Promise<Response>((resolve) => {
+            resolveSecond = resolve;
+          });
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+
+      fireEvent.click(screen.getByText("app:*"));
+      const more = screen.getByTestId("key-browser-load-more") as HTMLButtonElement;
+      more.focus();
+      fireEvent.click(more);
+
+      await waitFor(() => {
+        expect(more.getAttribute("aria-disabled")).toBe("true");
+      });
+      expect(more.disabled).toBe(false);
+
+      fireEvent.click(more);
+      expect(fetchMock.mock.calls.length).toBe(2);
+
+      resolveSecond(page(["app:last"], "0"));
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
     test("stops offering itself for a prefix whose own walk came back spent", async () => {
       let call = 0;
       mockGlobalFetch({

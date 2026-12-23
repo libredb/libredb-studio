@@ -650,6 +650,20 @@ export function KeyBrowser({
     if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
     return panelRows.findIndex((row) => panelRowId(row) === focused.id);
   }, [panelRows, focused]);
+  useEffect(() => {
+    if (focused === null || focusedRow !== -1 || !focused.id.startsWith("loadMore ")) return;
+    if (panelRows.length === 0 || treeRef.current === null) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && treeRef.current.contains(active)) return;
+    const nextIndex = Math.min(focused.index, panelRows.length - 1);
+    const nextRow = panelRows[nextIndex];
+    if (nextRow === undefined) return;
+    const nextId = panelRowId(nextRow);
+    setFocused({ id: nextId, index: nextIndex });
+    const rows = treeRef.current.querySelectorAll<HTMLElement>("[data-row-id]");
+    const target = Array.from(rows).find((el) => el.dataset.rowId === nextId);
+    target?.focus();
+  }, [focused, focusedRow, panelRows]);
   const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
@@ -943,37 +957,53 @@ export function KeyBrowser({
           {progressSuffix}
         </span>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => void scanMore()}
-            /*
-             * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no
-             * cursor to continue from, so pressing either of these fires nothing: measured in a
-             * browser with the prefix `nosuch/`, where the panel showed its refusal and `List all of
-             * this level` still took the press and did nothing at all. `error` is the level's own
-             * refusal; the walk's end is `exhausted` beside it.
-             */
-            disabled={busy || scanningAll || exhausted || heldFull || error !== null}
-            className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-          >
-            {levels ? "List more" : "Scan more"}
-          </button>
-          <button
-            type="button"
-            onClick={() => (scanningAll ? stop() : void scanAll())}
-            /*
-             * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
-             * stays enabled on an engine whose walk is over and does nothing when pressed: measured on a
-             * message broker connection, a press fired zero requests while the panel's own sentence advised reading
-             * again, so the screen recommended an action its only enabled button could not perform. For every
-             * other engine `exhausted` is true exactly when the cursor says the walk ended, which is when
-             * `Scan all` has nothing left to ask for either.
-             */
-            disabled={(busy && !scanningAll) || exhausted || heldFull || error !== null}
-            className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-          >
-            {scanningAll ? "Stop" : levels ? "List all of this level" : "Scan all"}
-          </button>
+          {(() => {
+            const scanMoreBlocked = exhausted || heldFull || error !== null;
+            const scanMoreDisabled = busy || scanningAll || scanMoreBlocked;
+            const scanAllBlocked = exhausted || heldFull || error !== null;
+            const scanAllDisabled = (busy && !scanningAll) || scanAllBlocked;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!scanMoreDisabled) void scanMore();
+                  }}
+                  /*
+                   * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no
+                   * cursor to continue from, so pressing either of these fires nothing: measured in a
+                   * browser with the prefix `nosuch/`, where the panel showed its refusal and `List all of
+                   * this level` still took the press and did nothing at all. `error` is the level's own
+                   * refusal; the walk's end is `exhausted` beside it.
+                   */
+                  disabled={scanMoreBlocked}
+                  aria-disabled={scanMoreDisabled}
+                  className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                >
+                  {levels ? "List more" : "Scan more"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!scanAllDisabled) (scanningAll ? stop() : void scanAll());
+                  }}
+                  /*
+                   * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
+                   * stays enabled on an engine whose walk is over and does nothing when pressed: measured on a
+                   * message broker connection, a press fired zero requests while the panel's own sentence advised reading
+                   * again, so the screen recommended an action its only enabled button could not perform. For every
+                   * other engine `exhausted` is true exactly when the cursor says the walk ended, which is when
+                   * `Scan all` has nothing left to ask for either.
+                   */
+                  disabled={scanAllBlocked}
+                  aria-disabled={scanAllDisabled}
+                  className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                >
+                  {scanningAll ? "Stop" : levels ? "List all of this level" : "Scan all"}
+                </button>
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -1201,6 +1231,7 @@ export function KeyBrowser({
               return (
                 <div
                   key="database"
+                  data-row-id={panelRowId(row)}
                   role="treeitem"
                   aria-level={1}
                   aria-setsize={1}
@@ -1260,9 +1291,12 @@ export function KeyBrowser({
                 <button
                   key={`more:${key}`}
                   type="button"
+                  data-row-id={panelRowId(row)}
                   data-testid="key-browser-load-more"
-                  disabled={loading}
-                  onClick={() => void (ownLevel ? scanMore() : loadMoreUnder(row.path))}
+                  aria-disabled={loading}
+                  onClick={() => {
+                    if (!loading) void (ownLevel ? scanMore() : loadMoreUnder(row.path));
+                  }}
                   /*
                    * THE ROW SAYS WHAT A PRESS IS WORTH BEFORE IT IS PRESSED, in the declared shape.
                    * Under `glob`, `MATCH` is applied per batch and is not indexed; under `prefix`, a
@@ -1284,7 +1318,7 @@ export function KeyBrowser({
                   // `pr-7` and not a token gutter: the object tree reserves the same 28px on every
                   // row so that a right-hand number is never under the scrollbar, which is a
                   // measured defect this project has already fixed once (`TreeRow`).
-                  className="absolute inset-x-0 flex h-6 items-center gap-1 rounded pr-7 text-left outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand disabled:pointer-events-none disabled:opacity-50"
+                  className="absolute inset-x-0 flex h-6 items-center gap-1 rounded pr-7 text-left outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 >
                   <span className="h-3.5 w-3.5 shrink-0" />
                   {loading ? (
@@ -1367,6 +1401,7 @@ export function KeyBrowser({
             return (
               <div
                 key={key}
+                data-row-id={panelRowId(row)}
                 ref={focusKey === key ? focusReturned : undefined}
                 role="treeitem"
                 aria-labelledby={ROW_NAME_PARTS.map((part) => `${rowId}-${part}`).join(" ")}
