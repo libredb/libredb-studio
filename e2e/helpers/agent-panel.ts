@@ -113,3 +113,11 @@ export async function typeInEditor(page: Page, text: string): Promise<void> {
 }
 
 export { expect };
+
+/** Opens the tab that shows how a view of the sample is defined. */
+export async function openSourceTab(page: Page): Promise<void> {
+  await page.getByRole("treeitem", { name: /^Views/ }).click();
+  await page.getByRole("treeitem", { name: /current_dept_emp/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "View Source" }).click();
+  await expect(page.getByTestId("object-source-view")).toContainText("CREATE VIEW", { timeout: 20_000 });
+}

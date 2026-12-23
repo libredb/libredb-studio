@@ -3,7 +3,18 @@
  * replaced, and a failed query that the agent repairs. Both by mouse and by keyboard only, each as one step of Undo.
  */
 import type { Page } from "@playwright/test";
-import { box, editorValue, ended, expect, openSample, panel, says, test, turn } from "./helpers/agent-panel";
+import {
+  box,
+  editorValue,
+  ended,
+  expect,
+  openSample,
+  openSourceTab,
+  panel,
+  says,
+  test,
+  turn,
+} from "./helpers/agent-panel";
 
 const BROKEN = "SELECT dept_nme FROM department";
 const FIXED = "SELECT dept_name FROM department";
@@ -128,4 +139,31 @@ test("a failed query is repaired by keyboard", async ({ page, model }) => {
   await expect(box(page)).toBeFocused();
   await pressUntil(page, "Shift+Tab", "Replace my query");
   await expectReplaced(page);
+});
+
+test("its tab comes to the front first, from another query and from the source of an object", async ({
+  page,
+  model,
+}) => {
+  model.play(says(fenced(FIXED)));
+  await openWith(page, BROKEN);
+  await page.getByRole("button", { name: "Attach Query 1" }).click();
+  await page.keyboard.type("Repair it");
+  await page.keyboard.press("Enter");
+  await ended(page, "Repair it");
+
+  await page.keyboard.press("ControlOrMeta+Shift+X");
+  await expect(page.getByRole("tab", { name: "Query 2" })).toHaveAttribute("aria-selected", "true");
+  await replace(page).click();
+  await expect(page.getByRole("tab", { name: "Query 1" })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => editorValue(page)).toBe(FIXED);
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(() => editorValue(page)).toBe(BROKEN);
+
+  await openSourceTab(page);
+  await replace(page).click();
+  await expect(page.getByRole("tab", { name: "Query 1" })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => editorValue(page)).toBe(FIXED);
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(() => editorValue(page)).toBe(BROKEN);
 });
