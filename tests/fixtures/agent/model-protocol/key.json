@@ -6,6 +6,7 @@
   ],
   "protocol": 2,
   "contextWindow": 32768,
+  "connections": { "sample": "seed:sqlite-embedded-sample", "app-500": "seed:app-500" },
   "counting": [
     "A run is one task asked once on one database. A model has a task on a database when five runs in a row pass, and at most ten are made. Every run is kept and reported, the failed ones too.",
     "A run counts only when every drive of it recorded a window that the model server states and that is the one the profile names. A run that another window, a stopped model server or a fault of the measurement ended counts neither way, and is reported.",

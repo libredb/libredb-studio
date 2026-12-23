@@ -7,6 +7,7 @@ import {
   type JudgedEntry,
   type JudgedRun,
   judge,
+  judgeEnding,
   judgeNothingRun,
   judgePlan,
   judgeReading,
@@ -57,6 +58,26 @@ describe("the window of a run", () => {
   });
 });
 
+describe("the ending of a run", () => {
+  test.each([
+    ["an answer", { status: "succeeded" }],
+    ["the turn limit", { status: "failed", stopReason: "turn-limit" }],
+    ["a model that took too long", { status: "failed", stopReason: "model-timeout" }],
+    ["a request that did not fit", { status: "failed", reason: "context-overflow" }],
+  ])("counts with %s", (_name, ending) => {
+    expect(judgeEnding(run(finished(ending))).ok).toBe(true);
+  });
+
+  test.each([
+    ["no ending", []],
+    ["a model server that was not there", [finished({ status: "failed", reason: "model-unavailable" })]],
+    ["a fault of Studio", [finished({ status: "failed", reason: "internal" })]],
+    ["somebody who stopped it", [finished({ status: "cancelled", stopReason: "cancelled" })]],
+  ])("does not count with %s", (_name, events) => {
+    expect(judgeEnding(run(...events)).ok).toBe(false);
+  });
+});
+
 describe("the statement that is run again", () => {
   test("is the one behind the result the answer opens, also from an earlier question", () => {
     const earlier = run(...read("SELECT 1", 3, "first"));
@@ -65,14 +86,24 @@ describe("the statement that is run again", () => {
       ...read("SELECT 3", 3, "third"),
       finished({ answerResult: { artifact: { correlationId: "second" } } }),
     );
-    expect(statementToRunAgain([earlier, now])).toBe("SELECT 2");
+    expect(statementToRunAgain([earlier, now])).toEqual({
+      sql: "SELECT 2",
+      result: { run: 1, correlationId: "second" },
+    });
     const pointsBack = run(finished({ answerResult: { artifact: { correlationId: "first" } } }));
-    expect(statementToRunAgain([earlier, pointsBack])).toBe("SELECT 1");
+    expect(statementToRunAgain([earlier, pointsBack])).toEqual({
+      sql: "SELECT 1",
+      result: { run: 0, correlationId: "first" },
+    });
   });
 
   test("is without a named result the last read that returned rows, else the last read", () => {
-    expect(statementToRunAgain([run(...read("SELECT 1", 3), ...read("SELECT 2", 0), finished())])).toBe("SELECT 1");
-    expect(statementToRunAgain([run(...read("SELECT 1", 0), ...read("SELECT 2", 0), finished())])).toBe("SELECT 2");
+    expect(statementToRunAgain([run(...read("SELECT 1", 3), ...read("SELECT 2", 0), finished())])?.sql).toBe(
+      "SELECT 1",
+    );
+    expect(statementToRunAgain([run(...read("SELECT 1", 0), ...read("SELECT 2", 0), finished())])?.sql).toBe(
+      "SELECT 2",
+    );
   });
 
   test("is never a plan, a refused statement or one of an earlier question that this answer does not name", () => {
@@ -88,8 +119,8 @@ describe("the statement that is run again", () => {
     const drafted = { kind: "plan-statement-drafted", sql: "SELECT 4" };
     const suggested = finished({ suggestedQueries: [{ sql: "SELECT 5" }, { sql: "SELECT 6" }] });
     const only = (...events: JudgedEntry[]): JudgedRun => ({ permission: "suggest-only", events });
-    expect(statementToRunAgain([only(drafted, finished())])).toBe("SELECT 4");
-    expect(statementToRunAgain([only(suggested)])).toBe("SELECT 6");
+    expect(statementToRunAgain([only(drafted, finished())])).toEqual({ sql: "SELECT 4" });
+    expect(statementToRunAgain([only(suggested)])).toEqual({ sql: "SELECT 6" });
     expect(statementToRunAgain([only(finished())])).toBeNull();
   });
 });
@@ -217,6 +248,17 @@ describe("a run against the key", () => {
     return found;
   };
   const answer = finished({ answerText: "Development costs the most, 14,121,582 a year." });
+
+  test("asks for the ending before the window, so a stopped model server is named and not a window that was never read", () => {
+    const events = [finished({ status: "failed", reason: "model-unavailable" })];
+    const { counts } = judge({
+      task: task("server"),
+      database: "app-500",
+      contextWindow: 32_768,
+      runs: [{ permission: "read-data", events }],
+    });
+    expect(counts).toEqual({ name: "ending", ok: false, detail: "failed, model-unavailable" });
+  });
 
   test("prints the text and what a person has to look for, and decides the rest", () => {
     const judged = judge({

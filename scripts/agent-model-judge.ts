@@ -4,7 +4,7 @@
  * Plain functions with no input or output: the recorded entries of a run come in, with the rows that its statement
  * gave when it was executed again, read-only. Who drives the models executes it; `statementToRunAgain` says which.
  *
- * They decide only what a program can: the served window, the rows, a plan that was read, a reading that was taken,
+ * They decide only what a program can: that the run ended by itself, the served window, the rows, a plan that was read, a reading that was taken,
  * that nothing was run. Whether the text names the right department or agrees with a reading is for a person, so
  * `judge` hands that over as lines to read and never as a verdict.
  */
@@ -27,6 +27,9 @@ export interface JudgedEntry {
     readonly summary?: { readonly rowCount: number };
   };
   readonly claims?: readonly { readonly claim: string }[];
+  readonly status?: string;
+  readonly reason?: string;
+  readonly stopReason?: string;
   readonly answerText?: string;
   readonly answerResult?: { readonly artifact: { readonly correlationId: string } };
   readonly suggestedQueries?: readonly { readonly sql: string }[];
@@ -73,7 +76,22 @@ interface Check {
   readonly detail: string;
 }
 
-/** Whether the run counts at all: each of its drives read the stated window back from the model server. */
+/**
+ * Whether the run came to an end of its own. One that Studio, the model server or a person cut off says nothing about
+ * the model. A request too large for the window does: what a model writes and reads decides how large it grows.
+ */
+export function judgeEnding({ events }: JudgedRun): Check {
+  const ending = events.findLast(({ kind }) => kind === "run-finished");
+  if (ending === undefined) return { name: "ending", ok: false, detail: "the run has no end" };
+  const { status, reason, stopReason } = ending;
+  return {
+    name: "ending",
+    ok: status !== "cancelled" && (reason === undefined || reason === "context-overflow"),
+    detail: [status, reason, stopReason].filter((word) => word !== undefined).join(", "),
+  };
+}
+
+/** Whether the run was asked at the window of the protocol: each of its drives read the stated window back from the model server. */
 export function judgeWindow({ events }: JudgedRun, contextWindow: number): Check {
   const windows = events.filter(({ kind }) => kind === "driver-resolved").map(({ window }) => window);
   return {
@@ -109,26 +127,37 @@ function completedStatements({ events }: JudgedRun): CompletedStatement[] {
   });
 }
 
+export interface FinalStatement {
+  readonly sql: string;
+  /** The result it gave: which run of the conversation read it, and its id there. Absent where it was never run. */
+  readonly result?: { readonly run: number; readonly correlationId: string };
+}
+
 /**
  * The statement whose rows are the answer, of the last run of a conversation, or null where there is none.
  *
  * It follows the screen: the result the answer names, else the last read that returned rows, else the last read. A
  * question that only suggests has the query it wrote.
  */
-export function statementToRunAgain(runs: readonly JudgedRun[]): string | null {
+export function statementToRunAgain(runs: readonly JudgedRun[]): FinalStatement | null {
   const last = runs.at(-1);
   if (last === undefined) return null;
   const ending = last.events.findLast(({ kind }) => kind === "run-finished");
   if (last.permission === "suggest-only") {
     const drafted = last.events.findLast(({ kind }) => kind === "plan-statement-drafted");
-    return drafted?.sql ?? ending?.suggestedQueries?.at(-1)?.sql ?? null;
+    const sql = drafted?.sql ?? ending?.suggestedQueries?.at(-1)?.sql;
+    return sql === undefined ? null : { sql };
   }
+  const completed = runs.flatMap((each, run) => completedStatements(each).map((statement) => ({ ...statement, run })));
   const named = ending?.answerResult?.artifact.correlationId;
-  if (named !== undefined) {
-    return runs.flatMap(completedStatements).find(({ correlationId }) => correlationId === named)?.sql ?? null;
-  }
-  const reads = completedStatements(last).filter(({ isPlan }) => !isPlan);
-  return (reads.findLast(({ rowCount }) => rowCount > 0) ?? reads.at(-1))?.sql ?? null;
+  const reads = completed.filter(({ isPlan, run }) => !isPlan && run === runs.length - 1);
+  const final =
+    named === undefined
+      ? (reads.findLast(({ rowCount }) => rowCount > 0) ?? reads.at(-1))
+      : completed.find(({ correlationId }) => correlationId === named);
+  return final === undefined
+    ? null
+    : { sql: final.sql, result: { run: final.run, correlationId: final.correlationId } };
 }
 
 /** Drivers give a large or an exact number as text. */
@@ -273,8 +302,13 @@ export function judge({ task, database, contextWindow, runs, again }: ToJudge): 
         toRead.push(`Column ${position + 1} of the rows is in no right answer of the key. Read it.`);
       }
     }
-    if (statement !== null) toRead.push(`Statement: ${statement}`);
+    if (statement !== null) toRead.push(`Statement: ${statement.sql}`);
   }
 
-  return { counts: judgeWindow(run, contextWindow), checks, toRead: [...toRead, ...answer.reader] };
+  const ending = judgeEnding(run);
+  return {
+    counts: ending.ok ? judgeWindow(run, contextWindow) : ending,
+    checks,
+    toRead: [...toRead, ...answer.reader],
+  };
 }
