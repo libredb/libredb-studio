@@ -182,8 +182,8 @@ A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections)
 With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
 A value that repeats can be sent whatever it is, a person's name among them.
 Without it no values are sent with the schema.
-It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel names those values before the first question where one would send them.
-AI access in the connection dialog says whether the setting is on, for an unmanaged copy only: a managed connection has no dialog.
+It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel says before the first question that such values are sent, where a question would send them.
+AI access in the connection dialog says whether the setting is on, where the connection can be edited: a managed one cannot.
 Columns a masking rule names are left out, also while masking is switched off.
 For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
 `defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.

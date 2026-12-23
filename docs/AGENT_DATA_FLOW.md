@@ -75,7 +75,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
-   A column type goes as the engine spells it, so where that spelling lists the labels of an enumeration, they are in it.
+   A column type goes as the provider package writes it, so where that lists the labels of an enumeration, they are in it.
    No other value of a column is in it, unless the connection's setting for the values of columns is on and the question was asked with **Can read data**.
    Then a text column of at most 20 different values shows them behind its type, at most 240 characters for one column (`src/lib/agent/column-values.ts`).
    They come from the statistics the engine keeps, and only where the engine's provider package has a reading for them.

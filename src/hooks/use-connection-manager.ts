@@ -733,7 +733,7 @@ export function useConnectionManager(storageReady = false) {
           } else if (existingCopy) {
             // The server goes by the file, so the copy does too. Stored, because a save or a delete reads the list again.
             const followed: DatabaseConnection = { ...existingCopy, agentColumnValues: mc.agentColumnValues };
-            storage.saveConnection(followed);
+            storage.followSeed(followed);
             merged.push(followed);
           } else {
             const userCopy: DatabaseConnection = { ...mc, createdAt: new Date(mc.createdAt), managed: false };

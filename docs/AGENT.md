@@ -171,7 +171,7 @@ Where the connection allows it, a question asked with **Can read data** also sho
 Studio reads them from the engine's statistics with one more statement and scans no table for them, so a new or a rare value can be missing, and the text says so.
 A column that a masking rule names shows none ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md#what-a-run-sends) has the rules).
 If every table fits only without the values, none are shown.
-Where the tables are chosen by the question, their lines show the values, so up to about a fifth fewer tables can be described; every name stays in the list, and `describe_tables` answers any of them.
+Where the tables are chosen by the question, their lines show the values, so fewer tables can be described: about a fifth fewer with one or two short lists for a table, far fewer with long ones; every name stays in the list, and `describe_tables` answers any of them.
 When the values cannot be read, the question goes on without them and the steps under the answer say so.
 
 With **Can read data** the model can look up the rest, wherever the schema holds at least one object:

@@ -109,7 +109,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
   None of them lets it change anything.
 - **Column values for the agent:** a tick in a connection's AI access, off by default, sends the model the values of columns with few different values with the schema, where the engine's provider package declares how to read them.
   A value that repeats can be sent whatever it is, a person's name among them.
-  It counts only for a question that may read data, and the panel names those values before the first question where one would send them.
+  It counts only for a question that may read data, and before the first question the panel says that such values are sent where a question would send them.
   The columns a masking rule names are left out, also while masking is switched off.
   With a masking rule of your own that is a pattern, not a plain column name, no values are sent, and AI access names that rule on a connection you can edit.
 - **The agent's queries:** you open a query in a new editor tab, check it and run it.
