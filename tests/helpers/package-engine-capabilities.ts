@@ -145,7 +145,7 @@ export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
     kindOf("note", "config", { sourceLanguage: "json", enumeratedBy: "key-browser" }),
   ],
   rowActions: [
-    { id: "peek", label: "Peek", kinds: ["item"], activates: false },
+    { id: "peek", label: "Peek", kinds: ["item"] },
     { id: "open", label: "Open", kinds: ["mark"], activates: true },
   ],
   containersNameKinds: true,

@@ -6629,6 +6629,30 @@
           }
         },
         {
+          "path": "brokerOperations",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "off",
+              "peek"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Broker operations",
+            "choices": [
+              {
+                "value": "off",
+                "label": "Off"
+              },
+              {
+                "value": "peek",
+                "label": "Peek at queue messages"
+              }
+            ]
+          }
+        },
+        {
           "path": "allowInsecureAuth",
           "domain": {
             "type": "boolean"

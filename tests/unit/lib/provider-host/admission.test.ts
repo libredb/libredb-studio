@@ -1527,7 +1527,7 @@ describe("the import and the record", () => {
             machineNames: null,
           },
         ],
-        rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false }],
+        rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"] }],
         containersNameKinds: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,

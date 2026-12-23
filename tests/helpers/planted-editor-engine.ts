@@ -148,7 +148,7 @@ export const PLANTED_ROW_ACTION_MODEL: ObjectModel = Object.freeze({
   containerNameSpelling: null,
   objectKinds: [plantedKind("widgets", "config"), plantedKind("gadgets", "relation")],
   rowActions: [
-    { id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false },
+    { id: "inspect", label: "Inspect", kinds: ["widgets"] },
     { id: "trace", label: "Trace", kinds: ["widgets"], activates: true },
   ],
   containersNameKinds: false,

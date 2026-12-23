@@ -1098,7 +1098,7 @@ describe("the call surface census", () => {
     const detail: ObjectDetail = {
       path: ["public", "orders"],
       columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
-      indexes: [{ name: "orders_pkey", columns: ["id"], unique: true }],
+      indexes: [{ name: "orders_pkey", columns: ["id"], unique: true, constraint: "primary-key" }],
       foreignKeys: [{ columnName: "id", referencedTable: "customers", referencedColumn: "id" }],
       exclusionConstraints: [{ name: "no_overlap", definition: "EXCLUDE USING gist (during WITH &&)" }],
     };
@@ -1462,6 +1462,7 @@ describe("the call surface census", () => {
       databaseSize: "8 MB",
       tableCount: 12,
       indexCount: 4,
+      metrics: [{ id: "queue-depth", label: "Messages waiting", value: 12, unit: "count", status: "ok" }],
     };
     const performance: PerformanceMetrics = { cacheHitRatio: 99.5, cacheHitAdvice: "Increase shared_buffers" };
     const slowQueries: SlowQueryStats[] = [{ query: "select 1", calls: 3, totalTime: 30, avgTime: 10, rows: 3 }];

@@ -56,6 +56,7 @@ import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
 import { buildSqlExport } from "@/lib/export/result-export";
 import { generateMigrationWith } from "@/lib/schema-diff/migration-generator";
 import type { ColumnDiff as SchemaColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
+import type { IndexSchema } from "@/lib/types";
 import { callPackageFunction } from "./package-functions";
 
 /** The most bytes a body of `POST /api/db/sql-writing` may hold, named once where the browser's chunker reads it. */
@@ -144,6 +145,17 @@ function isColumnDiff(value: unknown): boolean {
   );
 }
 
+/** The kinds of constraint that own an index, as `IndexSchema` names them. */
+const INDEX_CONSTRAINTS: Readonly<Record<NonNullable<IndexSchema["constraint"]>, true>> = Object.freeze({
+  "primary-key": true,
+  unique: true,
+  "foreign-key": true,
+  exclusion: true,
+});
+
+const isOptionalConstraint = (value: unknown): boolean =>
+  value === undefined || (typeof value === "string" && Object.hasOwn(INDEX_CONSTRAINTS, value));
+
 /** One index of a diff as `IndexDiff` states it. */
 function isIndexDiff(value: unknown): boolean {
   if (!isRecord(value)) return false;
@@ -154,6 +166,8 @@ function isIndexDiff(value: unknown): boolean {
     (value.targetColumns === undefined || isListOf(value.targetColumns, isText)) &&
     isOptionalBoolean(value.sourceUnique) &&
     isOptionalBoolean(value.targetUnique) &&
+    isOptionalConstraint(value.sourceConstraint) &&
+    isOptionalConstraint(value.targetConstraint) &&
     isListOf(value.changes, isText)
   );
 }

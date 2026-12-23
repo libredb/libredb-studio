@@ -17,10 +17,10 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   ComposedObjectKind,
   ComposedObjectModel,
+  ComposedRowAction,
   ComposedWalkScope,
   ContainerLevel,
   KeyScanShape as DeclaredKeyScanShape,
-  KindRowAction as DeclaredRowAction,
   SqlStatements,
   WritingForms,
 } from "@libredb/provider-sdk/manifest";
@@ -538,7 +538,7 @@ function capabilityKind(kind: ComposedObjectKind): ObjectKindSpec {
 }
 
 /** `action` as Studio's row action, `activates` written only where it is true. */
-function capabilityRowAction(action: DeclaredRowAction): KindRowAction {
+function capabilityRowAction(action: ComposedRowAction): KindRowAction {
   return Object.freeze({
     id: action.id,
     label: action.label,

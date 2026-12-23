@@ -132,8 +132,19 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
   return diffs;
 }
 
-function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: readonly IndexSchema[]): IndexDiff[] {
+/** Whether both indexes are of one constraint: its kind and its columns, since the engine chooses the index's name. */
+function ofOneConstraint(a: IndexSchema, b: IndexSchema): boolean {
+  return (
+    a.constraint !== undefined &&
+    a.constraint === b.constraint &&
+    JSON.stringify(a.columns) === JSON.stringify(b.columns)
+  );
+}
+
+function diffIndexes(source: readonly IndexSchema[], target: readonly IndexSchema[]): IndexDiff[] {
   const diffs: IndexDiff[] = [];
+  const sourceIndexes = source.filter((idx) => !target.some((other) => ofOneConstraint(idx, other)));
+  const targetIndexes = target.filter((idx) => !source.some((other) => ofOneConstraint(idx, other)));
 
   // Build a stable map key from the column set. Copy before sorting so the
   // original column order is preserved for the diff messages below. Use the
@@ -160,6 +171,7 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         indexName: idx.name || key,
         targetColumns: idx.columns,
         targetUnique: idx.unique,
+        targetConstraint: idx.constraint,
         changes: [`Added index "${idx.name || key}" on (${idx.columns.join(", ")})`],
       });
     }
@@ -172,6 +184,7 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         indexName: idx.name || key,
         sourceColumns: idx.columns,
         sourceUnique: idx.unique,
+        sourceConstraint: idx.constraint,
         changes: [`Removed index "${idx.name || key}"`],
       });
     }
@@ -200,6 +213,8 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         targetColumns: targetIdx.columns,
         sourceUnique: sourceIdx.unique,
         targetUnique: targetIdx.unique,
+        sourceConstraint: sourceIdx.constraint,
+        targetConstraint: targetIdx.constraint,
         changes,
       });
     }
@@ -532,6 +547,7 @@ export function diffSchemas(
           indexName: idx.name,
           targetColumns: idx.columns,
           targetUnique: idx.unique,
+          targetConstraint: idx.constraint,
           changes: [`Added index "${idx.name}"`],
         })),
         foreignKeys: (table.foreignKeys || []).map((fk) => addedForeignKey(fk, placer(entry))),
