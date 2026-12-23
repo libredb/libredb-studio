@@ -20,6 +20,7 @@ import {
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
 import { LLMStreamError } from "@/lib/llm/types";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -301,6 +302,26 @@ describe("a turn that is no answer yet", () => {
     const change = await drive([answersProse("Run this:\n```sql\nDELETE FROM employees\n```")]);
     expect(noticesOf(change.events)).toEqual([]);
   });
+
+  const TAB = { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) };
+  const RANGE = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 9 };
+  const TABLE: AgentAttachment = { kind: "object", address: ["employees"], objectKind: "table" };
+  test.each<[string, readonly AgentAttachment[], ReturnType<typeof noticesOf>]>([
+    ["a tab", [{ kind: "editor-text", tab: TAB, range: RANGE, whole: true, text: "SELECT 1" }], []],
+    ["a selection", [TABLE, { kind: "editor-text", tab: TAB, range: RANGE, whole: false, text: "SELECT 1" }], []],
+    ["a failed query", [{ kind: "query-error", tab: TAB, statement: "SELECT nme", message: "no column" }], []],
+    ["a table", [TABLE], ["query-not-run"]],
+    ["a result", [{ kind: "result", tab: TAB, statement: "SELECT 1" }], ["query-not-run"]],
+  ])(
+    "a written query is the answer where it can replace what was attached: %s",
+    async (_what, attachments, notices) => {
+      const text = "The correct query:\n```sql\nSELECT name FROM employees\n```";
+      const run = await drive([answersProse(text), answersProse(text)], { attachments });
+      expect(noticesOf(run.events)).toEqual(notices);
+      expect(run.turns).toBe(notices.length + 1);
+      expect(endingOf(run.events).answerText).toBe(text);
+    },
+  );
 
   test("an earlier ask for something else uses none of these up", async () => {
     const announced = answersProse("Let me count them.");

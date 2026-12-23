@@ -46,6 +46,12 @@ export type AgentAttachment =
     }
   | { readonly kind: "result"; readonly tab: TabAtSending; readonly statement: string };
 
+/** Whether it is text of the editor, which a query in the answer can take the place of (#3892). */
+export const isFromEditor = (
+  attachment: AgentAttachment,
+): attachment is Extract<AgentAttachment, { kind: "editor-text" | "query-error" }> =>
+  attachment.kind === "editor-text" || attachment.kind === "query-error";
+
 /** "lines 4 to 9". A selection that ends before the first character of a line does not reach that line. */
 export function linesOf({ startLine, endLine, endColumn }: TextRange): string {
   const last = endColumn === 1 && endLine > startLine ? endLine - 1 : endLine;

@@ -102,6 +102,23 @@ describe("an attachment as the model reads it", () => {
     }
   });
 
+  test("a whole tab and a failed statement say how much of it a replacement is", () => {
+    expect(
+      attachmentBlock({ ...TEXT, whole: true }, 1)
+        .split("\n")
+        .slice(0, 3),
+    ).toEqual([
+      "Attached by the person: Query 1.",
+      "When you suggest a replacement, write the whole query, in one fenced block.",
+      expect.stringContaining("reference attachment-1]"),
+    ]);
+    expect(attachmentBlock(ERROR, 1).split("\n").slice(0, 3)).toEqual([
+      "Attached by the person: the error in Query 1.",
+      "When you suggest a correction, write the whole statement, in one fenced block.",
+      expect.stringContaining("reference attachment-1]"),
+    ]);
+  });
+
   test("a selection without its tab, and a whole tab, say no more than is known", () => {
     expect(chosen(TEXT.text, LINES)).toBe(
       `The person selected text in lines 4 to 9 of a longer query. ${TOLD} the selected text, in one fenced block.`,

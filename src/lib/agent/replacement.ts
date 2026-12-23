@@ -10,7 +10,7 @@ import { readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { splitCursorTargets } from "@/lib/sql/statement-splitter";
 import type { TabText } from "./attach";
-import type { AgentAttachment, TextRange } from "./attachments";
+import { type AgentAttachment, isFromEditor, type TextRange } from "./attachments";
 import { tabTextHash } from "./text-hash";
 
 export interface Replacement {
@@ -234,9 +234,7 @@ export function replacementOf(
   tabs: readonly TabText[],
   language: AnswerLanguage,
 ): Replacement | null {
-  const [attached, another] = attachments.filter(
-    (attachment) => attachment.kind === "editor-text" || attachment.kind === "query-error",
-  );
+  const [attached, another] = attachments.filter(isFromEditor);
   if (attached === undefined || another !== undefined || attached.range === undefined) return null;
   const block = onlyQuery(answer, language.fenceTags);
   const tab = tabs.find(({ id }) => id === attached.tab.id);

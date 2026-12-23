@@ -141,6 +141,7 @@ import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { suggestedQueryEffect } from "./suggested-query";
 import { readAnswerText } from "./answer-markers";
+import { isFromEditor } from "./attachments";
 import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
@@ -4177,7 +4178,8 @@ export async function runInvestigation(
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once. A run in its last turns or that was narrowed is to
+     * JSON may be meant as they stand. So each is asked about once. Where text of the editor was attached, a written
+     * query is the answer: it can take the place of that text (#3892). A run in its last turns or that was narrowed is to
      * call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
@@ -4201,7 +4203,8 @@ export async function runInvestigation(
       }
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
-      return wroteARead && resultsIn(events) === 0
+      const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
+      return wroteARead && !answersTheEditor && resultsIn(events) === 0
         ? once("query-not-run", now ?? TEXT_ANSWER_NOTICES.writtenQuery)
         : null;
     };

@@ -58,7 +58,12 @@ function bodyOf(attachment: AgentAttachment, number: number): readonly string[] 
   switch (attachment.kind) {
     case "editor-text": {
       const { text, whole, surrounding } = attachment;
-      if (whole) return [fenced(text, "text of an editor tab", number)];
+      if (whole) {
+        return [
+          "When you suggest a replacement, write the whole query, in one fenced block.",
+          fenced(text, "text of an editor tab", number),
+        ];
+      }
       return [
         selectionSentence(attachment),
         fenced(text, "selected text of an editor tab", number),
@@ -71,6 +76,7 @@ function bodyOf(attachment: AgentAttachment, number: number): readonly string[] 
     }
     case "query-error":
       return [
+        "When you suggest a correction, write the whole statement, in one fenced block.",
         fenced(attachment.statement, "statement that failed", number),
         "What was answered to it:",
         fenced(attachment.message, "error message", number),
