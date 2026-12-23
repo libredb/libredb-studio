@@ -44,7 +44,7 @@ import { getSession } from "@/lib/auth";
  * name an operator action and no path, which is what makes them the field to filter
  * on and safe to hand anybody. The details are the underlying messages, and
  * `LEDGER_UNAVAILABLE`'s carries an absolute server filesystem path plus the OS
- * error string — server topology an ordinary user has no use for, since the panel
+ * error string: server topology an ordinary user has no use for, since the panel
  * renders nothing either way. It is withheld as a whole rather than per reason: a
  * rule that has to be re-audited every time a reason is added is a rule that
  * eventually leaks the next detail somebody writes. Non-admin sessions get one
@@ -65,7 +65,7 @@ import { getSession } from "@/lib/auth";
  *
  * The route still stays out of the `ai` bucket, and the reason is unchanged: metering a
  * visibility probe there would spend a run's budget on rendering a panel, and a
- * throttled probe makes the panel vanish for a user who reloads — the hook asks once per
+ * throttled probe makes the panel vanish for a user who reloads: the hook asks once per
  * mount and never retries, so a single 429 costs that browser its whole page session.
  * What bounds the cost instead is that the ledger answer is memoised for
  * `LEDGER_PROBE_TTL_MS` (`src/lib/agent/config.ts`): however often this route is

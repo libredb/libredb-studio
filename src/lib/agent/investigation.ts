@@ -1252,7 +1252,7 @@ const PLANNING_TOOLLESS_RULE =
  * has a schema and no way to answer from it must refuse exactly as loudly as a run
  * that has no schema at all. `NO STATEMENT:` is a convention in the OUTPUT and not a
  * tool, which is what lets a toolless mode make its two outcomes mechanically
- * distinguishable — the verdict (item 5 of the design) and the panel (item 7) both key
+ * distinguishable: the verdict (item 5 of the design) and the panel (item 7) both key
  * on this marker, so the wording is load-bearing rather than stylistic.
  *
  * The last sentence names the defect this whole contract exists to remove. A plan

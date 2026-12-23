@@ -377,7 +377,7 @@ const unrecognizedThreadFlagMessage = (raw: string): string =>
  * away, and it must not silently turn one on either. Landing on the default satisfies
  * both, and the warning is what makes the typo visible.
  *
- * Switched off, a run still OPENS — with no conversation, and the panel says so. The
+ * Switched off, a run still OPENS, with no conversation, and the panel says so. The
  * setting decides what a run may be told, never whether a question may be asked; and
  * an operator who switches something off must not then hear silence, which is why
  * `GET /api/agent/config` reports it.
@@ -523,8 +523,8 @@ let probeSequence = 0;
  * calling it would turn a read-only visibility probe into one that initialises the
  * ledger on every page load. And the mirror is kept as narrow as an equality: no
  * version comparison, no package-name check, no repair. A change upstream therefore
- * shows up as this probe refusing a ledger the world would have accepted — a panel
- * that is absent and says exactly which file it read — rather than as a silent
+ * shows up as this probe refusing a ledger the world would have accepted, a panel
+ * that is absent and says exactly which file it read, rather than as a silent
  * divergence.
  */
 const LEDGER_VERSION_FILENAME = "version.txt";

@@ -3,8 +3,8 @@
  * the refusal it wrote instead, or neither.
  *
  * Split out of `plan-statement.ts` on 2026-08-15 for a reason CSP measured (#396). The
- * panel has to reach this reader — the browser deciding for itself whether a run refused
- * is what let the two disagree about the same run — but `plan-statement.ts` also holds
+ * panel has to reach this reader: the browser deciding for itself whether a run refused
+ * is what let the two disagree about the same run, but `plan-statement.ts` also holds
  * the validation half, which imports the shared statement guard, which imports **zod
  * v4**. Zod v4 probes `new Function("")` at module load to decide whether it may JIT,
  * and a browser under a strict `script-src` fires `securitypolicyviolation` even though

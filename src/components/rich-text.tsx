@@ -163,7 +163,7 @@ function CodeBlock({ code, size }: { readonly code: string; readonly size: Prose
  * Renders a block of model prose (#373 review).
  *
  * Measured in plan mode against a live model: the closing statement came back as
- * markdown — `### Step 1: Schema Integrity`, `* **What to inspect:** …` — and the panel
+ * markdown, `### Step 1: Schema Integrity`, `* **What to inspect:** …`, and the panel
  * rendered it into one paragraph as literal characters. Plan mode's entire output is
  * one such block, so the mode read as broken.
  *

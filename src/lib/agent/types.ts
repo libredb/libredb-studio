@@ -574,8 +574,8 @@ export type AgentRunFailureReason =
  * This is the run's own account of itself, and it is what makes the difference between
  * "succeeded" and "answered" legible. A run that stops because the model composed a
  * cited report and a run that stops because the model simply had nothing more to say
- * are both `succeeded`; only this says which. Recording it is what lets a reader — the
- * panel, or a later verifier — tell a finished investigation from an abandoned one.
+ * are both `succeeded`; only this says which. Recording it is what lets a reader, the
+ * panel, or a later verifier, tell a finished investigation from an abandoned one.
  */
 export type AgentRunStopReason =
   /** The model called `compose_report`; the run answered with citations. */

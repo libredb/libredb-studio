@@ -102,7 +102,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   "json-reply": "Replied with JSON only; asked for its answer",
   /*
     The three notices delivered INSTEAD of running a call. They reach a reader through the
-    `call-held` entry that records the hold, which is where the panel shows them — one entry
+    `call-held` entry that records the hold, which is where the panel shows them: one entry
     per delivery, and the tone that says the server did not run the call. Their names are
     here because the vocabulary is one union (B51) and a reader of a ledger written by a
     later build must not meet an id this table has no word for.
@@ -118,8 +118,8 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
  * 2026-08-15).
  *
  * A `Pick` of the event rather than a shape written out again: every field here is a
- * claim the SERVER made about the statement — the guard's verdict, what the identifier
- * check found — and a second declaration is a place where the panel could come to say
+ * claim the SERVER made about the statement (the guard's verdict, what the identifier
+ * check found), and a second declaration is a place where the panel could come to say
  * something the run never established.
  *
  * It carries the SQL and the findings and no rendering decision at all. How a write is
@@ -187,7 +187,7 @@ export interface AgentTimelineItem {
   readonly applySql?: string;
   /**
    * The artifact this entry produced, when it produced one. Its rows are fetched
-   * from the run's own artifact route and hydrated into the bottom panel — the panel
+   * from the run's own artifact route and hydrated into the bottom panel: the agent's panel
    * itself renders no grid.
    */
   readonly artifactId?: string;

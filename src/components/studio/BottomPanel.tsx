@@ -570,7 +570,7 @@ export const BottomPanel = React.memo(function BottomPanel({
     /*
       A container, not the viewport: everything in this header is sized against the
       PANEL's width, and the panel loses width to things the viewport knows nothing
-      about — the agent panel opening, the sidebar staying open, a narrowed window.
+      about: the agent panel opening, the sidebar staying open, a narrowed window.
     */
     <div className="h-full flex flex-col bg-sunken @container/panel">
       <div className="h-9 bg-surface border-b border-hairline flex items-center justify-between gap-2 px-2">

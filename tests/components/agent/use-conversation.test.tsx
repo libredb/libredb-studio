@@ -1017,7 +1017,7 @@ describe("in the shell", () => {
     await ask(earlier, "One");
     server.record("arun_1", ...answerOf("1"));
     close();
-    let show = (_next: ConversationSettings): void => {};
+    let show: (next: ConversationSettings) => void = () => {};
     function Page() {
       const [now, setNow] = React.useState<ConversationSettings | null>(null);
       React.useEffect(() => {
