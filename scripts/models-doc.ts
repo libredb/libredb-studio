@@ -2,19 +2,19 @@
 /**
  * The model roster generator: writes the marked block of `docs/llms/README.md` (`MODELS_DOC`) from the profiles
  * Studio ships, `src/lib/agent/model-tuning/measured-profiles.json` (`PROFILES`), so the models a reader is told
- * about, and their count, are the models the product drives with a measured entry.
+ * about are the models the product drives with a measured entry.
  *
  * What it reads: the profiles document, which the tuning contract (`parseTuning`) must accept; a refusal is one line
  * naming the file. Then the README, which must hold the lines `BLOCK_START` and `BLOCK_END` once each, start before end.
  *
- * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; the roster's size;
- * the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
+ * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; how many models each
+ * protocol measured, and with both that their results do not compare; the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
  * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
  * has the same rows with how many runs of each task passed, under a sentence on what the tasks ask, and says that no
  * model passed the question on the sample while none did. Under it stand the notes on the tasks. An entry of protocol 2
- * of which a task did not pass stands under "Known limits" instead, in the same two tables, and is not in the count.
+ * of which a task did not pass stands under "Known limits" instead, in the same two tables.
  * With no entry of protocol 2 the block says so in one sentence over the one table, without a heading for a protocol, and
  * with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the
  * two are not equal, or when the defaults record none and the leaf is not `false`, which is what an absent switch means. A
@@ -238,6 +238,20 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
   ];
 }
 
+/** How many models each protocol measured, and what a reader may not conclude from the two together. */
+function renderOpening(before: number, again: number): string[] {
+  const all = before + again;
+  const measured = all === 1 ? "1 model was measured" : `${all} models were measured`;
+  if (before === 0 || again === 0) {
+    return [`${measured}, ${all === 1 ? "" : "all "}with protocol ${again === 0 ? 1 : 2}.`];
+  }
+  return [
+    `${measured}: ${again} with protocol 2, the current one, and ${before} with protocol 1, the one before it.`,
+    "The two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not better than one that missed a task of protocol 2.",
+    `Only the ${again === 1 ? "model of protocol 2 was" : `${again} models of protocol 2 were`} asked with a known context window.`,
+  ];
+}
+
 /** The block, marker lines included. */
 function renderBlock(profiles: Profiles): string {
   const { turnTimeoutMs, defaults } = profiles.measuredAgainst;
@@ -250,7 +264,6 @@ function renderBlock(profiles: Profiles): string {
   const again = models.filter((model) => model.protocol === 2);
   const passed = again.filter(passesAll);
   const limited = again.filter((model) => !passesAll(model));
-  const supported = before.length + passed.length;
   const rowsOf = (entries: readonly SecondEntry[]): MeasuredRow[] =>
     entries.flatMap((model) =>
       [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
@@ -271,7 +284,7 @@ function renderBlock(profiles: Profiles): string {
     BLOCK_START,
     GENERATED_NOTE,
     "",
-    `**${supported} ${supported === 1 ? "model is" : "models are"} supported.**`,
+    ...renderOpening(before.length, again.length),
     `Each row names the settings that differ from the defaults the measurement recorded: ${recorded.map(leaf).join(", ")}.`,
     `What each model was measured at, and why each setting is there, is its entry's \`measured\` and \`rationale\` text in [\`measured-profiles.json\`](${PROFILES_LINK}).`,
     ...(again.length === 0
@@ -291,7 +304,7 @@ function renderBlock(profiles: Profiles): string {
           "",
           "## Known limits",
           "",
-          "These models were measured with protocol 2 and did not pass every task, so they are not in the count above.",
+          "These models were measured with protocol 2 and did not pass every task.",
           "Studio runs them with the settings below, and the second table says which tasks each one passed.",
           limit,
           ...renderMeasured(rowsOf(limited)),
