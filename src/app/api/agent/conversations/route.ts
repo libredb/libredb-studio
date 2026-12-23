@@ -13,7 +13,12 @@ import { sessionPrincipal } from "@/lib/session-principal";
  * asked. The scope is the verified session's principal, and no parameter of the request can name another.
  */
 export async function GET(req: Request) {
-  const guard = await guardRoute({ route: "GET /api/agent/conversations", bucket: "ai", request: req });
+  const guard = await guardRoute({
+    route: "GET /api/agent/conversations",
+    bucket: "query",
+    aiAssistance: true,
+    request: req,
+  });
   if ("response" in guard) return guard.response;
   if (!isAgentRuntimeEnabled()) {
     return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });

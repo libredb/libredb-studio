@@ -354,7 +354,8 @@ A refused read of the foreign keys or of the indexes costs that part only: the t
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
 
-Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes.
+Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes, and so does pausing or resuming one.
+Reading a conversation or a run, following its stream, its rows and Stop are counted in the limit of the queries (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`).
 That limit bounds how often runs start, not what one run costs; the rows above bound a run.
 
 ## Handing the answer to the editor (auto-execute)

@@ -70,9 +70,9 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
   "agent/window":
     "asks the configured model server how many tokens it serves the model with, a read of its model list that sends no prompt and never loads a model, and its answer is kept for five seconds per process; no database and no model call (GET, no POST export). It still requires a session, with a bare getSession() like agent/config, because the ai bucket would spend a person's questions on rendering a panel, and tests/api/agent/window.test.ts proves an unauthenticated caller gets 401 and no server is asked",
   "agent/conversations":
-    "lists the caller's own conversations from their history index and the ledgers of the runs without an end; no database or LLM provider (GET, no POST export). It calls guardRoute with the ai bucket and answers 401 without a session (tests/api/agent/conversations.test.ts)",
+    "lists the caller's own conversations from their history index and the ledgers of the runs without an end; no database or LLM provider (GET, no POST export). It calls guardRoute with the query bucket and answers 401 without a session (tests/api/agent/conversations.test.ts)",
   "agent/conversations/[conversationId]":
-    "reads the ledgers of one of the caller's own conversations; no database or LLM provider (GET, no POST export). It calls guardRoute with the ai bucket, and another person's conversation and one that does not exist are one 404 byte for byte (tests/api/agent/conversations.test.ts)",
+    "reads the ledgers of one of the caller's own conversations; no database or LLM provider (GET, no POST export). It calls guardRoute with the query bucket, and another person's conversation and one that does not exist are one 404 byte for byte (tests/api/agent/conversations.test.ts)",
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":

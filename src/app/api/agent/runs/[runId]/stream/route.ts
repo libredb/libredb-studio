@@ -25,7 +25,12 @@ type RunParams = { params: Promise<{ runId: string }> };
 
 export async function GET(req: Request, { params }: RunParams) {
   const { runId } = await params;
-  const access = await accessAgentRun({ route: "GET /api/agent/runs/[runId]/stream", request: req, runId });
+  const access = await accessAgentRun({
+    route: "GET /api/agent/runs/[runId]/stream",
+    bucket: "query",
+    request: req,
+    runId,
+  });
   if ("response" in access) return access.response;
 
   const entries = await access.service.follow(runId);

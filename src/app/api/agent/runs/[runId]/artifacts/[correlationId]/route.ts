@@ -37,6 +37,7 @@ export async function GET(req: Request, { params }: ArtifactParams) {
   const { runId, correlationId } = await params;
   const access = await accessAgentRun({
     route: "GET /api/agent/runs/[runId]/artifacts/[correlationId]",
+    bucket: "query",
     request: req,
     runId,
   });

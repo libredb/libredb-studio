@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../../helpers/agent-package-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 import { createMockRequest } from "../../helpers/mock-next";
 import { servedResolveOver } from "../../helpers/served-resolve";
@@ -22,11 +23,13 @@ import { historyStreamName } from "@/lib/agent/history";
 import { AgentRunService } from "@/lib/agent/run-service";
 import * as realRunStore from "@/lib/agent/run-store";
 import * as realRuntime from "@/lib/agent/runtime";
-import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { clearRateLimitState, consumeRateLimit } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { validateSettings } from "@/lib/governance/settings";
+import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import * as realSeed from "@/lib/seed/resolve-connection";
 import type { QueryResult } from "@/lib/types";
 
@@ -60,8 +63,15 @@ mock.module("@/lib/agent/runtime", () => ({
   },
 }));
 
-const { POST } = await import("@/app/api/agent/runs/route");
-const { PATCH } = await import("@/app/api/agent/runs/[runId]/route");
+const runsRoute = await import("@/app/api/agent/runs/route");
+const runRoute = await import("@/app/api/agent/runs/[runId]/route");
+const { POST } = runsRoute;
+const { PATCH } = runRoute;
+const streamRoute = await import("@/app/api/agent/runs/[runId]/stream/route");
+const artifactRoute = await import("@/app/api/agent/runs/[runId]/artifacts/[correlationId]/route");
+const readAgainRoute = await import("@/app/api/agent/runs/[runId]/results/[resultId]/read/route");
+const handoverRoute = await import("@/app/api/agent/runs/[runId]/handover/route");
+const conversationsRoute = await import("@/app/api/agent/conversations/route");
 const conversationRoute = await import("@/app/api/agent/conversations/[conversationId]/route");
 
 const MINUTE = 60_000;
@@ -492,5 +502,94 @@ describe("what a person attaches to a question", () => {
       error: "at most 4 attachments go with a question, and this one has 5",
     });
     expect(await runCount()).toBe(0);
+  });
+});
+
+/**
+ * What only reads what is stored, Stop and a statement that is run again are counted with the queries, and starting model
+ * work with the questions, so that opening old conversations never uses up the questions of a person.
+ */
+describe("what a request is counted as", () => {
+  const NOBODY = "arun_nobody";
+  const under = (path: string, method = "GET", body?: Record<string, unknown>) =>
+    createMockRequest(`/api/agent/${path}`, { method, ...(body === undefined ? {} : { body }) });
+  const params = <Params>(value: Params) => ({ params: Promise.resolve(value) });
+  const ofRun = params({ runId: NOBODY });
+
+  const queries: readonly (readonly [string, () => Promise<Response>])[] = [
+    ["the list of conversations", () => conversationsRoute.GET(under("conversations"))],
+    [
+      "one conversation",
+      () => conversationRoute.GET(under(`conversations/${NOBODY}`), params({ conversationId: NOBODY })),
+    ],
+    ["the list of finished conversations", () => runsRoute.GET(under("runs"))],
+    ["one run", () => runRoute.GET(under(`runs/${NOBODY}`), ofRun)],
+    ["Stop", () => runRoute.DELETE(under(`runs/${NOBODY}`, "DELETE"), ofRun)],
+    ["the stream of a run", () => streamRoute.GET(under(`runs/${NOBODY}/stream`), ofRun)],
+    [
+      "the rows of a result",
+      () => artifactRoute.GET(under(`runs/${NOBODY}/artifacts/x`), params({ runId: NOBODY, correlationId: "x" })),
+    ],
+    [
+      "the rows of a result read again",
+      () =>
+        readAgainRoute.POST(under(`runs/${NOBODY}/results/r1/read`, "POST"), params({ runId: NOBODY, resultId: "r1" })),
+    ],
+    [
+      "the answer's statement run in the editor",
+      () => handoverRoute.POST(under(`runs/${NOBODY}/handover`, "POST"), ofRun),
+    ],
+  ];
+  const questions: readonly (readonly [string, () => Promise<Response>])[] = [
+    ["a question", () => ask({ permission: "read-data" })],
+    ["pausing and resuming", () => PATCH(under(`runs/${NOBODY}`, "PATCH", { action: "resume" }), ofRun)],
+  ];
+  const spend = (bucket: "ai" | "query") => {
+    while (consumeRateLimit(bucket, "ada").allowed);
+  };
+
+  test("a person who read a conversation 21 times in a minute can still ask, and the 21st question is refused", async () => {
+    const first = await asked();
+    await answered(first);
+    for (let read = 1; read <= 21; read += 1) {
+      const response = await conversationRoute.GET(under(`conversations/${first}`), params({ conversationId: first }));
+      expect(response.status, `reading ${read}`).toBe(200);
+    }
+    for (let question = 2; question <= 20; question += 1) await asked();
+    const refused = await ask({ permission: "read-data" });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ code: "RATE_LIMITED" });
+  });
+
+  test.each(queries)("%s is counted with the queries", async (_, request) => {
+    spend("ai");
+    expect((await request()).status).not.toBe(429);
+    spend("query");
+    expect((await request()).status).toBe(429);
+  });
+
+  test.each(questions)("%s is counted with the questions", async (_, request) => {
+    spend("query");
+    expect((await request()).status).not.toBe(429);
+    spend("ai");
+    expect((await request()).status).toBe(429);
+  });
+
+  test.each([...queries, ...questions])("%s is refused while the control plane switches AI off", async (_, request) => {
+    const source = process.env.GOVERNANCE_SOURCE;
+    process.env.GOVERNANCE_SOURCE = "postgres";
+    recordGovernanceSnapshot({
+      ...grantedSnapshot([], []),
+      settings: validateSettings([{ key: "ai.enabled", value: false, updated_at: new Date() }], 1),
+    });
+    try {
+      const refused = await request();
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: "AI_DISABLED" });
+    } finally {
+      resetGovernanceState();
+      if (source === undefined) delete process.env.GOVERNANCE_SOURCE;
+      else process.env.GOVERNANCE_SOURCE = source;
+    }
   });
 });

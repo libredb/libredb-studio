@@ -90,7 +90,7 @@ export async function POST(req: Request, context?: HandoverParams) {
   // enumerates every provider-reaching route for, and this is the first dynamic POST
   // route to be in it.
   const runId = (await context?.params)?.runId ?? "";
-  const access = await accessAgentRun({ route: ROUTE, request: req, runId });
+  const access = await accessAgentRun({ route: ROUTE, bucket: "query", request: req, runId });
   if ("response" in access) return access.response;
 
   const { record } = access.report;

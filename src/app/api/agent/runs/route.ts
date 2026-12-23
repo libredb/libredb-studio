@@ -197,7 +197,7 @@ function badRequest(message: string, refused?: AgentStartRefusalCode): NextRespo
  * other agent route, so an unauthenticated caller learns nothing.
  */
 export async function GET(req: Request) {
-  const guard = await guardRoute({ route: "GET /api/agent/runs", bucket: "ai", request: req });
+  const guard = await guardRoute({ route: "GET /api/agent/runs", bucket: "query", aiAssistance: true, request: req });
   if ("response" in guard) return guard.response;
 
   if (!isAgentRuntimeEnabled()) {

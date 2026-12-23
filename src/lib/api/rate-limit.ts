@@ -109,19 +109,18 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     maxDefault: 10,
     windowDefault: 300,
   },
-  // Shared by every route that reaches an LLM provider or touches an agent run, so that
-  // rotating between them cannot multiply the budget. Stated as a RULE rather than a count,
-  // because every count written here has been wrong: a route can join this bucket two ways
-  // and each is invisible to a grep for the others. Directly, through
-  // guardRoute({ bucket: "ai" }) - the /api/ai/* routes and POST /api/agent/runs.
-  // Indirectly, through accessAgentRun, which passes the same bucket for all FOUR per-run
-  // handlers: reading a run, cancelling one, streaming one, and fetching an artifact - note
-  // that those four live in three route modules, so counting modules under-counts handlers.
+  // Shared by every route that starts model work, so that rotating between them cannot multiply
+  // the budget: the /api/ai/* routes, POST /api/agent/classify, POST /api/agent/runs and the PATCH
+  // of a run, which resumes it.
   //
-  // The one exception is GET /api/agent/config, which verifies its session with getSession
-  // instead of guardRoute and is charged nothing: it reaches no provider, and a surface that
-  // must ask whether the agent exists before rendering cannot be rate-limited by the same
-  // budget as the work itself.
+  // The agent's other routes are in the query bucket (#3890): they read what is stored, stop a run,
+  // or run a recorded statement again. One question takes a page several of those requests, and
+  // opening an old conversation takes more, so counting them here refused a person's questions for
+  // having read. The control plane's ai.enabled still refuses them (aiAssistance in guardRoute).
+  //
+  // GET /api/agent/config and GET /api/agent/window verify their session with getSession instead of
+  // guardRoute and are charged nothing: they start no model work, and a surface that must ask
+  // whether the agent exists before rendering cannot be limited by the budget of the work itself.
   //
   // A slot is not a unit of cost. One spent on POST /api/agent/runs starts a run that then makes
   // many model calls of its own, so this bounds how often LLM work is STARTED, never how much it
@@ -161,14 +160,17 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   //
   // RE-COUNTED 2026-12-23, when storage/migrate was removed (#3802): one direct call site less.
   //
-  // FORTY-SEVEN route files today, and there are three ways in, which is why one grep under-counts.
-  // Directly, thirty-four route files that pass bucket: "query" to guardRoute themselves
-  // (grep -rl 'bucket: "query"' src/app/api/ answers thirty-four files; grep -c on the same list
-  // finds one call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so thirty-six call sites): admin/accounts, admin/accounts/[email], admin/discovery,
+  // RE-COUNTED 2026-12-23, when the agent's reads, Stop and the statements it runs again moved here
+  // from the ai bucket (#3890): three more direct call sites, and five files through accessAgentRun.
+  //
+  // FIFTY-FIVE route files today, and there are four ways in, which is why one grep under-counts.
+  // Directly, thirty-seven route files that pass bucket: "query" to guardRoute themselves, with one
+  // call site in each but auth/passkey and auth/totp, which have one per method, two
+  // each, so thirty-nine call sites: admin/accounts, admin/accounts/[email], admin/discovery,
   // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
   // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
-  // admin/providers/rollout, admin/seed-sources, admin/storage-owners, auth/passkey, auth/totp, db/cancel,
+  // admin/providers/rollout, admin/seed-sources, admin/storage-owners, agent/conversations,
+  // agent/conversations/[conversationId], agent/runs (its GET), auth/passkey, auth/totp, db/cancel,
   // db/disconnect, db/health, db/maintenance, db/maintenance/preview, db/monitoring, db/multi-query,
   // db/pool-stats, db/profile, db/provider-meta, db/query, db/schema-migration, db/statement/analyze,
   // db/test-connection, db/transaction, mcp/token, and the
@@ -177,6 +179,10 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // runs no query: its POST is metered here because the credential it mints reaches this workload,
   // and its GET reads the channel status with getSession and is charged nothing, as
   // GET /api/agent/config is in the ai bucket.
+  // Through accessAgentRun, which takes the bucket from the route, the five files under
+  // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts,
+  // results/[resultId]/read and handover. So grep -rl 'bucket: "query"' src/app/api/ answers
+  // forty-two files. The last two reach the person's database; the others read the ledger.
   // Indirectly, the TEN object routes under db/objects (containers, counts, list, describe,
   // search, inventory, source, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted

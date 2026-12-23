@@ -30,7 +30,7 @@ const refused = (error: string, reason: string, status = 409) => NextResponse.js
 export async function POST(req: Request, context?: ReadParams) {
   // Read defensively, so that a caller without a session is answered 401 whatever else the request lacks.
   const { runId, resultId } = (await context?.params) ?? { runId: "", resultId: "" };
-  const access = await accessAgentRun({ route: ROUTE, request: req, runId });
+  const access = await accessAgentRun({ route: ROUTE, bucket: "query", request: req, runId });
   if ("response" in access) return access.response;
 
   const { record } = access.report;

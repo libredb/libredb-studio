@@ -19,7 +19,8 @@ export async function GET(req: Request, { params }: ConversationParams) {
   const { conversationId } = await params;
   const guard = await guardRoute({
     route: "GET /api/agent/conversations/[conversationId]",
-    bucket: "ai",
+    bucket: "query",
+    aiAssistance: true,
     request: req,
   });
   if ("response" in guard) return guard.response;

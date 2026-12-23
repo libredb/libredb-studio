@@ -20,7 +20,7 @@ type RunParams = { params: Promise<{ runId: string }> };
 
 export async function GET(req: Request, { params }: RunParams) {
   const { runId } = await params;
-  const access = await accessAgentRun({ route: "GET /api/agent/runs/[runId]", request: req, runId });
+  const access = await accessAgentRun({ route: "GET /api/agent/runs/[runId]", bucket: "query", request: req, runId });
   if ("response" in access) return access.response;
 
   // A capture's inventory goes counted and not listed, as on the stream: the panel reads this answer on every page load.
@@ -37,7 +37,12 @@ export async function GET(req: Request, { params }: RunParams) {
  */
 export async function DELETE(req: Request, { params }: RunParams) {
   const { runId } = await params;
-  const access = await accessAgentRun({ route: "DELETE /api/agent/runs/[runId]", request: req, runId });
+  const access = await accessAgentRun({
+    route: "DELETE /api/agent/runs/[runId]",
+    bucket: "query",
+    request: req,
+    runId,
+  });
   if ("response" in access) return access.response;
 
   try {
@@ -59,7 +64,7 @@ export async function DELETE(req: Request, { params }: RunParams) {
  */
 export async function PATCH(req: Request, { params }: RunParams) {
   const { runId } = await params;
-  const access = await accessAgentRun({ route: "PATCH /api/agent/runs/[runId]", request: req, runId });
+  const access = await accessAgentRun({ route: "PATCH /api/agent/runs/[runId]", bucket: "ai", request: req, runId });
   if ("response" in access) return access.response;
 
   let action: unknown;

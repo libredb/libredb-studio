@@ -645,7 +645,7 @@ A control plane may set these keys through `bridge.settings_v1`, and no others:
 
 | Key | Type | Allowed | Studio default | Read by |
 | --- | --- | --- | --- | --- |
-| `ai.enabled` | boolean | | `true` | the routes of the AI bucket, which answer 403 `AI_DISABLED` while it is false |
+| `ai.enabled` | boolean | | `true` | the routes of the AI bucket and of the agent's runs and conversations, which answer 403 `AI_DISABLED` while it is false |
 | `agent.enabled` | boolean | | `LIBREDB_AGENT_ENABLED` | the query agent switch |
 | `mcp.enabled` | boolean | | `LIBREDB_MCP_ENABLED` | the MCP endpoint switch, checked again on every request |
 | `query.timeoutMs` | integer | 1000 to 3600000 | 60000 | the statement timeout of every governed connection |
@@ -666,7 +666,7 @@ A control plane may set these keys through `bridge.settings_v1`, and no others:
 - The last snapshot's values stay in force while a later load fails.
 - Route handlers apply runtime values, and the proxy, which runs before them on every request, never reads them.
 - Security posture is never a runtime setting: sign-in, keys, session lifetime, custom connections, samples, CSP and HSTS stay in the environment.
-- `ai.enabled` set to `false` refuses a signed-in caller of every route of the AI bucket, such as `POST /api/ai/explain`, before any LLM provider is built and before the rate limit is spent; a caller without a session still gets 401.
+- `ai.enabled` set to `false` refuses a signed-in caller of every route of the AI bucket, such as `POST /api/ai/explain`, and of the agent's runs and conversations, before any LLM provider is built and before the rate limit is spent; a caller without a session still gets 401.
   `true`, or no value, leaves the routes as the environment configured them.
 - For `agent.enabled` and `mcp.enabled` the model, the ledger and the MCP URL and token label stay prerequisites in the environment.
 - In this contract version Studio keeps the agent and MCP off in governance mode whatever `agent.enabled` and `mcp.enabled` say, so a control plane shows those two keys read-only.
@@ -915,4 +915,4 @@ Under governance Studio's API answers these codes in the `code` field of an erro
 | `GOVERNANCE_UNAVAILABLE` | 503 | The snapshot is loading, too old, misconfigured or incompatible. |
 | `AUDIT_UNAVAILABLE` | 503 | `queryLog.onSinkFailure` is `refuse` and Studio cannot record query events: it is backing off after a failed insert, its queue is at least 90% full, or the shutdown has closed its query event sink, so the request was refused before any statement ran. |
 | `TRANSACTION_CREDENTIAL_CHANGED` | 409 | The grant level or credential under the caller's open transaction changed, and Studio rolled the transaction back; `rolledBack` is `false` when it could not confirm the rollback, or when a call of the caller's whose outcome is not known may have ended the transaction first. |
-| `AI_DISABLED` | 403 | `ai.enabled` is `false`, and a route of the AI bucket refused a signed-in caller before any LLM provider was built. |
+| `AI_DISABLED` | 403 | `ai.enabled` is `false`, and a route of the AI bucket or of the agent's runs and conversations refused a signed-in caller before any LLM provider was built. |

@@ -66,10 +66,17 @@ function agentRunUnavailableResponse(error: AgentRunUnavailableError, route: str
 export async function accessAgentRun(opts: {
   /** "GET /api/agent/runs/[runId]" - recorded verbatim in the audit trail. */
   route: string;
+  /** `ai` for what starts model work or can, `query` for a read, Stop and a statement that is run again. */
+  bucket: "ai" | "query";
   request: Request;
   runId: string;
 }): Promise<AgentRunAccess> {
-  const guard = await guardRoute({ route: opts.route, bucket: "ai", request: opts.request });
+  const guard = await guardRoute({
+    route: opts.route,
+    bucket: opts.bucket,
+    aiAssistance: true,
+    request: opts.request,
+  });
   if ("response" in guard) return guard;
   if (!isAgentRuntimeEnabled()) return { response: notFound() };
 
