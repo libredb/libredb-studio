@@ -1836,8 +1836,7 @@ function schemaMessage(
           ? []
           : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
       ],
-      // It names a tool of the language, so only a run with tools is told.
-      ...(agent && grounding.omissionAdvice !== undefined ? { advice: grounding.omissionAdvice } : {}),
+      ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
     },
   ).text;
 }

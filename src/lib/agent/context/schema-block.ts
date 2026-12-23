@@ -38,7 +38,10 @@ export interface SchemaBlockOptions {
   readonly preface?: string;
   /** What the reading could not read and what its rows mean, one line each, before the first name. */
   readonly notes?: readonly string[];
-  /** What the run's language says about the tables that are not described, after the closing sentence. */
+  /**
+   * What the run's language says about the tables that are not described, after the closing sentence. It names a tool of
+   * the language, so a run without tools is not told.
+   */
   readonly advice?: string;
   /** Tables that earlier statements of the conversation used. */
   readonly forced?: readonly string[];
@@ -271,7 +274,7 @@ export function schemaBlock(
   const closing = (described: number): string =>
     `${count}. ${formatCount(described)} ${described === 1 ? "is" : "are"} described above. ${
       tools ? "For the others use search_schema or describe_tables." : "The others are listed by name only."
-    }${options.advice === undefined ? "" : ` ${options.advice}`}`;
+    }${tools && options.advice !== undefined ? ` ${options.advice}` : ""}`;
   // With tables of earlier statements first, the ones below are not only the most referred to.
   const unmatched =
     ranked.matched.size > 0 || (options.forced ?? []).length > 0

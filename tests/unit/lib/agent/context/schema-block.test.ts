@@ -402,6 +402,8 @@ describe("the advice of a language", () => {
     const large = schemaBlock(GITLAB, QUESTION, options(32_768, { advice }));
     expect(large.text).toEndWith(`For the others use search_schema or describe_tables. ${advice}`);
     expect(budgetTokens(large.text)).toBeLessThanOrEqual(contextBudget(32_768).schema);
+    // It names a tool, and this run has none.
+    expect(schemaBlock(GITLAB, QUESTION, options(32_768, { advice, tools: false })).text).not.toContain(advice);
     expect(schemaBlock(smallSchema("users; id bigint pk"), QUESTION, options(32_768, { advice })).text).not.toContain(
       advice,
     );

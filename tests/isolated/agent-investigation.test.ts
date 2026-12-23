@@ -6012,6 +6012,8 @@ describe("the run reads its schema context through the catalog tool", () => {
     expect(script.turns[0]?.transcript).toContain("this engine's own catalog with a bounded statement");
     // Nothing was captured, so nothing answers a search: neither the tool set nor a rule names one.
     expect(JSON.stringify(script.turns[0]?.body)).not.toContain("search_schema");
+    // The sentence for a run that stopped unread sends it to describe_tables, so this run is not told it.
+    expect(JSON.stringify(script.turns.map(({ body }) => body))).not.toContain("describe_tables");
   });
 });
 
@@ -7714,6 +7716,7 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       readonly window?: number;
       readonly earlier?: readonly AgentRunEvent[];
       readonly snapshot?: AgentContextSnapshot;
+      readonly password?: string;
     } = {},
   ) {
     const dataDir = freshDataDir();
@@ -7733,11 +7736,14 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       forgetHeldSnapshots();
       const b = boot(dataDir);
       const script = scriptedModel(...turns);
-      const { window } = options;
+      const { window, password } = options;
       const result = await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: b.resources,
+        resources:
+          password === undefined
+            ? b.resources
+            : { ...b.resources, connection: { ...b.resources.connection, password } },
         ...(window === undefined
           ? {}
           : { readWindow: async (): Promise<ModelWindow> => ({ total: window, basis: "served", overflow: "error" }) }),
@@ -7846,6 +7852,37 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(block).toMatch(/1,173 tables\. \d+ are described above\. The others are listed by name only\.$/);
     expect(script.turns[0]?.body.tools).toBeUndefined();
     for (const name of ["search_schema", "describe_tables"]) expect(script.turns[0]?.transcript).not.toContain(name);
+    // It cannot ask for the indexes, and a line without them reads as a table that has none.
+    expect(block).toContain("Indexes are not shown here. Do not say that a table has none.");
+    const { script: withTools } = await (await recordedRun())(...done);
+    expect(blockOf(withTools.turns[0])).not.toContain("Indexes are not shown here");
+  });
+
+  test("an answer of a tool takes the share of one result, not that of the schema", async () => {
+    const widest = [...SCHEMA.objects].sort((a, b) => b.columns.length - a.columns.length).slice(0, 20);
+    const { script } = await (
+      await recordedRun({ window: 32_768 })
+    )(callsTool("describe_tables", { tables: widest.map(({ name }) => name) }), ...done);
+
+    const messages = (script.turns[1]?.body.messages ?? []) as { role: string; content: string }[];
+    const answer = messages.find(({ role }) => role === "tool")?.content ?? "";
+    expect(answer).toContain("operation describe_tables");
+    expect(budgetTokens(answer)).toBeLessThanOrEqual(contextBudget(32_768).result);
+  });
+
+  test("a password in the words of an older ledger is not told by the block", async () => {
+    const password = randomUUID();
+    const leaking: AgentContextSnapshot = {
+      ...SNAPSHOT,
+      unreadCatalogParts: [{ part: "indexes", reason: `refused for ${password}` }],
+    };
+    for (const mode of ["agent", "planning"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one run at a time.
+      const { script } = await (await recordedRun({ mode, password, snapshot: leaking }))(...done);
+
+      expect(blockOf(script.turns[0]), mode).toContain("The indexes of this database were not read: ");
+      expect(script.turns[0]?.transcript, mode).not.toContain(password);
+    }
   });
 
   test("both tools answer from the inventory: no statement, no step, no budget", async () => {
