@@ -66,6 +66,7 @@ export class EditorDesk {
   /** Takes the tabs as they are now. */
   use(now: EditorTabs): void {
     this.now = now;
+    this.keepWaitingInFront();
     this.changed();
   }
 
@@ -121,17 +122,21 @@ export class EditorDesk {
     }
     this.waiting = { replacement: current, textHash: tabTextHash(tab.text) };
     this.hands.bringToFront(tab.id);
+    // The shell can refuse to change the tab.
+    this.keepWaitingInFront();
     this.write();
   };
+
+  /** Forgets the edit whose tab is not in front: the person went on to another one before the editor was there. */
+  private keepWaitingInFront(): void {
+    if (this.waiting?.replacement.tab.id !== this.now.front?.id) this.waiting = null;
+  }
 
   private write(): void {
     if (this.waiting === null) return;
     const { replacement, textHash } = this.waiting;
-    // The person went on to another tab before the editor was there.
-    if (this.now.front?.id !== replacement.tab.id) {
-      this.waiting = null;
-      return;
-    }
+    // The editor moves its caret as it takes the text of a tab, before the page says that the tab is in front.
+    if (this.now.front?.id !== replacement.tab.id) return;
     const before = this.hands.value();
     // The editor is still loading, and says when it is there.
     if (before === "") return;

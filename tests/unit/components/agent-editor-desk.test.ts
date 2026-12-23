@@ -7,12 +7,15 @@ import { wholeTab } from "../../helpers/attached-tab";
 
 const ASKED = { id: "a", name: "Query 1", text: "SELECT 1" };
 const OTHER = { id: "b", name: "Query 2", text: "SELECT 9" };
-const language = { fenceTags: clientFenceTags(defaultClientCatalog()), commentMarks: ["--"] };
+const language = {
+  fenceTags: clientFenceTags(defaultClientCatalog()),
+  commentMarks: ["--"],
+} satisfies EditorTabs["language"];
 const ANSWER = "```sql\nSELECT 2\n```";
 const asked = [wholeTab(ASKED, ASKED.text)];
 
 /** A desk whose question was about Query 1 while Query 2 is in front, and an editor that holds `value`. */
-function desk() {
+function desk(bringToFront?: (tab: typeof ASKED) => void) {
   const editor = { value: OTHER.text };
   const replaceRange = mock((_range: unknown, text: string) => {
     editor.value = text;
@@ -24,6 +27,7 @@ function desk() {
     replaceRange,
     // React puts the tab in front before this returns, and the editor of a tab that was not there comes later.
     bringToFront: () => {
+      if (bringToFront !== undefined) return bringToFront(ASKED);
       editor.value = "";
       made.use(inFront(ASKED));
     },
@@ -57,6 +61,26 @@ describe("an edit that waits for its tab", () => {
     made.use(inFront(ASKED));
     expect(replaceRange).not.toHaveBeenCalled();
     expect(onReplaced).not.toHaveBeenCalled();
+  });
+
+  test("the caret that the editor moves as it takes the tab's text does not end the wait", () => {
+    // The editor hears of the tab before the desk does, because its effects run first.
+    const { made, editor, replaceRange, inFront } = desk((tab) => {
+      editor.value = ASKED.text;
+      made.changed();
+      made.use(inFront(tab));
+    });
+    made.replace(made.replacement(asked, ANSWER)!, asked, ANSWER);
+    expect(replaceRange).toHaveBeenCalledTimes(1);
+    expect(editor.value).toBe("SELECT 2");
+  });
+
+  test("a tab that may not come to the front now is not written when it comes there later", () => {
+    const { made, editor, replaceRange, inFront, press } = desk(() => {});
+    press();
+    editor.value = ASKED.text;
+    made.use(inFront(ASKED));
+    expect(replaceRange).not.toHaveBeenCalled();
   });
 
   test("a tab that is closed at the press is told, and nothing is written", () => {

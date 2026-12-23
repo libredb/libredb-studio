@@ -306,9 +306,11 @@ mock.module("@/components/QueryEditor", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+    // oxlint-disable-next-line react/globals -- the stand-in records each render's props for the test to read
     capturedQueryEditorProps = props;
     const text = React.useRef("");
     React.useEffect(() => {
+      // oxlint-disable-next-line react/immutability -- the stand-in holds the text that Monaco would
       text.current = props.value;
     }, [props.value, props.documentId]);
     React.useImperativeHandle(ref, () => ({

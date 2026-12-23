@@ -903,7 +903,7 @@ export default function Studio() {
     show: agent.show,
     bringToFront: bringTabToFront,
   });
-  const { askAboutObject } = agentEntries;
+  const { askAboutObject, panel: agentPanelRef } = agentEntries;
 
   // Data Masking
   const [maskingConfig, setMaskingConfig] = useState<MaskingConfig>(() => loadMaskingConfig());
@@ -1552,7 +1552,7 @@ export default function Studio() {
         table={agentTable}
         host={agentHost}
         nameOf={agent.nameOf}
-        ref={agentEntries.panel}
+        ref={agentPanelRef}
         asks={agentEntries.asks}
         onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}

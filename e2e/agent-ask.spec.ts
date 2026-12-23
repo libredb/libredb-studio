@@ -148,6 +148,7 @@ test("its tab comes to the front first, from another query and from the source o
   model.play(says(fenced(FIXED)));
   await openWith(page, BROKEN);
   await page.getByRole("button", { name: "Attach Query 1" }).click();
+  await expect(box(page)).toBeFocused();
   await page.keyboard.type("Repair it");
   await page.keyboard.press("Enter");
   await ended(page, "Repair it");
