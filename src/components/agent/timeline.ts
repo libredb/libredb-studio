@@ -14,7 +14,6 @@ import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
-  type AgentChartSpec,
   type AgentReadingDenyCode,
   type AgentRunEvent,
   type AgentRunFailureReason,
@@ -67,8 +66,6 @@ import {
  * server module.
  */
 
-export type AgentTimelineTone = "neutral" | "progress" | "refused" | "done";
-
 type PlanStatementEvent = Extract<AgentRunEvent, { kind: "plan-statement-drafted" }>;
 
 /**
@@ -103,7 +100,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   /*
     The three notices delivered INSTEAD of running a call. They reach a reader through the
     `call-held` entry that records the hold, which is where the panel shows them: one entry
-    per delivery, and the tone that says the server did not run the call. Their names are
+    per delivery, under a headline that says the server did not run the call. Their names are
     here because the vocabulary is one union (B51) and a reader of a ledger written by a
     later build must not meet an id this table has no word for.
   */
@@ -112,51 +109,10 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   "compare-before-report": "Asked to compare the plans it holds",
 };
 
-/**
- * What a surface needs to render the statement a PLAN run drafted, taken from the
- * ledger's own record of it (item 7 of the plan-mode SQL-generator design of
- * 2026-08-15).
- *
- * A `Pick` of the event rather than a shape written out again: every field here is a
- * claim the SERVER made about the statement (the guard's verdict, what the identifier
- * check found), and a second declaration is a place where the panel could come to say
- * something the run never established.
- *
- * It carries the SQL and the findings and no rendering decision at all. How a write is
- * marked, and in what words, is the card's question (`QueryCard`), because that is
- * where the marking has to survive a screen reader as well as a colour.
- *
- * `guardApplicable` is the one field that is NOT picked, and is required here where the
- * event has it optional. Absent on the event means the guard applied — a ledger written
- * before #414 carries no value and every draft in one was SQL the guard did read — and
- * that default belongs in the fold below, decided once. Preserving the absence would
- * leave each consumer to re-derive it, and the obvious spelling of the derivation
- * (`if (!draft.guardApplicable)`) is the WRONG one: it would tell a reader that this
- * engine's statements are not SQL about every SQL draft recorded before #414.
- */
-export type AgentPlanStatementView = Pick<
-  PlanStatementEvent,
-  "sql" | "readOnly" | "guardViolation" | "identifiers" | "language" | "requestCheck"
-> & {
-  /** Whether the SQL statement guard could read this draft at all. */
-  readonly guardApplicable: boolean;
-  /**
-   * What this run's own inventory called the objects the name check looked in
-   * (#414), taken from its `context-captured` entry and defaulted to
-   * `TABLE_INVENTORY_NOUN` for a run that captured nothing.
-   *
-   * Required here where the event's is optional, for the reason `guardApplicable` is:
-   * the reading of an absent value belongs in the fold, decided once, rather than in
-   * every surface that renders a card.
-   */
-  readonly noun: AgentInventoryNoun;
-};
-
 export interface AgentTimelineItem {
   /** Stable within one render, unique even when two entries share a timestamp. */
   readonly id: string;
   readonly atMs: number;
-  readonly tone: AgentTimelineTone;
   /** The app's own words. */
   readonly headline: string;
   /** The app's own words, secondary. */
@@ -185,86 +141,6 @@ export interface AgentTimelineItem {
    * opens it.
    */
   readonly applySql?: string;
-  /**
-   * The artifact this entry produced, when it produced one. Its rows are fetched
-   * from the run's own artifact route and hydrated into the bottom panel: the agent's panel
-   * itself renders no grid.
-   */
-  readonly artifactId?: string;
-  /**
-   * How the run said to DRAW the artifact above, when this entry is an answer composed
-   * as a chart. Carried here so the surface a shown result opens in comes from what
-   * the run RECORDED rather than from what its rows happen to look like — the same
-   * rule the explain surface follows. Absent on a table answer and on every other
-   * entry, because neither recorded a chart.
-   */
-  readonly chartSpec?: AgentChartSpec;
-  /**
-   * Set on the ONE entry that is the run's own answer, and on nothing else.
-   *
-   * A read the run took along the way and the answer it composed both carry an
-   * `artifactId`, and the surface that shows the answer
-   * must not tell them apart by which optional fields happen to sit beside it: an
-   * answer with a table presentation and no hand-over carries exactly what a
-   * `statement-drafted` plus `tool-completed` pair carries between them. So the fold
-   * names the entry rather than leaving the browser to infer it.
-   */
-  readonly isAnswer?: true;
-  /**
-   * The statement a PLAN run drafted, when this entry is the ledger's record of one.
-   *
-   * Deliberately NOT `applySql`, which is the field the shared hydration control
-   * reads: that control's "Open in new tab" carries no mark, and the one thing this
-   * entry may not do is put a `DELETE` one unremarkable click from the user's editor.
-   * A surface that renders this field renders the mark with it, or it renders neither.
-   */
-  readonly planStatement?: AgentPlanStatementView;
-  /**
-   * Set on the closing entry of a plan run that produced no statement and SAID SO —
-   * the `NO STATEMENT:` outcome its rules define (item 3 of the design).
-   *
-   * A flag rather than the words, because the words are the model's and are already in
-   * `prose`. What this says is that the entry is that outcome, so a surface can present
-   * it as the ending it is instead of as a closing statement that happens to begin
-   * oddly. The marker itself is stripped out of `prose` before it gets here: it is a
-   * protocol token the model was instructed to emit, not something it wrote for a
-   * reader.
-   */
-  readonly planRefusal?: true;
-  /**
-   * Set on the closing entry of a plan run whose ledger records a drafted statement:
-   * the run's deliverable is already offered, MARKED, from the card below this entry.
-   *
-   * The prose this flag sits on is the text the statement was read out of, so the same
-   * SQL is in both places. #389's per-block "Open in new tab" inside the prose carries
-   * no mark, no accessible name and no colour — it was written for a mode that had no
-   * ledger record to mark from — so a surface rendering this entry withholds it and
-   * lets the card be the hand-off. That is the whole point of item 4 of the design:
-   * the user must never be handed a statement unlabelled when the run knows what it
-   * found in it.
-   *
-   * Only the editor control goes. The block still renders and still copies.
-   */
-  readonly planStatementRecorded?: true;
-  /**
-   * Set on the entries that are the run's own scaffolding rather than anything it
-   * found: the header it opened with, the drive starting, and the schema capture that
-   * grounded it.
-   *
-   * The FOLD names them, for the reason it names `isAnswer` rather than leaving the
-   * browser to infer it: a surface that collapsed them by matching their headlines
-   * would be reading the app's own copy as a protocol, and the first reworded
-   * headline would silently promote a chrome entry to a substantive one. What is
-   * chrome is a property of the EVENT KIND, which is a fact this function holds and a
-   * rendered string is not, with one fact of the event beside it: a capture that left a
-   * part of the inventory unread is not chrome (#3377), because what the run was not
-   * given is a fact a reader needs before the answer, not scaffolding.
-   *
-   * It is a presentation hint and not a claim: every one of these entries is still
-   * folded in full, still carries its detail and its quoted objective, and a surface
-   * is free to render them exactly as it renders the rest.
-   */
-  readonly chrome?: true;
 }
 
 /**
@@ -354,12 +230,6 @@ export function parseLedgerLine(line: string): AgentLedgerEntry | null {
 
   return parsed as AgentLedgerEntry;
 }
-
-const TERMINAL_TONES = {
-  succeeded: "done",
-  failed: "refused",
-  cancelled: "refused",
-} as const satisfies Record<string, AgentTimelineTone>;
 
 const tokenFigure = (tokens: number): string => tokens.toLocaleString("en-US");
 
@@ -560,7 +430,6 @@ function describeRecommendation(
   const declared = readDeclaredCardEvent(card, event);
   if (declared !== null && declared.kind === "declared" && card !== undefined) {
     return {
-      tone: "progress",
       headline: fillAgentText(card.headline, {}),
       detail: `${event.rationale} ${fillAgentText(card.caveat, {})}`,
       quoted: fillAgentText(card.quoted, declared.fills),
@@ -568,7 +437,6 @@ function describeRecommendation(
   }
   if (declared !== null || !isStudioRecommendation(event)) {
     return {
-      tone: "progress",
       headline: "Change recommended",
       detail: `A change was recommended under the card ${event.change}, which its provider package no longer declares. The run made no change.`,
     };
@@ -577,7 +445,6 @@ function describeRecommendation(
     case "index":
     case "rewrite":
       return {
-        tone: "progress",
         headline: event.change === "index" ? "Index recommended" : "Rewrite recommended",
         detail: `${event.rationale} ${NOT_APPLIED_CAVEAT}`,
         quoted: event.statement,
@@ -769,21 +636,10 @@ function requestCheckedDraft(
   noun: AgentInventoryNoun,
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
   return {
-    tone: "progress",
     headline:
       check.verdict === "refused" ? "Statement drafted, refused by the engine's request check" : "Statement drafted",
     detail: `${requestCheckSentence(check)} ${requestCheckedIdentifierSentence(event.identifiers, noun)}`,
     ...(check.verdict === "refused" ? { quoted: check.sentence } : {}),
-    planStatement: {
-      sql: event.sql,
-      readOnly: event.readOnly,
-      guardApplicable: event.guardApplicable ?? true,
-      ...(event.guardViolation === undefined ? {} : { guardViolation: event.guardViolation }),
-      identifiers: event.identifiers,
-      ...(event.language === undefined ? {} : { language: event.language }),
-      noun,
-      requestCheck: check,
-    },
   };
 }
 
@@ -1080,7 +936,7 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
 function describeRefusal(
   refusal: AgentToolRefusal,
   words: ClientAgentReadingWords | undefined,
-): Omit<AgentTimelineItem, "id" | "atMs" | "tone"> {
+): Omit<AgentTimelineItem, "id" | "atMs"> {
   // Narrowed by class, which is what makes the engine's text unreachable on the two
   // variants that have none: `refusal.message` does not compile before this switch.
   switch (refusal.class) {
@@ -1142,7 +998,6 @@ function partialInventory(
   const parts = [...gaps.named.map((gap) => gap.part), ...(gaps.notNamed > 0 ? [`${gaps.notNamed} more`] : [])];
   const which = parts.length === 1 ? `it: ${parts[0]}` : `them: ${parts.slice(0, -1).join("; ")}; and ${parts.at(-1)}`;
   return {
-    tone: "progress",
     headline: `${headline} in part`,
     detail: `${detail}. Not given to this run, because the server could not read ${which}.`,
     ...(gaps.named.length === 0 ? {} : { quoted: [...new Set(gaps.named.map((gap) => gap.reason))].join("\n") }),
@@ -1186,7 +1041,7 @@ function describeEvent(
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
   switch (event.kind) {
     case "run-started":
-      return { tone: "neutral", chrome: true, headline: `Run started in ${event.mode} mode` };
+      return { headline: `Run started in ${event.mode} mode` };
     case "driver-resolved":
       /*
         The model, and ONLY the model.
@@ -1204,7 +1059,7 @@ function describeEvent(
         A resume writes a second one of these, so a run whose model changed mid-flight shows both
         lines rather than one. That is the fact, not a duplicate.
       */
-      return { tone: "neutral", chrome: true, headline: `Driven by ${event.modelId}` };
+      return { headline: `Driven by ${event.modelId}` };
     case "context-captured": {
       // Counted in the engine's own word (#414). The panel said "17 tables" over a
       // key-value keyspace while the sidebar beside it said Key Patterns and the model
@@ -1214,8 +1069,6 @@ function describeEvent(
       const gaps = event.snapshot === undefined ? undefined : inventoryGaps(event.snapshot);
       return (
         partialInventory(gaps, "Schema captured", detail) ?? {
-          tone: "progress",
-          chrome: true,
           headline: "Schema captured",
           detail,
         }
@@ -1227,9 +1080,8 @@ function describeEvent(
       if (partial !== undefined) return partial;
       return {
         /*
-          The inventory this run did NOT read (B56). `progress` for the same reason a
-          capture is: the run is grounded and got there, and the entry exists so a reader
-          can see WHERE the ground came from.
+          The inventory this run did NOT read (B56): the entry exists so a reader can see
+          WHERE the ground came from.
 
           The age is the whole point of the line. `heldSnapshotForConnection` has no
           expiry, so on a long-lived server a plan run can be grounded on a reading taken
@@ -1237,16 +1089,13 @@ function describeEvent(
           entry the ledger held nothing at all about such a run's grounding, which reads as
           a run that needed none.
         */
-        tone: "progress",
         headline: "Schema reused",
         detail,
       };
     }
     case "context-unavailable":
       /*
-        The capture that did not happen (B54). `progress` would claim the run got
-        somewhere and a failure tone would claim the run is broken; it is neither — an
-        ungrounded run continues, and on several engines that is its ordinary state.
+        The capture that did not happen (B54). It is no failure: an ungrounded run continues, and on several engines that is its ordinary state.
 
         The row budget is named where there is one, because "refused" and "refused at
         536 rows against a bound of 200" ask the reader for different things. The
@@ -1255,8 +1104,6 @@ function describeEvent(
         rather than in a one-line timeline entry.
       */
       return {
-        tone: "neutral",
-        chrome: true,
         headline: "Schema not captured",
         detail:
           event.rowBudget === undefined
@@ -1265,7 +1112,6 @@ function describeEvent(
       };
     case "statement-drafted":
       return {
-        tone: "neutral",
         headline: "Statement drafted",
         detail: event.rationale,
         quoted: event.sql,
@@ -1273,30 +1119,25 @@ function describeEvent(
       };
     case "tool-invoked":
       return {
-        tone: "neutral",
         headline: "Tool invoked",
         detail: event.operationId === undefined ? event.tool : `${event.tool} via ${event.operationId}`,
       };
     case "tool-completed": {
       const stored = `${event.artifact.summary.rowCount} ${event.artifact.summary.rowCount === 1 ? "row" : "rows"}, ${event.artifact.summary.columnNames.length} ${event.artifact.summary.columnNames.length === 1 ? "column" : "columns"}, ${event.artifact.summary.elapsedMs} ms (${event.artifact.correlationId})`;
       return {
-        tone: "progress",
         headline: "Result stored",
         detail: event.artifact.operationId === OPERATIONS_OPERATION_ID ? `${stored} ${POINT_IN_TIME_CAVEAT}` : stored,
-        artifactId: event.artifact.correlationId,
       };
     }
     case "tool-refused":
-      return { tone: "refused", ...describeRefusal(event.refusal, words) };
+      return describeRefusal(event.refusal, words);
     case "report-composed":
       return {
-        tone: "progress",
         headline: "Report composed",
         detail: `${event.claims.length} ${event.claims.length === 1 ? "claim" : "claims"}, each citing evidence`,
       };
     case "plan-comparison":
       return {
-        tone: "progress",
         headline: "Plans compared",
         // The server's own reading of two plans the run asked for, plus the sentence
         // a reader is owed about what those plans are: nothing here was executed, and
@@ -1318,33 +1159,26 @@ function describeEvent(
       if (event.artifact !== undefined && words !== undefined && Object.hasOwn(words.evidence, event.event)) {
         const stated = words.evidence[event.event] as ClientAgentEventWords;
         return {
-          tone: "progress",
           ...declaredEventWords(stated, event.values, event.artifact.summary.rowCount),
-          artifactId: event.artifact.correlationId,
         };
       }
       if (event.artifact === undefined && words !== undefined && Object.hasOwn(words.refusalEvents, event.event)) {
         return {
-          tone: "neutral",
           ...declaredEventWords(words.refusalEvents[event.event] as ClientAgentEventWords, event.values),
         };
       }
       return event.artifact === undefined
         ? {
-            tone: "neutral",
             headline: "The provider package recorded a fact about the engine",
             detail: event.event,
           }
         : {
-            tone: "progress",
             headline: "Recorded a reading its provider package declares",
             detail: `${event.event}: ${event.artifact.summary.rowCount} row(s).`,
-            artifactId: event.artifact.correlationId,
           };
     }
     case "table-profiled":
       return {
-        tone: "progress",
         headline: `Profiled ${event.profile.table}`,
         // Counts and the app's own words for what they mean. No value from the
         // column is here, because none was read — see `table-profile.ts`.
@@ -1357,7 +1191,6 @@ function describeEvent(
       };
     case "answer-composed":
       return {
-        tone: "progress",
         // The app's own words for the app's own decision. The chart TYPE is one of
         // this repository's own vocabulary, so it may be spoken here; the columns
         // are the engine's text and may not, which is why none of them appear.
@@ -1367,18 +1200,11 @@ function describeEvent(
         // that says nothing is indistinguishable from the feature being broken.
         detail: `Shown as a ${event.presentation.kind === "chart" ? `${event.presentation.spec.type} chart` : "table"}, from ${event.artifact.summary.rowCount} row(s). ${HANDOVER_SENTENCES[event.handover]}${event.handoverWarning === undefined ? "" : ` ${event.handoverWarning}`}`,
         // The model's own prose about what the chart shows, quoted as model prose. A
-        // table answer has no caption, so there is nothing to quote — and it carries
-        // no spec either, so showing it opens the surface a table belongs in.
-        ...(event.presentation.kind === "chart"
-          ? { quoted: event.presentation.spec.caption, chartSpec: event.presentation.spec }
-          : {}),
+        // table answer has no caption, so there is nothing to quote.
+        ...(event.presentation.kind === "chart" ? { quoted: event.presentation.spec.caption } : {}),
         // The statement the answer rests on, offered to the editor. A user action is
         // still what applies it, and the run itself sent it nowhere.
         applySql: event.sql,
-        artifactId: event.artifact.correlationId,
-        // This entry IS the answer, said rather than inferred: the panel shows an
-        // answer as it arrives and shows no other stored result on its own.
-        isAnswer: true,
       };
     case "call-held":
       return {
@@ -1389,52 +1215,42 @@ function describeEvent(
           something, and tried again — and on the runs where the model declines the offer,
           this entry is the only place the offer exists at all.
         */
-        // `refused` is the existing tone for "the server did not run this", which is
-        // exactly what happened here; a new tone would be a second colour for one fact.
-        tone: "refused",
         headline: `Held back ${event.tool}`,
         detail: event.reason,
       };
     case "call-declined":
       return {
         /*
-          The tool said no. Same tone as a held call, because the user-visible fact is the
-          same — this server did not run it — and a second colour for one fact would make the
-          panel harder to read rather than more precise.
+          The tool said no, so this server did not run it.
 
           The reason CODE is shown rather than a translation of it. A reader looking at a run
           that produced no answer needs the word the server used, because that word is what a
           search of this repository finds; a friendlier paraphrase would be a third name for
           something that already has two.
         */
-        tone: "refused",
         headline: `Declined ${event.tool}`,
         detail: event.reasonCode,
       };
     case "guidance-issued":
       return {
         /*
-          Something this server said, on a turn where it refused nothing. Neutral, because
-          nothing was turned back — a held call gets the `refused` tone and says so — and named
+          Something this server said, on a turn where it refused nothing. Named
           rather than quoted: the wording is one baseline in `lib/agent/models/notices.ts`, and a
           panel that printed the whole sentence would be repeating a paragraph the user did not ask
           to read.
         */
-        tone: "neutral",
         headline: GUIDANCE_HEADLINE[event.notice],
       };
     case "model-stopped-saying":
       return {
         /*
-          What the model said as it stopped without filing anything. Neutral rather than
-          refused: nothing was turned back and nothing failed — the run simply ended, and the
-          entry exists so a reader can see WHY rather than staring at a run that trails off.
+          What the model said as it stopped without filing anything. Nothing was turned back and nothing failed: the run
+          simply ended, and the entry exists so a reader can see why.
 
           Carried as `prose`, because these are the model's own words: `detail` is the field
           for this application's sentences, and putting a model's paragraph there once rendered
           an entire markdown answer as one run of literal characters.
         */
-        tone: "neutral",
         headline: "Stopped after saying",
         prose: event.text,
       };
@@ -1442,7 +1258,6 @@ function describeEvent(
       return {
         // Content the run produced, so it reads like the report entry rather than
         // like an ending — but under its own name, because it cites nothing.
-        tone: "progress",
         headline: "Closing statement",
         // The model's own words, and carried as such: this used to be a `detail`,
         // which is the field for the application's sentences, and the surface rendered
@@ -1457,7 +1272,6 @@ function describeEvent(
       const guardApplicable = event.guardApplicable ?? true;
       if (event.requestCheck !== undefined) return requestCheckedDraft(event, event.requestCheck, noun);
       return {
-        tone: "progress",
         // The mark rides in the HEADLINE, not only in the detail: a statement the
         // guard would not pass reaching the editor unnoticed is the one failure this
         // entry exists to prevent.
@@ -1488,42 +1302,19 @@ function describeEvent(
         // names are model and engine text and are therefore COUNTED rather than
         // spoken. The statement itself is in the closing prose beside this entry.
         detail: `${guardSentence(event.readOnly, event.guardViolation, guardApplicable)} ${identifierSentence(event.identifiers, noun)}`,
-        // The ledger's own record, carried whole so the card can show the statement
-        // AND what was found about it in one place (item 7). Still no `applySql`: that
-        // field drives the shared hydration control, whose "Open in new tab" says
-        // nothing about what it is applying, and a write reaching the editor unmarked
-        // is the one failure this entry exists to prevent. The card offers the
-        // statement through a control whose accessible name carries the mark.
-        planStatement: {
-          sql: event.sql,
-          readOnly: event.readOnly,
-          // Normalised rather than copied through: the card reads a plain boolean.
-          guardApplicable,
-          ...(event.guardViolation === undefined ? {} : { guardViolation: event.guardViolation }),
-          identifiers: event.identifiers,
-          // Copied where the server recorded it, and left absent where it did not: the card reads
-          // an absent language the way it always has (#1089).
-          ...(event.language === undefined ? {} : { language: event.language }),
-          // The word this run's own capture used, so the card's marks and this
-          // entry's detail cannot describe one inventory in two vocabularies.
-          noun,
-        },
       };
     }
     case "run-paused":
       return {
-        tone: "progress",
         headline: "Paused",
         detail: "The run is paused; resume it to continue from where it stopped.",
       };
     case "run-resumed":
       return {
-        tone: "progress",
         headline: "Resumed",
       };
     default:
       return {
-        tone: TERMINAL_TONES[event.status],
         // The headline answers the question a user actually has. `succeeded` and
         // `answered` are different facts (B24) and the status word alone has been
         // observed saying the wrong one: a run that stopped without reporting ends
@@ -1562,8 +1353,6 @@ function describeEntry(
     case "run-opened":
       return {
         atMs: entry.atMs,
-        tone: "neutral",
-        chrome: true,
         // The workflow is named only when the header carries one. A ledger written
         // before the field says exactly what it always said, rather than being
         // narrated as an investigation it never declared itself to be.
@@ -1578,7 +1367,6 @@ function describeEntry(
     default:
       return {
         atMs: entry.atMs,
-        tone: "neutral",
         headline: "Stop requested",
         // Deliberately not "cancelled": the run holds its budget and whatever it has
         // in flight until its own loop reaches a checkpoint (T7a).
@@ -1707,45 +1495,22 @@ export function foldLedgerEntries(
   });
 
   /*
-    What a plan run's closing entry IS, decided after the walk rather than during it
-    (item 7 of the plan-mode SQL-generator design of 2026-08-15). Two outcomes, and
-    the ledger's statement event settles which:
-
-     - it recorded one, so this prose is the text that statement was read out of. The
-       entry is flagged, and the surface stops offering the blocks inside it through a
-       control that cannot say what it is applying — the card below does that with the
-       mark on it.
-     - it recorded none, so the run may have taken its other legitimate ending and
-       said `NO STATEMENT:`.
-
-    Afterwards because both decisions need the whole ledger: the statement event is
-    written immediately AFTER the closing statement it was read out of, so neither is
-    knowable at the moment that entry is folded. And they need the run's MODE, because
-    only a plan run's contract gives either fact any meaning — an agent run's closing
-    prose was never asked for the token and never has a card beneath it.
-
-    The ledger decides, and this pass only presents: where the server recorded a
-    statement nothing is re-read, so the fence-aware reader on the server and the
-    line-wise one here cannot end up describing the same run differently.
+    What a plan run's closing entry is (item 7 of the plan-mode SQL-generator design of 2026-08-15), decided after the
+    walk because the statement event is written after the closing statement it was read out of. Where the ledger
+    recorded a statement nothing is read again; where it recorded none, the run may have said `NO STATEMENT:`.
+    Only a plan run's contract gives either a meaning.
   */
   for (const { index, mode: at } of closings) {
     // The mode as it stood at THAT entry, which is the same reading the entry's own
     // wording was folded with, rather than the mode a later line might have set.
-    if (at !== "planning") continue;
+    if (at !== "planning" || drafted) continue;
     const item = items[index];
-    if (drafted) {
-      // The prose the statement was read OUT of, so the deliverable is in this text
-      // as well as on the card below it. The surface is told, because the per-block
-      // control inside prose cannot say what it is applying.
-      items[index] = { ...item, planStatementRecorded: true };
-      continue;
-    }
     const refused = readPlanRefusal(item.prose);
     if (refused === null) continue;
     // The headline is the app's own account of the ending, and it is a different
     // ending: "Closing statement" over a run that says it could not answer reads as
     // an answer the reader has to find in the text.
-    items[index] = { ...item, headline: "No statement drafted", prose: refused, planRefusal: true };
+    items[index] = { ...item, headline: "No statement drafted", prose: refused };
   }
 
   return {
