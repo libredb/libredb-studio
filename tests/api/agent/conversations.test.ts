@@ -143,8 +143,11 @@ describe("whose conversations a caller sees", () => {
     expect((await one(running)).status).toBe(200);
   });
 
-  test("a line in a person's index that points at somebody else's run shows nothing of it", async () => {
-    const runId = await ask({ who: "grace", question: "What is the CEO paid?" });
+  test.each([
+    ["", {}],
+    [" that this Studio cannot read", { statementLanguage: "cobol" }],
+  ])("a line in a person's index that points at somebody else's run%s shows nothing of it", async (_which, run) => {
+    const runId = await ask({ who: "grace", question: "What is the CEO paid?", ...run });
     await at().store.recordHistoryFinish({
       atMs: Date.now(),
       runId,
