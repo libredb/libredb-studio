@@ -43,6 +43,7 @@
  * persisted mode.
  */
 
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { createHash } from "node:crypto";
 import {
   type AgentLanguageCopy,
@@ -139,6 +140,7 @@ import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { circlesReader } from "./repetition";
 import { readServedPlanStatement } from "./served-plan-draft";
+import { readColumnValues } from "./column-values";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { statementAround } from "./replacement";
@@ -1893,9 +1895,10 @@ function schemaInput(
     readonly preface: string;
     readonly grounding: AgentLanguageGrounding;
     readonly capabilities: AgentEngineCapabilities;
+    readonly values?: AgentColumnValues;
   },
 ): NonNullable<RequestInput["schema"]> {
-  const { relayedBy, noun, mode, preface, grounding, capabilities } = options;
+  const { relayedBy, noun, mode, preface, grounding, capabilities, values } = options;
   const agent = mode === "agent";
   return {
     snapshot,
@@ -1918,6 +1921,7 @@ function schemaInput(
           : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
       ],
       ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
+      ...(values === undefined ? {} : { values }),
     },
   };
 }
@@ -3215,6 +3219,8 @@ export async function runInvestigation(
      * there is none. The two schema tools answer from it, so what they say is what the schema block says.
      */
     let inventory: AgentContextSnapshot | null = null;
+    /** The values of columns this drive read. Beside the inventory and never in it, because the inventory is kept. */
+    let columnValues: AgentColumnValues | undefined;
     /** Fixes the offer for the rest of the drive. */
     const declareOffer = (): void => {
       offer = offeredTools(record, inventory);
@@ -3658,11 +3664,20 @@ export async function runInvestigation(
           preface: inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint),
           grounding: languageGrounding,
           capabilities: context.capabilities,
+          ...(columnValues === undefined ? {} : { values: columnValues }),
         });
+      };
+
+      /** Reads the values of columns for this drive, and answers what the ledger may say of the reading. */
+      const readValues = async () => {
+        const read = await readColumnValues(context, record);
+        if (read?.kind === "read") columnValues = read.values;
+        return read;
       };
 
       const recorded = reusableSnapshot(record.events, record.connectionId);
       if (recorded !== null) {
+        await readValues();
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
@@ -3696,6 +3711,14 @@ export async function runInvestigation(
         return;
       }
       const { snapshot } = capture;
+      const values = await readValues();
+      const charged =
+        values === null || capture.charged === undefined
+          ? capture.charged
+          : {
+              statements: capture.charged.statements + values.charged.statements,
+              elapsedMs: capture.charged.elapsedMs + values.charged.elapsedMs,
+            };
       await service.recordEvent(runId, {
         kind: "context-captured",
         fingerprint: snapshot.fingerprint,
@@ -3705,7 +3728,10 @@ export async function runInvestigation(
         // read, so it is written down with the reading rather than guessed at later.
         noun: engine.noun,
         // As on the planning path, and for the same reason (B13).
-        ...(capture.charged === undefined ? {} : { charged: capture.charged }),
+        ...(charged === undefined ? {} : { charged }),
+        ...(values === null
+          ? {}
+          : { columnValues: values.kind === "read" ? { columns: values.columns } : { unread: values.reason } }),
       });
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
@@ -5024,6 +5050,7 @@ export async function runInvestigation(
           known,
           offered: offeredNames,
           inventory,
+          columnValues,
           earlierResults,
           answerShare: contextBudget(room ?? served.total, served.input).result,
         });
@@ -5169,6 +5196,8 @@ async function handleCall(input: {
   readonly offered: ReadonlySet<AgentToolName>;
   /** The inventory the schema tools answer from. */
   readonly inventory: AgentContextSnapshot | null;
+  /** The values of columns `describe_tables` shows. */
+  readonly columnValues: AgentColumnValues | undefined;
   /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
   /** The highest number a result of the earlier questions has (`earlierQuestions`). */
@@ -5194,7 +5223,7 @@ async function handleCall(input: {
   if (call.toolName === "recommend_change") return recommendChange(service, context, call.input);
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
-    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
+    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare, input.columnValues);
     if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
     const { tables, found } = outcome;
     await service.recordNote(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });

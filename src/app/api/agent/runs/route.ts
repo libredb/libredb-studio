@@ -4,6 +4,7 @@ import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manif
 import { attachmentsOf } from "@/lib/agent/attachment-request";
 import { admitAgentModel } from "@/lib/agent/capability-gate";
 import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
+import { columnValuesOf } from "@/lib/agent/column-values-body";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
@@ -167,6 +168,8 @@ export async function POST(req: Request) {
     }
     const attached = attachmentsOf(body.attachments);
     if ("refusal" in attached) return badRequest(attached.refusal);
+    const values = columnValuesOf(body.columnValues, permission);
+    if ("refusal" in values) return badRequest(values.refusal);
     if (body.connection !== undefined) {
       return badRequest(
         "A question needs a connectionId the server can resolve; an inline connection cannot be read again",
@@ -358,6 +361,7 @@ export async function POST(req: Request) {
       ...(catalog === undefined ? {} : { catalog }),
       objective,
       ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
+      ...values,
     };
 
     /*

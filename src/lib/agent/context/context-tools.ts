@@ -4,6 +4,7 @@
  * Both read the inventory the run captured, so they send no statement. An answer is at most one result's share of the
  * window with its fence, and it is never empty: a search that finds nothing says so and names what is nearest.
  */
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import { addressSegments } from "../inventory-address";
 import type { AgentInventoryNoun } from "../inventory-noun";
@@ -12,7 +13,7 @@ import type { AgentContextSnapshot, AgentInventoryObject } from "../types";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, splitWords } from "./rank";
 import { countOf, tableFamilies } from "./schema-block";
-import { LINE_END_WEIGHT, tableLines } from "./table-line";
+import { LINE_END_WEIGHT, tableLines, VALUES_NOTE } from "./table-line";
 import { byName, tableNames, type TableNames } from "./tables";
 
 /** The most tables one search lists, and the most names one call describes. */
@@ -33,6 +34,8 @@ export interface SchemaToolOptions {
   /** The provider that relayed the inventory, for the fence. */
   readonly relayedBy: string;
   readonly noun: AgentInventoryNoun;
+  /** The values of columns this drive read. Only `describe_tables` shows them, beside the types. */
+  readonly values?: AgentColumnValues;
 }
 
 export interface SchemaToolAnswer {
@@ -230,9 +233,24 @@ export function describeTables(
   request: { readonly tables: readonly string[] },
   options: SchemaToolOptions,
 ): SchemaToolAnswer {
+  const { values, ...plain } = options;
+  if (values !== undefined && values.size > 0) {
+    const { answer, valued, leftOut } = describedTables(snapshot, request, options);
+    if (valued && !leftOut) return answer;
+  }
+  // Values never cost a name its line.
+  return describedTables(snapshot, request, plain).answer;
+}
+
+/** The answer with the values of `options` in its lines, whether a line shows any, and whether a name was left out. */
+function describedTables(
+  snapshot: AgentContextSnapshot,
+  request: { readonly tables: readonly string[] },
+  options: SchemaToolOptions,
+): { readonly answer: SchemaToolAnswer; readonly valued: boolean; readonly leftOut: boolean } {
   const { noun } = options;
   const names = tableNames(snapshot);
-  const lines = tableLines(snapshot, names);
+  const lines = tableLines(snapshot, names, options.values);
   const nearest = nearestTables(snapshot);
   const complete = isComplete(snapshot);
   const answer = answerOf("describe_tables", snapshot, options);
@@ -242,13 +260,14 @@ export function describeTables(
   const leftOutStart = `Not answered here, because one answer holds at most ${SCHEMA_TOOL_MAX_TABLES} ${noun.plural} and ${options.share.toLocaleString("en-US")} tokens. Ask again for: `;
   // Kept free for the names that are left out, but never more than a quarter, so the descriptions keep the rest.
   const reserved = Math.min(tokenWeight(`${leftOutStart}${requested.map(repeated).join(", ")}.`), answer.weight / 4);
-  const space = answer.weight - reserved - LINE_END_WEIGHT;
+  const space = answer.weight - reserved - LINE_END_WEIGHT - (options.values === undefined ? 0 : costOf(VALUES_NOTE));
   const shown: string[] = [];
   const leftOut: string[] = [];
   const described = new Set<string>();
   const found = new Set<AgentInventoryObject>();
   let left = space;
   let places = SCHEMA_TOOL_MAX_TABLES;
+  let valued = false;
 
   interface Answered {
     readonly lines: readonly string[];
@@ -260,10 +279,12 @@ export function describeTables(
 
   /** The whole line where it weighs at most `whole`, and otherwise as much of it as weighs `part`. */
   const lineOf = (table: AgentInventoryObject, whole: number, part: number): string => {
-    const line = lines.whole(table, form);
-    return costOf(line) <= whole
-      ? line
-      : lines.shortened(table, form, new Set(), part - LINE_END_WEIGHT, FOUND_BY_SEARCH);
+    const line = lines.whole(table, form, whole - LINE_END_WEIGHT);
+    if (costOf(line) > whole) {
+      return lines.shortened(table, form, new Set(), part - LINE_END_WEIGHT, FOUND_BY_SEARCH);
+    }
+    valued ||= line !== lines.whole(table, form);
+    return line;
   };
   /** Every table of a name that several have, because no spelling need tell them apart: a table and a function can. */
   const linesOfAll = (name: string, tables: readonly AgentInventoryObject[]): Answered => {
@@ -319,5 +340,13 @@ export function describeTables(
     for (const table of answered.tables.slice(0, answered.described)) described.add(table.name);
   }
   if (leftOut.length > 0) shown.push(listWithin(leftOutStart, leftOut, reserved + left));
-  return { text: answer.compose(shown), tables: [...described], found: found.size };
+  return {
+    answer: {
+      text: answer.compose([...(valued ? [VALUES_NOTE] : []), ...shown]),
+      tables: [...described],
+      found: found.size,
+    },
+    valued,
+    leftOut: leftOut.length > 0,
+  };
 }

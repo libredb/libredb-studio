@@ -51,11 +51,8 @@ const attachment = z.discriminatedUnion("kind", [
 const attachments = z.array(attachment).max(AGENT_MAX_ATTACHMENTS);
 
 /** `attachments[1].tab.name`, as the caller wrote it. */
-const pathOf = (path: readonly PropertyKey[]): string =>
-  path.reduce<string>(
-    (out, part) => out + (typeof part === "number" ? `[${part}]` : `.${String(part)}`),
-    "attachments",
-  );
+export const requestPath = (member: string, path: readonly PropertyKey[]): string =>
+  path.reduce<string>((out, part) => out + (typeof part === "number" ? `[${part}]` : `.${String(part)}`), member);
 
 /** The texts of an attachment that are bounded, each with what a refusal calls it. */
 function boundedTexts(attached: AgentAttachment): readonly (readonly [string, string])[] {
@@ -86,7 +83,7 @@ export function attachmentsOf(
   const read = attachments.safeParse(value);
   if (!read.success) {
     const [issue] = read.error.issues;
-    return { refusal: `${pathOf(issue.path)}: ${issue.message}` };
+    return { refusal: `${requestPath("attachments", issue.path)}: ${issue.message}` };
   }
   for (const [at, attached] of read.data.entries()) {
     const long = boundedTexts(attached).find(([, text]) => text.length > AGENT_MAX_ATTACHED_CHARACTERS);
