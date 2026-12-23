@@ -388,6 +388,21 @@ describe("foldLedgerEntries", () => {
     }
   });
 
+  test("the ending says whether earlier questions were shortened, and one that recorded nothing says no", () => {
+    const shortened = (contextUse?: unknown) =>
+      foldLedgerEntries([
+        OPENED,
+        event({
+          kind: "event",
+          event: { kind: "run-finished", atMs: 9, status: "succeeded", contextUse } as never,
+        }),
+      ]).earlierShortened;
+    const use = { usedTokens: 5, windowTokens: 32_768, measured: true };
+    expect(shortened({ ...use, earlierShortened: true })).toBe(true);
+    expect(shortened(use)).toBe(false);
+    expect(shortened()).toBe(false);
+  });
+
   describe("a window the agent does not start in", () => {
     const resolved = (window: unknown) =>
       event({

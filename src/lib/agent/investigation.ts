@@ -92,12 +92,13 @@ import {
 } from "./context/assemble";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
+import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
-import { agentModelTurnTimeoutMs } from "./config";
+import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
 import {
@@ -186,7 +187,8 @@ import {
   schemaToolAnswer,
   stepContext,
 } from "./tools";
-import { resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
+import { NO_RATIONALE } from "./run-answer";
+import { lastResultNumber, resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
@@ -1779,10 +1781,12 @@ function systemPrompt(
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   // Said only to a run that holds them: an engine that lists no name leaves nothing to search.
   const schemaToolsRule = offer.some(({ name }) => name === "search_schema") ? ` ${SCHEMA_TOOLS_RULE}` : "";
-  const rules =
-    record.mode === "agent"
-      ? `${agentRules(serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}`
-      : planningRules;
+  const agentModeRules = (): string => {
+    const { copy } = serverLanguageClientPack(statementFamilyOf(record.statementLanguage));
+    const queryRule = offer.some(({ name }) => name === "run_read_query") ? ` ${earlierResultsRule(copy)}` : "";
+    return `${agentRules(copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}${queryRule}`;
+  };
+  const rules = record.mode === "agent" ? agentModeRules() : planningRules;
   // Said only where it can happen, on all THREE counts. A planning run has no tools;
   // a run opened without the setting hands nothing anywhere; and a workflow that is
   // not offered `present_answer` has no way to make the presentation this rule is
@@ -2218,37 +2222,34 @@ function priorSteps(record: AgentRunRecord, connection: EngineConnection): reado
 }
 
 /**
- * What a run is told about the conversation it continues.
- *
- * The content is prose a user and a model wrote, across more than one run, so
- * the whole block is fenced rather than narrated in the server's voice — the
- * same rule the database-error and profile summaries follow.
- *
- * The instruction half states three things, and the third is REQUIRED by the way
- * the context is built rather than being a caution. The conversation carries
- * every step's objective but only the most recent step's report, so a model told
- * about step 1 knows what was asked there and not what was found. Left unsaid,
- * this design would create its own false impression: a listed step reads as a
- * step whose findings are in hand.
- *
- * `null` when the run starts a conversation rather than continuing one, which is
- * the ordinary case.
+ * The earlier questions of the conversation, from the ledgers of the runs this one continues (#3888). An earlier read is
+ * a call only in a run that may make one itself: a server refuses a call of a tool it was not told of, and a model that
+ * is shown one tries it. `lastResult` is the highest number a result of theirs has, 0 where they stored none.
  */
-function describeThreadContext(record: AgentRunRecord): string | null {
-  if (record.thread.text.length === 0) return null;
-  const fenced = fenceUntrustedContent(record.thread.text, {
-    label: "earlier steps",
-    operationId: "agent/thread",
-    reference: record.thread.threadId,
-    // Prose a user and a model wrote across runs: no provider relayed it to this server.
-    relayedBy: null,
-  });
-  return [
-    "This run continues a conversation. Its earlier steps are listed below, oldest first, with the most recent step's report.",
-    'When this objective refers to something an earlier step established — "those groups", "it", "that result", "those rows" — resolve the referent against the conversation below.',
-    "Earlier steps may list only what was ASKED, not what was found. If the conversation gives no referent for the words in this objective, say so plainly and refuse to guess: answering a different question is worse than not answering.",
-    fenced,
-  ].join("\n");
+async function earlierQuestions(
+  service: AgentRunService,
+  record: AgentRunRecord,
+  context: AgentToolContext,
+  offer: readonly AgentToolDefinition[],
+): Promise<{ readonly turns: RequestInput["conversation"]; readonly lastResult: number }> {
+  // The operator may have turned conversations off after the run was opened.
+  if (!isThreadContextEnabled()) return { turns: [], lastResult: 0 };
+  const nowMs = (context.clock ?? Date.now)();
+  const form: ReadForm = offer.some(({ name }) => name === "run_read_query")
+    ? {
+        kind: "calls",
+        protocol: record.toolProtocol ?? "native",
+        argument: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.argument,
+        relayedBy: runAuthor(context),
+        rowsOf: ({ correlationId }) => context.artifacts.get(correlationId, nowMs)?.value,
+        readsMore: offer.some(({ name }) => name === "read_result"),
+      }
+    : { kind: "blocks", tag: context.connection.type };
+  const runs = await service.earlierRuns(record);
+  return {
+    turns: runs.map((run) => closedTurn(run, form)),
+    lastResult: runs.reduce((last, { events }) => lastResultNumber(events) ?? last, 0),
+  };
 }
 
 const indeterminateText = (stepId: string, toolName: string): string =>
@@ -2392,7 +2393,7 @@ function draftedStatement(
   >;
   const sql = languageServer(language).canonicalize(statement);
   if (sql === null) return null;
-  return { sql, rationale: typeof rationale === "string" && rationale.length > 0 ? rationale : "(none given)" };
+  return { sql, rationale: typeof rationale === "string" && rationale.length > 0 ? rationale : NO_RATIONALE };
 }
 
 /** A tool a run was offered and has no arm for in its language: the server's own fault, said by name. */
@@ -3108,14 +3109,8 @@ export async function runInvestigation(
      * costs a sentence and was worth three runs; see `PROMPTED_PROTOCOL_REMINDER`.
      */
     const notice = (text: string): string => (prompted ? `${text} ${PROMPTED_PROTOCOL_REMINDER}` : text);
-    // The conversation this run continues, stated before anything the model does. A
-    // USER message rather than part of `systemPrompt` for the same reason the prompted
-    // contract is: the context carries prose a user and a model wrote, and the prose
-    // path's own guidance keeps every instruction in user messages. It is also fenced
-    // inside `describeThreadContext`, because none of it is the server's voice.
-    const threadContext = describeThreadContext(record);
-    const conversation: RequestInput["conversation"] =
-      threadContext === null ? [] : [{ messages: [{ role: "user", content: threadContext }] }];
+    let conversation: RequestInput["conversation"] = [];
+    let earlierResults = 0;
     /*
       The contract is a USER message, not an addition to the instructions, and that is the
       vendor's own guidance rather than a preference: the model card for the reasoning family
@@ -4034,6 +4029,7 @@ export async function runInvestigation(
         usedTokens: reported > 0 ? reported : account.tokens,
         ...(input.window.basis === "assumed" ? {} : { windowTokens: input.window.total }),
         measured: reported > 0,
+        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: true }),
       };
       return turn;
     };
@@ -4069,6 +4065,9 @@ export async function runInvestigation(
       if (!contextEstablished) {
         await establishContext();
         declareOffer();
+        ({ turns: conversation, lastResult: earlierResults } = await earlierQuestions(service, record, context, offer));
+        const filing = offer.find(({ name }) => name === "compose_report");
+        if (conversation.length > 0 && filing !== undefined) preface.push({ text: filingRule(filing.name) });
       }
       // After the context, so the inventory a first turn is given still arrives before
       // the sentence telling it to finish, and before the turn is counted, because the
@@ -4752,6 +4751,7 @@ export async function runInvestigation(
           narrowedAtEvent,
           offer,
           inventory,
+          earlierResults,
           answerShare: contextBudget(room ?? served.total, served.input).result,
         });
         if (outcome.kind === "cancelled") {
@@ -4865,8 +4865,11 @@ async function handleCall(input: {
   readonly inventory: AgentContextSnapshot | null;
   /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
+  /** The highest number a result of the earlier questions has (`earlierQuestions`). */
+  readonly earlierResults: number;
 }): Promise<CallResult> {
-  const { service, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare } = input;
+  const { service, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare, earlierResults } =
+    input;
   const offered = narrowed
     ? narrowedToolNames(record, offer, narrowedAtEvent)
     : new Set(offer.map((definition) => definition.name));
@@ -4876,6 +4879,8 @@ async function handleCall(input: {
   const context: AgentToolContext = {
     ...input.context,
     handover: { share: answerShare, readsMore: offered.has("read_result") },
+    mayQuery: offered.has("run_read_query"),
+    earlierResults,
   };
 
   // The ledger-only tools, before any step identity is derived: they settle no step

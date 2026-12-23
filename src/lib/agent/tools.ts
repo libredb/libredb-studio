@@ -205,7 +205,7 @@ import {
 } from "./context/digest";
 import { weightWithin } from "./context/estimate";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
-import { resultNameOf, withCorrelationIds } from "./result-ids";
+import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -514,6 +514,10 @@ export interface AgentToolContext {
    * then named by its correlation id and written for the assumed window.
    */
   readonly handover?: AgentResultHandover;
+  /** Whether the run may call `run_read_query` at this moment. Absent where nobody asks a model. */
+  readonly mayQuery?: boolean;
+  /** The highest number a result of the earlier questions has. Absent or 0 where the model was shown none. */
+  readonly earlierResults?: number;
   /** Injected for the audited-execution elapsed measurement, as in `execution.ts`. */
   readonly clock?: () => number;
 }
@@ -4962,7 +4966,7 @@ export function recommendChangeTool(
     // and both now name WHICH citation failed, for the same reason.
     return unavailable(
       "UNVERIFIABLE_EVIDENCE",
-      unverifiableCitation(run.events, [{ evidence: parsed.value.evidence }]),
+      unverifiableCitation(context, run.events, [{ evidence: parsed.value.evidence }]),
     );
   }
   return card.record(run.events, parsed.value, runAuthor(context), runEngine(context));
@@ -5251,6 +5255,7 @@ function readMisfiledEvidence(
  * loop when the id was right all along.
  */
 function unverifiableCitation(
+  { mayQuery, earlierResults = 0 }: AgentToolContext,
   events: readonly AgentRunEvent[],
   claims: readonly { readonly evidence: readonly AgentEvidenceReference[] }[],
 ): string | undefined {
@@ -5266,9 +5271,15 @@ function unverifiableCitation(
       // case at the call boundary, so a reference reaching here names nothing this run holds under
       // EITHER source. What is left to offer is what IS citable.
       const offer = citableEvidence(events);
-      return [`${path} does not match anything this run produced`, offer]
-        .filter((part) => part !== undefined)
-        .join(" — ");
+      // The model reads the names of earlier results in its conversation (#3888) and repeats earlier answers as claims.
+      // Told only that r1 matches nothing, one sent the same report until its turns ran out.
+      const name = reference.source === "artifact" ? reference.correlationId : "";
+      const again =
+        mayQuery === true ? `. Where the answer needs ${name}, run its query again and cite the new result` : "";
+      const fault = isEarlierResult(name, earlierResults)
+        ? `cites ${name}, a result of an earlier question, and a report cites only what this question read. Leave out the claims that repeat earlier answers${again}`
+        : "does not match anything this run produced";
+      return [`${path} ${fault}`, offer].filter((part) => part !== undefined).join(" — ");
     }
   }
   // No return past the loop: both callers ask only after a reference failed `verifiedAgainst`, so the loop always
@@ -5775,7 +5786,7 @@ export function composeReportTool(
       // and models go on citing something else - one `granite4.2:3b` optimize run was refused here
       // fourteen times and spent its whole 450-second budget in the loop. The paths cannot say
       // what it cited instead, and that is the only thing that would explain the loop.
-      return unavailable("UNVERIFIABLE_EVIDENCE", unverifiableCitation(run.events, parsed.value.claims));
+      return unavailable("UNVERIFIABLE_EVIDENCE", unverifiableCitation(context, run.events, parsed.value.claims));
     }
     claims.push({
       claim: claim.claim,

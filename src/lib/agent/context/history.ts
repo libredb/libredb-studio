@@ -1,0 +1,146 @@
+/**
+ * The earlier questions of a conversation as what happened (#3888): the question, the reads its answer rests on as real
+ * tool calls with their answers, and the answer.
+ *
+ * They are built from the runs' own ledgers when a question starts, so they are the same after a restart. Of a result
+ * the model gets a short digest and never the rows. Nothing Studio says stands inside a text of the assistant's role: a
+ * model that reads a note there takes it for its own words and repeats it.
+ */
+import type { ModelMessage } from "ai";
+import { fenceUntrustedContent, neutraliseToolInput, neutraliseUntrustedMarkers } from "@/lib/ai/untrusted-content";
+import type { AgentLanguageCopy, AgentStatementArgument } from "../agent-manifest";
+import { promptedCall } from "../prompted-tools";
+import { columnNames, COLUMNS_NAMED, rowsAgain } from "../result-ids";
+import { answerTextOf, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
+import type { AgentArtifactReference, AgentRunRecord } from "../types";
+import { type OpenStep, stepMessages } from "./assemble";
+import { beginningOf, type ClosedTurn } from "./conversation";
+import { NO_ROWS_SENTENCE, rangesLine, type StoredRows } from "./digest";
+
+/** How an earlier read is written: as the calls this run makes, or as a block of text where it makes none. */
+export type ReadForm =
+  | {
+      readonly kind: "calls";
+      /** The protocol the run's model calls tools by. */
+      readonly protocol: "native" | "prompted";
+      readonly argument: AgentStatementArgument;
+      /** The provider that relayed the results. */
+      readonly relayedBy: string;
+      /** The rows of a stored result, undefined where they are no longer held. */
+      readonly rowsOf: (artifact: AgentArtifactReference) => StoredRows | undefined;
+      /** Whether the run holds `read_result`. */
+      readonly readsMore: boolean;
+    }
+  | { readonly kind: "blocks"; readonly tag: string };
+
+/**
+ * Said to every run that may query, on a first question too, so that the instructions stay the same through a
+ * conversation. Without the second sentence a model counts in the digest or repeats an earlier answer.
+ * `defect` is the language's own phrase for what the model wrote: "your SQL".
+ */
+export const earlierResultsRule = ({ defect }: Pick<AgentLanguageCopy, "defect">): string =>
+  `To count, sum, average or filter an earlier result, run a new query built on ${defect} for that result. Run a query for every question about the data, also when an earlier answer looks close.`;
+
+/**
+ * Said right before a later question of a run that files its answer with `tool`: such a run sees its earlier answers as
+ * text, and without this Qwen3.6 answered in text too and then cited their results, two turns more for each question.
+ */
+export const filingRule = (tool: string): string =>
+  `Earlier answers are shown as text. Record this question's answer with ${tool}, and cite only what this question read.`;
+
+/** What an answer keeps where its question is not sent in full. */
+const SHORT_ANSWER_CHARACTERS = 300;
+/** The ranges of a result with many columns are held to this, so one wide result does not take the whole share. */
+const RANGES_TOKENS = 200;
+/** Nine letters and digits: the only form every model server takes as the id of a call. */
+const CALL_ID_DIGITS = 5;
+
+const user = (content: string): ModelMessage => ({ role: "user", content });
+const assistant = (content: string): ModelMessage => ({ role: "assistant", content });
+
+/** The shape of an earlier result. The names of its columns are data, so the line stands inside the fence. */
+function shapeOf({ resultId, artifact: { summary } }: CompletedRead): string {
+  const { rowCount, columnNames: names } = summary;
+  const more = names.length > COLUMNS_NAMED ? ` and ${names.length - COLUMNS_NAMED} more` : "";
+  const columns = names.length === 0 ? "" : `, columns ${columnNames(summary)}${more}`;
+  return `${resultId}: ${rowCount} ${rowCount === 1 ? "row" : "rows"}${columns}.`;
+}
+
+/** An earlier result: its shape, the ranges of its numbers and dates while the rows are held, and where the rows are. */
+function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }>): string {
+  const { resultId, artifact } = read;
+  const rows = form.rowsOf(artifact);
+  const ranges = rows === undefined ? "" : rangesLine(rows, RANGES_TOKENS);
+  const facts = [shapeOf(read), ...(ranges === "" ? [] : [ranges])].join(" ");
+  const fenced = fenceUntrustedContent(facts, {
+    label: "read result",
+    operationId: artifact.operationId,
+    reference: resultId,
+    relayedBy: form.relayedBy,
+  });
+  if (artifact.summary.rowCount === 0) return `${fenced}\n${NO_ROWS_SENTENCE}`;
+  // Only a run that may call `run_read_query` is given calls, so a statement can always be run again.
+  const again = rowsAgain({ held: rows !== undefined, read: form.readsMore, repeat: true });
+  return again === "" ? fenced : `${fenced}\n${again}`;
+}
+
+function callMessages(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }>): readonly ModelMessage[] {
+  const input = neutraliseToolInput({
+    [form.argument]: read.statement,
+    ...(read.rationale === NO_RATIONALE ? {} : { rationale: read.rationale }),
+  });
+  const callId = `call${read.resultId.slice(1).padStart(CALL_ID_DIGITS, "0")}`;
+  const toolName = "run_read_query";
+  const step = {
+    assistant: [
+      form.protocol === "prompted"
+        ? assistant(promptedCall(toolName, input))
+        : { role: "assistant", content: [{ type: "tool-call", toolCallId: callId, toolName, input }] },
+    ],
+    answers: [{ callId, tool: toolName, text: digestOf(read, form) }],
+  } satisfies Pick<OpenStep, "assistant" | "answers">;
+  return stepMessages(step, { offered: new Set(), held: new Set(), relayedBy: form.relayedBy });
+}
+
+const blockOf = ({ statement }: CompletedRead, tag: string): string =>
+  `\`\`\`${tag}\n${neutraliseUntrustedMarkers(statement)}\n\`\`\``;
+
+/** An ended run as an earlier question of the conversation. Its events carry the name of every result. */
+export function closedTurn({ objective, status, events }: AgentRunRecord, form: ReadForm): ClosedTurn {
+  const question = neutraliseUntrustedMarkers(objective);
+  const written = answerTextOf(events);
+  const answer = written === null ? null : neutraliseUntrustedMarkers(written);
+  const reads = readsOfAnswer(events);
+
+  const calls = form.kind === "calls" ? reads.flatMap((read) => callMessages(read, form)) : [];
+  const blocks = form.kind === "blocks" ? reads.map((read) => blockOf(read, form.tag)) : [];
+  const said = [...blocks, ...(answer === null ? [] : [answer])].join("\n\n");
+  const unanswered =
+    answer !== null
+      ? []
+      : [
+          user(
+            status === "cancelled"
+              ? "This question was stopped before it was answered."
+              : "This question ended without an answer in words.",
+          ),
+        ];
+
+  const beginning = answer === null ? null : beginningOf(answer, SHORT_ANSWER_CHARACTERS);
+  const notes = [
+    ...(form.kind === "blocks" || reads.length === 0
+      ? []
+      : [`Its results: ${reads.map(({ resultId }) => resultId).join(", ")}.`]),
+    ...(beginning === answer ? [] : ["Only the beginning of its answer follows."]),
+  ];
+  return {
+    question,
+    messages: [user(question), ...calls, ...(said === "" ? [] : [assistant(said)]), ...unanswered],
+    short: [
+      user(question),
+      ...(notes.length === 0 ? [] : [user(notes.join(" "))]),
+      ...(beginning === null ? [] : [assistant(beginning)]),
+      ...unanswered,
+    ],
+  };
+}

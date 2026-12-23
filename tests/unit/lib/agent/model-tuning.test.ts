@@ -307,6 +307,13 @@ describe("what a document from outside Studio is held to instead", () => {
     expect(parseOperatorTuning(document(misplaced), "test").ignoredKeys).toEqual(["some-model:9b: sumary"]);
   });
 
+  test("the size of a conversation is no setting any more, and a document that states it is told so (#3888)", () => {
+    const older = { models: [{ id: "some-model:9b", measured: "m", settings: { threadContextMaxChars: 8_000 } }] };
+    const tuning = parseOperatorTuning(document(older), "test");
+    expect(tuning.models["some-model:9b"]).toBeDefined();
+    expect(tuning.ignoredKeys).toEqual(["some-model:9b: threadContextMaxChars"]);
+  });
+
   test("a recorded default this Studio does not implement does not refuse the document", () => {
     /*
       The half of forward-compatibility that loosening `settings` alone does not buy.

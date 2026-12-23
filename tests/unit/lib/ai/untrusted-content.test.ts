@@ -605,13 +605,10 @@ describe("control 3.43: who relayed a fence's content", () => {
   });
 
   // This test parses every file of src/ through TypeScript's API, so it takes a budget beyond the default.
-  test("only the conversation's earlier steps and the standalone AI routes fence content no provider relayed", async () => {
+  test("only the standalone AI routes fence content no provider relayed", async () => {
     const findings = await nullRelays(
       sourceFiles("src").map((file) => ({ path: file, text: readFileSync(join(ROOT, file), "utf8") })),
     );
-    expect(findings.sort()).toEqual([
-      `${join("src", "lib", "agent", "investigation.ts")}: describeThreadContext`,
-      `${join("src", "lib", "ai", "prompt-fence.ts")}: fenceForPrompt`,
-    ]);
+    expect(findings).toEqual([`${join("src", "lib", "ai", "prompt-fence.ts")}: fenceForPrompt`]);
   }, 60_000);
 });

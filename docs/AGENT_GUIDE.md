@@ -104,7 +104,9 @@ While a run is open the objective is one line with an **Edit** control, which pu
 The previous answer stays on the screen until the next run opens, so a start that was refused leaves it, the conversation and your text where they were.
 
 A question you ask after a run has finished, on the same connection, continues that conversation.
-The new run is told every earlier question and the newest step's findings, never the rows of a result, so *"and how many of those?"* resolves.
+The new run is sent the earlier questions with their queries and answers, so *"and how many of those?"* resolves.
+It is not sent the rows of an earlier result; it can read them again for an hour, and it runs a new query to count or filter them.
+In a long conversation the older questions are shortened for the model, and the rail then says "Earlier messages were shortened for the model. You still see all."
 The rail shows where you are, for example:
 
 > Conversation: 2 steps before this one

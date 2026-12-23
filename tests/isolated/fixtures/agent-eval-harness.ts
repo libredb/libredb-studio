@@ -46,8 +46,8 @@ import type { AgentModel } from "@/lib/agent/model-adapter";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
+import { deriveThreadContext } from "@/lib/agent/thread-context";
 import type {
-  AgentThreadContext,
   AgentRunActor,
   AgentRunEvent,
   AgentRunMode,
@@ -515,6 +515,8 @@ export interface EvalRunOptions {
   /** What the run is FOR. Defaults to an investigation, as the store does. */
   readonly workflowType?: AgentRunWorkflowType;
   readonly objective?: string;
+  /** The run this one is the next question of: its ledger is read from the same folder, by a process of its own. */
+  readonly continues?: EvalRun;
   readonly actor?: AgentRunActor;
   /**
    * Whether the run may also hand its answer to the editor. Defaults to off, as the
@@ -523,8 +525,6 @@ export interface EvalRunOptions {
    * PRODUCED and the hand-over is only where that answer was delivered.
    */
   readonly autoExecute?: boolean;
-  /** The conversation this run continues, for the multi-run follow-up scenarios. */
-  readonly thread?: AgentThreadContext;
   /** What the scripted engine answers a MODEL statement with. Catalog reads are served by the preset. */
   readonly answer?: (sql: string) => Promise<QueryResult>;
   /**
@@ -570,6 +570,7 @@ const DEFAULT_ACTOR: AgentRunActor = { sessionId: "sess_eval", role: "admin" };
  */
 export interface EvalRun {
   readonly runId: string;
+  readonly dataDir: string;
   readonly engine: EvalEnginePreset;
   drive(script: readonly ScriptedTurn[], options?: EvalDriveOptions): Promise<EvalDrive>;
   /**
@@ -584,7 +585,10 @@ export interface EvalRun {
   events(): Promise<readonly AgentRunEvent[]>;
   /** The whole folded record, so a follow-up can be derived from it the way the route does. */
   record(): Promise<AgentRunRecord>;
-  /** Closes the run's worlds and removes its data directory, throwing if a file there is still open. */
+  /**
+   * Closes the run's worlds and removes its data directory, throwing if a file there is still open. A run that continues
+   * another leaves the folder to the first.
+   */
   dispose(): Promise<void>;
 }
 
@@ -593,7 +597,8 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   const mode = options.mode ?? "agent";
   const actor = options.actor ?? DEFAULT_ACTOR;
   const objective = options.objective ?? "Which department has the most employees?";
-  const dataDir = ledgerFolder("agent-eval-");
+  const dataDir = options.continues?.dataDir ?? ledgerFolder("agent-eval-");
+  const thread = options.continues === undefined ? undefined : deriveThreadContext(await options.continues.record());
 
   const answer =
     options.answer ?? (async () => result([{ department: "engineering", headcount: 41 }], ["department", "headcount"]));
@@ -611,7 +616,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
     mode,
     ...(options.workflowType === undefined ? {} : { workflowType: options.workflowType }),
     ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
-    ...(options.thread === undefined ? {} : { thread: options.thread }),
+    ...(thread === undefined ? {} : { thread }),
     actor,
     connectionId: engine.connection.id,
     objective,
@@ -765,6 +770,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
 
   return {
     runId: record.runId,
+    dataDir,
     engine,
     async drive(script, driveOptions = {}) {
       const scripted = scriptedModel(...script);
@@ -790,8 +796,8 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       if (!view) throw new Error(`run ${record.runId} has no ledger`);
       return view.record;
     },
-    dispose() {
-      return releaseLedgerFolder(dataDir);
+    async dispose() {
+      if (options.continues === undefined) await releaseLedgerFolder(dataDir);
     },
   };
 }

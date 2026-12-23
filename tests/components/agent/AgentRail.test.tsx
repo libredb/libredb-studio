@@ -604,6 +604,34 @@ describe("AgentRail", () => {
     expect(view.getByTestId("agent-thread-fresh-pending")).toBeTruthy();
   });
 
+  test.each([
+    [true, "Earlier messages were shortened for the model. You still see all."],
+    [undefined, null],
+  ])(
+    "the strip says that earlier questions were shortened for the model when the run recorded %p",
+    async (earlierShortened, said) => {
+      const thread = { threadId: "arun_a", steps: [{ runId: "arun_a", objective: "count by department" }], text: "" };
+      const finished = JSON.parse(FINISHED_LINE) as { event: object };
+      const contextUse = { usedTokens: 21_400, windowTokens: 32_768, measured: true, earlierShortened };
+      const line = JSON.stringify({ ...finished, event: { ...finished.event, contextUse } });
+      mockAgentFetch([OPENED_LINE, STARTED_LINE, line], {
+        runId: "arun_b",
+        status: "queued",
+        mode: "planning",
+        thread,
+      });
+      const view = render(<AgentRail {...DEFAULT_PROPS} />);
+
+      fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "chart those" } });
+      await act(async () => {
+        fireEvent.click(view.getByTestId("agent-start"));
+      });
+      await view.findByTestId("agent-context-use");
+
+      expect(view.queryByTestId("agent-thread-shortened")?.textContent ?? null).toBe(said);
+    },
+  );
+
   test("new conversation suppresses the id, and the start it applies to still happens", async () => {
     const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE], {
       runId: "arun_b",

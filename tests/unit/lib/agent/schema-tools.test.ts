@@ -1,0 +1,11 @@
+import { expect, test } from "bun:test";
+import { SCHEMA_TOOL_DEFINITIONS } from "@/lib/agent/schema-tools";
+
+/*
+  Measured on Qwen3.6-35B-A3B at 32,768 tokens: with "up to 20 names" in the two descriptions, "Show the 200 highest
+  current salaries" was queried with LIMIT 20 in nine of nine reads, and with LIMIT 200 in fifteen of fifteen without it.
+  The limit stands in the input schema, and an answer that was cut says so.
+*/
+test("the descriptions of the schema tools state no number a model could copy into its query (#3888)", () => {
+  for (const { description } of Object.values(SCHEMA_TOOL_DEFINITIONS)) expect(description).not.toMatch(/\d/);
+});

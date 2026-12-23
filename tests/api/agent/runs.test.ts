@@ -294,7 +294,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
     checks it is the caller's, on this connection and ended, and persists what it
     derived on the new run's record.
   */
-  test("a run that continues a conversation carries its steps and the derived text", async () => {
+  test("a run that continues a conversation carries its steps, and no text for the model", async () => {
     runs.set(
       "arun_1",
       fakeRun({
@@ -315,7 +315,8 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
     expect(mockStart.mock.calls.at(-1)?.[0]).toMatchObject({
       thread: { threadId: "arun_1", steps: [{ runId: "arun_1", objective: "why is checkout slow" }] },
     });
-    expect(mockStart.mock.calls.at(-1)?.[0].thread?.text).toContain("Claim 1: A fact");
+    // What the model is told of it is read from its ledger when the run is driven, so the header holds no text.
+    expect(mockStart.mock.calls.at(-1)?.[0].thread?.text).toBe("");
   });
 
   /*

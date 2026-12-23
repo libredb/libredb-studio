@@ -2070,6 +2070,22 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
       });
     });
 
+    describe("a citation of an earlier question's result", () => {
+      const cited = (mayQuery: boolean) => {
+        const claims = [{ claim: "c", evidence: [{ source: "artifact", correlationId: "r1" }] }];
+        const run = { runId: "run-1", workflowType: "investigation", events: [] } as const;
+        const outcome = composeReportTool({ ...harness().context, mayQuery, earlierResults: 3 }, run, { claims });
+        if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
+        return outcome.modelText;
+      };
+
+      test("names the query as a way out only while the run may query (#3888)", () => {
+        expect(cited(true)).toContain("Where the answer needs r1, run its query again and cite the new result");
+        expect(cited(false)).toContain("cites r1, a result of an earlier question");
+        expect(cited(false)).not.toContain("run its query again");
+      });
+    });
+
     describe("an unverifiable citation is named, and a misfiled id is told where it belongs", () => {
       /*
         Measured on `cogito:8b`, database-investigation, five runs at one sitting: all five

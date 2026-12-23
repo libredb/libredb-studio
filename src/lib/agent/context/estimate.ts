@@ -57,9 +57,14 @@ export function cutAtCharacter(text: string, units: number): string {
  */
 const ESTIMATE_MARGIN_PERCENT = 120;
 
+/** An estimate as it is counted against a share: with the margin on it. */
+export function withMargin(estimated: number): number {
+  return Math.ceil((estimated * ESTIMATE_MARGIN_PERCENT) / 100);
+}
+
 /** The tokens a text is counted with against a share: the estimate with the margin on it. */
 export function budgetTokens(text: string): number {
-  return Math.ceil((estimateTokens(text) * ESTIMATE_MARGIN_PERCENT) / 100);
+  return withMargin(estimateTokens(text));
 }
 
 /** The most a text may weigh so that `budgetTokens` of it is at most `tokens`. */

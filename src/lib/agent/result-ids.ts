@@ -52,6 +52,10 @@ export function lastResultNumber(events: readonly AgentRunEvent[]): number | nul
   return last?.kind === "tool-completed" && last.resultId !== undefined ? numberOf(last.resultId) : null;
 }
 
+/** Whether `name` is the name of a result of an earlier question. `before` is the highest number those have. */
+export const isEarlierResult = (name: string, before: number): boolean =>
+  RESULT_ID.test(name) && numberOf(name) <= before;
+
 /**
  * What the model is told to call the result `correlationId` names. A ledger that does not say, which only a record that
  * was not read through `AgentRunService` is, leaves it its correlation id, and every tool takes that too.
