@@ -749,13 +749,13 @@ describe("KeyBrowser", () => {
     });
 
     test("uses aria-disabled while loading and ignores a second press without disabling the button", async () => {
-      let resolveSecond!: (value: Response) => void;
+      let resolveSecond!: (value: ReturnType<typeof page>) => void;
       let call = 0;
       const fetchMock = mockGlobalFetch({
         "/api/db/keys/scan": () => {
           call += 1;
           if (call === 1) return page(["app:env"], "9");
-          return new Promise<Response>((resolve) => {
+          return new Promise<ReturnType<typeof page>>((resolve) => {
             resolveSecond = resolve;
           });
         },

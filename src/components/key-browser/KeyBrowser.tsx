@@ -985,7 +985,7 @@ export function KeyBrowser({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!scanAllDisabled) (scanningAll ? stop() : void scanAll());
+                    if (!scanAllDisabled) scanningAll ? stop() : void scanAll();
                   }}
                   /*
                    * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
