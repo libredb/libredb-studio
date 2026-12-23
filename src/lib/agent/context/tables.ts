@@ -6,11 +6,10 @@
  */
 import type { ForeignKeySchema } from "@/lib/types";
 import { nameForPrompt, oneLineForPrompt } from "@/lib/ai/untrusted-content";
-import { addressKeys } from "@/lib/db/object-address";
 import {
   addressContainer,
   addressSegments,
-  resolveInventoryAddress,
+  inventoryAddressResolver,
   type InventoryAddressResolution,
 } from "../inventory-address";
 import type { AgentInventory, AgentInventoryObject } from "../types";
@@ -65,10 +64,9 @@ export function tableNames(inventory: AgentInventory): TableNames {
   };
 
   const written = new Map<string, AgentInventoryObject[]>();
-  const bySpelling = new Map<string, AgentInventoryObject[]>();
+  const address = inventoryAddressResolver(inventory.objects);
   for (const table of inventory.objects) {
     for (const name of new Set([shown(table), table.name])) pushTo(written, name, table);
-    for (const key of new Set(addressKeys(addressSegments(table)))) pushTo(bySpelling, key, table);
   }
 
   const resolve = (spelling: string, from?: AgentInventoryObject): InventoryAddressResolution => {
@@ -76,7 +74,7 @@ export function tableNames(inventory: AgentInventory): TableNames {
     const exact = sameName.length === 1 ? ({ kind: "resolved", object: sameName[0] } as const) : undefined;
     if (from === undefined && exact !== undefined) return exact;
     const container = from === undefined ? inventory.defaultContainer : addressContainer(from);
-    const found = resolveInventoryAddress(bySpelling.get(spelling) ?? [], spelling, container);
+    const found = address(spelling, container);
     return found.kind === "absent" ? (exact ?? found) : found;
   };
   const target = (table: AgentInventoryObject, key: ForeignKeySchema): AgentInventoryObject | undefined => {
