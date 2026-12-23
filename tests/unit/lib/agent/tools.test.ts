@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { providerError } from "@libredb/provider-sdk/errors";
 import { asSchema } from "ai";
 import { z } from "zod";
+import { tableNames } from "@/lib/agent/context/tables";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import {
   type AgentDeclaredLanguageId,
@@ -5450,6 +5451,25 @@ describe("profileTableTool — the model names a table, the server decides the r
     table is not in the inventory" about a name it can SEE in the inventory repeats the call
     rather than changing it.
   */
+  test("a table is resolved by its name as the schema block writes it, quotes and container included", () => {
+    const table = (name: string) => ({ ...kindedSnapshot.objects[0], name });
+    const inventory = {
+      ...kindedSnapshot,
+      objects: [table("public.orders"), table("public.Order Lines"), table("archive.orders")],
+    };
+    const names = tableNames(inventory);
+    const captured = { kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 3, snapshot: inventory };
+    for (const object of inventory.objects) {
+      const outcome = planTableProfile(
+        harness().context,
+        { runId: "run-1", events: [captured as AgentRunEvent] },
+        { table: names.shown(object) },
+      );
+      if (outcome.kind !== "planned") throw new Error(`${names.shown(object)}: ${outcome.kind}`);
+      expect(outcome.plan.target.entry.name).toBe(object.name);
+    }
+  });
+
   test("a FUNCTION the inventory lists is refused, and the refusal does not deny the object", () => {
     const outcome = planTableProfile(harness().context, kindedRun, { schema: "public", table: "order_total(integer)" });
 

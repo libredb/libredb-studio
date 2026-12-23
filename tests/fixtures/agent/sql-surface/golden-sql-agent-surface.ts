@@ -15,10 +15,11 @@
  */
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { promptedToolContract } from "@/lib/agent/prompted-tools";
-import { selectAgentTools } from "@/lib/agent/tools";
+import { offeredTools } from "@/lib/agent/tools";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import { classifyAgentWorkflow } from "@/lib/agent/workflow-classifier";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { smallSchema } from "../../../helpers/schema-ranking";
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [
@@ -28,6 +29,8 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
   "operations",
   "data-analysis",
 ];
+
+const INVENTORY = smallSchema("orders; id bigint pk");
 
 /**
  * A chat-wire endpoint, because the request this records is read as Chat Completions `messages`; the `openai` kind
@@ -226,7 +229,8 @@ export async function goldenSqlAgentSurface(): Promise<string> {
       WORKFLOWS.map((workflowType) => ({
         mode,
         workflowType,
-        contract: promptedToolContract(selectAgentTools({ mode, workflowType })),
+        // As a run that captured an inventory is offered them.
+        contract: promptedToolContract(offeredTools({ mode, workflowType }, INVENTORY)),
       })),
     );
     const result = {
