@@ -258,6 +258,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
@@ -4229,9 +4230,8 @@ export async function runInvestigation(
       const engineRecord = runEngine(context);
       const { catalog } = servedClientCatalog();
       const fenceTags = clientFenceTags(catalog);
-      const served = catalog.engines.find(({ id }) => id === engineRecord.id);
-      const language = served && answerLanguage(catalog, served);
-      const around = language && statementAround(record.attachments ?? [], readAnswerText(text).text, language);
+      const language = answerLanguage(catalog, servedEngine(catalog, engineRecord.id));
+      const around = statementAround(record.attachments ?? [], readAnswerText(text).text, language);
       const answer = await composeTextAnswer({
         text,
         events: sofar.events,
@@ -4245,7 +4245,7 @@ export async function runInvestigation(
           if (named !== null && named !== engineRecord.id) return "unknown";
           const effect = suggestedQueryEffect(sql, engineRecord);
           // A part of a query has no effect of its own, so it is read where it would stand (#3892).
-          return effect === "unknown" && around != null ? suggestedQueryEffect(around, engineRecord) : effect;
+          return effect === "unknown" && around !== null ? suggestedQueryEffect(around, engineRecord) : effect;
         },
       });
       const due = turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, form, sofar.events) : null;
