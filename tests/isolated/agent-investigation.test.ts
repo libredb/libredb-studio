@@ -3211,7 +3211,8 @@ describe("a run survives the process driving it dying", () => {
     // The rows are gone with the process that read them, and the resumed run is
     // handed references and counts rather than a result it cannot have.
     expect(transcript).not.toContain("All rows are shown");
-    expect(transcript).toContain("read_result shows the rows of a result again.");
+    expect(transcript).toContain("Its rows are no longer held. Its statement can be run again.");
+    expect(transcript).not.toContain("read_result shows");
   });
 
   test("a step invoked with no recorded outcome is never repeated", async () => {
@@ -5690,7 +5691,7 @@ describe("prior progress is described from the ledger alone", () => {
 
     const transcript = resumed.turns[0]?.transcript ?? "";
     // An older ledger names no result, so its first one is counted.
-    expect(transcript).toContain("r1: 7 rows, columns id. It came from run_read_query: SELECT 1 (warm up).");
+    expect(transcript).toContain("r1: 7 rows, 1 column. It came from run_read_query: SELECT 1 (warm up).");
     expect(transcript).toContain("A report of 1 claim(s) was composed.");
     expect(transcript).toContain("Step step_e (run_read_query) was started before this run was interrupted");
     expect(transcript).toContain("TARGET_OUT_OF_SCOPE");
@@ -6817,7 +6818,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12)).toEqual(["compose_report"]);
+    expect(namedIn(script, 12)).toEqual(["compose_report", "read_result"]);
   });
 
   test("a run under the threshold keeps every tool, so ordinary work is untouched", async () => {
@@ -6852,7 +6853,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 2)).toEqual(["compose_report"]);
+    expect(namedIn(script, 2)).toEqual(["compose_report", "read_result"]);
     // And the turns before it held everything, so nothing was taken away early.
     expect(namedIn(script, 0)).toContain("run_read_query");
   });
@@ -6889,7 +6890,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "profile_table"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "profile_table", "read_result"]);
   });
 
   test("a prompted run is told the set shrank, so it is not offered tools it may no longer call", async () => {
@@ -6949,7 +6950,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
   });
 
   test("an analysis keeps present_answer, which is the half its verdict scores separately", async () => {
@@ -6963,7 +6964,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "read_result"]);
   });
 
   /*
@@ -7002,7 +7003,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "run_read_query"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "read_result", "run_read_query"]);
   });
 
   test("an instrument a narrowed run has already used three times is dropped too", async () => {
@@ -7053,8 +7054,8 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     // Narrowed at the ceiling with the instrument kept, then dropped once it had been used
     // three times: the fourth call is refused the way an unheld tool is.
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
-    expect(namedIn(script, 16).sort()).toEqual(["compare_plans", "compose_report"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
+    expect(namedIn(script, 16).sort()).toEqual(["compare_plans", "compose_report", "read_result"]);
   });
 
   test("uses BEFORE the run was told to finish do not count against it", async () => {
@@ -7103,7 +7104,7 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     // Twelve calls, so the ceiling has fired — with four recommendations already behind it,
     // and the instrument its verdict is scored on still in its hands.
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
   });
 
   test("a narrowed run's other tools are REFUSED, not merely undeclared", async () => {
@@ -7802,7 +7803,7 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(b.queryReadOnly).not.toHaveBeenCalled();
     expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
     expect(blockOf(script.turns[0])).toContain("1,173 tables. ");
-    expect(script.turns[0]?.transcript).toContain("r1: 7 rows, columns table_name. It came from ");
+    expect(script.turns[0]?.transcript).toContain("r1: 7 rows, 1 column. Its rows are no longer held.");
     expect(toolsOf(script.turns[0])).toContain("search_schema");
     expect(toolsOf(script.turns[0])).not.toContain("inspect_schema");
   });

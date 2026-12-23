@@ -526,7 +526,7 @@ describe("the verdict is previewed before the report lands, not after the run di
       answersProse("still nothing further"),
     ]);
 
-    expect(named[0]?.sort()).toEqual(["compose_report", "profile_table"]);
+    expect(named[0]?.sort()).toEqual(["compose_report", "profile_table", "read_result"]);
   });
 
   test("a run that ignores it still reports, and still fails the bar honestly", async () => {

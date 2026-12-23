@@ -13,11 +13,13 @@
  * becomes one line that names it, and the oldest steps become the lines Studio's own record of them gives.
  */
 import { asSchema, type ModelMessage, type ToolSet } from "ai";
+import { fenceUntrustedContent } from "@/lib/ai/untrusted-content";
+import { columnNames, COLUMNS_NAMED, resultLine, rowsAgain, type StoredResult } from "../result-ids";
 import { citeArtifact } from "../tool-contracts";
 import type { AgentContextSnapshot, RequestPart } from "../types";
 import { RequestTooLargeError } from "../window-errors";
 import { contextBudget } from "./budget";
-import { budgetTokens, estimateTokens } from "./estimate";
+import { budgetTokens, estimateTokens, tokenWeight } from "./estimate";
 import type { RankedQuestion } from "./rank";
 import { schemaBlock, type SchemaBlockOptions } from "./schema-block";
 import type { ModelWindow } from "./window/model-window";
@@ -48,13 +50,17 @@ export interface StepAnswer {
   readonly tool: string;
   readonly text: string;
   /**
-   * What stands in its place once it is old, and the tool that shows it again where there is one. Absent for an answer
-   * that always stays: a refusal, an error, a sentence that holds a call.
+   * What stands in its place once it is old: a line on the result it showed, or on the tables a schema tool found, or
+   * these words. What such a line says is written for each request (`shortText`), because the tools a run holds and the
+   * rows that are still held change. Absent for an answer that always stays: a refusal, an error, a held call.
    */
-  readonly short?: { readonly text: string; readonly again?: string };
-  /** `text` is the short form already. */
+  readonly short?: StoredResult | "tables" | { readonly text: string };
+  /** The short form stands in its place already. */
   readonly shortened?: true;
 }
+
+/** What a step established: a line of Studio's own, or a result with the statement that read it. */
+export type ProgressLine = string | { readonly result: StoredResult; readonly statement?: string };
 
 /**
  * One step of the current question: what the model wrote and what its calls were answered. A step with neither was
@@ -64,7 +70,7 @@ export interface OpenStep {
   readonly assistant: readonly ModelMessage[];
   readonly answers: readonly StepAnswer[];
   /** What the step established, one line each, from Studio's own record. */
-  readonly progress: readonly string[];
+  readonly progress: readonly ProgressLine[];
 }
 
 /** A sentence Studio said to the model between two steps. */
@@ -90,6 +96,10 @@ export interface RequestInput {
   readonly contract?: string;
   /** The names the run may call now, however it was told of them. */
   readonly offered: ReadonlySet<string>;
+  /** The correlation ids of the results whose rows are still held (`storedResults`). */
+  readonly held: ReadonlySet<string>;
+  /** Who relayed what was read, for the fence around the names of columns. */
+  readonly relayedBy: string;
   readonly schema: {
     readonly snapshot: AgentContextSnapshot;
     readonly question: RankedQuestion;
@@ -189,11 +199,43 @@ const user = (content: string): ModelMessage => ({ role: "user", content });
 
 const isFolded = (step: OpenStep): boolean => step.assistant.length === 0 && step.answers.length === 0;
 
+/** What the lines on old steps are written with. */
+type Now = Pick<RequestInput, "offered" | "held" | "relayedBy">;
+
+function howAgain({ correlationId, tool }: StoredResult, { offered, held }: Now): string {
+  const again = rowsAgain({
+    held: held.has(correlationId),
+    read: offered.has("read_result"),
+    repeat: offered.has(tool),
+  });
+  return again === "" ? "" : ` ${again}`;
+}
+
+const fencedNames = (names: string, operationId: string, reference: string, { relayedBy }: Now): string =>
+  fenceUntrustedContent(names, { label: "column names", operationId, reference, relayedBy });
+
+/** What stands in place of an old answer. */
+function shortText(tool: string, short: NonNullable<StepAnswer["short"]>, now: Now): string {
+  if (short === "tables") {
+    const again = now.offered.has(tool) ? ` ${tool} shows them again.` : "";
+    return `The tables this call answered with are left out here.${again}`;
+  }
+  if ("text" in short) return short.text;
+  const line = `${resultLine(short.name, short.summary)}${howAgain(short, now)}`;
+  const { length } = short.summary.columnNames;
+  if (length === 0) return line;
+  const which = length > COLUMNS_NAMED ? `The first ${COLUMNS_NAMED} columns` : "Its columns";
+  return `${line} ${which}:\n${fencedNames(columnNames(short.summary), "agent/stored-result", short.name, now)}`;
+}
+
+const answerText = ({ tool, text, short, shortened }: StepAnswer, now: Now): string =>
+  shortened === true ? shortText(tool, short!, now) : text;
+
 /**
  * An answer stands in a `tool` message only for a call the model's own message declares: a server refuses a result for a
  * call it was not sent. A call that was written as text is answered the way it was made.
  */
-function stepMessages({ assistant, answers }: OpenStep): readonly ModelMessage[] {
+function stepMessages({ assistant, answers }: OpenStep, now: Now): readonly ModelMessage[] {
   const declared = new Set(
     assistant.flatMap(({ content }) =>
       typeof content === "string"
@@ -203,7 +245,9 @@ function stepMessages({ assistant, answers }: OpenStep): readonly ModelMessage[]
   );
   return [
     ...assistant,
-    ...answers.map(({ callId, tool, text }): ModelMessage => {
+    ...answers.map((answer): ModelMessage => {
+      const { callId, tool } = answer;
+      const text = answerText(answer, now);
       if (!declared.has(callId)) return user(`The server ran ${tool} and answers: ${text}`);
       return {
         role: "tool",
@@ -213,35 +257,70 @@ function stepMessages({ assistant, answers }: OpenStep): readonly ModelMessage[]
   ];
 }
 
-/** The folded steps, which are always the oldest ones, as one message; nothing where they established nothing. */
-function workSoFar(steps: readonly OpenStep[], offered: ReadonlySet<string>): readonly ModelMessage[] {
-  const lines = steps.filter(isFolded).flatMap((step) => step.progress);
-  if (lines.length === 0) return [];
-  const again = offered.has("read_result") ? " read_result shows the rows of a result again." : "";
-  return [
-    user(
-      `Work so far in this question. None of it will be done again. Cite a result by its name, r1 for example as ${citeArtifact("r1")}.${again}\n${lines.join("\n")}`,
-    ),
+/** What a result came from: its tool where the run still holds it, and its statement. */
+function originOf({ result, statement }: Exclude<ProgressLine, string>, { offered }: Now): string {
+  const from = [
+    ...(offered.has(result.tool) ? [` ${result.tool}`] : []),
+    ...(statement === undefined ? [] : [`: ${statement}`]),
   ];
+  return from.length === 0 ? "" : ` It came from${from.join("")}.`;
 }
+
+/** The folded steps, which are always the oldest ones, as one message; nothing where they established nothing. */
+function workSoFar(steps: readonly OpenStep[], now: Now): readonly ModelMessage[] {
+  const progress = steps.filter(isFolded).flatMap((step) => step.progress);
+  if (progress.length === 0) return [];
+  const results = progress.flatMap((line) => (typeof line === "string" ? [] : [line.result]));
+  const readable = now.offered.has("read_result") && results.some(({ correlationId }) => now.held.has(correlationId));
+  const named = results.filter(({ summary }) => summary.columnNames.length > 0);
+  const lines = [
+    `Work so far in this question. None of it will be done again. Cite a result by its name, r1 for example as ${citeArtifact("r1")}.${readable ? " read_result shows the rows of a result again." : ""}`,
+    ...progress.map((line) => {
+      if (typeof line === "string") return line;
+      const { result, statement } = line;
+      // Said once above for all of them, so a line speaks only of rows that are gone.
+      const gone = now.held.has(result.correlationId) ? "" : howAgain(result, now);
+      return `${resultLine(result.name, result.summary)}${originOf(line, now)}${gone}`;
+    }),
+    ...(named.length === 0
+      ? []
+      : [
+          `The columns of these results, at most ${COLUMNS_NAMED} of each:`,
+          fencedNames(
+            named.map(({ name, summary }) => `${name}: ${columnNames(summary)}`).join("\n"),
+            "agent/work-so-far",
+            named[0].name,
+            now,
+          ),
+        ]),
+  ];
+  return [user(lines.join("\n"))];
+}
+
+/** Every stored result the lines of these steps can name, so the caller can say which of them still hold their rows. */
+export const storedResults = (steps: readonly OpenStep[]): readonly StoredResult[] =>
+  steps.flatMap(({ answers, progress }) => [
+    ...answers.flatMap(({ short }) => (typeof short === "object" && "name" in short ? [short] : [])),
+    ...progress.flatMap((line) => (typeof line === "string" ? [] : [line.result])),
+  ]);
 
 interface Steps {
   readonly openSteps: readonly OpenStep[];
   readonly notices: readonly StepNotice[];
 }
 
-function questionSteps({ openSteps, notices }: Steps, offered: ReadonlySet<string>): readonly ModelMessage[] {
+function questionSteps({ openSteps, notices }: Steps, now: Now): readonly ModelMessage[] {
   const said = (from: number, to: number): readonly ModelMessage[] =>
     notices.flatMap(({ afterStep, text, dropped }) =>
       afterStep >= from && afterStep <= to && dropped === undefined ? [user(text)] : [],
     );
   const folded = openSteps.filter(isFolded).length;
   return [
-    ...workSoFar(openSteps, offered),
+    ...workSoFar(openSteps, now),
     ...said(0, folded),
     ...openSteps.slice(folded).flatMap((step, at) => {
       const number = folded + at + 1;
-      return [...stepMessages(step), ...said(number, number)];
+      return [...stepMessages(step, now), ...said(number, number)];
     }),
   ];
 }
@@ -258,7 +337,7 @@ function questionSteps({ openSteps, notices }: Steps, offered: ReadonlySet<strin
  */
 function shorten(
   steps: Steps,
-  offered: ReadonlySet<string>,
+  now: Now,
   rule: { readonly keep: number; readonly lastWhole: boolean },
   fits: (steps: Steps) => boolean,
   enough: (steps: Steps) => boolean = fits,
@@ -275,7 +354,7 @@ function shorten(
     without a call: without it two messages of the model would follow each other.
   */
   const lastNotice = steps.notices.findLastIndex((notice) => notice.standing === undefined);
-  const now = (): Steps => ({
+  const current = (): Steps => ({
     openSteps,
     notices: steps.notices.map((notice, index) => {
       const step = openSteps[notice.afterStep - 1];
@@ -287,30 +366,26 @@ function shorten(
   });
 
   for (const { at, index } of old) {
-    if (fits(now())) return now();
+    if (fits(current())) return current();
     const step = openSteps[at];
     openSteps[at] = {
       ...step,
-      answers: step.answers.map((answer, place) => (place === index ? shortAnswer(answer, offered) : answer)),
+      answers: step.answers.map((answer, place) => (place === index ? shortened(answer, now) : answer)),
     };
   }
-  if (enough(now())) return now();
+  if (enough(current())) return current();
   const newest = results.at(-rule.keep) ?? results[0];
   const until = Math.min(last, newest?.at ?? last);
-  for (let at = 0; at < until && !fits(now()); at += 1) {
+  for (let at = 0; at < until && !fits(current()); at += 1) {
     if (!isFolded(openSteps[at])) openSteps[at] = { assistant: [], answers: [], progress: openSteps[at].progress };
   }
-  return now();
+  return current();
 }
 
-function shortAnswer({ callId, tool, short }: StepAnswer, offered: ReadonlySet<string>): StepAnswer {
-  const { text, again } = short!;
-  return {
-    callId,
-    tool,
-    text: again !== undefined && offered.has(again) ? `${text} ${again} shows them again.` : text,
-    shortened: true,
-  };
+/** The answer with its short form in its place, or as it is where that would be no shorter. */
+function shortened(answer: StepAnswer, now: Now): StepAnswer {
+  const short: StepAnswer = { ...answer, shortened: true };
+  return tokenWeight(answerText(short, now)) < tokenWeight(answerText(answer, now)) ? short : answer;
 }
 
 /**
@@ -325,7 +400,12 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
   const schema =
     input.schema === null
       ? null
-      : schemaBlock(input.schema.snapshot, input.schema.question, { ...input.schema.options, budget, taken });
+      : schemaBlock(input.schema.snapshot, input.schema.question, {
+          ...input.schema.options,
+          tools: input.schema.options.tools && offered.has("search_schema") && offered.has("describe_tables"),
+          budget,
+          taken,
+        });
 
   const contract = input.contract === undefined ? [] : [user(input.contract)];
   const names = schema === null ? [] : [user(schema.names)];
@@ -343,7 +423,7 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
   };
   const beside = fixed.instructions + fixed.schema + fixed.conversation + fixed.notes;
   const asked = estimateMessages(question);
-  const estimateOf = (steps: Steps): number => beside + asked + estimateMessages(questionSteps(steps, offered));
+  const estimateOf = (steps: Steps): number => beside + asked + estimateMessages(questionSteps(steps, input));
 
   const given: Steps = { openSteps: input.openSteps, notices: input.notices };
   let steps = given;
@@ -357,14 +437,14 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
     const keep = wholeResults(window.total);
     steps = shorten(
       steps,
-      offered,
+      input,
       { keep, lastWhole: true },
       (state) => size(state) <= aim,
       (state) => size(state) <= budget.shortenAt,
     );
     for (const fewer of [keep, 1]) {
       if (size(steps) <= budget.input) break;
-      steps = shorten(steps, offered, { keep: fewer, lastWhole: false }, (state) => size(state) <= budget.input);
+      steps = shorten(steps, input, { keep: fewer, lastWhole: false }, (state) => size(state) <= budget.input);
     }
     estimated = estimateOf(steps);
     tokens = size(steps);
@@ -384,7 +464,7 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
       ...tables,
       ...notes,
       ...question,
-      ...questionSteps(steps, offered),
+      ...questionSteps(steps, input),
     ],
     // A server that cuts silently would cut the beginning of the request to make room for a long reply.
     ...(window.overflow === "silent" ? { maxOutputTokens: window.total - tokens - TEMPLATE_RESERVE } : {}),

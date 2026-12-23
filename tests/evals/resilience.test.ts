@@ -128,8 +128,8 @@ describe("a drive that dies mid-run leaves a run another process can finish", ()
 
     const firstTurn = resumed.transcripts[0] ?? "";
     expect(firstTurn).toContain("This run was interrupted and has been resumed");
-    expect(firstTurn).toContain("read_result shows the rows of a result again.");
-    expect(firstTurn).toMatch(/\\nr1: 1 row, columns [^.]*\. It came from run_read_query: /);
+    expect(firstTurn).toContain("Its rows are no longer held. Its statement can be run again.");
+    expect(firstTurn).toMatch(/\\nr1: 1 row, \d+ columns?\. It came from run_read_query: /);
     expect(firstTurn).toContain(`${FIRST} (count).`);
   });
 });

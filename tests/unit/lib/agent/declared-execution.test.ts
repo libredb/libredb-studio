@@ -612,9 +612,9 @@ describe("a package engine's declared curated reading", () => {
     ]);
     expect(offeredIn(turns[11])).toEqual(["run_read_query", "sample_widgets", "compose_report", "read_result"]);
     // Narrowed: the reading's tool is kept beside the report until three readings since the narrowing.
-    expect(offeredIn(turns[12]).sort()).toEqual(["compose_report", "sample_widgets"]);
-    expect(offeredIn(turns[13]).sort()).toEqual(["compose_report", "sample_widgets"]);
-    expect(offeredIn(turns[14])).toEqual(["compose_report"]);
+    expect(offeredIn(turns[12]).sort()).toEqual(["compose_report", "read_result", "sample_widgets"]);
+    expect(offeredIn(turns[13]).sort()).toEqual(["compose_report", "read_result", "sample_widgets"]);
+    expect(offeredIn(turns[14])).toEqual(["compose_report", "read_result"]);
   });
 
   test("a held report is told the reading's own notice for a shortfall the reading states, and none for one it does not", () => {

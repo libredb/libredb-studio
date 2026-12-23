@@ -84,11 +84,14 @@ import {
   estimateMessages,
   INITIAL_CALIBRATION,
   type OpenStep,
+  type ProgressLine,
   type RequestInput,
   type StepAnswer,
   type StepNotice,
+  storedResults,
 } from "./context/assemble";
 import { contextBudget } from "./context/budget";
+import { cutAtCharacter } from "./context/estimate";
 import type { RankedQuestion } from "./context/rank";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
@@ -182,7 +185,7 @@ import {
   schemaToolAnswer,
   stepContext,
 } from "./tools";
-import { resultLine, resultNameOf, withCorrelationIds } from "./result-ids";
+import { resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
@@ -1995,15 +1998,22 @@ function toolsByStep(events: readonly AgentRunEvent[]): ReadonlyMap<string, stri
  * How an outcome the ledger already holds is stated back to the model. `connection` is the drive's own: a recorded
  * message passes core's scrub of its credential again, because a ledger written before that scrub existed holds the
  * raw text, and a provider's refusal names the provider that wrote it.
+ *
+ * @param rows How the rows of a completed step can be had now (`rowsAgain`), empty where they cannot.
  */
-function describeSettled(event: AgentSettledStepEvent, toolName: string, connection: EngineConnection): string {
+function describeSettled(
+  event: AgentSettledStepEvent,
+  toolName: string,
+  connection: EngineConnection,
+  rows: string,
+): string {
   if (event.kind === "tool-completed") {
     const { correlationId, operationId, summary } = event.artifact;
     const name = event.resultId ?? correlationId;
     // The citation form, not merely the id (#350): "cite the artifact" left the how unsaid
     // exactly as the rules did. The rows are not repeated here, because a resumed run may
     // need none of them, and it can ask for them by name (#3886).
-    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handoverText(name)} Its rows are not repeated here. Read them with read_result({ result: "${name}" }).`;
+    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handoverText(name)} ${rows === "" ? "Its rows are not repeated here." : rows}`;
   }
 
   const { refusal } = event;
@@ -2126,7 +2136,7 @@ function progressLines(
   { events, statementLanguage }: Pick<AgentRunRecord, "events" | "statementLanguage">,
   from: number,
   connection: EngineConnection,
-): readonly string[] {
+): readonly ProgressLine[] {
   const tools = toolsByStep(events);
   const drafts = new Map<string, string>();
   const profiled = new Set<string>();
@@ -2137,20 +2147,26 @@ function progressLines(
     else if (event.kind === "tool-completed" || event.kind === "tool-refused") settled.add(event.stepId);
   }
 
-  const lines: string[] = [];
+  const lines: ProgressLine[] = [];
   for (const event of events.slice(from)) {
     if (event.kind === "tool-completed") {
       // A profile has a line of its own, with what it found.
       if (profiled.has(event.artifact.correlationId)) continue;
       const { correlationId, summary } = event.artifact;
       const drafted = drafts.get(event.stepId);
-      lines.push(
-        `${resultLine(event.resultId ?? correlationId, summary)} It came from ${tools.get(event.stepId) ?? "a tool"}${drafted === undefined ? "" : `: ${drafted}`}.`,
-      );
+      lines.push({
+        result: {
+          name: event.resultId ?? correlationId,
+          correlationId,
+          tool: tools.get(event.stepId) ?? "a tool",
+          summary,
+        },
+        ...(drafted === undefined ? {} : { statement: drafted }),
+      });
     } else if (event.kind === "tool-refused") {
       const drafted = drafts.get(event.stepId);
       if (drafted !== undefined) lines.push(`Step ${event.stepId}: you drafted ${drafted}.`);
-      lines.push(describeSettled(event, tools.get(event.stepId) ?? "a tool", connection));
+      lines.push(describeSettled(event, tools.get(event.stepId) ?? "a tool", connection, ""));
     } else if (event.kind === "tool-invoked" && !settled.has(event.stepId)) {
       // The run was interrupted while the step was in flight, and whether it reached the database is unknowable. Stated
       // so the model does not plan around a result that may never have existed.
@@ -2174,6 +2190,16 @@ function progressLines(
       lines.push(declaredPriorProgress(statementLanguage, event, name));
     } else if (event.kind === "recommendation") {
       lines.push(describePriorRecommendation(event, statementLanguage));
+    } else if (event.kind === "answer-composed") {
+      const name = resultNameOf(events, event.artifact.correlationId);
+      lines.push(`${name} was already presented as the answer, as a ${event.presentation.kind}.`);
+    } else if (event.kind === "call-held") {
+      lines.push(`Your ${event.tool} call was not run: ${oneLineForPrompt(event.reason)}`);
+    } else if (event.kind === "call-declined") {
+      const detail = event.detail === undefined ? "" : ` (${oneLineForPrompt(event.detail)})`;
+      lines.push(
+        `Your ${event.tool} call was declined: ${event.reasonCode}${detail}. Do not make the same call again.`,
+      );
     }
   }
   return lines;
@@ -2288,11 +2314,26 @@ function deriveStepId(toolName: string, input: unknown, attempt = 1): string {
   return `step_${digest.slice(0, 32)}`;
 }
 
-/** What stands in place of a stored result once it is old. */
-const shortResult = (name: string, { summary }: AgentArtifactReference): NonNullable<StepAnswer["short"]> => ({
-  text: resultLine(name, summary),
-  again: "read_result",
+/** The result that stands in place of its rows once they are old. */
+const stored = (name: string, { correlationId, summary }: AgentArtifactReference, tool: string): StoredResult => ({
+  name,
+  correlationId,
+  tool,
+  summary,
 });
+
+/** How the rows of a settled step can be had now. A profile is answered from the ledger, so it is never read again. */
+function rowsOfStep(context: AgentToolContext, event: AgentSettledStepEvent, repeat: boolean): string {
+  if (event.kind !== "tool-completed") return "";
+  return rowsAgain({
+    held: isHeld(context, event.artifact.correlationId),
+    read: context.handover?.readsMore === true,
+    repeat,
+  });
+}
+
+const isHeld = ({ artifacts, clock = Date.now }: AgentToolContext, correlationId: string): boolean =>
+  artifacts.get(correlationId, clock()) !== undefined;
 
 /**
  * The step a call is, and the text of its result where the run already holds one: an identical call then sends
@@ -2311,7 +2352,7 @@ function stepOfCall(
     if (settled?.kind !== "tool-completed") return { stepId, held: null };
     const name = settled.resultId ?? settled.artifact.correlationId;
     const text = heldResultText(context, settled.artifact, name);
-    if (text !== null) return { stepId, held: { text, short: shortResult(name, settled.artifact) } };
+    if (text !== null) return { stepId, held: { text, short: stored(name, settled.artifact, toolName) } };
   }
 }
 
@@ -2539,6 +2580,9 @@ function narrowedToolNames(
     AGENT_WORKFLOW_PRESENTS_ANSWER[record.workflowType] && presentableArtifact(record.events) === undefined;
   for (const name of [
     "compose_report" as const,
+    // It reaches no database, and the lines on results that were shortened send the model to it: a run that has to
+    // write its report without it could not see what it reports (#3887).
+    "read_result" as const,
     ...requiredVariant(record.statementLanguage, record.workflowType, servedClientPacks()).narrowedExtras,
     ...(stillOwesARead ? (["run_read_query"] as const) : []),
   ]) {
@@ -3131,7 +3175,6 @@ export async function runInvestigation(
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
-    /** The messages of the last request. */
     /** How many events of the ledger the steps' progress was read from. */
     let recorded = record.events.length;
     /** Gives the last step the lines the ledger has for it, from the events that were recorded since the step before. */
@@ -4058,6 +4101,12 @@ export async function runInvestigation(
       const offered = narrowed && !prompted ? narrowedTools(ledger, offer, narrowedAtEvent) : tools;
       const input: RequestInput = {
         window: served,
+        held: new Set(
+          storedResults(openSteps).flatMap(({ correlationId }) =>
+            isHeld(context, correlationId) ? [correlationId] : [],
+          ),
+        ),
+        relayedBy: runAuthor(context),
         calibration,
         ...(measured === undefined ? {} : { measured }),
         instructions,
@@ -4786,7 +4835,7 @@ export async function runInvestigation(
 const FOLDED_CALL_CHARS = 200;
 
 function callForPrompt(input: unknown): string {
-  return oneLineForPrompt(JSON.stringify(input)).slice(0, FOLDED_CALL_CHARS);
+  return cutAtCharacter(oneLineForPrompt(JSON.stringify(input)), FOLDED_CALL_CHARS);
 }
 
 async function handleCall(input: {
@@ -4836,8 +4885,8 @@ async function handleCall(input: {
     return {
       kind: "answered",
       text: outcome.modelText,
-      short: { text: `The tables ${call.toolName} answered with are left out here.`, again: call.toolName },
-      progress: `You looked at the schema with ${call.toolName}: ${callForPrompt(call.input)}`,
+      short: "tables",
+      progress: `You looked tables up in the schema: ${callForPrompt(call.input)}`,
     };
   }
   if (call.toolName === "read_result") return readResult(service, context, call.input);
@@ -4891,7 +4940,7 @@ async function handleCall(input: {
     async (resultId) => {
       const outcome = await invokeDatabaseTool(stepContext(context, resultId), name, call.input, snapshot);
       modelText = outcome.modelText;
-      if (outcome.kind === "completed") short = shortResult(resultId, outcome.artifact);
+      if (outcome.kind === "completed") short = stored(resultId, outcome.artifact, name);
       return settlementOf(outcome);
     },
     context.readAllowance,
@@ -4904,7 +4953,7 @@ async function handleCall(input: {
   if (result.kind === "replayed") {
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, name, context.connection)}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, name, context.connection, rowsOfStep(context, result.event, true))}`,
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, name) };
@@ -4988,7 +5037,7 @@ export async function profileTable(
         ? [describeTakenProfile(resultNameOf(record.events, other.artifact.correlationId), other, context.connection)]
         : [],
     );
-    const settled = describeSettled(event, "profile_table", context.connection);
+    const settled = describeSettled(event, "profile_table", context.connection, rowsOfStep(context, event, false));
     return {
       kind: "answered",
       text: ["That exact profile was already taken in this run.", settled, ...taken].join(" "),
@@ -5041,7 +5090,7 @@ async function readDeclaredReading(
               ? tool.refused(outcome.refusal, covered)
               : null;
       if (event !== null) await service.recordEvent(context.runId, event);
-      if (outcome.kind === "completed") short = shortResult(resultId, outcome.artifact);
+      if (outcome.kind === "completed") short = stored(resultId, outcome.artifact, tool.name);
       return settlementOf(outcome);
     },
     context.readAllowance,
@@ -5054,7 +5103,7 @@ async function readDeclaredReading(
   if (result.kind === "replayed") {
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection)}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection, rowsOfStep(context, result.event, true))}`,
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, tool.name) };
@@ -5132,7 +5181,7 @@ async function readResult(service: AgentRunService, context: AgentToolContext, i
   return {
     kind: "answered",
     text,
-    short: shortResult(found.resultId, found.artifact),
+    short: stored(found.resultId, found.artifact, found.tool),
     progress: `You read a part of ${found.resultId} with read_result: ${callForPrompt(input)}`,
   };
 }

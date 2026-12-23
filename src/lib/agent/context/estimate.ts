@@ -43,6 +43,12 @@ export function estimateTokens(text: string): number {
   return Math.ceil(tokenWeight(text) / EIGHTEENTHS);
 }
 
+/** At most the first `units` code units of a text. A character that takes two is kept whole or left out. */
+export function cutAtCharacter(text: string, units: number): string {
+  const splits = /[\uD800-\uDBFF]/.test(text.charAt(units - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(units));
+  return text.slice(0, splits ? units - 1 : units);
+}
+
 /**
  * The factor on an estimate that has to stay inside a share of the window (#3885), in percent.
  *

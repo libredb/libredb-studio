@@ -12,6 +12,7 @@
  * and `withCorrelationIds` turns the names in a model's arguments into it.
  */
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
+import { cutAtCharacter } from "./context/estimate";
 import type { AgentResultSummary, AgentRunEvent } from "./types";
 
 type CompletedStep = Extract<AgentRunEvent, { kind: "tool-completed" }>;
@@ -91,14 +92,41 @@ export function withCorrelationIds(events: readonly AgentRunEvent[], input: unkn
   return read(input);
 }
 
-/** The columns a result is told by where its rows are not shown. */
-const COLUMNS_NAMED = 12;
+/** A stored result, as a request names it where its rows are not shown. */
+export interface StoredResult {
+  readonly name: string;
+  readonly correlationId: string;
+  /** The tool that stored it. */
+  readonly tool: string;
+  readonly summary: AgentResultSummary;
+}
+
+/** The most columns a result is told by where its rows are not shown. */
+export const COLUMNS_NAMED = 12;
 const COLUMN_CHARS = 64;
 
-/** A stored result in one line, without its rows: `r2: 200 rows, columns id, title, state.` */
-export function resultLine(name: string, { rowCount, columnNames }: AgentResultSummary): string {
-  const named = columnNames.slice(0, COLUMNS_NAMED).map((column) => nameForPrompt(column.slice(0, COLUMN_CHARS)));
-  const more = columnNames.length - named.length;
-  const columns = [...named, ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
-  return `${name}: ${rowCount} ${rowCount === 1 ? "row" : "rows"}${columns === "" ? "" : `, columns ${columns}`}.`;
+const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** A stored result in Studio's own words: `r2: 200 rows, 3 columns.` The columns' names are data, see `columnNames`. */
+export const resultLine = (name: string, { rowCount, columnNames }: AgentResultSummary): string =>
+  `${name}: ${counted(rowCount, "row")}, ${counted(columnNames.length, "column")}.`;
+
+/**
+ * The names of a result's first columns. They were read from the database, so they go inside the fence of untrusted
+ * content and never into a sentence of Studio's.
+ */
+export const columnNames = ({ columnNames: names }: AgentResultSummary): string =>
+  names
+    .slice(0, COLUMNS_NAMED)
+    .map((name) => nameForPrompt(cutAtCharacter(name, COLUMN_CHARS)))
+    .join(", ");
+
+/**
+ * How the rows of a result that are not shown can be had, or an empty string where the run can do nothing about it.
+ *
+ * The one rule for it: a run is told to call only what it may call at that moment, and to read only what is still held.
+ */
+export function rowsAgain(can: { readonly held: boolean; readonly read: boolean; readonly repeat: boolean }): string {
+  if (can.held) return can.read ? "read_result shows its rows again." : "";
+  return `Its rows are no longer held.${can.repeat ? " Its statement can be run again." : ""}`;
 }
