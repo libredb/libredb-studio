@@ -113,8 +113,7 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
     return shown.length === 0 ? "; no indexes" : `; indexes: ${shown.join(", ")}`;
   };
 
-  const readMark = (table: AgentInventoryObject): string =>
-    table.partlyReadable === true ? " (partly readable)" : "";
+  const readMark = (table: AgentInventoryObject): string => (table.partlyReadable === true ? " (partly readable)" : "");
 
   const whole = (table: AgentInventoryObject, form: LineForm): string => {
     const isRelation = table.kind === undefined || kindLabels.get(table.kind)?.role === "relation";
@@ -135,7 +134,10 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
   ): string => {
     const total = table.columns.length;
     const close = (left: number): string => {
-      const indexes = form.indexes && Array.isArray(table.indexes) ? `; ${table.indexes.length} indexes not shown` : "";
+      const indexes =
+        form.indexes && Array.isArray(table.indexes)
+          ? `; ${table.indexes.length} ${table.indexes.length === 1 ? "index" : "indexes"} not shown`
+          : "";
       const more = left === 0 ? "" : `and ${left.toLocaleString("en-US")} more ${left === 1 ? "column" : "columns"}`;
       return `${more})${readMark(table)}${indexes}`;
     };

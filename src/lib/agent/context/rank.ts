@@ -79,13 +79,17 @@ const QUESTION_WORDS: ReadonlySet<string> = new Set(
 export interface RankedQuestion {
   readonly text: string;
   readonly previous?: string;
+  /** The text is a list of words to search for and not a sentence, so none of them is dropped as a question word. */
+  readonly search?: true;
 }
 
 /** The words a question is ranked by, each with its weight. */
 export function questionWords(question: RankedQuestion): ReadonlyMap<string, number> {
   const weights = new Map<string, number>();
   const add = (text: string, weight: number) => {
-    for (const word of splitWords(text)) if (!QUESTION_WORDS.has(word)) weights.set(word, weight);
+    for (const word of splitWords(text)) {
+      if (question.search === true || !QUESTION_WORDS.has(word)) weights.set(word, weight);
+    }
   };
   add(question.previous ?? "", PREVIOUS_QUESTION_WEIGHT);
   add(question.text, 1);
@@ -217,7 +221,9 @@ function linkedScores(entries: readonly Entry[], own: ReadonlyMap<Entry, number>
 
 /** The names a question writes out: every run of letters, digits and underscores, with or without a container before it. */
 function writtenNames(question: string): readonly string[] {
-  return [...question.matchAll(/[\p{L}\p{M}\p{N}_$]+(?:\.[\p{L}\p{M}\p{N}_$]+)*/gu)].map(([name]) => name.toLowerCase());
+  return [...question.matchAll(/[\p{L}\p{M}\p{N}_$]+(?:\.[\p{L}\p{M}\p{N}_$]+)*/gu)].map(([name]) =>
+    name.toLowerCase(),
+  );
 }
 
 export interface RankedTables {
@@ -245,8 +251,7 @@ export function rankTables(
   const compare = byScore(linkedScores(entries, own));
 
   const written = new Set(writtenNames(question.text));
-  const isWritten = ({ table }: Entry) =>
-    [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
+  const isWritten = ({ table }: Entry) => [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
   const earlier = new Set(
     forced.flatMap((name) => {
       const found = names.resolve(name);

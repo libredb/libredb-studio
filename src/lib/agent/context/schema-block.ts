@@ -47,7 +47,10 @@ export interface SchemaBlock {
 
 const formatCount = (count: number): string => count.toLocaleString("en-US");
 
-/** Objects by their declared kind, in the order the engine declares them, and those of no stated kind last. */
+/**
+ * Objects by their declared kind, in the order the engine declares them, and those of no stated kind last. Where none
+ * has a stated kind they go by the engine's own noun.
+ */
 function byKind(
   inventory: AgentInventory,
   objects: readonly AgentInventoryObject[],
@@ -61,9 +64,11 @@ function byKind(
   }));
   const ids = new Set(declared.map((kind) => kind.id));
   const other = objects.filter((object) => object.kind === undefined || !ids.has(object.kind));
-  return [...groups, { one: noun.singular, many: noun.plural, objects: other }].filter(
-    (group) => group.objects.length > 0,
-  );
+  const unstated =
+    other.length === objects.length
+      ? { one: noun.singular, many: noun.plural }
+      : { one: "object of no stated kind", many: "objects of no stated kind" };
+  return [...groups, { ...unstated, objects: other }].filter((group) => group.objects.length > 0);
 }
 
 /** "1,173 tables", or "1,100 tables, 60 views and 1 function". */
@@ -127,7 +132,9 @@ function containerCounts(
   const containers = new Map<string, AgentInventoryObject[]>();
   for (const table of inventory.objects) {
     const container = names.prefix(table) || (names.home ?? "");
-    containers.set(container, [...(containers.get(container) ?? []), table]);
+    const held = containers.get(container);
+    if (held === undefined) containers.set(container, [table]);
+    else held.push(table);
   }
   const counts = [...containers].toSorted(
     ([left, leftTables], [right, rightTables]) => rightTables.length - leftTables.length || (left < right ? -1 : 1),
@@ -151,18 +158,16 @@ function containerCounts(
   return lines.join("\n");
 }
 
+const foldedHeading = (example: TableFamily): string =>
+  `All names. An entry such as "${example.text}" counts the names that begin so and does not list them:`;
+
 /**
  * The names of every table in at most `weight`, a heading included.
  *
  * All of them where they fit. Otherwise the families that cost the most are written as their count, the largest first,
  * until the rest fits, and where that is not enough, the containers with their counts stand in place of the names.
  */
-function namesList(
-  inventory: AgentInventory,
-  names: TableNames,
-  noun: AgentInventoryNoun,
-  weight: number,
-): string {
+function namesList(inventory: AgentInventory, names: TableNames, noun: AgentInventoryNoun, weight: number): string {
   const kinds = tableFamilies(inventory, names, noun);
   const full = (family: TableFamily): string =>
     family.tables
@@ -171,9 +176,7 @@ function namesList(
   const compose = (folded: ReadonlySet<TableFamily>): string => {
     const example = kinds.flatMap((kind) => kind.families).find((family) => folded.has(family));
     return [
-      example === undefined
-        ? "All names:"
-        : `All names. An entry such as "${example.text}" counts the names that begin so and does not list them:`,
+      example === undefined ? "All names:" : foldedHeading(example),
       ...kinds.flatMap(({ many, families }) => [
         ...(kinds.length === 1 ? [] : [`${many}:`]),
         ...families.map((family) => (folded.has(family) ? family.text : full(family))),
@@ -181,19 +184,21 @@ function namesList(
     ].join("\n");
   };
 
-  const folded = new Set<TableFamily>();
-  let text = compose(folded);
-  const costs = kinds
+  const everyName = compose(new Set());
+  let left = weight - tokenWeight(everyName);
+  if (left >= 0) return everyName;
+  const large = kinds
     .flatMap((kind) => kind.families)
     .filter((family) => family.tables.length > SMALLEST_FAMILY_KEPT)
     .map((family) => ({ family, cost: tokenWeight(full(family)) }))
-    .toSorted((left, right) => right.cost - left.cost || (left.family.text < right.family.text ? -1 : 1));
-  for (const { family } of costs) {
-    if (tokenWeight(text) <= weight) return text;
+    .toSorted((one, other) => other.cost - one.cost || (one.family.text < other.family.text ? -1 : 1));
+  left -= Math.max(0, ...large.map(({ family }) => tokenWeight(foldedHeading(family))));
+  const folded = new Set<TableFamily>();
+  for (const { family, cost } of large) {
     folded.add(family);
-    text = compose(folded);
+    left += cost - tokenWeight(family.text);
+    if (left >= 0) return compose(folded);
   }
-  if (tokenWeight(text) <= weight) return text;
   const heading = "The names do not fit here. How many there are:";
   const counts = containerCounts(inventory, names, noun, weight - tokenWeight(heading) - LINE_END_WEIGHT);
   return `${heading}\n${counts}`;
@@ -257,12 +262,7 @@ export function schemaBlock(
   const frame = tokenWeight(compose([...lead, "", ...heading, ""], closing(snapshot.objects.length)));
   const list = namesList(snapshot, names, noun, Math.min(weightWithin(options.budget.names), share - frame));
   const words = new Set(questionWords(question).keys());
-  const filled = lines.fill(
-    ranked.tables,
-    form,
-    words,
-    share - frame - tokenWeight(neutraliseUntrustedMarkers(list)),
-  );
+  const filled = lines.fill(ranked.tables, form, words, share - frame - tokenWeight(neutraliseUntrustedMarkers(list)));
   return {
     text: compose([...lead, list, ...heading, ...filled.lines], closing(filled.described.length)),
     described: filled.described,
