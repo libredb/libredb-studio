@@ -588,7 +588,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [sessionBacked, "readObjectSource", "scrubSourceDocument"],
   [sessionBacked, "scanKeysPage", "scrubKeyScanPage"],
   [sessionBacked, "getMonitoringData", "scrubMonitoringData"],
-  [sessionBacked, "getOverview", "providerSentence"],
+  [sessionBacked, "getOverview", "scrubOverview"],
   [sessionBacked, "getPerformanceMetrics", "providerSentence"],
   [sessionBacked, "runMaintenance", "scrubMaintenanceResult"],
   [sessionBacked, "previewMaintenance", "scrubMaintenancePreview"],

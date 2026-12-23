@@ -11,14 +11,19 @@ mock.module("recharts", () => ({
   AreaChart: ({ children, data }: { children: React.ReactNode; data: unknown[] }) =>
     React.createElement("div", { "data-testid": "area-chart", "data-count": data.length }, children),
   Area: (props: Record<string, unknown>) =>
-    React.createElement("div", { "data-testid": "area", "data-color": props.stroke }),
+    React.createElement("div", { "data-testid": "area", "data-color": props.stroke, "data-fill": props.fill }),
   XAxis: (props: Record<string, unknown>) =>
     React.createElement(
       "div",
       { "data-testid": "x-axis" },
       typeof props.tickFormatter === "function" ? (props.tickFormatter as (ts: number) => string)(SAMPLE_TS) : null,
     ),
-  YAxis: () => React.createElement("div", { "data-testid": "y-axis" }),
+  YAxis: (props: Record<string, unknown>) =>
+    React.createElement(
+      "div",
+      { "data-testid": "y-axis", "data-width": props.width },
+      (props.tickFormatter as ((value: number) => string) | undefined)?.(1536),
+    ),
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) =>
     React.createElement("div", { "data-testid": "responsive-container" }, children),
   // Recharts only calls these on hover, which happy-dom cannot trigger, so
@@ -109,6 +114,43 @@ describe("MetricChart", () => {
     // recharts 3 types the value as `ValueType | undefined`. Reading `.toFixed`
     // off that throws, taking the whole tooltip down with it.
     expect(getByTestId("tooltip-value-absent").textContent).toBe("—");
+  });
+
+  test("writes the axis and the tooltip in the format it is given, in place of the unit", () => {
+    const data = [
+      { timestamp: 1000, value: 10 },
+      { timestamp: 2000, value: 20 },
+    ];
+    const { getByTestId, rerender } = render(<MetricChart data={data} color="#3b82f6" title="Latency" unit="ms" />);
+    expect(getByTestId("y-axis").textContent).toBe("1536ms");
+    expect(getByTestId("y-axis").getAttribute("data-width")).toBe("35");
+
+    rerender(<MetricChart data={data} color="#3b82f6" title="Memory" format={(value) => `<${value}>`} />);
+    expect(getByTestId("y-axis").textContent).toBe("<1536>");
+    // A written value such as "316.65 GB" is broken into two lines at a fixed width, and the top one is cut.
+    expect(getByTestId("y-axis").getAttribute("data-width")).toBe("auto");
+    expect(getByTestId("tooltip-value").textContent).toBe("<42.567>");
+    expect(getByTestId("tooltip-value-absent").textContent).toBe("—");
+  });
+
+  // An unquoted url() ends at a space or a parenthesis, and a title can be a label an engine chose.
+  test("names its gradient without the title, so two charts of one title keep their own", () => {
+    const data = [
+      { timestamp: 1000, value: 10 },
+      { timestamp: 2000, value: 20 },
+    ];
+    const { container, getAllByTestId } = render(
+      <>
+        <MetricChart data={data} color="#3b82f6" title="Memory (node a)" />
+        <MetricChart data={data} color="#ef4444" title="Memory (node a)" />
+      </>,
+    );
+    const ids = [...container.querySelectorAll("linearGradient")].map((gradient) => gradient.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(/^[^\s()'"\\]+$/);
+    expect(getAllByTestId("area").map((area) => area.getAttribute("data-fill"))).toEqual(
+      ids.map((id) => `url(#${id})`),
+    );
   });
 
   test("renders all chart sub-components", () => {

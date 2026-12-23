@@ -911,6 +911,42 @@ describe("control 3.43: the success sentences of a provider's answers", () => {
     expect("errors" in scrubMonitoringData(scrubbed(scrub), answered)).toBe(false);
   });
 
+  test("scrubMonitoringData reads the detail of each metric of the overview under the record's grant, and keeps its label, value, unit and status", () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const measured = (detail: string): MonitoringData => ({
+        timestamp: new Date(0),
+        overview: {
+          version: "Acme 1",
+          uptime: "1 day",
+          maxConnections: 0,
+          databaseSize: "N/A",
+          tableCount: 0,
+          indexCount: 0,
+          metrics: [
+            { id: "nodes", label: "Nodes running", value: "1 of 2", status: "critical", detail },
+            { id: "queues", label: "Queues", value: 3, unit: "count" },
+          ],
+        },
+      });
+      const told = `node ${generated()} is down`;
+
+      expect(scrubMonitoringData(scrubbed(scrub), measured(told))).toEqual(measured(told));
+      expect(scrubMonitoringData(scrubbed(scrub), measured(`asked with ${password}`))).toEqual(
+        measured(PROVIDER_TEXT_WITHHELD),
+      );
+      expect(warn).not.toHaveBeenCalled();
+
+      const codeOnly: ProviderWords = { scrub, ownWords: "code-only", route: "api/db/monitoring" };
+      expect(scrubMonitoringData(codeOnly, measured(told))).toEqual(measured(PACKAGE_SENTENCE_WITHHELD));
+      expect(warn.mock.calls).toEqual([
+        ["A provider package's answer gave a reason", { route: "api/db/monitoring", reason: told }],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("scrubMonitoringData reads the overview's table count sentence and the cache advice under the record's grant: Studio's sentence where it grants none, logged once each, through core's scrub where it does, and a panel error through core's scrub on either grant", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {

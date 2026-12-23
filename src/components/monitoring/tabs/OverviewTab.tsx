@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
-import type { MonitoringData } from "@/lib/db/types";
+import type { DatabaseOverview, MonitoringData } from "@/lib/db/types";
 import type { TimeSeriesPoint } from "@/lib/time-series-buffer";
+import { formatMetricValue } from "@/lib/monitoring-metric";
 import { evaluateThreshold, getThresholdColor, thresholdFor } from "@/lib/monitoring-thresholds";
 import { storage } from "@/lib/storage";
 import { CACHE_HIT_RATIO_UNAVAILABLE } from "@/lib/monitoring-cache-ratio";
@@ -109,6 +110,14 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
   const tableCountSampledFrom = overview?.tableCountSampledFrom;
   const tableFloor = tableCount.toLocaleString("en-US");
 
+  // An engine whose state is not a size and a table count states figures of its own, and they are drawn in the place
+  // of those two cards (#3851). An empty list is such an engine with nothing published, so no card stands for it.
+  const metrics = overview?.metrics;
+  const metricTrends = (metrics ?? []).flatMap((metric) => {
+    const points = metricPoints(history, metric.id);
+    return typeof metric.value === "number" && points.length >= 2 ? [{ metric, points }] : [];
+  });
+
   // A panel the engine does not offer was never read, so no card or row drawn from it is shown.
   const offersPerformance = offer.performance === "offered";
   const offersSlowQueries = offer.slowQueries === "offered";
@@ -163,17 +172,23 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
           </CardContent>
         </Card>
 
+        {metrics?.map((metric) => (
+          <MetricCard key={metric.id} metric={metric} />
+        ))}
+
         {/* Database Size */}
-        <Card className="p-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 sm:p-4 pb-1 sm:pb-2">
-            <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">DB Size</CardTitle>
-            <Database strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 text-hue-blue" />
-          </CardHeader>
-          <CardContent className="p-3 sm:p-4 pt-0">
-            <div className="text-lg sm:text-2xl font-medium">{overview?.databaseSize || "N/A"}</div>
-            <p className="text-xs sm:text-xs text-muted-foreground mt-1">Total storage</p>
-          </CardContent>
-        </Card>
+        {metrics === undefined && (
+          <Card className="p-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 sm:p-4 pb-1 sm:pb-2">
+              <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">DB Size</CardTitle>
+              <Database strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 text-hue-blue" />
+            </CardHeader>
+            <CardContent className="p-3 sm:p-4 pt-0">
+              <div className="text-lg sm:text-2xl font-medium">{overview?.databaseSize || "N/A"}</div>
+              <p className="text-xs sm:text-xs text-muted-foreground mt-1">Total storage</p>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Cache Hit Ratio */}
         {offersPerformance && (
@@ -204,26 +219,28 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
         )}
 
         {/* Tables & Indexes */}
-        <Card className="p-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 sm:p-4 pb-1 sm:pb-2">
-            <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">Tables</CardTitle>
-            <Table2 strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 text-hue-purple" />
-          </CardHeader>
-          <CardContent className="p-3 sm:p-4 pt-0">
-            <div className="text-lg sm:text-2xl font-medium">
-              {tableCountSampledFrom === undefined ? tableCount : `${tableFloor}+`}
-            </div>
-            {tableCountSampledFrom !== undefined && (
-              <p
-                className="text-xs sm:text-xs text-muted-foreground mt-1 break-words"
-                data-testid="overview-table-count-scope"
-              >
-                {`At least ${tableFloor}: counted from ${tableCountSampledFrom}`}
-              </p>
-            )}
-            <p className="text-xs sm:text-xs text-muted-foreground mt-1">{overview?.indexCount ?? 0} indexes</p>
-          </CardContent>
-        </Card>
+        {metrics === undefined && (
+          <Card className="p-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 sm:p-4 pb-1 sm:pb-2">
+              <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">Tables</CardTitle>
+              <Table2 strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 text-hue-purple" />
+            </CardHeader>
+            <CardContent className="p-3 sm:p-4 pt-0">
+              <div className="text-lg sm:text-2xl font-medium">
+                {tableCountSampledFrom === undefined ? tableCount : `${tableFloor}+`}
+              </div>
+              {tableCountSampledFrom !== undefined && (
+                <p
+                  className="text-xs sm:text-xs text-muted-foreground mt-1 break-words"
+                  data-testid="overview-table-count-scope"
+                >
+                  {`At least ${tableFloor}: counted from ${tableCountSampledFrom}`}
+                </p>
+              )}
+              <p className="text-xs sm:text-xs text-muted-foreground mt-1">{overview?.indexCount ?? 0} indexes</p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Connection Trend Chart */}
@@ -239,6 +256,28 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
             <MetricChart data={connectionHistory} color="#eab308" title="Connections" />
           </CardContent>
         </Card>
+      )}
+
+      {metricTrends.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
+          {metricTrends.map(({ metric, points }) => (
+            <Card key={metric.id} className="p-0" data-testid="overview-metric-trend">
+              <CardHeader className="p-3 sm:p-4 pb-1">
+                <CardTitle className="min-w-0 break-words text-xs sm:text-xs font-medium text-muted-foreground">
+                  {metric.label}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 sm:p-4 pt-0">
+                <MetricChart
+                  data={points}
+                  color="#3b82f6"
+                  title={metric.label}
+                  format={(value) => formatMetricValue(value, metric.unit)}
+                />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       )}
 
       {/* Secondary Stats */}
@@ -258,6 +297,51 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
       )}
     </div>
   );
+}
+
+type Metric = NonNullable<DatabaseOverview["metrics"]>[number];
+
+/** The word beside a status that needs a person, so colour alone never carries it. */
+const METRIC_STATUS = {
+  ok: { level: "healthy", word: undefined },
+  warning: { level: "warning", word: "Warning" },
+  critical: { level: "critical", word: "Critical" },
+} as const;
+
+/** One figure of the engine's own: its label, its value in its unit, its status and its sentence, each as it gave it. */
+function MetricCard({ metric }: Readonly<{ metric: Metric }>) {
+  const status = metric.status === undefined ? undefined : METRIC_STATUS[metric.status];
+  return (
+    <Card
+      className={`p-0 ${status === undefined ? "" : `border-2 transition-colors ${getThresholdColor(status.level)}`}`}
+      data-testid="overview-metric"
+    >
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 p-3 sm:p-4 pb-1 sm:pb-2">
+        <CardTitle className="min-w-0 break-words text-xs sm:text-xs font-medium text-muted-foreground">
+          {metric.label}
+        </CardTitle>
+        {status?.word !== undefined && (
+          <Badge variant={status.level === "critical" ? "destructive" : "outline"}>{status.word}</Badge>
+        )}
+      </CardHeader>
+      <CardContent className="p-3 sm:p-4 pt-0">
+        <div className="text-lg sm:text-2xl font-medium break-words">
+          {formatMetricValue(metric.value, metric.unit)}
+        </div>
+        {metric.detail !== undefined && (
+          <p className="text-xs sm:text-xs text-muted-foreground mt-1 break-words">{metric.detail}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The numbers the figure `id` had over the page's history: a reading that did not publish it is no point, never 0. */
+function metricPoints(history: TimeSeriesPoint<MonitoringData>[], id: string): { timestamp: number; value: number }[] {
+  return history.flatMap(({ timestamp, data }) => {
+    const value = data.overview?.metrics?.find((metric) => metric.id === id)?.value;
+    return typeof value === "number" ? [{ timestamp, value }] : [];
+  });
 }
 
 function OverviewSkeleton() {
