@@ -624,6 +624,8 @@ describe("into the conversation", () => {
 });
 
 describe("back into the editor", () => {
+  /** As many statements as the tab has. */
+  const REWRITTEN = "SELECT 1;\nSELECT 2;\nSELECT 3;";
   const asked = async (part: string | null) => {
     const view = await studio();
     if (part !== null) select(part);
@@ -667,12 +669,18 @@ describe("back into the editor", () => {
 
   test("the button goes after one keystroke and comes back after undo", async () => {
     const view = await asked(null);
-    await answer(fenced("SELECT 2"));
+    await answer(fenced(REWRITTEN));
     expect(view.replaceButton()!.textContent).toBe("Replace my query");
     type(`${TEXT} `);
     expect(view.replaceButton()).toBeNull();
     type(TEXT);
     expect(view.replaceButton()).not.toBeNull();
+  });
+
+  test("one statement does not take the place of a tab of three", async () => {
+    const view = await asked(null);
+    await answer(fenced(FIXED));
+    expect(view.replaceButton()).toBeNull();
   });
 
   test("only the failed statement of a tab is replaced", async () => {
@@ -686,7 +694,7 @@ describe("back into the editor", () => {
 
   test("its tab comes to the front first, and the edit waits for an editor that is still loading", async () => {
     const view = await asked(null);
-    await answer(fenced("SELECT 2"));
+    await answer(fenced(REWRITTEN));
     act(() => (tabBar.onAddTab as () => void)());
     expect(text()).toBe("");
     editorIsThere = false;
@@ -695,13 +703,13 @@ describe("back into the editor", () => {
     expect(said()).toEqual([]);
     editorIsThere = true;
     act(() => (capturedQueryEditorProps.onSelectionChange as () => void)());
-    expect(text()).toBe("SELECT 2;");
+    expect(text()).toBe(REWRITTEN);
     expect(said()).toEqual(["Replaced in Query 1. Undo brings the old text back."]);
   });
 
   test("an apply that is on its way keeps its tab in front, and nothing is written", async () => {
     const view = await asked(null);
-    await answer(fenced("SELECT 2"));
+    await answer(fenced(REWRITTEN));
     act(() => (tabBar.onAddTab as () => void)());
     act(() =>
       execution!.setTabs(([first, second]) => [first, { ...second, source: { path: ["f"], kind: "function" } }]),
@@ -716,7 +724,7 @@ describe("back into the editor", () => {
 
   test("a text that changed between the drawing and the press is not written over", async () => {
     const view = await asked(null);
-    await answer(fenced("SELECT 2"));
+    await answer(fenced(REWRITTEN));
     editorIsThere = false;
     await view.press("Replace my query");
     // Typed into the editor before the page heard of it.
@@ -739,7 +747,7 @@ describe("back into the editor", () => {
 
   test("nothing is offered for a tab that is closed", async () => {
     const view = await asked(null);
-    await answer(fenced("SELECT 2"));
+    await answer(fenced(REWRITTEN));
     act(() => (tabBar.onAddTab as () => void)());
     expect(view.replaceButton()).not.toBeNull();
     act(() => execution!.setTabs((tabs) => tabs.slice(1)));
