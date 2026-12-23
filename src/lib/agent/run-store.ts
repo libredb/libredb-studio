@@ -692,8 +692,7 @@ export class AgentRunStore {
       // Only on a server-level connection (#1530), so every other run writes the same bytes as before.
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
       objective: input.objective,
-      // Written only where there is one, so a question without any opens the header it always opened.
-      ...(input.attachments === undefined || input.attachments.length === 0 ? {} : { attachments: input.attachments }),
+      ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
     } satisfies AgentLedgerEntry;
     if ((await this.read(runId)) !== null) {
       throw new AgentRunStoreError("RUN_ALREADY_OPEN", `agent run "${runId}" already has a ledger`);

@@ -626,7 +626,7 @@ export async function POST(req: Request) {
       connectionIdentity: connectionIdentityOfRun,
       ...(catalog === undefined ? {} : { catalog }),
       objective,
-      attachments: attached.attachments,
+      ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
     };
 
     /*

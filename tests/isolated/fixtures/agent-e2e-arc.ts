@@ -257,6 +257,7 @@ const ARC_LEDGER = [
   "tool-invoked",
   // Beat 2: the engine refused it, a wrong identifier.
   "tool-refused",
+  "schema-looked-up",
   // Beat 3: the description of the table, answered from the captured inventory, which is no step of the run.
   // Beat 4: the repaired statement, verified.
   "statement-drafted",
