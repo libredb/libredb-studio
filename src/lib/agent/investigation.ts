@@ -2525,7 +2525,7 @@ type SaidTurn = ModelTurn & { readonly said: string; readonly repeats?: true };
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
-  /** The run's own deadline cut the call short. */
+  /** This server cut the call short: a time limit, Stop, or a reply that wrote in circles. */
   readonly aborted: boolean;
   /*
     Why the model stopped talking, as the SDK mapped it off the provider's own field.
@@ -4104,11 +4104,12 @@ export async function runInvestigation(
       const turn = await answerText.during((onText) =>
         takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, (piece) => {
           onText(piece);
-          if (circlesStopped || !inCircles(piece) || !canAskAgain()) return;
-          circlesStopped = true;
-          circles.abort();
+          if (!circlesStopped && inCircles(piece) && canAskAgain()) circles.abort();
         }),
       );
+      // A reply that had come to its end by then is taken as it is.
+      const repeats = turn.aborted && circles.signal.aborted;
+      circlesStopped ||= repeats;
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4127,7 +4128,7 @@ export async function runInvestigation(
         measured: reported > 0,
         ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
-      return circles.signal.aborted ? { ...turn, repeats: true } : turn;
+      return repeats ? { ...turn, repeats } : turn;
     };
 
     /**

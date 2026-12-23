@@ -19,7 +19,7 @@ import {
 } from "../isolated/fixtures/agent-scripted-model";
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
 import { LLMStreamError } from "@/lib/llm/types";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_MINIMUM_CALL_MS, AGENT_REPORT_RESERVE_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
@@ -579,20 +579,26 @@ describe("a turn that is no answer yet", () => {
     expect(endingOf(run.events).answerText).toBe("No table keeps the history of a segment.");
     const asked = promptText(run.sent[1] as Turn);
     expect(asked).toContain("wrote the same passage over and over");
+    // An honest list of lines that are alike keeps its content, and a run that ends in text files no report.
+    expect(asked).toContain("where many lines are alike, write one of them and say how many there are");
+    expect(asked).not.toContain("compose_report");
     expect(asked).not.toContain("any table that tracks segment changes");
     // The model server stops writing only when its request is ended.
     expect(run.sent.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
   });
 
-  test("a reply that only looks like it is taken whole when it comes again, and where no turn is left to ask in", async () => {
+  test("a reply that only looks like it is taken whole when it comes again, and where no turn or no time is left", async () => {
     const rows = answersProse(...(EQUAL_ROWS.match(/[^\n]*\n?/g) ?? []));
     const again = await drive([rows, rows]);
     expect(noticesOf(again.events)).toEqual(["reply-repeats"]);
     expect(again.verdict).toEqual(ANSWERED);
     expect(endingOf(again.events).answerText).toBe(EQUAL_ROWS);
-    const last = await drive([rows], {}, { maxTurns: 1 });
-    expect(noticesOf(last.events)).not.toContain("reply-repeats");
-    expect(endingOf(last.events).answerText).toBe(EQUAL_ROWS);
+    const { runDeadlineMs } = AGENT_WORKFLOW_BUDGETS.investigation;
+    for (const left of [{ maxTurns: 1 }, { spentMs: runDeadlineMs - AGENT_REPORT_RESERVE_MS + 1_000 }]) {
+      const last = await drive([rows], {}, left);
+      expect(noticesOf(last.events), JSON.stringify(left)).not.toContain("reply-repeats");
+      expect(endingOf(last.events).answerText).toBe(EQUAL_ROWS);
+    }
   });
 
   test("a run that files a report keeps its own words in the last turns", async () => {
