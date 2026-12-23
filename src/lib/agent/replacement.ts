@@ -228,6 +228,31 @@ function fitted(tab: string, place: { start: number; end: number }, block: strin
 }
 
 /**
+ * The statement or statements the answer's one block would be a part of once it stands in the place of the one part of a
+ * tab that was attached, or null where that cannot be said. A name or a condition alone says nothing of its effect.
+ */
+export function statementAround(
+  attachments: readonly AgentAttachment[],
+  answer: string,
+  language: AnswerLanguage,
+): string | null {
+  const [attached, another] = attachments.filter(isFromEditor);
+  if (attached?.kind !== "editor-text" || another !== undefined || attached.surrounding === undefined) return null;
+  const { surrounding, range } = attached;
+  const { grammar } = language;
+  const block = onlyQuery(answer, language.fenceTags);
+  const place = offsetsOf(surrounding, range);
+  if (grammar === null || block === null || place === null) return null;
+  const text = fitted(surrounding, place, block, language);
+  if (text === null) return null;
+  const result = surrounding.slice(0, place.start) + text + surrounding.slice(place.end);
+  const touched = statementsOf(result, partsOf(result, grammar), grammar).filter(
+    ({ start, end }) => start < place.start + text.length && end > place.start,
+  );
+  return touched.length === 0 ? null : result.slice(touched[0].start, touched[touched.length - 1].end);
+}
+
+/**
  * The one edit an answered question offers, or null. `tabs` are the open query tabs of the conversation's database with
  * their texts as they are now.
  *

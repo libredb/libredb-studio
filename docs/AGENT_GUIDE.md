@@ -104,6 +104,7 @@ A sentence that limits an answer always stands under it and is never folded.
 
 A suggested query is a card of its own, and the agent has not run it.
 Its heading is **Query**, **Changes data. Not run.** or **May change data. Not run.**, as Studio's own check of the engine's language reads it.
+Text for a part you selected is read as it would stand in your query.
 That check looks at the kind of statement and not at the functions it calls, so a `SELECT` whose function changes something counts as a read.
 
 Under it stands what was checked.

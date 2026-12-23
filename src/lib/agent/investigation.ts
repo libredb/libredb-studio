@@ -139,7 +139,9 @@ import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
+import { statementAround } from "./replacement";
 import { suggestedQueryEffect } from "./suggested-query";
+import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
 import { isFromEditor } from "./attachments";
 import { composeTextAnswer, type ShownRows } from "./text-answer";
@@ -4225,7 +4227,13 @@ export async function runInvestigation(
       const reply = readAnswerText(written).text;
       const form = formOf(reply, requestTools);
       const engineRecord = runEngine(context);
-      const fenceTags = clientFenceTags(servedClientCatalog().catalog);
+      const { catalog } = servedClientCatalog();
+      const fenceTags = clientFenceTags(catalog);
+      const served = catalog.engines.find(({ id }) => id === engineRecord.id);
+      const around =
+        served === undefined
+          ? null
+          : statementAround(record.attachments ?? [], readAnswerText(text).text, answerLanguage(catalog, served));
       const answer = await composeTextAnswer({
         text,
         events: sofar.events,
@@ -4236,7 +4244,10 @@ export async function runInvestigation(
         isQuery: (tag) => isQueryFenceTag(tag, fenceTags),
         classify: (sql, tag) => {
           const named = fenceTagEngine(tag, fenceTags);
-          return named !== null && named !== engineRecord.id ? "unknown" : suggestedQueryEffect(sql, engineRecord);
+          if (named !== null && named !== engineRecord.id) return "unknown";
+          const effect = suggestedQueryEffect(sql, engineRecord);
+          // A part of a query has no effect of its own, so it is read where it would stand (#3892).
+          return effect === "unknown" && around !== null ? suggestedQueryEffect(around, engineRecord) : effect;
         },
       });
       const due = turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, form, sofar.events) : null;

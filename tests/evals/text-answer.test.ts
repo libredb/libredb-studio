@@ -242,6 +242,37 @@ describe("what the answer says of its reading", () => {
     expect(endingOf(run.events).answerText).toBe(text);
   });
 
+  /** The first `part` of `surrounding`, selected on one line. */
+  const chosen = (surrounding: string, part: string, isAttachedWith = true): AgentAttachment => {
+    const at = surrounding.indexOf(part);
+    return {
+      kind: "editor-text",
+      tab: { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) },
+      range: { startLine: 1, startColumn: at + 1, endLine: 1, endColumn: at + 1 + part.length },
+      whole: false,
+      text: part,
+      ...(isAttachedWith ? { surrounding } : {}),
+    };
+  };
+  const THREE = "SELECT 1; SELECT dept_nme FROM department; SELECT 3;";
+  const blockOf = (sql: string) => `This:\n\`\`\`sql\n${sql}\n\`\`\``;
+  test.each([
+    ["a read around it, beside other statements", [chosen(THREE, "dept_nme")], blockOf("dept_name"), "read"],
+    ["a change around it", [chosen("DELETE FROM a WHERE id = 1", "id = 1")], blockOf("id = 2"), "change"],
+    ["a change only beside it", [chosen("DELETE FROM a; SELECT b FROM c", "b")], blockOf("d"), "read"],
+    ["the blanks at its ends kept", [chosen(THREE, "dept_nme ")], blockOf("dept_name"), "read"],
+    ["a block with an effect of its own", [chosen(THREE, "SELECT 3")], blockOf("DELETE FROM a"), "change"],
+    ["a tab that is not attached", [chosen(THREE, "dept_nme", false)], blockOf("dept_name"), "unknown"],
+    ["two parts", [chosen(THREE, "dept_nme"), chosen(THREE, "3")], blockOf("dept_name"), "unknown"],
+    ["two blocks", [chosen(THREE, "dept_nme")], `${blockOf("a")}\n${blockOf("b")}`, "unknown"],
+    ["a place it does not fit in", [chosen("SELECT 'a b'", "b")], blockOf("c"), "unknown"],
+    ["no attachment", [], blockOf("dept_name"), "unknown"],
+  ] as const)("a part of a query is read where it would stand: %s", async (_what, attachments, text, effect) => {
+    const run = await drive([reads(), answersProse(text)], { attachments });
+    const effects = endingOf(run.events).suggestedQueries?.map((query) => query.effect);
+    expect(new Set(effects)).toEqual(new Set([effect]));
+  });
+
   test("a query tagged for another engine is not classified by this one", async () => {
     forgetEvalPostgres();
     installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-mysql"));
