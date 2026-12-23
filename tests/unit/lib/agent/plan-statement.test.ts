@@ -505,6 +505,8 @@ describe("the tables a statement names are read from its own code", () => {
       ),
     ).toEqual(["film", "actor"]);
     expect(readStatementTables("SELECT DISTINCT title FROM film")).toEqual(["film"]);
+    // The DISTINCT of a set operation compares nothing.
+    expect(readStatementTables("FROM film UNION DISTINCT FROM actor")).toEqual(["film", "actor"]);
   });
 
   test("a CTE is defined by the statement, so it is not one of the tables it names", () => {
