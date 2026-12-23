@@ -57,6 +57,18 @@ describe("the panel's model line", () => {
     expect(view.queryByTestId("agent-model")).toBeNull();
   });
 
+  test("a request that does not arrive is said to be unreadable", async () => {
+    mockGlobalFetch({
+      "/api/agent/window": () => {
+        throw new TypeError("network down");
+      },
+    });
+
+    const view = render(<ModelWindowLine readAgainOn="queued" />);
+
+    expect((await view.findByTestId("agent-model-window")).textContent).toBe("The context window could not be read.");
+  });
+
   test("reads again when a run changes its state, because a question can load the model", async () => {
     let body: unknown = { model: "qwen3:0.6b", notLoaded: true };
     const fetchMock = mockGlobalFetch({ "/api/agent/window": () => ({ json: body }) });
