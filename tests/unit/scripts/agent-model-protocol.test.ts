@@ -2,6 +2,7 @@
  * The driver of protocol 2 over HTTP, `scripts/agent-model-protocol.ts`, against a small server that answers Studio's
  * routes: what it asks and in which order, what it keeps, and that it goes on where it was interrupted.
  */
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -359,8 +360,7 @@ describe("what the driver refuses", () => {
   });
 
   test("a Studio that is not there, and names its address", async () => {
-    const { url } = studio;
-    await studio.stop();
+    const url = `http://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     expect(await main(["ask", "--studio", url, "--server", "x", "--out", out], outside())).toBe(1);
     expect(lines.at(-1)).toStartWith(`Studio at ${url} did not answer: `);
   });
