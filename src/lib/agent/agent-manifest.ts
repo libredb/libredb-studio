@@ -326,27 +326,25 @@ function holdsRequirement(
 
 /**
  * The ways forward a refusal names on its engine, by the names of the permission menu (`permission-labels.ts` in
- * src/components/agent, which a test holds these to): suggesting queries works on every engine, and reading server
- * activity only where the operations workflow opens, `operationsOpens` (`operationsWorkflowOpens`).
+ * src/components/agent, which a test holds these to): suggesting queries works on every engine, and `other` is the one
+ * more permission the menu offers there, null where it offers none.
  */
-function waysForward(operationsOpens: boolean): string {
-  return operationsOpens
-    ? 'Use "Reads server activity" or "Only suggests queries" here.'
-    : 'Use "Only suggests queries" here.';
+function waysForward(other: "Can read data" | "Reads server activity" | null): string {
+  return other === null ? 'Use "Only suggests queries" here.' : `Use "${other}" or "Only suggests queries" here.`;
 }
 
-/** The refusal of a workflow the engine's language has no variant of, naming only the ways forward that open there. */
-function noVariantSentence(operationsOpens: boolean): string {
-  return `The agent does not offer this workflow on this engine. ${waysForward(operationsOpens)}`;
+/** The refusal of a workflow the engine's language has no variant of, naming the ways forward `ways`. */
+function noVariantSentence(ways: string): string {
+  return `The agent cannot answer this kind of question on this engine. ${ways}`;
 }
 
 /**
- * The refusal of a statement-sending run on an engine that requests a statement language Studio's review does not let
- * agent mode send, naming the engine and the ways forward that remain on it (`waysForward`).
+ * The refusal of a question that reads data on an engine that requests a statement language Studio's review does not
+ * let the agent send, naming the engine and the ways forward that remain on it: reading server activity only where the
+ * operations workflow opens, `operationsOpens` (`operationsWorkflowOpens`).
  */
 export function notReviewedSentence(engineLabel: string, operationsOpens: boolean): string {
-  const refusal = `The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and ${engineLabel} is not one of them, so a run whose workflow sends a statement is not opened on it.`;
-  return `${refusal} ${waysForward(operationsOpens)}`;
+  return `The agent runs queries only on the engines whose read-only path Studio has reviewed, and ${engineLabel} is not one of them, so a question that reads data is not taken on it. ${waysForward(operationsOpens ? "Reads server activity" : null)}`;
 }
 
 /**
@@ -359,38 +357,24 @@ export function languageNoLongerGrantedSentence(engineLabel: string, recorded: s
 }
 
 /**
- * Why agent mode sends no statement to an engine whose record grants agent execution and whose provider package takes
- * no read-only execute (`no-statement-session`), naming the engine. Read by `noStatementSessionSentence`.
+ * The refusal of a question that reads data on an engine whose record grants agent execution and whose provider package
+ * takes no read-only execute (`no-statement-session`), naming the engine: the start route's refusal, and the drive's of
+ * such a run recorded before. The permission menu offers no server activity on an engine granted agent execution, so
+ * the sentence does not name it.
  */
-function statementSessionRefusal(engineLabel: string): string {
-  return `The agent sends statements only through a read-only statement session, and the provider package of ${engineLabel} takes no read-only execute, so Studio opens none on it.`;
+export function noStatementSessionSentence(engineLabel: string): string {
+  return `The agent sends queries only through a read-only session, and the provider package of ${engineLabel} takes no read-only execute, so a question that reads data is not taken on it. ${waysForward(null)}`;
 }
 
-/**
- * The refusal of a statement-sending run on an engine whose record grants agent execution and offers no read-only
- * statement session, naming the engine and the ways forward that remain on it as `notReviewedSentence` names them: the
- * start route's refusal, and the drive's of such a run recorded before.
- */
-export function noStatementSessionSentence(engineLabel: string, operationsOpens: boolean): string {
-  const refusal = `${statementSessionRefusal(engineLabel)} So a run whose workflow sends a statement is not opened on it.`;
-  return `${refusal} ${waysForward(operationsOpens)}`;
-}
-
-/**
- * Each requirement's refusal, given whether the operations workflow opens on the engine (`operationsWorkflowOpens`),
- * names what the engine lacks and the ways forward that remain on it, as `noVariantSentence` does. `sql-composers` is
- * shown on engines that may still hold `sql-catalog`, so its sentence claims no missing catalog and names no workflow
- * but operations, and that one only where it opens.
- */
-const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, (operationsOpens: boolean) => string>> =
-  Object.freeze({
-    "sql-catalog": (operationsOpens) =>
-      `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. ${waysForward(operationsOpens)}`,
-    "sql-composers": (operationsOpens) =>
-      `This workflow needs both a catalog read and an estimating plan, and the agent has no verified composition of both for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "Workflows that need less still run here. " : ""}${waysForward(operationsOpens)}`,
-    "agent-readings": () =>
-      `The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. ${waysForward(false)}`,
-  } satisfies Record<AgentVariantRequirement, (operationsOpens: boolean) => string>);
+/** Each requirement's refusal: what the engine lacks, then the ways forward `ways`. */
+const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, (ways: string) => string>> = Object.freeze({
+  "sql-catalog": (ways) =>
+    `The agent has no verified way to read the catalog of this engine, so it cannot answer this kind of question here. ${ways}`,
+  "sql-composers": (ways) =>
+    `This kind of question needs both a catalog read and an estimated query plan, and the agent has no verified way to get both on this engine. ${ways}`,
+  "agent-readings": (ways) =>
+    `The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. ${ways}`,
+} satisfies Record<AgentVariantRequirement, (ways: string) => string>);
 
 /** `agentVariant` over the given tables, guarded the same way against a workflow naming an inherited property. */
 function variantIn(
@@ -430,9 +414,15 @@ export function workflowAvailability(
       variant: language === null ? null : (variantIn(tables, language, workflow) ?? null),
     };
   }
+  /** The ways forward from a refusal of `workflow`: reading data where that is another workflow and opens here. */
+  const ways = (): string => {
+    const readsData =
+      workflow !== "investigation" && workflowAvailability("agent", "investigation", engine, tables).open;
+    return waysForward(readsData ? "Can read data" : null);
+  };
   if (workflow === "operations") {
     if (!operationsWorkflowOpens(engine)) {
-      return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES["agent-readings"](false) };
+      return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES["agent-readings"](ways()) };
     }
     return { open: true, statementLanguage: language, variant: OPERATIONS_VARIANT };
   }
@@ -445,12 +435,11 @@ export function workflowAvailability(
   if (!engine.offers.readOnlyStatements) return { open: false, cause: "no-statement-session" };
   const variant = variantIn(tables, language, workflow);
   if (variant === undefined) {
-    return { open: false, cause: "no-variant", sentence: noVariantSentence(operationsWorkflowOpens(engine)) };
+    return { open: false, cause: "no-variant", sentence: noVariantSentence(ways()) };
   }
   const unmet = variant.requires.find((requirement) => !holdsRequirement(requirement, engine, tables));
   if (unmet !== undefined) {
-    const sentence = REQUIREMENT_SENTENCES[unmet](operationsWorkflowOpens(engine));
-    return { open: false, cause: "requirement-unmet", sentence };
+    return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES[unmet](ways()) };
   }
   return { open: true, statementLanguage: language, variant };
 }

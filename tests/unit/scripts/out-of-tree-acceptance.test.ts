@@ -354,7 +354,7 @@ const SAMPLES = {
     "",
   ].join("\n"),
   notReviewedBody: {
-    error: `The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and ${displayName} is not one of them, so a run whose workflow sends a statement is not opened on it. Use "Only suggests queries" here.`,
+    error: `The agent runs queries only on the engines whose read-only path Studio has reviewed, and ${displayName} is not one of them, so a question that reads data is not taken on it. Use "Only suggests queries" here.`,
     refused: "engine-unsupported",
   },
   mintBody: (token: string) => ({

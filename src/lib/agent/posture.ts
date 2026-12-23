@@ -132,9 +132,9 @@ export function noAdapterSentence(
   operationsOpens: boolean,
   executingEngines: readonly string[],
 ): string {
-  const refusal = `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${namedList(executingEngines)}. On ${engineLabel} a run whose workflow sends a statement is refused when it is started, before a run is opened.`;
+  const refusal = `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${namedList(executingEngines)}. On ${engineLabel} a question that reads data is refused before anything is sent.`;
   return operationsOpens
-    ? `${refusal} "Reads server activity" still works here, because it sends no statement at all: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`
+    ? `${refusal} "Reads server activity" still works here, because it sends no query: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`
     : `${refusal} "Only suggests queries" works on every engine.`;
 }
 
@@ -157,7 +157,7 @@ export function startRefusalSentence(
     case "not-reviewed":
       return notReviewedSentence(engine.displayName, operationsOpens);
     case "no-statement-session":
-      return noStatementSessionSentence(engine.displayName, operationsOpens);
+      return noStatementSessionSentence(engine.displayName);
     default:
       return availability.sentence;
   }

@@ -107,7 +107,7 @@ describe("the sentence a refused start is answered with", () => {
       noAdapterSentence("Acme Store", true, EXECUTION_ENGINE_LABELS),
     );
     expect(startRefusalSentence(noAdapter, unread, CATALOG)).toBe(
-      `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. "Only suggests queries" works on every engine.`,
+      `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a question that reads data is refused before anything is sent. "Only suggests queries" works on every engine.`,
     );
     for (const engine of [closed, unread]) {
       const opens = manifest.operationsWorkflowOpens(engine);
@@ -115,7 +115,7 @@ describe("the sentence a refused start is answered with", () => {
         manifest.notReviewedSentence("Acme Store", opens),
       );
       expect(startRefusalSentence({ open: false, cause: "no-statement-session" }, engine, CATALOG)).toBe(
-        manifest.noStatementSessionSentence("Acme Store", opens),
+        manifest.noStatementSessionSentence("Acme Store"),
       );
     }
     for (const cause of ["no-variant", "requirement-unmet"] as const) {
@@ -290,7 +290,7 @@ describe("the engine names follow the catalog", () => {
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     // With nothing installed, today's sentence, byte for byte.
     expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
-      `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. "Reads server activity" still works here, because it sends no statement at all: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`,
+      `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a question that reads data is refused before anything is sent. "Reads server activity" still works here, because it sends no query: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
     const planted = withGrants(besideLibredb(plantedClientCatalog(["acmestoreone"]).client), "acmestoreone", {

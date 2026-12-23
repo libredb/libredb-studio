@@ -827,7 +827,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // in the start route's sentence.
     const sentences: Record<string, (label: string) => string> = {
       [BARE]: (label) => noAdapterSentence(label, false, servedExecutingNames()),
-      [EXEC]: (label) => noStatementSessionSentence(label, false),
+      [EXEC]: (label) => noStatementSessionSentence(label),
     };
     for (const engine of [BARE, EXEC]) {
       const seen = hooksFor(engine);

@@ -168,7 +168,9 @@ export async function POST(req: Request) {
     const attached = attachmentsOf(body.attachments);
     if ("refusal" in attached) return badRequest(attached.refusal);
     if (body.connection !== undefined) {
-      return badRequest("An agent run needs a server-resolvable connectionId; an inline connection cannot be resumed");
+      return badRequest(
+        "A question needs a connectionId the server can resolve; an inline connection cannot be read again",
+      );
     }
     if (typeof connectionId !== "string" || connectionId.trim().length === 0) {
       return badRequest("connectionId must be a non-empty string");
@@ -284,7 +286,7 @@ export async function POST(req: Request) {
     let runConnection = connection;
     if (serverLevel !== null && catalog === undefined) {
       return badRequest(
-        "This connection reaches every database on its server: name the database the run reads in catalog",
+        "This connection reaches every database on its server: name the database the question reads in catalog",
       );
     }
     if (catalog !== undefined) {

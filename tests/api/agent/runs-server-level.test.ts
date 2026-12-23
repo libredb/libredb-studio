@@ -129,7 +129,7 @@ describe("POST /api/agent/runs on a server-level connection", () => {
     expect(refused).toEqual({
       status: 400,
       body: {
-        error: "This connection reaches every database on its server: name the database the run reads in catalog",
+        error: "This connection reaches every database on its server: name the database the question reads in catalog",
       },
     });
     expect(started).toEqual([]);
