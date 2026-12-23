@@ -23,7 +23,7 @@ import { configureMonacoLoader } from "@/lib/editor/monaco-loader";
 import { defineStudioThemes, STUDIO_THEME_DARK, STUDIO_THEME_LIGHT } from "@/lib/editor/monaco-theme";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { useMonacoInstance } from "@/hooks/use-monaco-instance";
-import type { TextRange } from "@/lib/editor/text-range";
+import { offsetsOf, rangeBetween, type TextRange } from "@/lib/editor/text-range";
 import { logger } from "@/lib/logger";
 import { connectionEngineRefusal, engineRefusalError, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
@@ -57,6 +57,13 @@ const SELECTS_TEXT_CONTEXT_KEY = "libredbSelectsText";
 const ASK_ABOUT_SELECTION = "Ask about selection";
 const ASK_ABOUT_QUERY = "Ask about this query";
 
+const textRangeOf = (range: Monaco.IRange): TextRange => ({
+  startLine: range.startLineNumber,
+  startColumn: range.startColumn,
+  endLine: range.endLineNumber,
+  endColumn: range.endColumn,
+});
+
 export interface QueryEditorRef {
   getSelectedText: () => string;
   /**
@@ -65,6 +72,8 @@ export interface QueryEditorRef {
    */
   getSelectedRange: () => { readonly text: string; readonly range: TextRange } | null;
   getEffectiveQuery: () => string;
+  /** The same query with its place in the document, null where that is not known. */
+  getEffectiveTarget: () => { readonly query: string; readonly range: TextRange | null };
   getValue: () => string;
   setValue: (value: string) => void;
   /**
@@ -117,6 +126,8 @@ export interface QueryEditorProps {
    * the ref. Without it neither the toolbar nor the context menu offers it.
    */
   onAskAgent?: () => void;
+  /** Called when the selection or the caret has moved, and once when the editor is there: then the ref reads it. */
+  onSelectionChange?: () => void;
   language?: EditorLanguage;
   /**
    * The connected engine, whose catalog entry's SQL text decides how an SQL tab completes, formats and where its
@@ -303,6 +314,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       onExplain,
       onExecute,
       onAskAgent,
+      onSelectionChange,
       language = "sql",
       databaseType,
       schemaContext,
@@ -391,6 +403,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
     // The agent's entries in the context menu, read at invocation time for the same reason (#3892).
     const askAgentRef = useRef(onAskAgent);
+    const selectionChangeRef = useRef(onSelectionChange);
+    useEffect(() => {
+      selectionChangeRef.current = onSelectionChange;
+    }, [onSelectionChange]);
     const canAskAgentKeyRef = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
 
     useEffect(() => {
@@ -617,12 +633,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       if (withText.length > 1) return null;
       return {
         text: model.getValueInRange(selection),
-        range: {
-          startLine: selection.startLineNumber,
-          startColumn: selection.startColumn,
-          endLine: selection.endLineNumber,
-          endColumn: selection.endColumn,
-        },
+        range: textRangeOf(selection),
       };
     };
 
@@ -663,6 +674,17 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       }
 
       return { query: editorValue, range: null };
+    };
+
+    const getEffectiveTarget = () => {
+      const { query, range } = getEffectiveQuery();
+      const text = editorRef.current?.getModel()?.getValue();
+      const place = range === null || text === undefined ? null : offsetsOf(text, textRangeOf(range));
+      if (place === null || text === undefined) return { query, range: null };
+      // A selection can hold more than the query that is sent of it, such as its terminator.
+      const start = text.indexOf(query, place.start);
+      const end = start + query.length;
+      return { query, range: start === -1 || end > place.end ? null : rangeBetween(text, start, end) };
     };
 
     // Track active highlight timeout to prevent race conditions
@@ -721,6 +743,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       getSelectedText,
       getSelectedRange,
       getEffectiveQuery: () => getEffectiveQuery().query,
+      getEffectiveTarget,
       getValue: () => editorRef.current?.getValue() || "",
       setValue: (newValue: string) => replaceTextRef.current?.(newValue),
       replaceRange: (range: TextRange, text: string) => replacePartRef.current?.(range, text),
@@ -1017,6 +1040,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
                 setHasSelection(isSelected);
                 setSelectsText(holdsText);
                 selectsTextKey.set(holdsText);
+                selectionChangeRef.current?.();
               });
 
               // Monaco's `addCommand` binds its key for every editor on the page unless a context names one
@@ -1100,6 +1124,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
                 contextMenuOrder: 1,
                 run: () => latestHandlersRef.current.format(),
               });
+              selectionChangeRef.current?.();
             }}
             options={getEditorOptions(showLineNumbers)}
           />

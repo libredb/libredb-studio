@@ -1790,6 +1790,27 @@ describe("QueryEditor", () => {
       expect(askEntries().map((entry) => entry.label)).toEqual(["Ask about selection"]);
     });
 
+    test("the ref gives the query that runs with its place, without what the selection holds beside it", () => {
+      mockUseMonacoReturn = { Range: class {} };
+      const { ref } = mounted();
+      const all = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 26 };
+      select("id, nme", { ...all, startColumn: 8, endColumn: 15 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: NAMES });
+      // What runs of a selection can be less than the selection.
+      select("id, nme", { ...all, startColumn: 6, endColumn: 20 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: NAMES });
+      select("id, nme", { ...all, startColumn: 9 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: null });
+    });
+
+    test("the host hears when the editor is there and when the selection moves", () => {
+      const onSelectionChange = mock(() => {});
+      mounted({ onSelectionChange });
+      expect(onSelectionChange).toHaveBeenCalledTimes(1);
+      select("id");
+      expect(onSelectionChange).toHaveBeenCalledTimes(2);
+    });
+
     const NAMES = { startLine: 1, startColumn: 8, endLine: 1, endColumn: 15 };
 
     test("a range is replaced as one undo step, with the caret at its start", () => {

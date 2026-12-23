@@ -121,6 +121,7 @@ describe("StudioMobileHeader", () => {
         getSelectedRange: mock(() => null),
         replaceRange: mock(() => {}),
         getEffectiveQuery: mock(() => "SELECT 1"),
+        getEffectiveTarget: mock(() => ({ query: "SELECT 1", range: null })),
         setValue: mock(() => {}),
         focus: mock(() => {}),
       },
