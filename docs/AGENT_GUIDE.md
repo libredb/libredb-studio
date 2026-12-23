@@ -201,6 +201,7 @@ To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the mod
 - **It reads what your connection's login can read**, and no more.
 - **It opens a connection the server can open itself**: a seed connection, or one you keep in Studio's server storage where the operator allows it.
   For any other the panel says why.
-- **Stop waits for the database.** A query the database is already running is waited for, and so is a model that is still being loaded.
+- **Stop does not end a query that is already running.** The panel is free at once, and the database goes on with that query until it ends or meets its time limit.
+  A model that is still being loaded goes on loading as well.
 - **An answer whose server process died is taken up again later**, not at once.
 - **Long answers need a patient proxy.** The stream of an answer stays open until it ends; [AGENT.md](./AGENT.md#deployment) names the timeout to raise.
