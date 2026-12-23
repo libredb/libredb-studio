@@ -296,10 +296,12 @@ describe("a turn that is no answer yet", () => {
     expect(run.verdict).toEqual(ANSWERED);
   });
 
-  test("a marker alone is an empty turn", async () => {
-    const run = await drive([reads(), answersProse("[r1]"), answersProse("Engineering.")]);
-    expect(noticesOf(run.events)).toEqual(["answer-due"]);
-    expect(endingOf(run.events).answerText).toBe("Engineering.");
+  test("a marker alone is an empty turn, also one that names no result", async () => {
+    for (const marker of ["[r1]", "[2026-11-01]"]) {
+      const run = await drive([reads(), answersProse(marker), answersProse("Engineering.")]);
+      expect(noticesOf(run.events)).toEqual(["answer-due"]);
+      expect(endingOf(run.events).answerText).toBe("Engineering.");
+    }
   });
 
   test("a run that stays empty ends not answered, and so does one whose last turn is empty", async () => {

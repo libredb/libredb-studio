@@ -10,6 +10,7 @@ import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { PLAN_ESTIMATE_OPERATIONS } from "./agent-manifest";
 import { readAnswerText, readLines } from "./answer-markers";
 import type { AgentTextAnswer } from "./run-service";
+import { isOnlyJson } from "./text-ending";
 import type { AgentAnswerFact, AgentAnswerResult, AgentRunEvent, AgentSuggestedQuery } from "./types";
 
 /** Rows of a result the model was shown together: `rows` of them, from row `from` on. */
@@ -58,10 +59,21 @@ export interface TextAnswerInput {
   readonly classify: (sql: string, tag: string | undefined) => AgentSuggestedQuery["effect"];
 }
 
+/** A text that is one pair of brackets on one line with a single value in it. */
+const ONE_VALUE_IN_BRACKETS = /^\[[^\],\n]*\]$/;
+
+/**
+ * Whether a text without its markers is one the model got wrong: it wrote a value of the result, `[2026-11-01]`, where
+ * the result's name belongs, and no word beside it. A list and JSON are left alone, because the person may have asked
+ * for them.
+ */
+const isBrokenMarker = (text: string): boolean => ONE_VALUE_IN_BRACKETS.test(text) && !isOnlyJson(text);
+
 /** The members `run-finished` carries for a run that ends in text. */
 export async function composeTextAnswer(input: TextAnswerInput): Promise<AgentTextAnswer> {
   const { events, rowLimit, cut, readAgain, classify, isQuery = () => true } = input;
-  const { text, named } = readAnswerText(input.text);
+  const { text: written, named } = readAnswerText(input.text);
+  const text = isBrokenMarker(written) ? "" : written;
   const completed = events.filter((event): event is CompletedRead => event.kind === "tool-completed");
 
   let opened: NamedResult | null = null;

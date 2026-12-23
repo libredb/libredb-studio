@@ -208,6 +208,21 @@ describe("the result an answer opens with", () => {
   });
 });
 
+describe("an answer without words", () => {
+  test("a pair of brackets and nothing else was meant as a marker, so nothing is left of it", async () => {
+    // Measured: Qwen3.6 wrote the month it read about where the name of the result belongs, and that was its whole answer.
+    expect((await compose("[2026-11-01]", [read("r2", 12)])).answerText).toBe("");
+    expect((await compose(" [result 2]\n", [read("r2", 12)])).answerText).toBe("");
+  });
+
+  test("a list a person may have asked for stays, and so do brackets beside words", async () => {
+    const lists = ["[2, 4711]", "[]", "[Ankara, Bursa]"];
+    for (const text of [...lists, "[2026-11-01] was the best month.", "[Anka](https://example.org)"]) {
+      expect((await compose(text)).answerText).toBe(text);
+    }
+  });
+});
+
 describe("the facts beside an answer", () => {
   test("a small result that was read whole needs none", async () => {
     expect(await compose("Five.", [read("r1", 5)])).toEqual({
