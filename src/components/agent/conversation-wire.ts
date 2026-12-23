@@ -23,6 +23,10 @@ export interface ConversationPlace {
 export const samePlace = (one: ConversationPlace | null, other: ConversationPlace | null): boolean =>
   one?.connectionId === other?.connectionId && one?.catalog === other?.catalog;
 
+/** Whether `after` is `before` with its database named, which a connection that reaches a whole server learns later. */
+export const nowNamed = (before: ConversationPlace | null, after: ConversationPlace | null): boolean =>
+  before !== null && before.catalog === undefined && before.connectionId === after?.connectionId;
+
 export type Answer<Value> = { readonly value: Value } | { readonly refusal: AgentTurnFailure };
 
 export const failureOfCause = (cause: AgentFailureCause, sentence: string | null = null): AgentTurnFailure => ({

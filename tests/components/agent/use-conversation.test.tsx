@@ -80,6 +80,11 @@ const agentKeys = (storage: Storage) =>
   Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").filter((key) =>
     key.includes("agent_"),
   );
+/** Types into `box` as a browser does, with nothing run after it. */
+function typeInto(box: HTMLTextAreaElement, text: string): void {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, text);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+}
 const answerOf = (text: string) => [DRIVER, SCHEMA, closing(text), ended()];
 
 describe("what the model was given of the earlier questions", () => {
@@ -915,6 +920,22 @@ describe("the browser's own memory", () => {
     expect(store.draft().text).toBe("typed early");
   });
 
+  test("what is typed before the open database of a whole server is known goes with it", async () => {
+    const first = page({ place: { ...SHOP, catalog: "eu" } });
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    const { store } = page();
+    store.writeDraft({ text: "typed early" });
+    store.use(settings({ place: { ...SHOP, catalog: "eu" } }));
+    await settled(store);
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(store.draft().text).toBe("typed early");
+    // Another database, which the person opens, has a box of its own.
+    store.use(settings({ place: { ...SHOP, catalog: "us" } }));
+    expect(store.draft().text).toBe("");
+  });
+
   test("offering a question fills an empty box only", () => {
     const { store } = page();
     store.offer({ text: "Again?" });
@@ -984,6 +1005,62 @@ describe("the browser's own memory", () => {
 });
 
 describe("in the shell", () => {
+  /**
+   * The box is on the page from a commit on, and a person can type before React has run the effects that follow it: a
+   * slow machine lost the text there. The observer types the moment the box appears, as no `act` would let it.
+   */
+  test.each([
+    ["the database arrives", { ...settings(), place: null }],
+    ["the page opens", settings()],
+  ] as const)("what is typed the moment the box appears is kept, when %s", async (_, first) => {
+    const { store: earlier, close } = page();
+    await ask(earlier, "One");
+    server.record("arun_1", ...answerOf("1"));
+    close();
+    let show = (_next: ConversationSettings): void => {};
+    function Page() {
+      const [now, setNow] = React.useState<ConversationSettings | null>(null);
+      React.useEffect(() => {
+        show = setNow;
+      }, []);
+      return now === null ? null : <Shell now={now} />;
+    }
+    function Shell({ now }: { now: ConversationSettings }) {
+      const conversation = useConversation(now);
+      return now.place === null ? <p>no database</p> : <Box conversation={conversation} />;
+    }
+    function Box({ conversation }: { conversation: ConversationStore }) {
+      const { text } = useDraft(conversation);
+      return (
+        <textarea value={text} onChange={(event) => conversation.writeDraft({ text: event.currentTarget.value })} />
+      );
+    }
+    const view = render(<Page />);
+    const boxAppeared = new Promise<HTMLTextAreaElement>((resolve) => {
+      new MutationObserver((_records, observer) => {
+        const box = view.container.querySelector("textarea");
+        if (box === null) return;
+        observer.disconnect();
+        typeInto(box, "typed at once");
+        resolve(box);
+      }).observe(view.container, { childList: true, subtree: true });
+    });
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      show(first);
+      if (first.place === null) {
+        await waitFor(() => expect(view.container.textContent).toBe("no database"));
+        show(settings());
+      }
+      const box = await boxAppeared;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(box.value).toBe("typed at once");
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
   test("the shell does not render when an answer grows, and what reads the conversation does", async () => {
     const shellRendered = mock(() => {});
     const panelRendered = mock(() => {});

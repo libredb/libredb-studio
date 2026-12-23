@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./conversation-memory";
 import { type ConversationSettings, ConversationStore } from "./conversation-store";
 import type { ConversationShown } from "./conversation-turns";
@@ -11,11 +11,12 @@ import type { ConversationShown } from "./conversation-turns";
  */
 export function useConversation(settings: ConversationSettings): ConversationStore {
   const [store] = useState(() => new ConversationStore(settings));
-  // Before `mount` in the order of effects, so the first conversation is read for the person who is known by then.
-  useEffect(() => {
+  // In the commit that shows the box, because a person can type before the effects that follow it have run. Before
+  // `mount` in their order, so the first conversation is read for the person who is known by then.
+  useLayoutEffect(() => {
     store.use(settings);
   }, [store, settings]);
-  useEffect(() => store.mount(), [store]);
+  useLayoutEffect(() => store.mount(), [store]);
   return store;
 }
 

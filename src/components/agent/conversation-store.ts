@@ -28,6 +28,7 @@ import {
   entriesOf,
   failureOfCause,
   isTooLong,
+  nowNamed,
   readConversation,
   samePlace,
 } from "./conversation-wire";
@@ -35,7 +36,7 @@ import type { TurnReading } from "./fold-turn";
 import type { AgentTurnFailure } from "./turn";
 import { isSameSource } from "./turn-attachments";
 
-/** What the shell tells the conversation, new at every render. */
+/** What the shell tells the conversation. */
 export interface ConversationSettings {
   /** Who is signed in, null until that is known: then nothing is remembered. */
   readonly person: string | null;
@@ -50,7 +51,6 @@ export interface ConversationSettings {
 const FRUITLESS_READINGS_MAX = 3;
 
 export class ConversationStore {
-  private settings: ConversationSettings;
   private shown: ConversationShown = NOTHING_SHOWN;
   private turns: HeldTurn[] = [];
   /** The conversation the next question goes on with. It is none after the server no longer has the one shown. */
@@ -61,12 +61,11 @@ export class ConversationStore {
   private readonly listeners = new Set<() => void>();
   private readonly drafts = new Drafts();
   private readonly permissions = new ChosenPermissions();
-  private readonly pauseMs: number;
 
-  constructor(settings: ConversationSettings, pauseMs = 1_000) {
-    this.settings = settings;
-    this.pauseMs = pauseMs;
-  }
+  constructor(
+    private settings: ConversationSettings,
+    private readonly pauseMs = 1_000,
+  ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -92,9 +91,10 @@ export class ConversationStore {
     const before = this.settings;
     this.settings = settings;
     if (!this.mounted) return;
-    const nowKnown = before.person !== settings.person && this.shown.id === null && !this.shown.sending;
-    if (!samePlace(before.place, settings.place)) this.openRemembered();
-    else if (nowKnown) this.keepingWhatIsTyped(() => this.openRemembered());
+    const moved = !samePlace(before.place, settings.place);
+    const nowKnown = moved ? nowNamed(before.place, settings.place) : before.person !== settings.person;
+    if (nowKnown && this.shown.id === null && !this.shown.sending) this.keepingWhatIsTyped(() => this.openRemembered());
+    else if (moved) this.openRemembered();
   }
 
   /** What is typed while it is not known yet which conversation is open goes with the one that opens. */
