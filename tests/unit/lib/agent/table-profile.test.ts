@@ -467,7 +467,7 @@ describe("a per-dialect uncountable type", () => {
  * and on SQL Server they differ for every alias type. Measured on AdventureWorks2022:
  * `Person.PersonPhone.PhoneNumber` is declared `Phone` over `nvarchar`, and the provider's
  * own object read reports the declared name, so this is the path `profile_table` actually
- * takes - the catalog composer's own base-type projection feeds `inspect_schema` and never
+ * takes - the catalog composer's own base-type projection feeds the schema capture and never
  * reaches here. Read on PostgreSQL's dialect, since deciding on the base type is Studio's
  * own; SQL Server's dialect, and its uncountable types, left with its move into its
  * provider package.

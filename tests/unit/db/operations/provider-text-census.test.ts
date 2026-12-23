@@ -675,7 +675,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("investigation.ts")}: takeTurn: error.message`]: "an LLM stream error",
   [`${agent("capability-gate.ts")}: admitAgentModel: error.name`]: "an LLM probe error's class",
   [`${agent("runtime.ts")}: recordDriveFailure: logger.error(recordingError)`]: "the run ledger's own failure",
-  [`${agent("tools.ts")}: readCatalog: outcome.refusal.message`]:
+  [`${agent("tools.ts")}: readCatalogForGrounding: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, read only to decide a catalog retry",
   [`${agent("context-snapshot.ts")}: unreadPartReason: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, kept as the reason of an unread catalog part, which scrubSnapshotSentences scrubs before a prompt",

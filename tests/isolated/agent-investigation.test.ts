@@ -6700,8 +6700,8 @@ describe("a presentation the model serialized reaches the tool through the SDK",
 
   Grounding reached every type-id the read-only profile refuses, because the schema
   capture asks for `agent-operations` — a profile whose acquisition does not require
-  `queryReadOnly`. Agent mode's TOOLS are unchanged: `inspect_schema` and
-  `run_read_query` compose SQL and acquire `agent-read-only`, which those engines cannot
+  `queryReadOnly`. Agent mode's TOOLS are unchanged: `run_read_query` and
+  `inspect_plan` acquire `agent-read-only`, which those engines cannot
   serve, so a schema-workflow agent run on one of them still stops at its first read.
 
   What changed is that it now gets FURTHER before stopping: it acquires a provider,
@@ -6736,9 +6736,9 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     });
     const run = await startRun(b, "agent");
     const script = scriptedModel(
-      // `run_read_query` rather than `inspect_schema`: both are refused, but for
-      // different reasons and only this one reaches the profile. `inspect_schema`
-      // composes a catalog statement per dialect and there is none for this engine, so it
+      // `run_read_query` rather than `inspect_plan`: both are refused, but for
+      // different reasons and only this one reaches the profile. `inspect_plan`
+      // composes its statement per dialect and there is none for this engine, so it
       // is refused before a provider is asked for. The statement tool is where a
       // schema-workflow agent run really meets the engine limit.
       callsTool("run_read_query", { sql: "SELECT 1", rationale: "size the collection" }),
@@ -6966,8 +6966,8 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     Narrowing keeps the instruments a surface's verdict still needs, and for data-analysis that
     was read as `present_answer` alone. It is the right pair only for a run that has something to
-    present. A run whose every call was `inspect_schema` has nothing: `present_answer` refuses a
-    catalog artifact, because the statement behind one is the SERVER's. So narrowing hands such a
+    present. A run that drafted no read has nothing: `present_answer` takes only the result of a
+    statement the run drafted. So narrowing hands such a
     run two tools, one of which is `compose_report` and the other of which cannot be used, and
     takes away the only tool that could still change the outcome.
 
