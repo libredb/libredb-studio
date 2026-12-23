@@ -4346,13 +4346,12 @@ describe("a turn the model server cut at its output limit", () => {
   });
 
   /*
-    A PLAN run is left exactly as it was, and that is a decision rather than an omission.
+    A PLAN run is not told, and that is a decision rather than an omission.
 
     The notice names `compose_report`, which a planning run does not hold, so telling it would be
     the "#350 defect paid for once" this file records: a run told to call a tool it has not got
-    calls it, is answered "there is no such tool", and spends the very turn the retry bought. A cut
-    plan needs nothing either, because its prose is its deliverable and the plan verifier reads a
-    truncated block as having drafted no statement.
+    calls it, is answered "there is no such tool", and spends the very turn the retry bought. The
+    run ends as cut instead, and what it wrote is kept as text, never as a plan.
   */
   test("a plan run is not told, because the sentence names a tool it does not hold", async () => {
     const b = boot(freshDataDir());
@@ -4366,7 +4365,7 @@ describe("a turn the model server cut at its output limit", () => {
       maxTurns: 1,
     });
 
-    expect(result.stopReason).toBe("model-stopped");
+    expect(result.stopReason).toBe("model-output-limit");
     expect(await modelOutputLimitNotices(b, run.runId)).toBe(0);
   });
 

@@ -267,6 +267,19 @@ describe("15 reads of 200 rows", () => {
   });
 });
 
+describe("a plan whose reply was cut", () => {
+  test("is no plan: the run ends at the output limit and keeps the text", async () => {
+    const text = "Here is the plan.\n```sql\nDELETE FROM issues\n```";
+    const { result, events } = await ask(
+      { window: 16_384, script: () => ({ text, finishReason: "length" }) },
+      { mode: "planning", window: { overflow: "silent" } },
+    );
+    expect(result).toMatchObject({ status: "failed", stopReason: "model-output-limit" });
+    expect(events.some((event) => event.kind === "plan-statement-drafted")).toBe(false);
+    expect(events.find((event) => event.kind === "closing-statement")).toMatchObject({ text });
+  });
+});
+
 describe("a request the server refuses for its size", () => {
   const withoutNumbers = {
     status: 400,

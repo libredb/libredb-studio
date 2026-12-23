@@ -3942,6 +3942,7 @@ export async function runInvestigation(
     const conclude = async (
       status: AgentRunTerminalStatus,
       stopReason: AgentRunStopReason,
+      { plan = true }: { readonly plan?: boolean } = {},
     ): Promise<AgentInvestigationResult> => {
       // A pause that landed while the model was composing its closing work wins: the
       // drive stops and leaves the run paused, and whatever the model already wrote
@@ -3955,7 +3956,7 @@ export async function runInvestigation(
         // After the prose, in the order a reader folds them: the statement is a fact
         // ABOUT that prose, and an entry claiming a draft the ledger has no output for
         // would read as a statement arriving from nowhere.
-        await recordPlanStatement(text);
+        if (plan) await recordPlanStatement(text);
       }
       await service.finish(runId, status, { stopReason, ...(contextUse === undefined ? {} : { contextUse }) });
       return { runId, status, stopReason, turns, text };
@@ -4184,10 +4185,10 @@ export async function runInvestigation(
             result for it, which is a shape a real endpoint answers with a 400 and which would
             wedge every later turn of the run.
 
-        Agent mode only, and for the reason `turn-cut-off` is: the notice names `compose_report`,
-        which a planning run does not hold. A cut PLANNING turn needs nothing from this branch
-        either. Its prose is its deliverable, the plan verifier looks for a statement in there, and
-        a plan cut mid-block is judged as having drafted none rather than read as complete.
+        The notice is for agent mode only, for the reason `turn-cut-off` is: it names `compose_report`,
+        which a planning run does not hold. A cut PLANNING turn ends the run with the same stop reason.
+        Its prose is kept, because that is all the run has, and no statement is read out of it: Studio
+        bounds the reply of a server that cuts in silence, so a plan can be cut inside its statement.
 
         NOT every cut arrives as `length`, and the measured counterexample is worth keeping here
         because it is the scope this branch does not claim. On `qwen2.5:1.5b` the same cap, set to
@@ -4198,7 +4199,11 @@ export async function runInvestigation(
         provider that reports a cut tool call honestly says `length`, and that case is the one this
         branch is: the calls are dropped before anything runs them.
       */
-      if (turn.finishReason === "length" && record.mode === "agent") {
+      if (turn.finishReason === "length" && record.mode === "planning") {
+        // A statement cut before its WHERE reads like a whole one, so a cut reply is kept as text and never as a plan.
+        return conclude("failed", "model-output-limit", { plan: false });
+      }
+      if (turn.finishReason === "length") {
         text = "";
         if (
           modelOutputLimitAsked < AGENT_MODEL_OUTPUT_LIMIT_ASKS &&
