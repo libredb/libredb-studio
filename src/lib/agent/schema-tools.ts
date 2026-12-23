@@ -37,12 +37,12 @@ export const describeTablesInput = z.strictObject({
 export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
   search_schema: Object.freeze({
     name: "search_schema",
-    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. Answers with up to ${SCHEMA_TOOL_MAX_TABLES} names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
+    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. Answers with the names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
     inputSchema: searchSchemaInput,
   }),
   describe_tables: Object.freeze({
     name: "describe_tables",
-    description: `Describe tables by name: the columns with their types, the primary key, the columns that refer to other tables, and the indexes. A table too wide for one answer is cut, and its line says how many columns are left out. Pass up to ${SCHEMA_TOOL_MAX_TABLES} names as the schema inventory or search_schema writes them. It reads the schema inventory of this run and sends nothing to the database.`,
+    description: `Describe tables by name: the columns with their types, the primary key, the columns that refer to other tables, and the indexes. A table too wide for one answer is cut, and its line says how many columns are left out. Pass the names as the schema inventory or search_schema writes them. It reads the schema inventory of this run and sends nothing to the database.`,
     inputSchema: describeTablesInput,
   }),
 } satisfies Record<AgentSchemaToolName, AgentToolDefinition>);
