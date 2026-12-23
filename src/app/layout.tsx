@@ -72,7 +72,7 @@ export default function RootLayout({
           {children}
           <SessionEndedRedirect />
           {/* No `theme` prop: Toaster reads next-themes itself, so it follows. */}
-          <Toaster position="top-center" />
+          <Toaster position="top-center" mobileOffset={{ top: 92 }} />
         </ThemeProvider>
       </body>
     </html>
