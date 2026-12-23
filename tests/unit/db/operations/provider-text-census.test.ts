@@ -485,6 +485,8 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
+  // The text a run records as its answer, which can repeat a secret a provider text held.
+  [agent("investigation.ts"), "conclude", "scrubProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
   // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own

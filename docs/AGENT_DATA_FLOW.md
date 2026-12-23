@@ -135,6 +135,7 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
   The one exception is a provider package's own sentence for a read-only profile it refused: the rail quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
 
 What the model writes is stored on the server beside the run's ledger while it comes, and sent to the browser of the person who asked, after the same scrub (`src/lib/agent/answer-text.ts`).
+The closing text of a run and the statement Studio reads from it pass that scrub before the run's ledger takes them.
 
 ## The other AI surfaces
 

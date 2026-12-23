@@ -465,6 +465,15 @@ Two replicas can let two questions pass, and both are then kept and shown in the
 A conversation stays on its connection and database, so a question on another one is refused.
 Another person's conversation is answered with the same 404 as one that does not exist.
 
+### Stopping a run
+
+`DELETE /api/agent/runs/<runId>` writes the wish to stop on the run's ledger, and from then on the run ends as `cancelled`, also when an answer, a report or a failure arrives after it.
+What it had read and said until then stays.
+
+Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
+A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.
+A statement the database is already running is waited for, for at most the 10 seconds a statement has, and so is a model that is being loaded into its server's memory before the first turn.
+
 ### Reading the rows of an answer again
 
 A result's rows are held in memory for up to an hour, and its statement stays on the ledger.
@@ -490,7 +499,7 @@ The text of every model turn is stored while it comes, on a stream of the run be
 It is no ledger event and no run reasons from it: when the run has ended, its ledger says what the answer is.
 A turn that turns out not to be the answer, because it called a tool or because the run went on, is ended with a line that says so.
 
-The text is scrubbed of the connection's secrets as provider text is.
+The text is scrubbed of the connection's secrets as provider text is, and the ledger's closing text is scrubbed the same way when it is recorded.
 A secret can fall on the border of two batches, so as many characters as the longest form of a secret has are held back until the turn ends.
 On a connection whose secret is a long key file, a short answer is therefore shown only when its turn ends.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.

@@ -2172,9 +2172,7 @@ describe("foldLedgerEntries", () => {
     // checkpoint" was read as a promise the run ends, and twice the run then composed
     // a report and answered — composing one reaches no database, and the checkpoint
     // is in the step that does.
-    expect(view.items.at(-1)?.detail).toBe(
-      "the run takes no further database step; work already in hand, such as a report, still finishes",
-    );
+    expect(view.items.at(-1)?.detail).toBe("the run takes no further step and ends as stopped; what it had read stays");
   });
 
   test("items are keyed uniquely even when two entries share a timestamp", () => {

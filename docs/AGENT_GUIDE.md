@@ -182,7 +182,7 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Held back <tool>` / `Declined <tool>` | The server did not run a call and said what it wanted instead. |
 | `Asked to …`, `Told …` and similar | The server guided the model on a turn, for example `Told this is its last turn`. |
 | `Stopped after saying` | The model ended without filing a report; the entry quotes what it said last. |
-| `Paused` / `Resumed` / `Stop requested` | Your controls. After a stop the run takes no further database step, but work already in hand, such as a report, still finishes. |
+| `Paused` / `Resumed` / `Stop requested` | Your controls. After a stop the run takes no further step and ends as stopped; what it had read stays. |
 | `Run answered` / `Run did not answer` | The run's ending; see [What "answered" means](#what-answered-means). A run that failed says why. |
 
 Headlines and details are the application's own words.
@@ -303,7 +303,7 @@ Each row shows the latest question, the number of steps, whether it answered and
 - **Each statement is bounded** by the rows and seconds the posture strip states.
   A read over a bound is refused, never cut short, so a cited result is always the whole result.
 - **It never executes a recommendation.** Auto-execute is the one exception, for an answer, under the conditions above.
-- **Stop takes effect at the next database step.** A report already being written still finishes.
+- **Stop ends the model's answer at once.** A statement the database is already running is waited for, and so is a model that is still being loaded.
 - **A run's stored rows do not outlive it.** A report can outlive the rows it cites, and a result shown from a run cannot be exported.
 - **An interrupted run is resumed eventually**, after its claim expires, not at once.
 - **It reads what your connection's login can read**, and no more.

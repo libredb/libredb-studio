@@ -77,6 +77,7 @@ import {
   promptText,
   reportOn,
   reportOnSchema,
+  type ScriptedModel,
   scriptedModel,
   unansweredCall,
 } from "./fixtures/agent-scripted-model";
@@ -3340,6 +3341,108 @@ describe("cancellation is honoured at the next checkpoint", () => {
     // answering); the model's own statement never reached the database.
     expect(modelStatements(b.queryReadOnly)).toEqual([]);
     expect(kindsOf(await eventsOf(b.store, run.runId))).toContain("run-finished");
+  });
+});
+
+describe("a stop ends the model call that is under way (#3890)", () => {
+  /** Drives `run` over `script`, and answers what the drive says and what the ledger holds. */
+  async function driven(b: Boot, run: AgentRunRecord, script: ScriptedModel) {
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+    const events = await eventsOf(b.store, run.runId);
+    return { result, events, ending: events.at(-1) };
+  }
+
+  /** The wish to stop as a process that does not drive the run leaves it: on the ledger, and nowhere else. */
+  const stopElsewhere = (b: Boot, runId: string) => b.store.requestCancellation(runId, ACTOR);
+
+  test("a call that never answers ends at once, and what the run had read stays", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), (turn) => {
+      const never = unansweredCall(turn);
+      // Another service of the same process, as the route that is asked to stop a run builds its own.
+      void new AgentRunService({ store: b.store, resources: b.resources }).cancel(run.runId, ACTOR);
+      return never;
+    });
+
+    const { result, events, ending } = await driven(b, run, script);
+
+    expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled", turns: 2 });
+    expect(ending).toMatchObject({ kind: "run-finished", status: "cancelled", stopReason: "cancelled" });
+    expect(kindsOf(events)).toContain("tool-completed");
+    expect(script.turns).toHaveLength(2);
+  });
+
+  test("a stop of a run paused during its call ends the call too, and the run is ended once", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel((turn) => {
+      const never = unansweredCall(turn);
+      void b.service.pause(run.runId).then(() => b.service.cancel(run.runId, ACTOR));
+      return never;
+    });
+
+    const { result, events } = await driven(b, run, script);
+
+    expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled" });
+    expect(kindsOf(events).filter((kind) => kind === "run-finished")).toHaveLength(1);
+  });
+
+  test("an answer that arrives after a stop asked for in another process does not end the run as answered", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b, "planning");
+    const script = scriptedModel(async () => {
+      await stopElsewhere(b, run.runId);
+      return chatTextStream("An answer nobody waits for.\n\n```sql\nSELECT id FROM orders\n```");
+    });
+
+    const { result, ending } = await driven(b, run, script);
+
+    expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled" });
+    expect(ending).toMatchObject({ kind: "run-finished", status: "cancelled", stopReason: "cancelled" });
+  });
+
+  test("a report that arrives after it does not either", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), async (turn) => {
+      await stopElsewhere(b, run.runId);
+      return reportOn()(turn);
+    });
+
+    const { result, events, ending } = await driven(b, run, script);
+
+    expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled" });
+    expect(kindsOf(events)).toContain("report-composed");
+    expect(ending).toMatchObject({ kind: "run-finished", status: "cancelled", stopReason: "cancelled" });
+  });
+});
+
+describe("the text a run records as its answer (#3890)", () => {
+  test("is withheld where it holds a secret of the connection, as the text a person follows is", async () => {
+    const b = boot(freshDataDir());
+    const secret = randomUUID();
+    const run = await startRun(b, "planning");
+    const script = scriptedModel(answersProse("The password is ", secret, ".\n\n```sql\nSELECT '", secret, "'\n```"));
+
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: { ...b.resources, connection: { ...CONNECTION, password: secret } },
+    });
+
+    const events = await eventsOf(b.store, run.runId);
+    expect(events.find((event) => event.kind === "closing-statement")).toEqual({
+      kind: "closing-statement",
+      text: PROVIDER_TEXT_WITHHELD,
+      atMs: expect.any(Number),
+    });
+    expect(JSON.stringify(events)).not.toContain(secret);
+    expect(result.text).toBe(PROVIDER_TEXT_WITHHELD);
   });
 });
 

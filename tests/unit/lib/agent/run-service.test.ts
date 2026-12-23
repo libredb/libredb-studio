@@ -625,21 +625,6 @@ describe("AgentRunService — finishing a run", () => {
     while (!next.done) next = await reader.read();
     expect(next.done).toBe(true);
   });
-
-  test("finishing a run with a stop pending records what happened, not what was asked for", async () => {
-    // Deliberate: the loop got to the end before it reached a checkpoint, so the
-    // work did succeed. The request stays visible in the report rather than being
-    // rewritten into the outcome.
-    const h = harness();
-    const { runId } = await h.service.start(START_INPUT);
-    await h.service.markRunning(runId);
-    await h.service.cancel(runId, OTHER_ACTOR);
-
-    const record = await h.service.finish(runId, "succeeded");
-
-    expect(record.status).toBe("succeeded");
-    expect((await h.service.status(runId))?.cancellationRequested).toBe(true);
-  });
 });
 
 // ─── cancellation ───────────────────────────────────────────────────────────
@@ -703,6 +688,35 @@ describe("AgentRunService — cancellation", () => {
       COMPLETED(runId),
     );
     expect(result.kind).toBe("cancelled");
+  });
+
+  test("a run that was asked to stop ends as stopped, also where its drive reports a failure afterwards", async () => {
+    const h = harness();
+    const { runId } = await h.service.start(START_INPUT);
+    await h.service.markRunning(runId);
+    await h.service.cancel(runId, OTHER_ACTOR);
+
+    const ended = await h.service.finish(runId, "failed", { reason: "model-unavailable" });
+
+    expect(ended.status).toBe("cancelled");
+    const ending = ended.events.at(-1);
+    expect(ending).toMatchObject({ kind: "run-finished", status: "cancelled", stopReason: "cancelled" });
+    expect(ending).not.toHaveProperty("reason");
+  });
+
+  test("a stop reaches the drive that claimed the run, also through another service, and no drive after it", async () => {
+    const h = harness();
+    const { runId } = await h.service.start(START_INPUT);
+    await h.service.markRunning(runId);
+    const first = await h.service.claimDrive(runId);
+    await h.service.releaseDrive(runId);
+    const second = await h.service.claimDrive(runId);
+
+    await new AgentRunService({ store: h.store, resources: h }).cancel(runId, OTHER_ACTOR);
+
+    expect(first.aborted).toBe(false);
+    expect(second.aborted).toBe(true);
+    expect((await h.service.status(runId))?.cancellationRequested).toBe(true);
   });
 
   test("cancelling a terminal run changes nothing and writes nothing at all", async () => {

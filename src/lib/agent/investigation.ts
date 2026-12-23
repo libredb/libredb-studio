@@ -159,6 +159,7 @@ import {
   type AgentRunService,
   AgentRunServiceError,
   type AgentRunStepSettlement,
+  type AgentRunStatusReport,
 } from "./run-service";
 import type { AgentSettledStepEvent } from "./run-store";
 import {
@@ -2710,7 +2711,12 @@ async function takeTurn(
   agentModel: AgentModel,
   { instructions, tools }: Pick<RequestInput, "instructions" | "tools">,
   request: Pick<AssembledRequest, "messages" | "maxOutputTokens">,
-  remainingMs: number,
+  /*
+    Ends this ONE call: the wish to stop, and a real-time backstop sized by what the run has
+    left. The deadline object remains the authority on time, because it is what the loop reads
+    between turns, but a model that never answers would otherwise outlive it.
+  */
+  abortSignal: AbortSignal,
   /*
     A schema the reply must CONFORM to, for the prompted path only.
 
@@ -2806,10 +2812,7 @@ async function takeTurn(
     ...(Object.keys(tools).length === 0 ? {} : { tools }),
     providerOptions,
     maxRetries: 0,
-    // Real-time backstop for ONE call, sized by what the run has left. The
-    // deadline object remains the authority — it is what the loop reads between
-    // turns — but a model that never answers would otherwise outlive it.
-    abortSignal: AbortSignal.timeout(Math.max(1, Math.floor(remainingMs))),
+    abortSignal,
     onError: () => {
       // Silenced deliberately, as in the probe: the error part is read below, and
       // the SDK's own logging would carry the prompt with it.
@@ -3017,7 +3020,7 @@ export async function runInvestigation(
   // read-then-append check and execute the same step twice (backlog B5).
   // Released in the `finally` at the foot of this function, so a drive that throws
   // still leaves the run claimable by the next one.
-  await service.claimDrive(runId);
+  const stop = await service.claimDrive(runId);
   try {
     // WHERE a run acts is as much the record's to decide as WHO it acts as. Driving a
     // run with another connection's resources would execute against that connection
@@ -3043,13 +3046,8 @@ export async function runInvestigation(
     const window = await options.readWindow?.(turnTimeoutMs);
     // Loading a model can take a turn's time. A run that was paused or ended meanwhile takes no further entry and no
     // turn. A stop asked for while it runs is read by the loop's own checkpoint below.
-    const meanwhile = window === undefined ? undefined : (await service.status(runId))?.record;
-    if (meanwhile !== undefined && meanwhile.status !== "running") {
-      const ending = meanwhile.events.findLast((event) => event.kind === "run-finished");
-      return ending === undefined
-        ? { runId, status: "paused", stopReason: null, turns: 0, text: "" }
-        : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns: 0, text: "" };
-    }
+    const meanwhile = window === undefined ? null : leftMeanwhile(await service.status(runId), 0, "");
+    if (meanwhile !== null) return meanwhile;
 
     /*
       What this stretch is about to be driven with, before it is driven with it.
@@ -4023,11 +4021,12 @@ export async function runInvestigation(
     ): Promise<AgentInvestigationResult> => {
       // A pause that landed while the model was composing its closing work wins: the
       // drive stops and leaves the run paused, and whatever the model already wrote
-      // stays on the ledger instead of being finished over.
-      const live = await service.status(runId);
-      if (live?.record.status === "paused") {
-        return { runId, status: "paused", stopReason: null, turns, text };
-      }
+      // stays on the ledger instead of being finished over. So does the ending of a
+      // paused run that was stopped.
+      const left = leftMeanwhile(await service.status(runId), turns, text);
+      if (left !== null) return left;
+      // Once, for everything that is recorded of it: the statement below is read from the same text.
+      text = scrubProviderText(runTextScrub(context), text);
       if (text.length > 0) {
         await service.recordEvent(runId, { kind: "closing-statement", text });
         // After the prose, in the order a reader folds them: the statement is a fact
@@ -4035,8 +4034,14 @@ export async function runInvestigation(
         // would read as a statement arriving from nowhere.
         if (plan) await recordPlanStatement(text);
       }
-      await service.finish(runId, status, { stopReason, ...(contextUse === undefined ? {} : { contextUse }) });
-      return { runId, status, stopReason, turns, text };
+      const ended = await service.finish(runId, status, {
+        stopReason,
+        ...(contextUse === undefined ? {} : { contextUse }),
+      });
+      // A run that was asked to stop ends as stopped, whatever arrived after that.
+      return ended.status === "cancelled"
+        ? { runId, status: "cancelled", stopReason: "cancelled", turns, text }
+        : { runId, status, stopReason, turns, text };
     };
 
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
@@ -4047,8 +4052,9 @@ export async function runInvestigation(
         ...account,
       });
       ({ openSteps, notices } = request);
+      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
       const turn = await answerText.during((onText) =>
-        takeTurn(model, input, request, budgetMs, undefined, record.workflowType, record.mode, onText),
+        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
       );
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
@@ -4167,6 +4173,8 @@ export async function runInvestigation(
       try {
         turn = await ask(input, turnBudgetMs);
       } catch (error) {
+        // Whatever broke after Stop is no reason to ask again, nor the ending of the run.
+        if (stop.aborted) return conclude("cancelled", "cancelled");
         /*
           A turn that broke in TRANSPORT is not a turn the model failed, and this loop's other
           re-asks all cover the model.
@@ -4224,6 +4232,8 @@ export async function runInvestigation(
         return null;
       }
       text = turn.text;
+      // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
+      if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
         /*
           See the note above `turnCutOffRetried`. `turnBudgetMs < remainingMs` is not only the word
@@ -4854,9 +4864,9 @@ export async function runInvestigation(
     //
     // The cancellation check belongs here and not only inside `runStep`: a planning
     // run reaches no tool, so `runStep`'s checkpoint is never called and a planning
-    // run would otherwise have no way to be stopped at all. A stop that arrives while
-    // the LAST turn is in flight still does not rewrite success — T7a pinned that, and
-    // the run genuinely finished its work — so this is read between turns.
+    // run would otherwise have no way to be stopped at all. A stop asked for in this
+    // process ends the model call too (`stop`); one asked for in another is read here,
+    // between two turns, or by `finish` where the turn was the last one.
     let result: AgentInvestigationResult | null = null;
     while (result === null) {
       const remainingMs = resources.deadline.remainingMs();
@@ -4889,6 +4899,20 @@ const FOLDED_CALL_CHARS = 200;
 
 function callForPrompt(input: unknown): string {
   return cutAtCharacter(oneLineForPrompt(JSON.stringify(input)), FOLDED_CALL_CHARS);
+}
+
+/** How a run that was paused, or ended outside its loop, leaves its drive; null for a run that is still running. */
+function leftMeanwhile(
+  report: AgentRunStatusReport | null,
+  turns: number,
+  text: string,
+): AgentInvestigationResult | null {
+  if (report === null || report.record.status === "running") return null;
+  const { runId, events } = report.record;
+  const ending = events.findLast((event) => event.kind === "run-finished");
+  return ending === undefined
+    ? { runId, status: "paused", stopReason: null, turns, text }
+    : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns, text };
 }
 
 async function handleCall(input: {
