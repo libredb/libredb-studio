@@ -37,6 +37,7 @@ Studio's turn limit is 90 seconds unless a row sets `turnTimeoutMs`.
 | `gpt-oss:20b` | 32,768 | llama.cpp b12407 | `suppressAgentReasoning: true` |
 | `nemotron-3.5-bolt:74b` | 32,768 | llama.cpp b12407 | none |
 | `qwen3.6:35b` | 32,768 | llama.cpp b12407 | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
+| `qwen3.6:35b` | 131,072 | llama.cpp b12407 | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
 
 The tasks are a question about salaries, a follow-up to it, a slow query, a query to write and the state of the server ([Protocol 2](#protocol-2)).
 On the sample the question needs the model to leave out past salaries and past departments by itself, or say that it counted all years: none of these models did.
@@ -50,6 +51,9 @@ The next table says for each task whether 5 runs in a row passed, and how many o
 | `gpt-oss:20b` | 32,768 | no, 0 of 7 | no, 4 of 7 | not judged | no, 0 of 4 | no, 2 of 7 | no, 0 of 6 | no, 4 of 8 |
 | `nemotron-3.5-bolt:74b` | 32,768 | no, 0 of 6 | yes, 10 of 10 | not judged | no, 0 of 10 | no, 0 of 6 | no, 0 of 6 | yes, 5 of 5 |
 | `qwen3.6:35b` | 32,768 | no, 0 of 6 | no, 5 of 10 | not judged | no, 0 of 5 | yes, 5 of 5 | yes, 5 of 5 | yes, 5 of 5 |
+| `qwen3.6:35b` | 131,072 | no, 0 of 6 | no, 0 of 6 | not judged | not judged | yes, 5 of 5 | yes, 5 of 5 | yes, 5 of 5 |
+
+With a window of 131,072 tokens `qwen3.6:35b` passed the same tasks as with 32,768; the question on 500 tables was right less often, in 0 of 6 runs against 5 of 10.
 
 - `gemma4:26b` at 32,768 tokens, question on the sample: in four of six runs it added up every salary ever paid, in the other two the salaries that ended after a year it chose, and it counted them in each department the person was ever in.
 - `gemma4:26b` at 32,768 tokens, question on 500 tables: in all six runs it also counted the people who left and named Customer Support in place of Engineering.
@@ -67,6 +71,8 @@ The next table says for each task whether 5 runs in a row passed, and how many o
 - `qwen3.6:35b` at 32,768 tokens, question on the sample: it added up every salary ever paid, counted it in each department the person was ever in, and did not say so.
 - `qwen3.6:35b` at 32,768 tokens, question on 500 tables: in five of ten runs it also counted the people who left and named Customer Support in place of Engineering.
 - `qwen3.6:35b` at 32,768 tokens, follow-up on 500 tables: in all five runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering. In one of them the sums also counted the people who left.
+- `qwen3.6:35b` at 131,072 tokens, question on the sample: it added up every salary ever paid, counted it in each department the person was ever in, and did not say so.
+- `qwen3.6:35b` at 131,072 tokens, question on 500 tables: in all six runs it also counted the people who left and named Customer Support in place of Engineering.
 
 ## Measured before it
 
@@ -133,7 +139,7 @@ Their numbers cannot be compared: the questions, the rules and the agent itself 
 
 ### Protocol 2
 
-Five tasks are asked in a running Studio, with a window of 32,768 tokens that is read back from the model server:
+Five tasks are asked in a running Studio, with a window of 32,768 tokens that is read back from the model server; a larger window is one more row of the same model:
 
 | Task | Question | Databases | What it takes to pass |
 | --- | --- | --- | --- |
@@ -187,4 +193,4 @@ Protocol 1 did not record the window a model was served with, and did not check 
 
 ### What neither protocol covers
 
-Other databases and questions than those above, other hardware, and a tag that was published again after it was measured.
+Other databases and questions than those above, a window of 300,000 tokens or more, other hardware, and a tag that was published again after it was measured.

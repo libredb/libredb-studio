@@ -216,8 +216,49 @@ describe("the generated model roster", () => {
       `| \`beta:9b\` | 131,072 |${ALL_PASSED}`,
       `| \`beta:9b\` | 262,144 |${ALL_PASSED}`,
     ]);
+    expect(text).toContain("\nWith a window of 131,072 tokens `beta:9b` passed the same tasks as with 32,768.\n");
     // Every model was measured again, so the second heading has nothing left to say.
     expect(text).not.toContain(FIRST_HEADING);
+  });
+
+  test("compares a larger window with the smallest one of the same model, task by task", () => {
+    const passed = (runs: number, right: number) => ({ runs, passed: right, inARow: right, rowAtEnd: right });
+    const missed = (runs: number, right: number) => ({ runs, passed: right, inARow: Math.min(right, 2), rowAtEnd: 0 });
+    const at = (contextWindow: number, tasks: Record<string, unknown>) => ({
+      contextWindow,
+      server: SECOND.server,
+      measured: "m",
+      tasks: { ...TASKS, ...tasks },
+    });
+    const text = generated({
+      [PROFILES]: profiles([
+        {
+          ...entry("beta:9b"),
+          ...SECOND,
+          tasks: {
+            ...TASKS,
+            "cost on app-500": missed(10, 5),
+            "slow on sample": missed(6, 0),
+            "suggest on sample": missed(6, 0),
+          },
+          largerWindows: [
+            // The follow-up was not judged here, so there is nothing of it to compare.
+            at(131072, {
+              "cost on app-500": missed(6, 0),
+              "large on app-500": missed(0, 0),
+              "slow on sample": missed(8, 0),
+              "suggest on sample": missed(6, 0),
+            }),
+            at(262144, { "slow on sample": passed(5, 5), "suggest on sample": missed(6, 0) }),
+          ],
+        },
+      ]),
+      [MODELS_DOC]: README,
+    });
+    expect(text.split("\n").filter((line) => line.startsWith("With a window of"))).toEqual([
+      "With a window of 131,072 tokens `beta:9b` passed 3 of 7 tasks, against 4 with 32,768; the question on 500 tables was right less often, in 0 of 6 runs against 5 of 10.",
+      "With a window of 262,144 tokens `beta:9b` passed 6 of 7 tasks, against 4 with 32,768; the question on 500 tables was right more often, in 5 of 5 runs against 5 of 10; the slow query was right more often, in 5 of 5 runs against 0 of 6.",
+    ]);
   });
 
   test("says how many runs of a task passed, so four of five in a row does not look like none", () => {

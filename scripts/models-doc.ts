@@ -13,7 +13,8 @@
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
  * has the same rows with how many runs of each task passed, under a sentence on what the tasks ask, and says that no
- * model passed the question on the sample while none did. Under it stand the notes on the tasks. An entry of protocol 2
+ * model passed the question on the sample while none did. Under it stands one sentence for each larger window, against
+ * the smallest window of the same model, and then the notes on the tasks. An entry of protocol 2
  * of which a task did not pass stands under "Known limits" instead, in the same two tables.
  * With no entry of protocol 2 the block says so in one sentence over the one table, without a heading for a protocol, and
  * with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the
@@ -202,6 +203,31 @@ function renderMeasured(measured: readonly MeasuredRow[]): string[] {
   ];
 }
 
+/** One sentence for each larger window of a model: how its tasks went there against the smallest one. */
+function renderComparisons(measured: readonly MeasuredRow[]): string[] {
+  return measured.flatMap((row) => {
+    const base = measured.find(({ id }) => id === row.id)!;
+    if (base === row) return [];
+    const passedAt = ({ tasks }: ServedAt) => PROTOCOL_2_TASKS.filter((task) => protocol2Result(task, tasks) === "yes");
+    const [here, there] = [passedAt(row), passedAt(base)];
+    const against = base.contextWindow.toLocaleString("en-US");
+    const same = here.length > 0 && here.join() === there.join();
+    const differences = PROTOCOL_2_TASKS.flatMap((task) => {
+      const [now, then] = [row.tasks[task], base.tasks[task]];
+      // The shares now.passed / now.runs and then.passed / then.runs, compared without dividing: runs can be 0.
+      const more = now.passed * then.runs - then.passed * now.runs;
+      if (now.runs === 0 || then.runs === 0 || more === 0) return [];
+      const head = TASK_HEADS[task];
+      return [
+        `; the ${head[0].toLowerCase()}${head.slice(1)} was right ${more > 0 ? "more" : "less"} often, in ${now.passed} of ${now.runs} runs against ${then.passed} of ${then.runs}`,
+      ];
+    });
+    return [
+      `With a window of ${row.contextWindow.toLocaleString("en-US")} tokens \`${row.id}\` passed ${same ? `the same tasks as with ${against}` : `${here.length} of ${PROTOCOL_2_TASKS.length} tasks, against ${there.length} with ${against}`}${differences.join("")}.`,
+    ];
+  });
+}
+
 /** The table of the tasks with the notes under it, one row for each window a model was measured at. */
 function renderTasks(measured: readonly MeasuredRow[]): string[] {
   const window = ({ contextWindow }: ServedAt): string => contextWindow.toLocaleString("en-US");
@@ -214,6 +240,7 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
         : [`- \`${row.id}\` at ${window(row)} tokens, ${head[0].toLowerCase()}${head.slice(1)}: ${note}`];
     }),
   );
+  const comparisons = renderComparisons(measured);
   // Derived and not written down once: the day a model passes it, the sentence goes.
   const nonePassedTheFirst = measured.every(({ tasks }) => tasks["cost on sample"].passed === 0);
   return [
@@ -234,6 +261,7 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
       (row) =>
         `| \`${row.id}\` | ${window(row)} | ${PROTOCOL_2_TASKS.map((task) => taskCell(task, row.tasks)).join(" | ")} |`,
     ),
+    ...(comparisons.length === 0 ? [] : ["", ...comparisons]),
     ...(notes.length === 0 ? [] : ["", ...notes]),
   ];
 }

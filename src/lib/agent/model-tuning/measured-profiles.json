@@ -944,7 +944,63 @@
           "inARow": 5,
           "rowAtEnd": 5
         }
-      }
+      },
+      "largerWindows": [
+        {
+          "contextWindow": 131072,
+          "server": {
+            "name": "llama.cpp",
+            "version": "b12407"
+          },
+          "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f and the same model file, server and settings as at 32,768 tokens: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). It was asked 39 questions, and none took longer than 41 seconds. The question on app-500 took 16 seconds in the median, against 8 at 32,768 tokens.",
+          "tasks": {
+            "cost on sample": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+            },
+            "cost on app-500": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+            },
+            "large on sample": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "large on app-500": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "slow on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "suggest on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "server on app-500": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            }
+          }
+        }
+      ]
     },
     {
       "id": "qwen3.8:latest",
