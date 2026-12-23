@@ -232,6 +232,10 @@ describe("a profile's artifact is an artifact like any other", () => {
     expect(drive.modelStatements.filter((sql) => sql.includes("count("))).toHaveLength(1);
     expect(drive.kinds.filter((kind) => kind === "table-profiled")).toHaveLength(1);
     expect(drive.transcripts[2]).toContain("That exact profile was already taken in this run");
+    // The rows are held, so the sentence sends the model to them.
+    expect(drive.transcripts[2]).toMatch(
+      /That exact profile was already taken in this run\. .{0,400} read_result shows its rows again\./,
+    );
   });
 });
 
@@ -347,6 +351,22 @@ describe("a drive that dies after profiling does not profile again", () => {
     expect(resumed.transcripts[0] ?? "").toContain("was already profiled");
     expect(resumed.statements).toEqual([]);
     expect(resumed.verdict.outcome).toBe("answered");
+  });
+
+  test("a profile taken again after its rows are gone is answered without sending the model to read them", async () => {
+    const run = await open("postgres");
+    await expect(run.drive([profiles("engineering", "pattern")])).rejects.toThrow(/died before turn/);
+
+    const resumed = await run.drive([
+      profiles("engineering", "pattern"),
+      reportOn("The engineering table has a sparse column."),
+    ]);
+
+    expect(resumed.transcripts[1]).toMatch(
+      /That exact profile was already taken in this run\. .{0,400} Its rows are no longer held\./,
+    );
+    expect(resumed.transcripts[1]).not.toMatch(/read_result shows|Read them with read_result/);
+    expect(resumed.statements).toEqual([]);
   });
 
   test("a profile that found nothing is recalled as such, not as an empty finding list", async () => {
