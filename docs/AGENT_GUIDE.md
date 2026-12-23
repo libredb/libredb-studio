@@ -55,7 +55,7 @@ Where the agent cannot read a database, the menu says so and the agent can still
 ## What an answer holds
 
 - **The text** is the model's.
-  Studio does not check that it follows from the rows.
+  Studio does not check a number in it against the rows, so look at them where a number matters.
 - **The rows** are a card with the first five rows and the columns that fit.
   **Show all rows** opens them in the grid of the bottom panel, read-only, with its charts.
   Cells are masked as in the grid.
@@ -78,7 +78,8 @@ A sentence that limits an answer always stands under it and is never folded.
 
 | Sentence | Meaning |
 | --- | --- |
-| *No query was run for this answer.* | The model answered from the schema or from what it knows. |
+| *No query was run for this answer.* | The model answered from the schema, from a query plan, from the conversation or from what it knows. |
+| *The query failed, so this answer read no rows.* | The model sent a query and the database refused it. The line under the answer shows the query and the reason. |
 | *200 rows is the most the agent reads at once. There may be more.* | The result was as long as one reading may be. |
 | *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part. |
 | *The answer names a result that this conversation does not have.* | A claim cites something that was never read, so do not rely on it. |
@@ -89,6 +90,7 @@ A sentence that limits an answer always stands under it and is never folded.
 
 A suggested query is a card of its own, and the agent has not run it.
 Its heading is **Query**, **Changes data. Not run.** or **May change data. Not run.**, as Studio's own check of the engine's language reads it.
+That check looks at the kind of statement and not at the functions it calls, so a `SELECT` whose function changes something counts as a read.
 
 Under it stands what was checked.
 *"Names were compared with the schema"* covers the names of tables and not of columns, and names that were not found are listed.
