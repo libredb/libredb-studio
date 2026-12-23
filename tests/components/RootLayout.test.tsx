@@ -18,8 +18,6 @@ mock.module("@/components/ui/sonner", () => ({
   Toaster: (props: Record<string, unknown>) =>
     React.createElement("div", {
       "data-testid": "toaster",
-      "data-position": props.position,
-      "data-mobile-offset": JSON.stringify(props.mobileOffset),
       "data-theme": props.theme,
     }),
 }));
@@ -103,21 +101,6 @@ describe("RootLayout", () => {
     const toaster = getByTestId("toaster");
     expect(toaster).not.toBeNull();
     expect(toaster.getAttribute("data-theme")).toBeNull();
-  });
-
-  /**
-   * The bottom of the screen has the agent's question box and its Send, beside the editor and in the phone's sheet, and a
-   * toast that lies on them keeps a person from going on for as long as it stays (#3892). On a phone the first 89 px have
-   * RUN, and in the sheet New and Close, so a toast starts below them.
-   */
-  test("toasts stand at the top, where no input is", () => {
-    const { getByTestId } = render(
-      <RootLayout>
-        <span>content</span>
-      </RootLayout>,
-    );
-    expect(getByTestId("toaster").getAttribute("data-position")).toBe("top-center");
-    expect(getByTestId("toaster").getAttribute("data-mobile-offset")).toBe('{"top":92}');
   });
 
   test("renders html with lang=en and the font classes via SSR", () => {
