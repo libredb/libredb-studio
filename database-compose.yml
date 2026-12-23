@@ -1052,7 +1052,7 @@ services:
   # `kafka-auth`, TLS plus SCRAM plus an authorizer, for the answers only such a broker gives.
   # ---------------------------------------------------------------------------------------
   kafka:
-    # Pinned to the exact build the provider was live-verified against (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kafka@0.1.6/providers/kafka/docs/kafka.md):
+    # Pinned to the exact build the provider was live-verified against (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kafka@0.1.7/providers/kafka/docs/kafka.md):
     # the error names, the config sources and the group states captured under
     # the provider's captures are claims about 4.3.1, not about Kafka in general.
     # A single combined KRaft node; the listener names follow apache/kafka's own
