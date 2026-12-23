@@ -589,3 +589,33 @@ describe("which level a workflow is given", () => {
     expect(erDetailForWorkflow("data-analysis")).toBe("medium");
   });
 });
+
+describe("the work of a large inventory", () => {
+  test.each(["minimal", "full"] as const)(
+    "is a few reads an object and a key at %s detail, not one read an object for every key",
+    (detail) => {
+      const TABLES = 400;
+      const KEYS = 800;
+      let reads = 0;
+      const tables = Array.from({ length: TABLES }, (_, n): AgentInventoryObject => {
+        const name = `public.t${n}`;
+        const keys = Array.from({ length: KEYS / TABLES }, (_key, k) => ({
+          columnName: `ref_${k}`,
+          referencedTable: `t${(n * 7 + k + 1) % TABLES}`,
+          referencedColumn: "id",
+        }));
+        return Object.defineProperties(table(name, { foreignKeys: keys }), {
+          name: { enumerable: true, get: () => ((reads += 1), name) },
+          path: { enumerable: true, get: () => ((reads += 1), ["public", `t${n}`]) },
+        });
+      });
+
+      const rendered = renderErDiagram(snapshot(tables), detail, { maxChars: Number.MAX_SAFE_INTEGER });
+
+      expect(relationLines(rendered)).toHaveLength(KEYS);
+      expect(rendered).not.toContain("target not in this inventory");
+      // A scan for each key alone would be 320,000.
+      expect(reads).toBeLessThan(20 * (TABLES + KEYS));
+    },
+  );
+});

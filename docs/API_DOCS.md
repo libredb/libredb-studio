@@ -139,7 +139,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/classify` | POST | session | Names the workflow a run for an objective would open as. |
 | `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop. |
-| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends. A schema capture is sent without its objects and with their number, `objectCount`. |
+| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run cited. |
 | `/api/agent/runs/[runId]/handover` | POST | session | Runs the statement a run handed to the editor, read-only. |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |

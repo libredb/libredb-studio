@@ -43,7 +43,7 @@ import {
   type AgentRunFailureReason,
   type AgentRunStatus,
 } from "@/lib/agent/types";
-import { type AgentStreamedLedgerEntry, streamedLedgerEntry } from "@/lib/agent/streamed-entry";
+import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { acmereadCard, acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
@@ -96,13 +96,13 @@ describe("parseLedgerLine", () => {
   test("reads an event line", () => {
     const line = { kind: "event", event: { kind: "run-started", atMs: 2, mode: "planning" } };
 
-    expect(parseLedgerLine(JSON.stringify(line))).toEqual(line as AgentStreamedLedgerEntry);
+    expect(parseLedgerLine(JSON.stringify(line))).toEqual(line as AgentLedgerEntry);
   });
 
   test("reads a cancellation record", () => {
     const line = { kind: "cancellation-requested", atMs: 3, bySessionId: "ada" };
 
-    expect(parseLedgerLine(JSON.stringify(line))).toEqual(line as AgentStreamedLedgerEntry);
+    expect(parseLedgerLine(JSON.stringify(line))).toEqual(line as AgentLedgerEntry);
   });
 
   // The rail must survive a line it does not understand rather than tearing down
@@ -1383,7 +1383,7 @@ describe("foldLedgerEntries", () => {
       expect(view.items[0].quoted).toBe(reason);
     });
 
-    test("a capture reads the same as the stream sends it, without its objects, as it does whole", () => {
+    test("a capture reads the same as the stream sends it, with its objects counted, as it does whole", () => {
       const unavailable = KINDS.map((kind) => ({ ...kind, unavailable: "no register map is configured" }));
       for (const snapshot of [
         {},
@@ -1394,10 +1394,8 @@ describe("foldLedgerEntries", () => {
         const whole = captured(snapshot);
         const line = JSON.stringify(streamedLedgerEntry(whole));
 
-        expect(line).not.toContain('"objects"');
-        expect(foldLedgerEntries([parseLedgerLine(line) as AgentStreamedLedgerEntry])).toEqual(
-          foldLedgerEntries([whole]),
-        );
+        expect(line).toContain('"objects":[]');
+        expect(foldLedgerEntries([parseLedgerLine(line) as AgentLedgerEntry])).toEqual(foldLedgerEntries([whole]));
       }
     });
 
@@ -2372,12 +2370,12 @@ describe("foldLedgerEntries — the budget meter", () => {
 
     const parsed = [completed("s1", "corr_1", 12), refused]
       .map((entry) => parseLedgerLine(JSON.stringify(entry)))
-      .filter((entry): entry is AgentStreamedLedgerEntry => entry !== null);
+      .filter((entry): entry is AgentLedgerEntry => entry !== null);
 
     // Non-vacuous: a line dropped by the parser would leave a shorter list and a
     // smaller sum that this length check catches first.
     expect(parsed).toHaveLength(2);
-    expect(parsed[1]).toEqual(refused as AgentStreamedLedgerEntry);
+    expect(parsed[1]).toEqual(refused);
     expect(gauge(foldLedgerEntries(parsed), "database-time").used).toBe(42);
   });
 

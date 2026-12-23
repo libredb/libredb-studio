@@ -5705,12 +5705,35 @@ describe("the run reads its schema context through the catalog tool", () => {
       const captured = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
       expect(captured?.snapshot?.unreadCatalogParts?.map(({ part }) => part)).toEqual(["indexes"]);
       expect(script.turns[0]?.transcript).toContain("The indexes of this database were not read: ");
-      // Only the plan's preface counts the gaps of its inventory.
+      // A Plan run's preface says it too, and never that a table may be missing: every one was read.
       const preface = expect(script.turns[0]?.transcript);
-      if (mode === "planning") preface.toContain("This inventory is partial: one part of this database");
-      else preface.not.toContain("This inventory is partial");
+      const sentence = "Every table was read. The indexes were not read:";
+      if (mode === "planning") preface.toContain(sentence);
+      else preface.not.toContain(sentence);
+      preface.not.toContain("This inventory is partial");
     },
   );
+
+  test("a plan whose foreign keys and indexes were both refused is told of both in one sentence", async () => {
+    const b = boot(freshDataDir(), {
+      answer: async (sql) => {
+        if (sql.includes("pg_index") || sql.includes("pg_constraint")) throw new QueryError("refused", "postgres");
+        return queryResult();
+      },
+    });
+    const run = await startRun(b, "planning");
+    const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+
+    expect(script.turns[0]?.transcript).toContain(
+      "Every table was read. The foreign keys and the indexes were not read:",
+    );
+  });
 
   test("a catalog the run cannot read leaves the run going, and says what to do instead", async () => {
     const b = boot(freshDataDir(), {

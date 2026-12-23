@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
 import { captureContextSnapshot, packContextForTask, packOperationsInventory } from "@/lib/agent/context-snapshot";
 import { renderErDiagram } from "@/lib/agent/er-diagram";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { inventoryGaps } from "@/lib/agent/inventory-objects";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
 import { findUnindexedForeignKeys } from "@/lib/agent/table-profile";
@@ -241,6 +242,35 @@ describe("a refused foreign key or index read costs that part", () => {
     expect(run.context.repairs.attemptsUsed).toBe(0);
   });
 
+  test("a part the policy denied names the rule that denied it", async () => {
+    const run = runOn("postgres", { columns: pgTables(2) });
+    const { tracker, runId } = run.context;
+    // Every statement of the run but one is spent, so the tables are read and the two parts are denied.
+    for (const _ of range(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxStatementsPerRun - 1)) {
+      tracker.beginExecution(runId);
+      tracker.endExecution(runId, { statements: 1, elapsedMs: 1 });
+    }
+
+    const snapshot = await captureOf(run.context);
+
+    const reason = "the read was not sent (STATEMENT_BUDGET_EXCEEDED)";
+    expect(snapshot.unreadCatalogParts).toEqual([
+      { part: "foreign-keys", reason },
+      { part: "indexes", reason },
+    ]);
+  });
+
+  test("a reason cut at its cap ends the sentence with the mark of the cut alone", async () => {
+    const run = runOn("postgres", { columns: pgTables(1), relations: new QueryError("x".repeat(500), "postgres") });
+
+    const snapshot = await captureOf(run.context);
+
+    expect(snapshot.unreadCatalogParts?.[0]?.reason).toEndWith("xxx...");
+    const packed = packContextForTask(snapshot, "t0", "the provider");
+    expect(packed).toContain("xxx...\n");
+    expect(packed).not.toContain("....");
+  });
+
   test("a part whose read was never sent says why, in Studio's words", async () => {
     const run = runOn("postgres", { columns: pgTables(2) });
     let reads = 0;
@@ -296,6 +326,23 @@ describe("a refused foreign key or index read costs that part", () => {
       // The other reads would answer about tables nobody can name.
       expect(run.requests).toHaveLength(1);
     }
+  });
+});
+
+describe("a refused read of the tables", () => {
+  test("is told without the advice a model's own statement gets, because the model wrote none", async () => {
+    const failure = new QueryError('relation "information_schema.tables" does not exist', "postgres");
+    const refusal = async (limits?: "catalog") => {
+      const { context } = runOn("postgres", { columns: failure });
+      return (await readCatalogForGrounding(context, { kind: "columns" }, limits)) as { modelText: string };
+    };
+    const advice = "That catalog belongs to another engine";
+
+    expect((await refusal()).modelText).toContain(advice);
+    const { modelText } = await refusal("catalog");
+    expect(modelText).toContain(failure.message);
+    expect(modelText).not.toContain(advice);
+    expect(modelText).toEndWith("<<<END UNTRUSTED DATABASE CONTENT>>>");
   });
 });
 

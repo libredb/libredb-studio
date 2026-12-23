@@ -46,11 +46,9 @@
  *    path a read of one part that the package refused or failed costs that part, which
  *    the snapshot records as not read (`AgentInventory.unreadParts`), and the rest is
  *    kept. On the composed catalog path a refused foreign key or index read costs that part
- *    the same way (`AgentInventory.unreadCatalogParts`). A reading of no table loses the
- *    whole snapshot, because an inventory missing its keys while claiming to be whole is
- *    worse than no inventory: the model would reason about relations that are
- *    simply absent from what it was shown. The run then continues WITHOUT a
- *    snapshot and is told to use `inspect_schema` itself, narrowed.
+ *    the same way (`AgentInventory.unreadCatalogParts`). A refused read of the tables loses
+ *    the whole snapshot, because keys and indexes of tables nobody read describe nothing. The
+ *    run then continues WITHOUT a snapshot and is told to use `inspect_schema` itself, narrowed.
  *
  * The fingerprint is a function of the inventory and nothing else — not of the
  * reading time, not of the connection — so two identical builds agree and a changed
@@ -609,14 +607,15 @@ const INDEXES_NOT_READ = { unavailable: "not read" } as const;
 
 /**
  * Why a part's read did not complete: the failure's own sentence, already scrubbed, for a read the database or a limit
- * refused, and Studio's for one that was never sent. On one line and cut, since the note of it is read in every packing,
- * and without its last full stop, since a sentence is written around it.
+ * refused, and the code of the rule that stopped it for one that was never sent. On one line and cut, since the note of
+ * it is read in every packing, and without its last full stop, since a sentence is written around it.
  */
 function unreadPartReason(outcome: Exclude<AgentToolOutcome, { kind: "completed" }>): string {
   if (outcome.kind === "refused" && outcome.refusal.class === "database-error") {
     return unlistedReason(outcome.refusal.message).replace(/(?<!\.)\.$/, "");
   }
-  return `the read was not sent (${outcome.kind === "refused" ? outcome.refusal.class : outcome.reasonCode})`;
+  const stopped = outcome.kind === "refused" ? outcome.refusal : outcome;
+  return `the read was not sent (${"reasonCode" in stopped ? stopped.reasonCode : stopped.class})`;
 }
 
 /**
@@ -1416,7 +1415,9 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
   }
   for (const { part, reason } of inventory.unreadCatalogParts ?? []) {
     const name = UNREAD_CATALOG_PART_NAMES[part];
-    notes.push(`${name.charAt(0).toUpperCase()}${name.slice(1)} of this database were not read: ${reason}.`);
+    notes.push(
+      `${name.charAt(0).toUpperCase()}${name.slice(1)} of this database were not read: ${reason}${reason.endsWith("...") ? "" : "."}`,
+    );
   }
   // Each kind note says "the X BELOW are", so it is gated on the kind being in what was
   // actually rendered rather than on what the engine declared. Ranking and the character

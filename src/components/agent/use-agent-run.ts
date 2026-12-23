@@ -6,7 +6,7 @@ import { isAgentModelCapability } from "@/lib/agent/capability-labels";
 import { AGENT_THREAD_KEY, holdsAccountWorkspace } from "@/lib/storage/local-storage";
 // Type-only, so nothing of the probe — or of the AI SDK it runs — reaches this bundle.
 import type { AgentModelCapability } from "@/lib/agent/capability-probe";
-import type { AgentStreamedLedgerEntry } from "@/lib/agent/streamed-entry";
+import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type {
   AgentRunFailureReason,
   AgentRunMode,
@@ -454,7 +454,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const [thread, setThread] = useState<AgentThreadContext | null>(null);
   const storedThread = useSyncExternalStore(subscribeStoredThread, storedThreadSnapshot, serverThreadSnapshot);
-  const [entries, setEntries] = useState<readonly AgentStreamedLedgerEntry[]>([]);
+  const [entries, setEntries] = useState<readonly AgentLedgerEntry[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -486,7 +486,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
     let pending = "";
 
     const append = (lines: readonly string[]): void => {
-      const parsed = lines.map(parseLedgerLine).filter((entry): entry is AgentStreamedLedgerEntry => entry !== null);
+      const parsed = lines.map(parseLedgerLine).filter((entry): entry is AgentLedgerEntry => entry !== null);
       if (parsed.length > 0) setEntries((prev) => [...prev, ...parsed]);
     };
 

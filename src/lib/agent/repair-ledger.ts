@@ -86,7 +86,7 @@ export type AgentRepairDenyCode = "STATEMENT_ALREADY_FAILED" | "REPAIR_BUDGET_EX
  * model wrote no part of it and has nothing to repair, and a run whose foreign key and index reads both failed would
  * otherwise start with one attempt of its three.
  *
- * The CALLER decides which of the classes it is, from its own state — whether it could build the
+ * The CALLER decides which of the classes it is, from its own state: whether it could build the
  * advice out of the inventory this process holds. Never from the engine's message: that text is
  * untrusted everywhere else here, and a run's remaining attempts must not be decided by it.
  */

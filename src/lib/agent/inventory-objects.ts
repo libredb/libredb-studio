@@ -39,12 +39,11 @@ import type {
   AgentUnreadPart,
 } from "./types";
 
-/**
- * An inventory as a reader of its gaps needs it: with its objects, or with their number alone, which is what the stream
- * route sends the browser (`streamedLedgerEntry` in streamed-entry.ts).
- */
-export type InventoryReading = Omit<AgentInventory, "objects"> &
-  (Pick<AgentInventory, "objects"> | { readonly objectCount: number });
+/** An inventory as the ledger records it, or as the stream route sends it (`streamedLedgerEntry` in streamed-entry.ts). */
+export interface InventoryReading extends AgentInventory {
+  /** How many objects the reading listed, stated only where `objects` was emptied to be sent. It decides over the list. */
+  readonly objectCount?: number;
+}
 
 export function addressableObjects(inventory: AgentInventory): readonly AgentInventoryObject[] {
   const addressable = new Set(
@@ -65,8 +64,7 @@ export function addressableObjects(inventory: AgentInventory): readonly AgentInv
  */
 export function unlistedInventoryReason(inventory: InventoryReading): string | undefined {
   const kinds = inventory.kinds ?? [];
-  const listed = "objects" in inventory ? inventory.objects.length : inventory.objectCount;
-  if (listed > 0 || kinds.length === 0) return undefined;
+  if ((inventory.objectCount ?? inventory.objects.length) > 0 || kinds.length === 0) return undefined;
   const reason = kinds[0].unavailable;
   return kinds.every((kind) => kind.unavailable === reason) ? reason : undefined;
 }
@@ -78,7 +76,7 @@ export function unlistedInventoryReason(inventory: InventoryReading): string | u
  * Libraries` with no container level) for a kind's listing or bulk description. A kind id the inventory declares
  * nothing about is named by its id. Here, beside `inventoryGaps`, because the packing's note of each part says it too.
  */
-export function unreadPartSubject(inventory: InventoryReading, part: AgentUnreadPart): string {
+export function unreadPartSubject(inventory: AgentInventory, part: AgentUnreadPart): string {
   const where =
     part.container === undefined ? undefined : `the ${part.containerLabel} ${JSON.stringify(part.container)}`;
   if (part.read === "containers" || part.read === "count") return where ?? "this database";
@@ -102,7 +100,7 @@ export const UNREAD_CATALOG_PART_NAMES: Readonly<Record<AgentUnreadCatalogPart["
  * A kind refused because nothing could be listed without configuration the connection lacks
  * (`unlistedInventoryReason`) is no gap here: that inventory has its own wording, and asking it named nothing.
  */
-export function inventoryGaps(inventory: InventoryReading): AgentInventoryGaps {
+export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
   const named: AgentInventoryGap[] = [];
   if (unlistedInventoryReason(inventory) === undefined) {
     for (const kind of inventory.kinds ?? []) {

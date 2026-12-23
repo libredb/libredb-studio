@@ -73,6 +73,28 @@ export function resolveInventoryAddress(
 }
 
 /**
+ * `resolveInventoryAddress` over one inventory, for a caller that resolves many spellings (#3878).
+ *
+ * Each call of that function reads every entry, and one call for each foreign key of 10,000 tables held the server for
+ * 23 seconds. Here the entries are read once, under each spelling they answer to, and a spelling is resolved among its
+ * own candidates by the same rule. They keep the inventory's order, so the answer is the same one.
+ */
+export function inventoryAddressResolver(
+  objects: readonly AgentInventoryObject[],
+): (spelling: string, preferredContainer?: readonly string[]) => InventoryAddressResolution {
+  const candidates = new Map<string, AgentInventoryObject[]>();
+  for (const object of objects) {
+    for (const key of keysOfSegments(addressSegments(object))) {
+      const held = candidates.get(key);
+      if (held === undefined) candidates.set(key, [object]);
+      else held.push(object);
+    }
+  }
+  return (spelling, preferredContainer) =>
+    resolveInventoryAddress(candidates.get(spelling) ?? [], spelling, preferredContainer);
+}
+
+/**
  * A table the run inventoried, and the schema/table pair the RESOLUTION produced.
  *
  * The pair matters as much as the entry. An earlier version composed from the

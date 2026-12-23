@@ -1757,7 +1757,7 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
     expect(await res.text()).toBe('{"kind":"event","event":{"kind":"run-started","atMs":1,"mode":"agent"}}\n');
   });
 
-  test("sends a capture without its objects and with their number, and every other member as recorded", async () => {
+  test("sends a capture with an empty object list and the number of its objects, and every other member as recorded", async () => {
     const capture = {
       kind: "context-captured",
       atMs: 2,
@@ -1798,7 +1798,8 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
     const { objects, ...rest } = capture.snapshot;
     expect(lines).toEqual([
       opened,
-      { kind: "event", event: { ...capture, snapshot: { ...rest, objectCount: objects.length } } },
+      // The list stays, empty: a page of an earlier release, still open, reads its length.
+      { kind: "event", event: { ...capture, snapshot: { ...rest, objects: [], objectCount: objects.length } } },
       { kind: "event", event: bare },
     ]);
   });

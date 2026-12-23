@@ -13,7 +13,7 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  * (a reconnect must resume at an index, which is what the ledger's own cursor is
  * for).
  *
- * One entry is not sent as recorded: a capture's inventory goes without its objects and with their number
+ * One entry is not sent as recorded: a capture's inventory goes with its objects counted and not listed
  * (`streamedLedgerEntry`), because no reader of the timeline reads one and they are over a megabyte on a large schema.
  */
 

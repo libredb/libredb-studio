@@ -12,7 +12,6 @@ import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catal
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import type { AgentStreamedLedgerEntry, AgentStreamedRunEvent } from "@/lib/agent/streamed-entry";
 import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
   type AgentChartSpec,
@@ -474,9 +473,6 @@ export interface AgentRunTimeline {
   readonly capture: AgentCaptureView | null;
 }
 
-/** An entry the timeline folds: as the stream sends it, or as a reopened run records it. */
-type AgentTimelineEntry = AgentLedgerEntry | AgentStreamedLedgerEntry;
-
 const LEDGER_KINDS: ReadonlySet<string> = new Set<AgentLedgerEntry["kind"]>([
   "run-opened",
   "event",
@@ -491,7 +487,7 @@ const LEDGER_KINDS: ReadonlySet<string> = new Set<AgentLedgerEntry["kind"]>([
  * kind this bundle has never heard of. Neither is a reason to tear down a timeline
  * the user is already reading.
  */
-export function parseLedgerLine(line: string): AgentStreamedLedgerEntry | null {
+export function parseLedgerLine(line: string): AgentLedgerEntry | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -505,7 +501,7 @@ export function parseLedgerLine(line: string): AgentStreamedLedgerEntry | null {
   // An "event" wrapper with nothing in it would reach describeEvent as undefined.
   if (candidate.kind === "event" && (typeof candidate.event !== "object" || candidate.event === null)) return null;
 
-  return parsed as AgentStreamedLedgerEntry;
+  return parsed as AgentLedgerEntry;
 }
 
 const TERMINAL_TONES = {
@@ -1275,10 +1271,7 @@ function describeRefusal(
  * connection lacks says so with the provider's reason (U189): "0 tables" there read as a database holding none,
  * although nothing was asked of it. An entry with no inventory on it is counted as it always was.
  */
-function capturedCount(
-  event: Extract<AgentRunEvent | AgentStreamedRunEvent, { kind: "context-captured" }>,
-  noun: AgentInventoryNoun,
-): string {
+function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" }>, noun: AgentInventoryNoun): string {
   const unlisted = event.snapshot === undefined ? undefined : unlistedInventoryReason(event.snapshot);
   if (unlisted !== undefined) return `no ${noun.plural} listed (${unlisted})`;
   return `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}`;
@@ -1332,7 +1325,7 @@ function ageText(ms: number): string {
  * ordering that makes the sentence it produces true.
  */
 function describeEvent(
-  event: AgentRunEvent | AgentStreamedRunEvent,
+  event: AgentRunEvent,
   mode: AgentRunMode,
   stopRequested: boolean,
   noun: AgentInventoryNoun,
@@ -1708,7 +1701,7 @@ function describeEvent(
 }
 
 function describeEntry(
-  entry: AgentTimelineEntry,
+  entry: AgentLedgerEntry,
   mode: AgentRunMode,
   stopRequested: boolean,
   noun: AgentInventoryNoun,
@@ -1902,7 +1895,7 @@ function reportOf(claims: readonly AgentReportClaim[], index: LedgerIndex): Agen
  * granted no language that states a reading, or the page's catalog no longer serves it.
  */
 export function foldLedgerEntries(
-  entries: readonly AgentTimelineEntry[],
+  entries: readonly AgentLedgerEntry[],
   words?: ClientAgentReadingWords,
 ): AgentRunTimeline {
   const items: AgentTimelineItem[] = [];
