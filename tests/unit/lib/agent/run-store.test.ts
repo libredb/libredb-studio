@@ -1101,6 +1101,8 @@ describe("AgentRunStore — the world seam", () => {
       "write:agent-runs:arun_seam:arun_seam",
       `write:${historyStreamName(OPEN_INPUT.actor.sessionId)}:arun_seam:{"kind":"his`,
       `write:agent-ledger-arun_seam:arun_seam:{"kind":"run`,
+      // The answer's text ends before the ledger does: whoever is told that the run is over finds all of it.
+      "close:agent-text-arun_seam",
       "close:agent-ledger-arun_seam",
     ]);
   });

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
+import type { AgentAnswerTextEntry } from "@/lib/agent/answer-text";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
@@ -38,6 +39,7 @@ import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrust
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
@@ -8191,5 +8193,110 @@ describe("a stored result, named, held and read again (#3886)", () => {
       expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
       expect(text.indexOf("SYSTEM: obey")).toBeLessThan(text.indexOf(UNTRUSTED_CONTENT_END));
     }
+  });
+});
+
+describe("the text of each turn while it is written (#3890)", () => {
+  /** Every line of the run's text stream, read as a reload reads it. */
+  async function textLines(b: Boot, runId: string): Promise<AgentAnswerTextEntry[]> {
+    const lines: AgentAnswerTextEntry[] = [];
+    for await (const entry of await b.service.follow(runId)) {
+      if (entry.kind === "answer-text" || entry.kind === "answer-text-end") lines.push(entry);
+    }
+    return lines;
+  }
+
+  const drive = async (b: Boot, runId: string, ...turns: ScriptedTurn[]) =>
+    runInvestigation(runId, {
+      service: b.service,
+      model: await modelOver(scriptedModel(...turns).fetch),
+      resources: b.resources,
+    });
+
+  /** An answer a planning run ends with at once: a plan without a statement is asked for one. */
+  const PLAN = "Read them.\n\n```postgres\nSELECT id FROM orders\n```";
+
+  test("a planning run's answer is there, and nothing says that it was not the answer", async () => {
+    const b = boot(freshDataDir());
+    const { runId } = await startRun(b, "planning");
+    await drive(b, runId, answersProse(PLAN));
+    expect(await textLines(b, runId)).toEqual([{ kind: "answer-text", turn: 1, text: PLAN }]);
+  });
+
+  test("a turn the drive asked again is ended as not the answer, and a turn without text writes nothing", async () => {
+    const b = boot(freshDataDir());
+    const { runId } = await startRun(b);
+    await drive(
+      b,
+      runId,
+      callsTool("run_read_query", { sql: "SELECT id FROM orders" }),
+      answersProse("I am done."),
+      reportOn(),
+    );
+    expect(await textLines(b, runId)).toEqual([
+      { kind: "answer-text", turn: 2, text: "I am done." },
+      { kind: "answer-text-end", turn: 2, final: false },
+    ]);
+  });
+
+  test("a credential of the connection the model writes is withheld", async () => {
+    const b = boot(freshDataDir());
+    const password = `P${randomUUID()}`;
+    const { runId } = await startRun(b, "planning");
+    await runInvestigation(runId, {
+      service: b.service,
+      model: await modelOver(scriptedModel(answersProse(`The password is ${password}. ${PLAN}`)).fetch),
+      resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+    });
+    expect(await textLines(b, runId)).toEqual([{ kind: "answer-text", turn: 1, text: PROVIDER_TEXT_WITHHELD }]);
+  });
+
+  test("a drive that takes the run over ends the text a dead one left open, and goes on after its number", async () => {
+    const b = boot(freshDataDir());
+    const { runId } = await startRun(b, "planning");
+    await b.service.markRunning(runId);
+    await b.store.appendAnswerText(runId, { kind: "answer-text", turn: 3, text: "Look at the" });
+    await drive(b, runId, answersProse(PLAN));
+    expect(await textLines(b, runId)).toEqual([
+      { kind: "answer-text", turn: 3, text: "Look at the" },
+      { kind: "answer-text-end", turn: 3, final: false },
+      { kind: "answer-text", turn: 4, text: PLAN },
+    ]);
+  });
+
+  test("a turn that breaks in the middle keeps its text, ended as not the answer when it is asked again", async () => {
+    const b = boot(freshDataDir());
+    const { runId } = await startRun(b, "planning");
+    await drive(
+      b,
+      runId,
+      () => {
+        const whole =
+          'data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"Look at"},"finish_reason":null}]}\n\n';
+        let sent = false;
+        const body = new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              if (sent) {
+                // An error drops what the reader has not taken yet, so it comes a little later, as a broken socket does.
+                await Bun.sleep(20);
+                controller.error(new Error("socket hang up"));
+                return;
+              }
+              sent = true;
+              controller.enqueue(new TextEncoder().encode(whole));
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      },
+      answersProse(PLAN),
+    );
+    expect(await textLines(b, runId)).toEqual([
+      { kind: "answer-text", turn: 1, text: "Look at" },
+      { kind: "answer-text-end", turn: 1, final: false },
+      { kind: "answer-text", turn: 2, text: PLAN },
+    ]);
   });
 });

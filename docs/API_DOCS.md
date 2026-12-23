@@ -142,7 +142,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its state, what the run recorded and the answer's text. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. |
 | `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop. GET sends a schema capture as the stream does. |
-| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. |
+| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
 | `/api/agent/runs/[runId]/handover` | POST | session | Runs the statement a run handed to the editor, read-only. |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |

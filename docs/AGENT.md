@@ -424,9 +424,20 @@ Every route needs a signed-in session.
 | `/api/agent/runs/<runId>` | GET | The run's status and events, from the ledger, without the objects of a schema capture. |
 | `/api/agent/runs/<runId>` | PATCH | Pauses a running run or resumes a paused one. |
 | `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
-| `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends. |
+| `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
 | `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
+
+### The text of an answer while it is written
+
+The text of every model turn is stored while it comes, on a stream of the run beside its ledger (`agent-text-<runId>`, `src/lib/agent/answer-text.ts`), in batches of 400 characters or what came within 250 milliseconds.
+It is no ledger event and no run reasons from it: when the run has ended, its ledger says what the answer is.
+A turn that turns out not to be the answer, because it called a tool or because the run went on, is ended with a line that says so.
+
+The text is scrubbed of the connection's secrets as provider text is.
+A secret can fall on the border of two batches, so as many characters as the longest form of a secret has are held back until the turn ends.
+On a connection whose secret is a long key file, a short answer is therefore shown only when its turn ends.
+When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 
 ## Operations and the audit stream
 

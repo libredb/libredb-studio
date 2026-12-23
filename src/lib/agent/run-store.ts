@@ -61,6 +61,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentAnswerTextEntry } from "./answer-text";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -77,6 +78,7 @@ import {
 } from "./history";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentGoalVerifierId } from "./goal-verifier";
+import { type AgentFollowedEntry, followRun } from "./run-follow";
 import { readFlatDeclaredEvidence } from "./languages/server";
 import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } from "./run-ledger-ids";
 import { assertPersistableState } from "./state-guard";
@@ -386,6 +388,10 @@ export function ledgerStreamName(runId: string): string {
   return `${AGENT_LEDGER_STREAM_PREFIX}${runId}`;
 }
 
+function answerTextStreamName(runId: string): string {
+  return `${AGENT_ANSWER_TEXT_STREAM_PREFIX}${runId}`;
+}
+
 const invalidRunIdMessage = (raw: string): string =>
   `agent run id "${raw}" is not usable as a ledger name: expected 1-64 characters of [A-Za-z0-9_]`;
 
@@ -476,6 +482,16 @@ function assertReadableHeader(runId: string, header: Extract<AgentLedgerEntry, {
   }
   const refusal = runHeaderRefusal(header);
   if (refusal !== null) throw new AgentRunUnavailableError(runId, header.actor, refusal);
+}
+
+/** Reads one line of the answer's text back, held to the two kinds there are, as a ledger line is. */
+function parseAnswerText(runId: string, line: string): AgentAnswerTextEntry {
+  const parsed: unknown = JSON.parse(line);
+  if (isRecord(parsed) && (parsed.kind === "answer-text" || parsed.kind === "answer-text-end")) {
+    return parsed as unknown as AgentAnswerTextEntry;
+  }
+  const kind = isRecord(parsed) ? String(parsed.kind) : typeof parsed;
+  throw malformed(runId, `a line of its answer's text carries the unknown kind "${kind}"`);
 }
 
 function entryAtMs(entry: AgentLedgerEntry): number {
@@ -786,19 +802,56 @@ export class AgentRunStore {
    */
   async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
     const id = assertRunId(runId);
-    const source = await this.world.streams.get(id, ledgerStreamName(id), options?.startIndex ?? 0);
+    return this.followLines(id, ledgerStreamName(id), options?.startIndex ?? 0, (line) => parseEntry(id, line));
+  }
+
+  /** The run as `stream` follows it, with the text of its answers from the beginning; see `followRun`. */
+  async follow(runId: string): Promise<ReadableStream<AgentFollowedEntry>> {
+    const id = assertRunId(runId);
+    return followRun({
+      ledger: await this.stream(id),
+      text: await this.followLines(id, answerTextStreamName(id), 0, (line) => parseAnswerText(id, line)),
+      storedText: () => this.readAnswerText(id),
+    });
+  }
+
+  /** Every line of the run's answer text so far; none where the run wrote none. */
+  async readAnswerText(runId: string): Promise<readonly AgentAnswerTextEntry[]> {
+    const id = assertRunId(runId);
+    return (await this.readStreamLines(id, answerTextStreamName(id))).map((line) => parseAnswerText(id, line));
+  }
+
+  /**
+   * Appends to the text of the run's answer. A run that has ended takes no more of it, and says nothing: a drive whose
+   * run was stopped under it may still be reading its model, and nobody is waiting for those words.
+   */
+  async appendAnswerText(runId: string, entry: AgentAnswerTextEntry): Promise<void> {
+    const id = assertRunId(runId);
+    if (closedStreams.has(id)) return;
+    assertPersistableState(entry, "agent.run.answer-text");
+    await this.world.streams.write(id, answerTextStreamName(id), `${JSON.stringify(entry)}\n`);
+  }
+
+  /** A stream's lines, replayed from `startIndex` and then followed live until the stream is closed. */
+  private async followLines<Entry>(
+    runId: string,
+    name: string,
+    startIndex: number,
+    parse: (line: string) => Entry,
+  ): Promise<ReadableStream<Entry>> {
+    const source = await this.world.streams.get(runId, name, startIndex);
     const reader = source.getReader();
     const decoder = new TextDecoder();
     let buffered = "";
 
-    return new ReadableStream<AgentLedgerEntry>({
+    return new ReadableStream<Entry>({
       async pull(controller) {
         for (;;) {
           const newline = buffered.indexOf("\n");
           if (newline >= 0) {
             const line = buffered.slice(0, newline);
             buffered = buffered.slice(newline + 1);
-            controller.enqueue(parseEntry(id, line));
+            controller.enqueue(parse(line));
             return;
           }
           const next = await reader.read();
@@ -816,7 +869,8 @@ export class AgentRunStore {
   }
 
   /**
-   * Ends the run's stream, so every live reader of its timeline completes.
+   * Ends the run's two streams, so every live reader of its timeline completes. The answer's text goes first: whoever
+   * is told that the run is over finds all of it.
    *
    * The closed marker is recorded BEFORE the backend close so that an append that
    * races this call fails loudly instead of resolving against a stream the backend
@@ -826,7 +880,11 @@ export class AgentRunStore {
   async close(runId: string): Promise<void> {
     const id = assertRunId(runId);
     closedStreams.add(id);
-    await this.world.streams.close(id, ledgerStreamName(id));
+    try {
+      await this.world.streams.close(id, answerTextStreamName(id));
+    } finally {
+      await this.world.streams.close(id, ledgerStreamName(id));
+    }
   }
 
   /**

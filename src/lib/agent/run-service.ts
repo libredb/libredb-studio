@@ -53,6 +53,7 @@ import { servedClientPacks } from "./languages/server";
 import type { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
+import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { QueryResult } from "@/lib/types";
 import { holdsUnnumbered, lastResultNumber, numberedEvents, resultId } from "./result-ids";
 import { AgentRunStoreError } from "./run-store";
@@ -64,12 +65,14 @@ import type {
   AgentSettledStepEvent,
 } from "./run-store";
 import { isSameDatabase } from "./thread-context";
+import { AnswerTextWriter } from "./answer-text";
 import {
   type AgentConversationPage,
   type AgentConversationView,
   listConversationStates,
   readConversation,
 } from "./conversations";
+import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
@@ -754,6 +757,28 @@ export class AgentRunService {
   async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
     await this.readOrThrow(runId);
     return this.store.stream(runId, options);
+  }
+
+  /** The run's timeline and the text of its answers, replayed and then followed live. */
+  async follow(runId: string): Promise<ReadableStream<AgentFollowedEntry>> {
+    await this.readOrThrow(runId);
+    return this.store.follow(runId);
+  }
+
+  /**
+   * What writes the text of a drive's turns. A text an earlier drive left open is ended first: that drive is gone, and
+   * this one asks the model again.
+   */
+  async openAnswerText(runId: string, scrub: ProviderTextScrub): Promise<AnswerTextWriter> {
+    const last = (await this.store.readAnswerText(runId)).at(-1);
+    if (last?.kind === "answer-text") {
+      await this.store.appendAnswerText(runId, { kind: "answer-text-end", turn: last.turn, final: false });
+    }
+    return new AnswerTextWriter({
+      write: (entry) => this.store.appendAnswerText(runId, entry),
+      scrub,
+      lastTurn: last?.turn ?? 0,
+    });
   }
 
   /**

@@ -13,6 +13,7 @@
  * Types only are imported, so the route takes nothing of the run with it.
  */
 import type { InventoryReading } from "./inventory-objects";
+import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentLedgerEntry } from "./run-store";
 import type { AgentContextSnapshot, AgentRunEvent } from "./types";
 
@@ -28,6 +29,8 @@ export function streamedEvent(event: AgentRunEvent): AgentRunEvent {
 }
 
 /** `entry` as the stream sends it. */
-export function streamedLedgerEntry(entry: AgentLedgerEntry): AgentLedgerEntry {
+export function streamedLedgerEntry(entry: AgentLedgerEntry): AgentLedgerEntry;
+export function streamedLedgerEntry(entry: AgentFollowedEntry): AgentFollowedEntry;
+export function streamedLedgerEntry(entry: AgentFollowedEntry): AgentFollowedEntry {
   return entry.kind === "event" ? { ...entry, event: streamedEvent(entry.event) } : entry;
 }

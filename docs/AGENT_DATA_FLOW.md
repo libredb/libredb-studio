@@ -134,6 +134,8 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
 - Not into the browser as provider text: a drive failure reaches the rail as a label, and the provider's message stays in the server log after the credential scrub above.
   The one exception is a provider package's own sentence for a read-only profile it refused: the rail quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
 
+What the model writes is stored on the server beside the run's ledger while it comes, and sent to the browser of the person who asked, after the same scrub (`src/lib/agent/answer-text.ts`).
+
 ## The other AI surfaces
 
 Three routes reach the model outside the agent, each from a control the user presses, and each fences its context on the server (`src/lib/ai/prompt-fence.ts`):

@@ -6,7 +6,7 @@
  * a run id, and nothing lists ids. The history index is the enumeration: a run
  * appends one self-contained entry when it opens and one when it finishes to a
  * stream named after its actor, and the listing folds that stream into
- * conversations. It is a second write next to the run ledger, deliberately — the run ledger stays the
+ * conversations. It is a second write next to the run ledger, deliberately: the run ledger stays the
  * authority on what a run DID, and the index is only how a user finds runs to
  * open. A listing built from the index can therefore be stale or incomplete
  * without ever contradicting the ledger: the ledger is what a reopened run reads.
@@ -22,8 +22,8 @@
  *    that has an opened entry and no finished one is looked up in its own ledger,
  *    because an index cannot say whether a process is still alive (`run-state.ts`).
  *  - **Reading is forward-tolerant.** A line that is not one of the entries this
- *    build knows — unparseable, a future kind, or a field this build does not know how
- *    to validate — is skipped rather than fatal. The run ledger must refuse
+ *    build knows (unparseable, a future kind, or a field this build does not know how
+ *    to validate) is skipped rather than fatal. The run ledger must refuse
  *    malformed lines because it is the record a resumed drive acts on; the index
  *    is a pointer list, and a pointer list that refuses to read over one bad line
  *    would take down the whole history, which the ledger's own record does not.
@@ -209,8 +209,8 @@ function questionOf(entry: AgentHistoryLine): AgentIndexedQuestion {
  * Folds index entries into conversations, newest first.
  *
  * Entries are already in append order, so a thread's steps end up oldest first
- * with no second sort: a run keeps the place of its first entry. The retention cap is a READ bound — the index stream is
- * never trimmed — so this is the only place the cap applies.
+ * with no second sort: a run keeps the place of its first entry. The retention cap is a READ bound: the index stream is
+ * never trimmed, so this is the only place the cap applies.
  */
 export function foldHistoryEntries(
   entries: readonly AgentHistoryEntry[],

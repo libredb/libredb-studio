@@ -2716,6 +2716,8 @@ async function takeTurn(
     likely to be running locally, and a single-protocol test would pass anyway.
   */
   mode: AgentRunMode,
+  /** Told each piece of the model's text as it comes. */
+  onText: (delta: string) => void,
 ): Promise<ModelTurn> {
   /*
     Sampling is per MODEL now, not one number for all 25 of them.
@@ -2801,8 +2803,10 @@ async function takeTurn(
 
   try {
     for await (const part of stream.fullStream) {
-      if (part.type === "text-delta") text += part.text;
-      else if (part.type === "tool-call") {
+      if (part.type === "text-delta") {
+        text += part.text;
+        onText(part.text);
+      } else if (part.type === "tool-call") {
         toolCalls.push({ toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
       } else if (part.type === "finish-step" || part.type === "finish") {
         // Required by the type, guarded anyway: an adapter that left the field out would otherwise
@@ -4012,7 +4016,9 @@ export async function runInvestigation(
         ...account,
       });
       ({ openSteps, notices } = request);
-      const turn = await takeTurn(model, input, request, budgetMs, undefined, record.workflowType, record.mode);
+      const turn = await answerText.during((onText) =>
+        takeTurn(model, input, request, budgetMs, undefined, record.workflowType, record.mode, onText),
+      );
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4804,6 +4810,7 @@ export async function runInvestigation(
       return null;
     };
 
+    const answerText = await service.openAnswerText(runId, runTextScrub(context));
     // The ways the loop itself can stop are together, and a turn that decides nothing
     // simply leaves `result` null. Written as a condition rather than as `for (;;)`
     // with returns so the loop has an end a reader — and a coverage report — can see.
@@ -4828,7 +4835,11 @@ export async function runInvestigation(
         result = { runId, status: "paused", stopReason: null, turns, text };
       } else if (remainingMs <= 0) result = await conclude("failed", "deadline-exceeded");
       else if (turns >= maxTurns) result = await conclude("failed", "turn-limit");
-      else result = await driveTurn(remainingMs);
+      else {
+        result = await driveTurn(remainingMs);
+        // The loop goes on, so what the turn said was not the answer.
+        if (result === null) await answerText.notTheAnswer();
+      }
     }
     return result;
   } finally {
