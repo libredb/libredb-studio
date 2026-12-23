@@ -463,15 +463,33 @@ describe("the tables a statement names are read from its own code", () => {
     expect(orders("EXTRACT(EPOCH FROM (o.paid_at - o.placed_at)) / 86400")).toEqual(["sales.orders"]);
     expect(orders("TRIM(BOTH ' ' FROM o.note)")).toEqual(["sales.orders"]);
     expect(orders("TRIM(' ' FROM o.note)")).toEqual(["sales.orders"]);
-    expect(orders("SUBSTRING(o.order_no FROM 1 FOR 3)")).toEqual(["sales.orders"]);
+    expect(orders("trim(FROM o.note)")).toEqual(["sales.orders"]);
+    expect(orders("SUBSTRING(o.order_no FROM o.start FOR 3)")).toEqual(["sales.orders"]);
     expect(orders("OVERLAY(o.order_no PLACING 'x' FROM o.start)")).toEqual(["sales.orders"]);
+    expect(orders("EXTRACT /* the year */ (YEAR FROM -- of the order\n o.placed_at)")).toEqual(["sales.orders"]);
   });
 
-  test("a query inside a function call or a group still names its tables", () => {
+  test("a query inside such a function, beside it or in any other parentheses still names its tables", () => {
+    expect(readStatementTables("SELECT EXTRACT(YEAR FROM (SELECT MAX(day) FROM film)) FROM actor")).toEqual([
+      "film",
+      "actor",
+    ]);
+    expect(readStatementTables("SELECT (SELECT 1 FROM film), EXTRACT(YEAR FROM a.day) FROM actor a")).toEqual([
+      "film",
+      "actor",
+    ]);
+    expect(readStatementTables("SELECT EXTRACT(YEAR FROM a.day), (SELECT 1 FROM film) FROM actor a")).toEqual([
+      "film",
+      "actor",
+    ]);
+    // A column can have the name of such a function.
+    expect(readStatementTables("SELECT trim, (SELECT 1 FROM film) FROM actor")).toEqual(["film", "actor"]);
     expect(
       readStatementTables("SELECT EXISTS (SELECT 1 FROM film), COALESCE((SELECT MAX(id) FROM actor), 0) FROM category"),
     ).toEqual(["film", "actor", "category"]);
     expect(readStatementTables("SELECT * FROM (/* newest */ FROM film)")).toEqual(["film"]);
+    expect(readStatementTables("SELECT * FROM (FROM film UNION ALL FROM actor)")).toEqual(["film", "actor"]);
+    expect(readStatementTables("SELECT * FROM (WITH one AS (SELECT 1) FROM film)")).toEqual(["film"]);
     expect(readStatementTables("WITH gone AS (DELETE FROM film RETURNING id) SELECT * FROM gone")).toEqual(["film"]);
     expect(
       readStatementTables(

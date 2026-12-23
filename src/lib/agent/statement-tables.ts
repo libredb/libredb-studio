@@ -40,31 +40,8 @@ const TABLE_KEYWORDS: ReadonlyMap<string, { readonly list: boolean; readonly par
  */
 const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["ONLY", "LATERAL", "UNNEST", "VALUES", "SELECT", "DUAL"]);
 
-/** The words a FROM clause belongs to. */
-const CLAUSE_OWNERS: ReadonlySet<string> = new Set(["SELECT", "UPDATE", "DELETE"]);
-
-/** What the walk has read of one parenthesised group, or of the statement outside all of them. */
-interface Group {
-  /** The last two words read, upper-cased. */
-  words: readonly [string, string];
-  /** Whether nothing but trivia has been read. */
-  empty: boolean;
-  /** Whether a word that can have a FROM clause stands in it (`CLAUSE_OWNERS`). */
-  ownsClause: boolean;
-}
-
-/**
- * Whether a FROM read in `group` begins a clause.
- *
- * SQL writes the word in two more places, and in both a value follows it: between the
- * arguments of a function, `EXTRACT(YEAR FROM o.placed_at)` or `TRIM(' ' FROM o.note)`,
- * and in the comparison `IS [NOT] DISTINCT FROM`. A group that opens with the word is a
- * query of the engines that let one start there, and outside every group only the
- * comparison is left.
- */
-const beginsClause = (group: Group, depth: number): boolean =>
-  !(group.words[1] === "DISTINCT" && (group.words[0] === "IS" || group.words[0] === "NOT")) &&
-  (depth === 0 || group.empty || group.ownsClause);
+/** The functions of the SQL standard that take a FROM between their arguments, as in `EXTRACT(YEAR FROM o.placed_at)`. */
+const TAKES_FROM: ReadonlySet<string> = new Set(["EXTRACT", "TRIM", "SUBSTRING", "OVERLAY"]);
 
 /** Where the next token starts: past whitespace and comments, and nothing else. */
 function skipTrivia(sql: string, index: number): number {
@@ -212,25 +189,26 @@ export function readStatementTables(sql: string): readonly string[] {
   const defined = new Set<string>();
   /** The last name read at each parenthesis depth, for the `name AS (` shape. */
   const pending: (string | undefined)[] = [];
-  const newGroup = (): Group => ({ words: ["", ""], empty: true, ownsClause: false });
-  const groups = [newGroup()];
+  /** Whether the parentheses open at each depth hold the arguments of one of the functions of `TAKES_FROM`. */
+  const takesFrom: boolean[] = [];
+  /** The last word read, and the text of the one before it. */
+  let last = { text: "", end: 0 };
+  let beforeLast = "";
   let depth = 0;
   let i = 0;
 
   while (i < sql.length) {
-    const group = groups[depth];
     const span = readSqlSpan(sql, i, DEFAULT_SQL_GRAMMAR);
     if (span !== null) {
-      if (!TRIVIA_SPANS.has(span.kind)) group.empty = false;
       if (span.kind === "quoted-identifier") pending[depth] = sql.slice(i + 1, Math.max(i + 1, span.end - 1));
       i = span.end;
       continue;
     }
 
     if (sql[i] === "(") {
-      group.empty = false;
       depth += 1;
-      groups[depth] = newGroup();
+      takesFrom[depth] = TAKES_FROM.has(last.text) && skipTrivia(sql, last.end) === i;
+      last = { text: "", end: i };
       i += 1;
       continue;
     }
@@ -242,20 +220,21 @@ export function readStatementTables(sql: string): readonly string[] {
 
     const word = readSqlWord(sql, i);
     if (word === null) {
-      group.empty = false;
       i += 1;
       continue;
     }
 
-    if (CLAUSE_OWNERS.has(word.text)) group.ownsClause = true;
-    const rule = TABLE_KEYWORDS.get(word.text);
-    if (rule !== undefined && (word.text !== "FROM" || beginsClause(group, depth))) {
-      group.empty = false;
+    // What follows is a value: an argument of such a function, or what `IS [NOT] DISTINCT FROM` compares with.
+    const isBeforeAValue =
+      word.text === "FROM" &&
+      (takesFrom[depth] || (last.text === "DISTINCT" && (beforeLast === "IS" || beforeLast === "NOT")));
+    beforeLast = last.text;
+    last = word;
+    const rule = isBeforeAValue ? undefined : TABLE_KEYWORDS.get(word.text);
+    if (rule !== undefined) {
       i = readTablePosition(sql, word.end, rule, referenced);
       continue;
     }
-    group.words = [group.words[1], word.text];
-    group.empty = false;
 
     const name = pending[depth];
     if (word.text === "AS" && name !== undefined && sql[skipTrivia(sql, word.end)] === "(") {
