@@ -1160,12 +1160,12 @@ Notes on Garnet:
 | Package | [`@libredb/provider-s3`](https://www.npmjs.com/package/@libredb/provider-s3) |
 | Document | [`providers/s3/docs/s3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-s3@0.3.0/providers/s3/docs/s3.md) |
 | Location | `external` |
-| Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth`, `sharingLinks`, `writes` |
 | Default host | none |
 | Default port | 9000 |
 | TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
 | SSH tunnel | offered |
-| Write reach | `none` |
+| Write reach | `guarded` |
 | Exposed to MCP clients | Yes |
 | Statements run by MCP clients | Yes |
 | Agent credential form | `dedicated-user` |
