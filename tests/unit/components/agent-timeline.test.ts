@@ -15,12 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
-import {
-  connectionRefusalSentence,
-  describeRunFailure,
-  foldLedgerEntries,
-  parseLedgerLine,
-} from "@/components/agent/timeline";
+import { type AgentRunTimeline, foldLedgerEntries, parseLedgerLine } from "@/components/agent/timeline";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
@@ -57,6 +52,9 @@ const OPENED: AgentLedgerEntry = {
   connectionId: "seed:sales",
   objective: "why is checkout slow",
 };
+
+/** What the newest entry, a run's ending, says. */
+const endingOf = (view: AgentRunTimeline): string | undefined => view.items.at(-1)?.detail;
 
 function event(event: AgentLedgerEntry & { kind: "event" }): AgentLedgerEntry {
   return event;
@@ -210,7 +208,6 @@ describe("foldLedgerEntries", () => {
     ]);
 
     expect(view.status).toBe("failed");
-    expect(view.failureReason).toBe("model-unavailable");
     expect(view.items.at(-1)?.detail).toBe("The model provider is not configured or could not be reached.");
   });
 
@@ -314,7 +311,6 @@ describe("foldLedgerEntries", () => {
       "This question and its data did not fit the model's context window (40,012 of 32,768 tokens). Ask for fewer rows or columns, or serve the model with a larger window.";
 
     expect(view.items.at(-1)?.detail).toBe(sentence);
-    expect(describeRunFailure(view)).toBe(sentence);
   });
 
   // The ledger line is a wire value, so a number that is no token count is no number.
@@ -332,7 +328,6 @@ describe("foldLedgerEntries", () => {
     const view = overflowed(modelWindow);
 
     expect(view.items.at(-1)?.detail).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
-    expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
   });
 
   test.each([
@@ -352,13 +347,10 @@ describe("foldLedgerEntries", () => {
     const whole = `This question and its data did not fit the model's context window of 32,768 tokens, which also holds the reply. ${sentence} ${repair}, or serve the model with a larger window.`;
 
     expect(view.items.at(-1)?.detail).toBe(whole);
-    expect(describeRunFailure(view)).toBe(whole);
   });
 
   test("an ending without a stated window names its largest part and no window", () => {
-    expect(
-      describeRunFailure(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } })),
-    ).toBe(
+    expect(endingOf(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } }))).toBe(
       "This question and its data did not fit the model's context window, which also holds the reply. The question itself is 31,000 tokens. Ask a shorter question, or serve the model with a larger window.",
     );
   });
@@ -366,7 +358,7 @@ describe("foldLedgerEntries", () => {
   test.each([null, {}, { part: "question" }, { part: "toString", tokens: 5 }, { part: "question", tokens: "5" }])(
     "a largest part recorded as %p is left out",
     (largest) => {
-      expect(describeRunFailure(overflowed({ limitTokens: 32_768, requestedTokens: 40_012, largest }))).toContain(
+      expect(endingOf(overflowed({ limitTokens: 32_768, requestedTokens: 40_012, largest }))).toContain(
         "(40,012 of 32,768 tokens)",
       );
     },
@@ -445,39 +437,37 @@ describe("foldLedgerEntries", () => {
       const sentence = `The model server gives this model 4,096 tokens. ${REST}`;
 
       expect(view.items.at(-1)?.detail).toBe(sentence);
-      expect(describeRunFailure(view)).toBe(sentence);
     });
 
     test("names the setting where the drive recorded that it decided", () => {
       const view = refused({ total: 4_096, basis: "setting", overflow: "error" });
 
-      expect(describeRunFailure(view)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
+      expect(endingOf(view)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
     });
 
     test.each([undefined, null, "setting"])("claims no setting when the drive recorded %p", (window) => {
-      expect(describeRunFailure(refused(window))).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
+      expect(endingOf(refused(window))).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
     });
 
     // The last drive is the one that refused. An earlier one started, so its window is not what ended the run.
     test("names what decided the window of the last drive, not of the one before it", () => {
       const setting = { total: 4_096, basis: "setting", overflow: "error" };
       const served = { total: 4_096, basis: "served", overflow: "silent" };
-      const ofTwo = (first: unknown, last: unknown) =>
-        describeRunFailure(refused(last, { limitTokens: 4_096 }, [first]));
+      const ofTwo = (first: unknown, last: unknown) => endingOf(refused(last, { limitTokens: 4_096 }, [first]));
 
       expect(ofTwo(served, setting)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
       expect(ofTwo(setting, served)).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
     });
 
     test("without its size is described without a number of its own", () => {
-      expect(describeRunFailure(refused(undefined, null))).toBe(FAILURE_SENTENCE_OF["context-window-too-small"]);
+      expect(endingOf(refused(undefined, null))).toBe(FAILURE_SENTENCE_OF["context-window-too-small"]);
     });
   });
 
   test("a window recorded beside another reason changes nothing about that reason's sentence", () => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 40_012 }, "model-unavailable");
 
-    expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["model-unavailable"]);
+    expect(endingOf(view)).toBe(FAILURE_SENTENCE_OF["model-unavailable"]);
   });
 
   // A failure sentence is the repair any engine's user follows, so an engine's own spelling of that repair belongs to
@@ -1239,15 +1229,10 @@ describe("foldLedgerEntries", () => {
   });
 
   /*
-    Which surface says WHAT, pinned against the shape a real run writes (#2291).
-
-    A run the loop ends at an output limit also carries a verdict with `no-report`, because it
-    filed nothing, and the timeline prefers the shortfall: the entry says what the run did not
-    produce. The stop sentence is then read off the timeline, by the answer card and the rail,
-    through `describeRunFailure`, which never consults the verdict. Both are the design, and the
-    test above alone would hide half of it by building a record no real run writes.
+    A run the loop ends at an output limit also carries a verdict with `no-report`, because it filed nothing, and the
+    entry says what the run did not produce (#2291).
   */
-  test("a cut answer that also missed its report says so on each surface, and the card still names the limit", () => {
+  test("a cut answer that also missed its report says what is missing", () => {
     const timeline = foldLedgerEntries([
       OPENED,
       event({
@@ -1265,10 +1250,6 @@ describe("foldLedgerEntries", () => {
     // The timeline says what is missing, which is the more specific fact about the run.
     expect(timeline.items.at(-1)?.detail).toBe(
       "The run finished without composing a cited report, so nothing it found was written down.",
-    );
-    // Above the timeline, the same run is told how it ended.
-    expect(describeRunFailure(timeline)).toBe(
-      "The model's answer was cut at the model server's length limit for one reply.",
     );
   });
 
@@ -1318,16 +1299,6 @@ describe("foldLedgerEntries", () => {
     expect(view.items.at(-1)?.detail).toBe("The model provider is not configured or could not be reached.");
   });
 
-  test("a run the loop ended on a model timeout keeps its stop reason beside a null failure reason (#1461)", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({ kind: "event", event: { kind: "run-finished", atMs: 9, status: "failed", stopReason: "model-timeout" } }),
-    ]);
-
-    expect(view.failureReason).toBeNull();
-    expect(view.stopReason).toBe("model-timeout");
-  });
-
   test("an ending with no reason claims none", () => {
     // Most endings need none: succeeded, cancelled, and a loop that stopped on its
     // own terms are fully described by the status. A default sentence here would
@@ -1337,8 +1308,6 @@ describe("foldLedgerEntries", () => {
       event({ kind: "event", event: { kind: "run-finished", atMs: 9, status: "failed" } }),
     ]);
 
-    expect(view.failureReason).toBeNull();
-    expect(view.stopReason).toBeNull();
     expect(view.items.at(-1)?.detail).toBeUndefined();
   });
 
@@ -3993,32 +3962,6 @@ describe("an answer reads as the app's decision, with the model's caption quoted
   });
 });
 
-describe("a refusal of the connection itself", () => {
-  const ended = (reason: string) =>
-    foldLedgerEntries([
-      OPENED,
-      event({ kind: "event", event: { kind: "run-finished", atMs: 5, status: "failed", reason } as never }),
-    ]);
-
-  test("is named for the five reasons a run on that connection meets again until it is changed", () => {
-    for (const reason of [
-      "agent-credential-unusable",
-      "agent-principal-refused",
-      "agent-principal-underprivileged",
-      "server-authorization-off",
-      "profile-target-unsupported",
-    ]) {
-      expect(connectionRefusalSentence(ended(reason)), reason).not.toBeNull();
-    }
-    expect(connectionRefusalSentence(ended("agent-principal-refused"))).toContain("holds privileges");
-  });
-
-  test("is not every failure, and not a run with none", () => {
-    expect(connectionRefusalSentence(ended("model-unavailable"))).toBeNull();
-    expect(connectionRefusalSentence(foldLedgerEntries([OPENED]))).toBeNull();
-  });
-});
-
 describe("a provider package's own refusal of the read-only profile", () => {
   /*
     The heading each reason a package's refusal is recorded under is shown with, beside the package's sentence: what
@@ -4071,7 +4014,7 @@ describe("a provider package's own refusal of the read-only profile", () => {
       const words = `The read-only profile needs another server setting ${randomUUID()}.`;
       const view = refusedBy(reason, words);
 
-      expect(describeRunFailure(view)).toBe(HEADING_OF[reason]);
+      expect(endingOf(view)).toBe(`${HEADING_OF[reason]} The provider package's reason, in its own words:`);
       expect(view.packageRefusal).toBe(words);
       // A heading names no engine and holds no dash, as every sentence of the rail.
       expect(enginesNamedIn(HEADING_OF[reason])).toEqual([]);
@@ -4082,7 +4025,6 @@ describe("a provider package's own refusal of the read-only profile", () => {
   test.each(REASONS)("an ending with no package sentence reads the sentence it always read: %s", (reason) => {
     const view = refusedBy(reason, undefined);
 
-    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF[reason]);
     expect(view.packageRefusal).toBeNull();
     expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF[reason]);
     expect(view.items.at(-1)?.quoted).toBeUndefined();
@@ -4113,7 +4055,6 @@ describe("a provider package's own refusal of the read-only profile", () => {
     const view = refusedBy("agent-principal-refused", value);
 
     expect(view.packageRefusal).toBeNull();
-    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
     expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
     expect(view.items.at(-1)?.quoted).toBeUndefined();
   });
@@ -4124,17 +4065,8 @@ describe("a provider package's own refusal of the read-only profile", () => {
     const view = refusedBy("model-unavailable", `words ${randomUUID()}`);
 
     expect(view.packageRefusal).toBeNull();
-    expect(describeRunFailure(view)).toBe("The model provider is not configured or could not be reached.");
+    expect(endingOf(view)).toBe("The model provider is not configured or could not be reached.");
     expect(view.items.at(-1)?.quoted).toBeUndefined();
-  });
-
-  test("the connection refusal sentence is the heading where the package spoke", () => {
-    for (const reason of REASONS.filter((each) => each !== "engine-unsupported")) {
-      expect(connectionRefusalSentence(refusedBy(reason, `words ${randomUUID()}`)), reason).toBe(HEADING_OF[reason]);
-      expect(connectionRefusalSentence(refusedBy(reason, undefined)), reason).toBe(FULL_SENTENCE_OF[reason]);
-    }
-    // An unsupported engine is not a refusal of the connection, with or without the package's words.
-    expect(connectionRefusalSentence(refusedBy("engine-unsupported", `words ${randomUUID()}`))).toBeNull();
   });
 });
 

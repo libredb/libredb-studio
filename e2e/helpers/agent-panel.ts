@@ -73,12 +73,9 @@ export async function ask(page: Page, question: string): Promise<void> {
   await box(page).press("Enter");
 }
 
-/**
- * Waits until the model is done with a question that neither failed nor was stopped. Each test says what the answer
- * holds: whether it counts as one is the goal verifier's, whose own tests hold that.
- */
+/** Waits until a question is answered. */
 export async function ended(page: Page, question: string): Promise<void> {
-  await expect(turn(page, question)).toHaveAttribute("data-state", /answered$/, { timeout: 30_000 });
+  await expect(turn(page, question)).toHaveAttribute("data-state", "answered", { timeout: 30_000 });
 }
 
 /** What the model was sent with its newest turn. */

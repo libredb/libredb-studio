@@ -255,6 +255,33 @@ describe("a question that was answered", () => {
     expect(turn.facts).toEqual([{ kind: "no-query" }, { kind: "part-read", shown: 2, rowCount: 5 }]);
   });
 
+  test("an ending in text that states no fact has none, also where the entries alone would give one", () => {
+    // The model asked for the rest of the rows, which only the server knows.
+    const part = query("a", "select 1", 50, { rowsShown: 20 });
+    const answer = { resultId: "r1", artifact: artifact("a", 50) };
+    const ending = { stopReason: "answered-in-text", answerText: "Fifty.", answerResult: answer };
+    expect(fold([driver, captured, ...part, finished(ending)])).toMatchObject({
+      state: "answered",
+      text: "Fifty.",
+      opened: { correlationId: "a", statement: "select 1" },
+      failure: null,
+      facts: [],
+    });
+  });
+
+  test("an ending in text that says no query was run names the queries the database refused", () => {
+    const message = { class: "database-error", statementFingerprint: "f", message: "no such table", elapsedMs: 9 };
+    const ending = finished({
+      stopReason: "answered-in-text",
+      answerText: "There is no such table.",
+      answerFacts: [{ kind: "no-query" }, { kind: "reply-cut" }],
+    });
+    expect(fold([driver, captured, invoked("a"), refused("a", message), ending]).facts).toEqual([
+      { kind: "query-failed", count: 1 },
+      { kind: "reply-cut" },
+    ]);
+  });
+
   test("an answered turn has no failure", () => {
     expect(fold([...asked, finished({ stopReason: "deadline-exceeded", answerText: "Yes." })]).failure).toBeNull();
   });

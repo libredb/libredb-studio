@@ -4,17 +4,11 @@
  * What a query does to the data is read from what the server's classifier recorded, never decided again here: the
  * browser's own gate asks whether to confirm a query, which is another question.
  */
-import type { AgentRunEvent } from "@/lib/agent/types";
+import type { AgentRunEvent, AgentSuggestedQuery } from "@/lib/agent/types";
 import type { AgentTimelineItem } from "./timeline";
 import type { AgentQueryEffect, AgentTurnFact, AgentTurnQuery } from "./turn";
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
-
-/** A query of the answer's text as the run's ending records it. */
-export interface SuggestedQuery {
-  readonly sql: string;
-  readonly effect: AgentQueryEffect;
-}
 
 /** One text for a query that differs only in its last semicolon and the space around it. */
 export const sameQuery = (left: string, right: string): boolean => bare(left) === bare(right);
@@ -58,7 +52,7 @@ export function plannedQuery(event: EventOf<"plan-statement-drafted">): AgentTur
   };
 }
 
-export function suggestedQuery({ sql, effect }: SuggestedQuery): AgentTurnQuery {
+export function suggestedQuery({ sql, effect }: AgentSuggestedQuery): AgentTurnQuery {
   return { statement: sql, effect, reason: null, refusal: null, opens: true, facts: notRun(effect) };
 }
 

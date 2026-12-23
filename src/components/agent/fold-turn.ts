@@ -9,7 +9,13 @@ import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
-import type { AgentArtifactReference, AgentPermission, AgentRunEvent, AgentRunNote } from "@/lib/agent/types";
+import type {
+  AgentAnswerFact,
+  AgentArtifactReference,
+  AgentPermission,
+  AgentRunEvent,
+  AgentRunNote,
+} from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
 import type {
@@ -22,23 +28,11 @@ import type {
   AgentTurnResult,
 } from "./turn";
 import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
-import { plannedQuery, recommendedQuery, sameQuery, type SuggestedQuery, suggestedQuery } from "./turn-queries";
+import { plannedQuery, recommendedQuery, sameQuery, suggestedQuery } from "./turn-queries";
 import { isFailedQuery, resultOf, TurnSteps } from "./turn-steps";
 
-/** What a run's ending records of the answer itself, each absent on a run of a release that did not write it. */
-interface RecordedAnswer {
-  readonly answerText?: string;
-  /** The result the answer opens with, which can be one of an earlier question. */
-  readonly answerResult?: { readonly resultId: string; readonly artifact: AgentArtifactReference };
-  readonly answerFacts?: readonly Extract<
-    AgentTurnFact,
-    { kind: "no-query" | "row-limit" | "part-read" | "unknown-result" | "reply-cut" }
-  >[];
-  readonly suggestedQueries?: readonly SuggestedQuery[];
-}
-
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
-type Ending = EventOf<"run-finished"> & RecordedAnswer;
+type Ending = EventOf<"run-finished">;
 
 export interface TurnSource {
   readonly runId: string;
@@ -247,19 +241,23 @@ function openedResult({ ending, answer, report, steps }: Gathered): AgentTurnRes
   return queries.findLast(({ rowCount }) => rowCount > 0) ?? queries.at(-1) ?? shown.at(-1) ?? null;
 }
 
+/** What an answer without one query that ran says of it: how many the database refused, else that none was run. */
+function noQuery({ steps }: Gathered): AgentTurnFact {
+  const count = steps.list.filter(isFailedQuery).length;
+  return count > 0 ? { kind: "query-failed", count } : { kind: "no-query" };
+}
+
+/** What the server stated beside an answer in text. A fact that is not there is not true. */
+const statedFacts = (found: Gathered, facts: readonly AgentAnswerFact[]): readonly AgentTurnFact[] =>
+  facts.map((fact) => (fact.kind === "no-query" ? noQuery(found) : fact));
+
 /** What the entries say of an answer whose ending does not state its facts itself. */
-function derivedFacts(
-  { report, ending, steps }: Gathered,
-  opened: AgentTurnResult | null,
-  answers: boolean,
-): readonly AgentTurnFact[] {
+function derivedFacts(found: Gathered, opened: AgentTurnResult | null, answers: boolean): readonly AgentTurnFact[] {
+  const { report, ending, steps } = found;
   const facts: AgentTurnFact[] = [];
   const held = new Set(steps.results.map(({ correlationId }) => correlationId));
   if (citedIn(report).some((id) => !held.has(id))) facts.push({ kind: "unknown-result" });
-  else if (answers && held.size === 0) {
-    const count = steps.list.filter(isFailedQuery).length;
-    facts.push(count > 0 ? { kind: "query-failed", count } : { kind: "no-query" });
-  }
+  else if (answers && held.size === 0) facts.push(noQuery(found));
   if (opened?.kind === "query") {
     const { rowCount, correlationId } = opened;
     if (rowCount >= ROW_LIMIT) facts.push({ kind: "row-limit", rowCount });
@@ -356,6 +354,10 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     state !== "stopped" &&
     source.permission !== "suggest-only" &&
     timeline.mode === "agent";
+  const facts =
+    ending?.answerText === undefined
+      ? derivedFacts(found, opened, answers)
+      : statedFacts(found, ending.answerFacts ?? []);
   const ran = steps.results.filter(({ kind }) => kind === "query");
 
   return {
@@ -367,7 +369,7 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     text,
     opened,
     queries,
-    facts: ended ? [...(ending?.answerFacts ?? derivedFacts(found, opened, answers)), ...steps.schemaFacts] : [],
+    facts: ended ? [...facts, ...steps.schemaFacts] : [],
     steps: steps.list,
     working: ended ? null : steps.working,
     failure: cause === null ? null : failureOf(cause, found, timeline, source.stateReason),

@@ -47,7 +47,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import { describeRunFailure, foldLedgerEntries } from "@/components/agent/timeline";
+import { foldLedgerEntries } from "@/components/agent/timeline";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@libredb/provider-sdk/digests";
@@ -2234,8 +2234,9 @@ describe("an agent run's drive on a provider package's engine", () => {
         })),
       );
       expect(unspoken.packageRefusal, code).toBeNull();
-      expect(describeRunFailure(timeline), code).not.toBeNull();
-      expect(describeRunFailure(timeline), code).not.toBe(describeRunFailure(unspoken));
+      const described = timeline.items.at(-1)?.detail;
+      expect(described, code).toBeString();
+      expect(described, code).not.toBe(unspoken.items.at(-1)?.detail);
     }
 
     // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own

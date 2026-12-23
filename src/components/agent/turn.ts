@@ -11,6 +11,7 @@ import type {
   AgentPermission,
   AgentRunFailureReason,
   AgentRunStopReason,
+  AgentSuggestedQuery,
 } from "@/lib/agent/types";
 
 /** What a result came from: a query of the model's, or a reading Studio composed for it. */
@@ -33,7 +34,7 @@ export interface AgentTurnResult {
 }
 
 /** What a query does to the data, as the server's own classifier recorded it. */
-export type AgentQueryEffect = "read" | "change" | "unknown";
+export type AgentQueryEffect = AgentSuggestedQuery["effect"];
 
 /** A query the model wrote and nobody ran. */
 export interface AgentTurnQuery {
@@ -99,7 +100,10 @@ export type AgentWorkingStep =
   | { readonly kind: "looking-up" | "values"; readonly table: string | null };
 
 /** The endings of a run that are no answer and no failure of the server. */
-type EndedWithoutAnswer = Exclude<AgentRunStopReason, "report-composed" | "model-stopped" | "cancelled">;
+type EndedWithoutAnswer = Exclude<
+  AgentRunStopReason,
+  "report-composed" | "answered-in-text" | "model-stopped" | "cancelled"
+>;
 
 /** What can go wrong between the panel and Studio's server, with no run that could record it. */
 type SendingFailureCause =

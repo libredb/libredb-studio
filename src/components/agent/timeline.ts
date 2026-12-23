@@ -1,6 +1,5 @@
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW, windowRangeSentence } from "@/lib/agent/context/window/ranges";
-import { PLAN_ESTIMATE_OPERATIONS } from "@/lib/agent/agent-manifest";
 import type { AgentContextCharge } from "@/lib/agent/context-snapshot";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -17,7 +16,6 @@ import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
-  type AgentAnswerFact,
   type AgentChartSpec,
   type AgentEvidenceReference,
   type AgentReadingDenyCode,
@@ -31,7 +29,6 @@ import {
   type AgentRunWorkflowReading,
   type AgentRunWorkflowSource,
   type AgentRunWorkflowType,
-  type AgentSuggestedQuery,
   type AgentToolRefusal,
   DEFAULT_AGENT_WORKFLOW_READING,
   DEFAULT_AGENT_WORKFLOW_SOURCE,
@@ -69,8 +66,7 @@ import {
  * ledger written before the noun existed must fold to the word it was written under,
  * and spelling "table"/"tables" a second time here is exactly the drift that default
  * exists to prevent; `isPlanRefusal` from `plan-draft.ts`, because the rail must
- * read a plan run's refusal with the scan the server reads its deliverable with;
- * `PLAN_ESTIMATE_OPERATIONS` from `agent-manifest.ts`, the one record of what a plan is; and
+ * read a plan run's refusal with the scan the server reads its deliverable with; and
  * `languages/client.ts`, the packs' client tier, for the refusal headlines and shortfall
  * sentences a language pack declares, so the rail names none of their codes.
  *
@@ -228,12 +224,6 @@ export interface AgentTimelineItem {
    */
   readonly isAnswer?: true;
   /**
-   * The run whose result `artifactId` is, on the ending of a run that answered in text: such an answer can open with a
-   * result of an earlier question, which is read under the run that recorded it. Absent on every other entry, whose
-   * result is this run's own.
-   */
-  readonly artifactRunId?: string;
-  /**
    * What the RUN already did with this entry's statement, when the entry is an
    * answer a run of an earlier Studio handed to the editor. No run does so any more.
    *
@@ -369,32 +359,6 @@ export interface AgentRunReport {
   readonly claims: readonly AgentReportClaimView[];
 }
 
-/** One query behind an answer in text, with the facts the server recorded of it. */
-export interface AgentAnswerRead {
-  readonly id: string;
-  /** What the run calls the result, `r3`. */
-  readonly resultId: string;
-  /** The statement the model wrote. */
-  readonly sql: string;
-  /** What reading it answered. Null for a plan: its statement was never run, and a plan's lines are no rows. */
-  readonly answered: {
-    readonly rows: number;
-    /** Whether the row count equals the most one read may answer, so there may be more. */
-    readonly limitReached: boolean;
-  } | null;
-}
-
-/** The answer of a run that ended in text (#3889), and the evidence the server recorded beside it. */
-export interface AgentTextAnswerView {
-  /** The model's own words, with every result marker taken out. */
-  readonly text: string;
-  /** Studio's sentences about the answer, each present only where it is true. */
-  readonly facts: readonly string[];
-  /** The queries inside the text, as they stand in it, with what each would do. None was run. */
-  readonly suggestions: readonly AgentSuggestedQuery[];
-  readonly reads: readonly AgentAnswerRead[];
-}
-
 /**
  * What the run's LAST schema capture covered, for the surfaces that state the
  * provenance of an answer rather than the chronology of the run.
@@ -437,14 +401,7 @@ export interface AgentRunTimeline {
    */
   readonly mode: AgentRunMode;
   /**
-   * Why the run failed, when the server classified a cause; null otherwise.
-   *
-   * Folded alongside `status` rather than derived from the last item, so the rail
-   * can say why a run ended without walking the timeline it renders.
-   */
-  readonly failureReason: AgentRunFailureReason | null;
-  /**
-   * The provider package's own sentence for the profile refusal `failureReason` names, as `run-finished` recorded it
+   * The provider package's own sentence for the profile refusal the run failed for, as `run-finished` recorded it
    * (`packageSentence`); null on every other ending and on a ledger written before the member existed.
    *
    * The one text on the ending Studio did not write. The server records it only under the engine's grant of the
@@ -463,15 +420,6 @@ export interface AgentRunTimeline {
   readonly contextUse: string | null;
   /** The ending recorded that earlier questions of the conversation were not sent to the model in full (#3888). */
   readonly earlierShortened: boolean;
-  /**
-   * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
-   * ledger written before the field existed.
-   *
-   * Folded beside `failureReason` because a run the loop itself ended as `failed` (a model
-   * timeout, a deadline) carries a stop reason and NO failure reason, and a surface that read
-   * only the failure reason called that run unclassified (#1461).
-   */
-  readonly stopReason: AgentRunStopReason | null;
   readonly budget: readonly AgentBudgetGauge[];
   /**
    * How many of this run's CHARGED statements carry no duration on the ledger, so the
@@ -522,8 +470,6 @@ export interface AgentRunTimeline {
   readonly report: AgentRunReport | null;
   /** What the run's schema capture covered, or null for a run that captured nothing. */
   readonly capture: AgentCaptureView | null;
-  /** The answer in text, for a run that ended in one; null on every other run. */
-  readonly textAnswer: AgentTextAnswerView | null;
 }
 
 const LEDGER_KINDS: ReadonlySet<string> = new Set<AgentLedgerEntry["kind"]>([
@@ -1046,9 +992,6 @@ const WORKFLOW_WORDS: Readonly<Record<AgentRunWorkflowType, string>> = {
   "data-analysis": "a data analysis",
 };
 
-/** The step-limit sentence, shared by the timeline entry and the off-timeline wording below. */
-const TURN_LIMIT_SENTENCE = "The run reached its step limit before it finished.";
-
 /**
  * How the loop ended, said plainly. Total over the union, so a stop reason added to
  * the durable contract cannot reach a user as an unlabelled ending.
@@ -1079,22 +1022,12 @@ const AGENT_STOP_SENTENCES = {
   cancelled: "Stopped because it was cancelled.",
   "deadline-exceeded": "The run reached its time limit before it finished.",
   "model-timeout": "The model did not answer in time. Starting the run again is reasonable.",
-  "turn-limit": `${TURN_LIMIT_SENTENCE} What it had gathered is above.`,
+  "turn-limit": "The run reached its step limit before it finished. What it had gathered is above.",
   // Names the limit that did it, because the reader's next question is why an answer stopped
   // mid-sentence, and says it is the answer's LENGTH rather than the run's clock: a run read as
   // out of time would be restarted for the wrong reason.
   "model-output-limit": "The model's answer was cut at the model server's length limit for one reply.",
 } as const satisfies Record<AgentRunStopReason, string | null>;
-
-/**
- * The endings whose timeline sentence points at the entries above it, said without
- * that clause for a surface that sits ABOVE the timeline: the answer card and the
- * rail's status line. Read by `describeRunFailure` before `STOP_SENTENCES`, so the
- * base wording lives once and only the position changes.
- */
-const OFF_TIMELINE_STOP_SENTENCES: Readonly<Partial<Record<AgentRunStopReason, string>>> = {
-  "turn-limit": TURN_LIMIT_SENTENCE,
-};
 
 const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, string | null>>> = {
   agent: AGENT_STOP_SENTENCES,
@@ -1300,56 +1233,6 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
   [CORE_READING_REFUSAL_HEADLINES, AGENT_PACK_READING_REFUSAL_HEADLINES],
   "READING_REFUSAL_HEADLINES",
 );
-
-/**
- * The sentence for a reason, for a surface that shows it outside the timeline: the reason's
- * heading where the run's ending recorded the provider package's own sentence beside it.
- *
- * Read through `describeRunFailure` below, so the rail's status line, the answer card and
- * the timeline entry cannot drift into two wordings of the same failure.
- */
-function describeFailureReason(reason: AgentRunFailureReason, timeline: AgentRunTimeline): string {
-  return failureSentence(reason, timeline.packageRefusal !== null, timeline.windowEnding);
-}
-
-/**
- * The failures that are a refusal of the CONNECTION as it is configured, before the run read anything: its user, its
- * credential, or the server behind it. Any run on that connection meets the same refusal until it is changed.
- */
-const CONNECTION_REFUSALS: ReadonlySet<AgentRunFailureReason> = new Set<AgentRunFailureReason>([
-  "agent-credential-unusable",
-  "read-roots-required",
-  "agent-principal-refused",
-  "agent-principal-underprivileged",
-  "server-authorization-off",
-  "profile-target-unsupported",
-]);
-
-/** The sentence a run that failed for its connection was refused with, or null for every other run. */
-export function connectionRefusalSentence(timeline: AgentRunTimeline): string | null {
-  const reason = timeline.failureReason;
-  return reason !== null && CONNECTION_REFUSALS.has(reason) ? describeFailureReason(reason, timeline) : null;
-}
-
-/**
- * The sentence a FAILED run is described with outside the timeline, or null when its record
- * names no cause at all (#1461).
- *
- * The failure reason wins, as it does in `endingSentence`. Without one, a run the loop ended as
- * `failed` still says how: `model-timeout` and `deadline-exceeded` are on the record, and the
- * sentence is the one the timeline entry shows for the run's mode, from the same map, so the
- * card, the rail and the timeline cannot disagree. `turn-limit` reads its off-timeline
- * wording, because "is above" is true of the timeline entry and false of the card and the
- * rail, which sit above the timeline. A run that did not fail never gets a stop
- * sentence here, because the surfaces that read this are failure lines.
- */
-export function describeRunFailure(timeline: AgentRunTimeline): string | null {
-  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason, timeline);
-  if (timeline.status !== "failed" || timeline.stopReason === null) return null;
-  return (
-    OFF_TIMELINE_STOP_SENTENCES[timeline.stopReason] ?? STOP_SENTENCES[timeline.mode]?.[timeline.stopReason] ?? null
-  );
-}
 
 function describeRefusal(
   refusal: AgentToolRefusal,
@@ -1824,14 +1707,6 @@ function describeEvent(
           packageSentenceOf(event),
           windowEnding,
         ),
-        // The result an answer in text opens with, shown as it arrives like the answer of every other run.
-        ...(event.answerResult === undefined
-          ? {}
-          : {
-              isAnswer: true,
-              artifactId: event.answerResult.artifact.correlationId,
-              artifactRunId: event.answerResult.artifact.runId,
-            }),
       };
   }
 }
@@ -1983,46 +1858,6 @@ function reportOf(claims: readonly AgentReportClaim[], index: LedgerIndex): Agen
   };
 }
 
-/** The answer in text a run's ending holds, with every statement the run read, or read the plan of, as its evidence. */
-function textAnswerOf(
-  ending: Extract<AgentRunEvent, { kind: "run-finished" }> | null,
-  reads: readonly Extract<AgentRunEvent, { kind: "tool-completed" }>[],
-  statements: ReadonlyMap<string, string>,
-  rowLimit: number,
-): AgentTextAnswerView | null {
-  if (ending?.answerText === undefined) return null;
-  return {
-    text: ending.answerText,
-    facts: (ending.answerFacts ?? []).map(answerFactSentence),
-    suggestions: ending.suggestedQueries ?? [],
-    reads: reads.flatMap(({ stepId, resultId, artifact }) => {
-      const sql = statements.get(stepId);
-      if (sql === undefined) return [];
-      const rows = artifact.summary.rowCount;
-      const answered = PLAN_ESTIMATE_OPERATIONS.has(artifact.operationId)
-        ? null
-        : { rows, limitReached: rows >= rowLimit };
-      return [{ id: stepId, resultId: resultId ?? artifact.correlationId, sql, answered }];
-    }),
-  };
-}
-
-/** What a fact beside an answer in text says. */
-function answerFactSentence(fact: AgentAnswerFact): string {
-  switch (fact.kind) {
-    case "no-query":
-      return "No query was run for this answer.";
-    case "row-limit":
-      return `${fact.rowCount} rows is the most the agent reads at once. There may be more.`;
-    case "part-read":
-      return `The model read ${fact.shown} of these ${fact.rowCount} rows.`;
-    case "unknown-result":
-      return "The answer names a result that does not exist.";
-    case "reply-cut":
-      return "The answer was cut at the model's limit.";
-  }
-}
-
 /**
  * Folds a ledger into what the rail renders. The status comes from the ledger and
  * nowhere else — the same rule the routes follow, so a run reported here says the
@@ -2078,14 +1913,12 @@ export function foldLedgerEntries(
   const items: AgentTimelineItem[] = [];
   let status: AgentRunStatus = "queued";
   let stopRequested = false;
-  let failureReason: AgentRunFailureReason | null = null;
   let packageRefusal: string | null = null;
   let windowEnding: string | null = null;
   let contextUse: string | null = null;
   let earlierShortened = false;
   /** The window of the latest drive, as it recorded it. */
   let driverWindow: ModelWindow | undefined;
-  let stopReason: AgentRunStopReason | null = null;
   let statements = 0;
   let databaseMs = 0;
   /** Charged statements whose entry records no duration (#512). See the field's doc. */
@@ -2115,10 +1948,6 @@ export function foldLedgerEntries(
     statements += charged.statements;
     databaseMs += charged.elapsedMs;
   };
-
-  /** The answer in text the run ended with, and the reads behind it, gathered as they settle. */
-  let ending: Extract<AgentRunEvent, { kind: "run-finished" }> | null = null;
-  const settled: Extract<AgentRunEvent, { kind: "tool-completed" }>[] = [];
 
   const artifacts = new Map<string, CitedArtifact>();
   const statementsByStep = new Map<string, string>();
@@ -2229,13 +2058,10 @@ export function foldLedgerEntries(
         driverWindow = event.window;
       } else if (event.kind === "run-finished") {
         status = event.status;
-        failureReason = event.reason ?? null;
         packageRefusal = packageSentenceOf(event);
         windowEnding = windowEndingOf(event, driverWindow);
         contextUse = contextUseOf(event);
         earlierShortened = (event.contextUse?.earlierShortened ?? 0) > 0;
-        stopReason = event.stopReason ?? null;
-        ending = event;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
       else if (event.kind === "context-captured") {
@@ -2265,7 +2091,6 @@ export function foldLedgerEntries(
       else if (event.kind === "tool-completed") {
         statements += 1;
         databaseMs += event.artifact.summary.elapsedMs;
-        settled.push(event);
         artifacts.set(event.artifact.correlationId, {
           operationId: event.artifact.operationId,
           rowCount: event.artifact.summary.rowCount,
@@ -2339,17 +2164,14 @@ export function foldLedgerEntries(
 
   const budgets = AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets;
   return {
-    textAnswer: textAnswerOf(ending, settled, statementsByStep, budgets.maxResultRows),
     items,
     status,
     stopRequested,
     mode,
-    failureReason,
     packageRefusal,
     windowEnding,
     contextUse,
     earlierShortened,
-    stopReason,
     workflowType,
     workflowSource,
     workflowReading,
