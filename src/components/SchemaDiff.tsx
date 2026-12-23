@@ -1126,6 +1126,14 @@ export function SchemaDiffPanel({
       ? { target: readTarget, plan: planned.plan, summary: migrationSafetyResult.summary }
       : null;
 
+  const dryRunRefusal =
+    applyRefusal ??
+    (toAsk === null
+      ? "Dry Run requires a complete migration safety analysis."
+      : !toAsk.plan.transactional
+        ? "Dry Run requires transactional DDL without implicit commits."
+        : null);
+  const dryRun = toAsk && !dryRunRefusal ? { ...toAsk, plan: { ...toAsk.plan, dryRun: true } } : null;
   // The connections a comparison can target, as the source lists them.
   const allConnections = source.connections;
   const [fetchingRemote, setFetchingRemote] = useState(false);
@@ -1562,7 +1570,10 @@ export function SchemaDiffPanel({
         </div>
       )}
 
-      {migration?.run && <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />}
+      {migration?.run &&
+        (!migration.run.plan.dryRun || (readForThisConnection && migration.run.plan.catalog === liveCatalog)) && (
+          <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />
+        )}
 
       {/* Content */}
       <div className="flex-1 overflow-hidden flex">
@@ -1650,6 +1661,21 @@ export function SchemaDiffPanel({
                 scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
               <div className="absolute top-3 right-3 flex items-center gap-2">
+                {offersApply && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!dryRun}
+                    title={dryRunRefusal ?? "Test the migration and roll it back"}
+                    aria-description={dryRunRefusal ?? undefined}
+                    onClick={() => setAsked(dryRun)}
+                    data-testid="schema-diff-migration-dry-run"
+                    className="h-auto px-2.5 py-1 rounded-lg bg-fill text-xs disabled:pointer-events-auto"
+                  >
+                    Dry Run
+                  </Button>
+                )}
                 {offersApply && (
                   <Button
                     type="button"
@@ -1746,22 +1772,25 @@ export function SchemaDiffPanel({
         )}
       </div>
 
-      {migration && connection && asked?.target === readTarget && (
-        <QuerySafetyDialog
-          isOpen
-          query={asked.plan.sql}
-          schemaContext=""
-          databaseType={connection.type}
-          connectionName={connection.name}
-          typedConfirmation={typedConfirmation}
-          migrationConfirmation={asked}
-          onClose={() => setAsked(null)}
-          onProceed={(typed) => {
-            setAsked(null);
-            migration.apply(asked.plan, typed);
-          }}
-        />
-      )}
+      {migration &&
+        connection &&
+        asked?.target === readTarget &&
+        (!asked.plan.dryRun || (dryRun?.plan.sql === asked.plan.sql && dryRun.plan.catalog === asked.plan.catalog)) && (
+          <QuerySafetyDialog
+            isOpen
+            query={asked.plan.sql}
+            schemaContext=""
+            databaseType={connection.type}
+            connectionName={connection.name}
+            typedConfirmation={typedConfirmation}
+            migrationConfirmation={asked}
+            onClose={() => setAsked(null)}
+            onProceed={(typed) => {
+              setAsked(null);
+              migration.apply(asked.plan, typed);
+            }}
+          />
+        )}
     </div>
   );
 }

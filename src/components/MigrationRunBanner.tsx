@@ -19,7 +19,19 @@ const FAILED = "bg-warning-tint/10 text-warning";
 const UNCERTAIN = "bg-hue-red-tint/10 text-danger";
 
 /** What the banner leads with, and how it looks. */
-function headlineOf({ outcome }: MigrationRun): { readonly text: string; readonly tone: string } {
+function headlineOf({ plan, outcome }: MigrationRun): { readonly text: string; readonly tone: string } {
+  if (plan.dryRun) {
+    if (outcome === null) return { text: "Running migration dry run…", tone: RUNNING };
+    if (outcome.kind === "refused") return { text: "Dry run refused. Nothing ran.", tone: FAILED };
+    if (outcome.kind === "unknown")
+      return { text: "Dry run outcome unknown. Rollback unconfirmed. Check the database.", tone: UNCERTAIN };
+    const { result } = outcome;
+    const warning = result.rollback.outcome === "unknown" || result.rollback.outcome === "failed";
+    return {
+      text: `${result.timedOut ? "Dry run timed out. " : ""}${result.message}${warning ? " Rollback unconfirmed. Check the database." : ""}`,
+      tone: warning ? UNCERTAIN : result.status === "dry_run_passed" ? DONE : FAILED,
+    };
+  }
   if (outcome === null) return { text: "Applying the migration...", tone: RUNNING };
   if (outcome.kind === "refused") return { text: "The migration was not applied: nothing was run.", tone: FAILED };
   if (outcome.kind === "unknown") {
@@ -61,7 +73,7 @@ export function MigrationRunBanner({ run, onDismiss }: { run: MigrationRun; onDi
   const { plan, outcome } = run;
   const { text, tone } = headlineOf(run);
   const result = outcome?.kind === "result" ? outcome.result : null;
-  const succeeded = result?.status === "applied";
+  const succeeded = result?.status === "applied" || result?.status === "dry_run_passed";
   const Icon = outcome === null ? LoaderCircle : succeeded ? CheckCircle2 : TriangleAlert;
   const failures = result === null ? [] : [result.failedStatement ?? [], result.unansweredStatements].flat();
   // The COMMIT's, the BEGIN's and the ROLLBACK's own failures belong to no statement.
@@ -81,6 +93,21 @@ export function MigrationRunBanner({ run, onDismiss }: { run: MigrationRun; onDi
       <div className="flex-1 min-w-0 space-y-1">
         <output className="block font-medium">{text}</output>
         {plan.places.length > 0 && <p className="text-fg-muted break-words">{placesText(plan.places)}</p>}
+        {result?.dryRun && (
+          <div className="max-h-40 overflow-y-auto">
+            <p>{result.unit === "batch" ? "Batches" : "Statements"}</p>
+            {result.dryRun.map((unit) => (
+              <div key={unit.index} className="grid grid-cols-[1fr_auto] gap-2">
+                <StatementLine number={unit.index + 1} sql={plan.units[unit.index]} />
+                <span>
+                  {unit.status === "not-run"
+                    ? "Not run"
+                    : `${unit.status === "passed" ? "Passed" : unit.status === "failed" ? "Failed" : "Unknown"} · ${unit.durationMs} ms`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {failures.map((failure) => (
           <StatementFailure key={failure.index} {...failure} />
         ))}

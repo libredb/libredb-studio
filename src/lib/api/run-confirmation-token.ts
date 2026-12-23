@@ -58,7 +58,8 @@ const CLAIMS_VERSION = 1;
  * The run route a token was minted on, so a token a SANDBOX run earned on `transaction` cannot confirm another.
  * `vscode/query/run` is the VS Code extension's backend child's `query/run` request.
  */
-export type RunConfirmationRoute = "query" | "multi-query" | "transaction" | "vscode/query/run" | "schema-migration";
+export type RunConfirmationRoute =
+  "query" | "multi-query" | "transaction" | "vscode/query/run" | "schema-migration" | "schema-migration-dry-run";
 
 /**
  * Who mints and checks a token: the secret its keys are derived from, the session text it binds, and the user the

@@ -87,6 +87,7 @@ export function validateAndUnwrapMigrationWith(
   sql: string,
   grammar: SqlGrammar | null,
   wrapper: MigrationTransactionWrapper | null,
+  dryRun = false,
 ): MigrationSqlParseOutcome {
   if (grammar === null) {
     return { ok: false, error: "Studio applies a migration only on an engine whose SQL it reads." };
@@ -118,6 +119,18 @@ export function validateAndUnwrapMigrationWith(
   const closing = statements.at(-1);
   if (opening === undefined || closing === undefined) {
     return { ok: false, error: "No executable SQL statements found in migration" };
+  }
+
+  // Dry Run is limited to the generator's table and index changes. General editor SQL may call
+  // code whose side effects are outside the transaction. SANDBOX checks implicit commits separately.
+  if (dryRun) {
+    for (const statement of statements) {
+      const [verb, object, kind] = leadingWords(statement.sql, grammar);
+      if ((verb === "CREATE" || verb === "DROP") && (object === "TABLE" || object === "INDEX")) continue;
+      if (verb === "CREATE" && object === "UNIQUE" && kind === "INDEX") continue;
+      if (verb === "ALTER" && object === "TABLE") continue;
+      return { ok: false, error: "Dry Run accepts only generated table and index changes." };
+    }
   }
 
   const innerSql = sql.slice(opening.start, closing.end);

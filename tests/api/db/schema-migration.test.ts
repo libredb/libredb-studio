@@ -2183,6 +2183,30 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
   /** The statements and transaction calls sent since `from`, without the state reads. */
   const sentSince = (from: number) => callLog.slice(from).filter((entry) => entry !== "tx:state");
 
+  test("one deadline holds the session through late settlement and excludes editor and migration calls", async () => {
+    const connection = inlineConnection({ id: "late-dry", queryTimeout: 200 });
+    const request = { connection, mode: "dry-run", sourceConnectionId: connection.id, sql: WRAPPED_FOUR_STEP };
+    const held = holdNextStatement();
+    const running = confirmAndApply(request);
+    await held.reached;
+    try {
+      const { applyRes } = await running;
+      expect(await applyRes.json()).toMatchObject({
+        status: "interrupted",
+        timedOut: true,
+        rollback: { outcome: "unknown" },
+        dryRun: [{ status: "unknown" }, { status: "not-run" }, { status: "not-run" }, { status: "not-run" }],
+      });
+      for (const mode of ["dry-run", "apply"])
+        expect((await confirmAndApply({ ...request, mode })).applyRes.status).toBe(409);
+      expect((await transaction(connection, "rollback")).status).toBe(409);
+      expect(callLog).not.toContain("tx:rollback");
+    } finally {
+      held.release();
+      await untilFree(transactionKey("late-dry"));
+    }
+    expect(sentSince(0)).toEqual(["tx:begin", expect.stringContaining("exec:CREATE"), "tx:rollback"]);
+  });
   test("one migration runs on a connection at a time: a second is refused by name and sends nothing, and runs afterwards", async () => {
     const conn = inlineConnection({ id: "one-at-a-time" });
     const first = holdNextStatement();
@@ -3361,4 +3385,290 @@ describe("POST /api/db/schema-migration: reports of failures", () => {
       await clearProviderCache();
     }
   });
+});
+
+describe("rollback-only schema migration", () => {
+  const sql = "CREATE TABLE a(id int); ALTER TABLE a ADD b int; DROP TABLE a;";
+  for (const type of ["mysql", "db2"])
+    test("refuses the declared DDL strategy of " + type, async () => {
+      const catalog = await servingCommittedPackageOver("provider-" + type, PG_IMPL as ProviderImpl<unknown>);
+      forgetServerCatalog();
+      installServerCatalog(catalog);
+      try {
+        const { offerRes } = await confirmAndApply({ ...request, connection: inlineConnection({ type }) });
+        expect(offerRes.status).toBe(409);
+        expect(opens).not.toHaveBeenCalled();
+      } finally {
+        forgetServerCatalog();
+        installServerCatalog(baseCatalog);
+      }
+    });
+  const request = { connection: inlineConnection(), mode: "dry-run", sourceConnectionId: "inline-pg", sql };
+  test("success times every unit and rolls back exactly once", async () => {
+    const { applyRes } = await confirmAndApply(request);
+    expect(callLog).toEqual([
+      "tx:state",
+      "tx:begin",
+      "exec:CREATE TABLE a(id int)",
+      "exec:ALTER TABLE a ADD b int",
+      "exec:DROP TABLE a",
+      "tx:rollback",
+    ]);
+    expect(await applyRes.json()).toMatchObject({
+      status: "dry_run_passed",
+      rollback: { outcome: "confirmed" },
+      appliedStatements: [],
+      schemaRefreshRecommended: false,
+      dryRun: [0, 1, 2].map((index) => ({ index, status: "passed", durationMs: expect.any(Number) })),
+    });
+    expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
+    expect(
+      getServerAuditBuffer()
+        .getAll()
+        .filter((event) => event.type === "schema_migration")
+        .map((event) => event.action),
+    ).toContain("dry-run");
+  });
+  test("failure stops, reports the database error and rolls back earlier units", async () => {
+    executes.mockImplementation(async (req) => {
+      if (req.statement.startsWith("ALTER")) throw providerError("query", { message: "duplicate column" });
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+    });
+    const { applyRes } = await confirmAndApply(request);
+    expect(await applyRes.json()).toMatchObject({
+      status: "rolled_back",
+      rollback: { outcome: "confirmed" },
+      schemaRefreshRecommended: false,
+      failedStatement: { index: 1, error: expect.stringContaining("duplicate column") },
+      dryRun: [{ status: "passed" }, { status: "failed", durationMs: expect.any(Number) }, { status: "not-run" }],
+    });
+    expect(executes).toHaveBeenCalledTimes(2);
+    expect(callLog.at(-1)).toBe("tx:rollback");
+  });
+  test("invalid mode, wrong source, unsafe SQL and unsupported DDL never open a session", async () => {
+    for (const fields of [
+      { mode: "dryrun" },
+      { sourceConnectionId: "another" },
+      { sql: "COMMIT;" },
+      { sql: "" },
+      { connection: inlineConnection({ readOnly: true }) },
+      { catalog: "another" },
+    ]) {
+      const { offerRes } = await confirmAndApply({ ...request, ...fields });
+      expect(offerRes.status).toBeGreaterThanOrEqual(400);
+    }
+    expect(opens).not.toHaveBeenCalled();
+  });
+  test("confirmation is specific to the mode in both directions", async () => {
+    for (const mode of ["apply", "dry-run"]) {
+      const offer = await POST(post({ ...request, mode, confirmation: ASK_AS_RESULT }) as never);
+      const { confirmation } = await offer.json();
+      const response = await POST(
+        post({
+          ...request,
+          mode: mode === "apply" ? "dry-run" : "apply",
+          confirmation: { token: confirmation.token },
+        }) as never,
+      );
+      expect(response.status).toBeGreaterThanOrEqual(400);
+    }
+    expect(opens).not.toHaveBeenCalled();
+  });
+  test("withdrawn transaction support never selects sequential execution", async () => {
+    openRefinement = { calls: { console: { transaction: "not-offered" } } };
+    expect((await confirmAndApply(request)).applyRes.status).toBe(409);
+    expect(callLog).toEqual([]);
+  });
+  for (const state of ["unknown", "in-transaction"] as const)
+    test("refuses initial " + state, async () => {
+      txSessionState = state;
+      expect((await confirmAndApply(request)).applyRes.status).toBe(409);
+      expect(callLog).toEqual(["tx:state"]);
+    });
+  for (const sessionState of ["unknown", "not-in-transaction"] as const)
+    test("stops when the transaction becomes " + sessionState, async () => {
+      executes.mockImplementationOnce(async () => ({
+        results: [],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+        sessionState,
+      }));
+      const { applyRes } = await confirmAndApply(request);
+      expect(await applyRes.json()).toMatchObject({
+        rollback: { outcome: "unknown" },
+        schemaRefreshRecommended: true,
+        appliedStatements: [],
+        notExecutedStatements: [1, 2],
+      });
+      expect(callLog).not.toContain("tx:commit");
+    });
+});
+
+describe("Dry Run recovery", () => {
+  const request = {
+    connection: inlineConnection(),
+    mode: "dry-run",
+    sourceConnectionId: "inline-pg",
+    sql: WRAPPED_FOUR_STEP,
+  };
+  test("a failure after the transaction disappeared cannot confirm rollback", async () => {
+    executes.mockImplementationOnce(async () => {
+      txSessionState = "not-in-transaction";
+      throw providerError("query", { message: "transaction lost" });
+    });
+    const { applyRes } = await confirmAndApply(request);
+    expect(await applyRes.json()).toMatchObject({
+      status: "interrupted",
+      rollback: { attempted: false, outcome: "unknown" },
+      failedStatement: { index: 0 },
+    });
+    expect(callLog).not.toContain("tx:rollback");
+  });
+  test("an unresolved server-level source is refused before opening", async () => {
+    const { offerRes } = await confirmAndApply({ ...request, connection: inlineConnection({ database: "" }) });
+    expect(offerRes.status).toBe(400);
+    expect(opens).not.toHaveBeenCalled();
+  });
+  test("an accepted BEGIN that explicitly withholds state is cleaned up without executing", async () => {
+    transactions.mockImplementation(async (req) => ({
+      sessionState: req.action === "begin" ? "in-transaction" : "not-in-transaction",
+      ...(req.action === "begin" ? { stateReported: false } : {}),
+    }));
+    const { applyRes } = await confirmAndApply(request);
+    expect(await applyRes.json()).toMatchObject({ status: "failed", notExecutedStatements: [0, 1, 2, 3] });
+    expect(executes).not.toHaveBeenCalled();
+    expect(transactions.mock.calls.map(([req]) => req.action)).toContain("rollback");
+  });
+  test("an unsuccessful rollback leaves the open transaction with its owner", async () => {
+    const key = transactionKey("inline-pg");
+    transactions.mockImplementation(async (req) => {
+      if (req.action === "begin") txSessionState = "in-transaction";
+      return { sessionState: txSessionState };
+    });
+    try {
+      const { applyRes } = await confirmAndApply(request);
+      expect(await applyRes.json()).toMatchObject({
+        status: "rollback_failed",
+        rollback: { outcome: "failed" },
+        schemaRefreshRecommended: true,
+      });
+      expect(transactionOwner(key)?.migrating).toBeFalsy();
+      expect(transactionOwner(key)).not.toBeNull();
+    } finally {
+      releaseTransaction(key);
+    }
+  });
+});
+
+test("the overall Dry Run deadline also stops a series of immediate answers without a timer tick", async () => {
+  const connection = inlineConnection({ queryTimeout: 100 });
+  executes.mockImplementation(async () => {
+    Bun.sleepSync(60);
+    return { results: [], warnings: [], executionTimeMs: 60, pageApplied: false, sessionState: txSessionState };
+  });
+  const { applyRes } = await confirmAndApply({
+    connection,
+    mode: "dry-run",
+    sourceConnectionId: connection.id,
+    sql: WRAPPED_FOUR_STEP,
+  });
+  expect(await applyRes.json()).toMatchObject({
+    timedOut: true,
+    rollback: { outcome: "confirmed" },
+    notExecutedStatements: [2, 3],
+  });
+  expect(callLog.at(-1)).toBe("tx:rollback");
+});
+
+test("Dry Run refuses calls outside the table migration surface", async () => {
+  const connection = inlineConnection();
+  for (const sql of ["CALL procedure_name();", "SELECT 1;", "CREATE TABLE a(id int); SELECT 1;"]) {
+    const { offerRes } = await confirmAndApply({ connection, mode: "dry-run", sourceConnectionId: connection.id, sql });
+    expect(offerRes.status).toBe(400);
+  }
+  expect(opens).not.toHaveBeenCalled();
+});
+
+test("Dry Run reports provider batches and times each batch once", async () => {
+  const catalog = await servingCommittedPackageOver("provider-mssql", PG_IMPL as ProviderImpl<unknown>);
+  forgetServerCatalog();
+  installServerCatalog(catalog);
+  try {
+    const connection = inlineConnection({ type: "mssql" });
+    const sql = [
+      "BEGIN TRANSACTION;",
+      "CREATE TABLE [a] (id int);",
+      "CREATE UNIQUE INDEX [ix] ON [a] (id);",
+      "GO",
+      "DROP TABLE [a];",
+      "COMMIT;",
+    ].join("\n");
+    const { applyRes } = await confirmAndApply({ connection, mode: "dry-run", sourceConnectionId: connection.id, sql });
+    expect(await applyRes.json()).toMatchObject({
+      unit: "batch",
+      status: "dry_run_passed",
+      statementCount: 2,
+      dryRun: [{ status: "passed" }, { status: "passed" }],
+    });
+    expect(executes).toHaveBeenCalledTimes(2);
+    expect(callLog.at(-1)).toBe("tx:rollback");
+  } finally {
+    await clearProviderCache();
+    forgetServerCatalog();
+    installServerCatalog(baseCatalog);
+  }
+});
+
+test("Dry Run never uses or rolls back an editor transaction that claimed the session during BEGIN", async () => {
+  const connection = inlineConnection({ id: "editor-race" });
+  const key = transactionKey("editor-race");
+  transactions.mockImplementation(async (req) => {
+    callLog.push("tx:" + req.action);
+    if (req.action === "begin") {
+      claimTransaction(key, "editor");
+      txSessionState = "in-transaction";
+    }
+    return { sessionState: txSessionState };
+  });
+  try {
+    const { applyRes } = await confirmAndApply({
+      connection,
+      mode: "dry-run",
+      sourceConnectionId: connection.id,
+      sql: WRAPPED_DDL,
+    });
+    expect(callLog).toEqual(["tx:state", "tx:begin"]);
+    expect(await applyRes.json()).toMatchObject({ status: "interrupted", notExecutedStatements: [0] });
+    expect(transactionOwner(key)?.principal).toBe("editor");
+  } finally {
+    releaseTransaction(key);
+  }
+});
+
+test("Dry Run stops if the owner changes during a unit and does not end the new transaction", async () => {
+  const connection = inlineConnection({ id: "changed-owner" });
+  const key = transactionKey("changed-owner");
+  executes.mockImplementationOnce(async () => {
+    claimTransaction(key, "editor");
+    return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: "in-transaction" };
+  });
+  try {
+    const { applyRes } = await confirmAndApply({
+      connection,
+      mode: "dry-run",
+      sourceConnectionId: connection.id,
+      sql: WRAPPED_FOUR_STEP,
+    });
+    expect(executes).toHaveBeenCalledTimes(1);
+    expect(await applyRes.json()).toMatchObject({
+      status: "interrupted",
+      unconfirmedStatements: [0],
+      notExecutedStatements: [1, 2, 3],
+    });
+    expect(callLog).not.toContain("tx:rollback");
+    expect(transactionOwner(key)?.principal).toBe("editor");
+  } finally {
+    releaseTransaction(key);
+  }
 });

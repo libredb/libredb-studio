@@ -24,6 +24,7 @@ export interface MigrationPlace {
 
 /** A generated migration as a person confirms it. */
 export interface MigrationPlan {
+  readonly dryRun?: boolean;
   readonly sql: string;
   /** What is sent to the database one by one, in order, and what each of them is. */
   readonly units: readonly string[];

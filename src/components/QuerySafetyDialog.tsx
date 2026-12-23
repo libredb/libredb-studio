@@ -393,7 +393,11 @@ export function QuerySafetyDialog({
           <div className="flex items-center gap-2">
             <ShieldAlert strokeWidth={1.5} className="w-3.5 h-3.5 text-warning" />
             <AlertDialogTitle className="text-xs font-medium text-fg">
-              {migrationConfirmation !== undefined ? "Confirm Schema Migration" : "Query Safety Check"}
+              {migrationConfirmation?.plan.dryRun
+                ? "Confirm Dry Run"
+                : migrationConfirmation !== undefined
+                  ? "Confirm Schema Migration"
+                  : "Query Safety Check"}
             </AlertDialogTitle>
           </div>
           <button
@@ -617,7 +621,9 @@ export function QuerySafetyDialog({
           >
             <Play strokeWidth={1.5} className="w-3 h-3 fill-current" />
             {migrationConfirmation !== undefined
-              ? "Apply Migration"
+              ? migrationConfirmation.plan.dryRun
+                ? "Start Dry Run"
+                : "Apply Migration"
               : analysis?.riskLevel === "critical"
                 ? "Execute Anyway"
                 : analysis?.riskLevel === "high"
@@ -679,9 +685,11 @@ function MigrationConfirmationSection({
             : "border-warning-tint/20 bg-warning-tint/10 text-warning",
         )}
       >
-        {plan.transactional
-          ? "Runs in one transaction. If a statement fails, the transaction is rolled back."
-          : `Runs one ${plan.unit} at a time. If one fails, the ones before it stay applied.`}
+        {plan.dryRun
+          ? "Dry Run executes real SQL in one transaction and requests rollback even on success. DDL locks can block other sessions until rollback. Execution stops after at most 60 seconds, but a pending call and cleanup may take longer."
+          : plan.transactional
+            ? "Runs in one transaction. If a statement fails, the transaction is rolled back."
+            : `Runs one ${plan.unit} at a time. If one fails, the ones before it stay applied.`}
         {plan.wrapperNotSent && " The BEGIN and COMMIT shown in the SQL are not sent."}
       </p>
     </div>

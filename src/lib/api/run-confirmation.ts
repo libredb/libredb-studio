@@ -121,6 +121,7 @@ const ROUTE_LOG_LABELS: Readonly<Record<RunConfirmationRoute, string>> = {
   "multi-query": "api/db/multi-query",
   transaction: "api/db/transaction",
   "vscode/query/run": "vscode/query/run",
+  "schema-migration-dry-run": "api/db/schema-migration",
   "schema-migration": "api/db/schema-migration",
 };
 

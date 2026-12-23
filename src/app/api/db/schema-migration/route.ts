@@ -18,6 +18,7 @@ import { guardRoute } from "@/lib/api/require-session";
 import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import {
+  requireTransactionalDdl,
   assertMigrationWithinBounds,
   assertMigrationWritable,
   determineMigrationStrategy,
@@ -42,7 +43,7 @@ import {
   watchTransactionTimeout,
 } from "@/lib/api/transaction-ownership";
 import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
-import { assertCatalogServed, requestCatalog } from "@/lib/db/catalog-scope";
+import { assertCatalogServed, requestCatalog, servesCatalogSessions } from "@/lib/db/catalog-scope";
 import { QueryCancelledError } from "@/lib/db/errors";
 import { editorCacheKey } from "@/lib/db/factory";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -149,6 +150,9 @@ export async function POST(req: NextRequest) {
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
 
+    if (body.mode !== undefined && body.mode !== "apply" && body.mode !== "dry-run")
+      throw new ObjectRouteError("Invalid migration mode.", 400);
+    const dryRun = body.mode === "dry-run";
     const sql = body.sql;
     if (typeof sql !== "string") {
       return NextResponse.json({ error: "Migration SQL is required" }, { status: 400 });
@@ -162,7 +166,14 @@ export async function POST(req: NextRequest) {
       assertCatalogServed(engine, connection, catalog);
     }
     assertMigrationWithinBounds(sql, engine);
-    const parsed = validateAndUnwrapMigration(sql, engine);
+    const parsed = validateAndUnwrapMigration(sql, engine, dryRun);
+    if (dryRun) {
+      if (body.sourceConnectionId !== connection.id)
+        throw new MigrationValidationError("Dry Run requires the active connection as the comparison source.");
+      if (catalog === undefined && servesCatalogSessions(engine, connection))
+        throw new MigrationValidationError("Select the source database before starting a dry run.");
+      requireTransactionalDdl(determineMigrationStrategy(engine, parsed.innerSql));
+    }
 
     if (
       connection.environment === "production" &&
@@ -172,7 +183,7 @@ export async function POST(req: NextRequest) {
     }
 
     const gate = await gateHttpRun({
-      route: "schema-migration",
+      route: dryRun ? "schema-migration-dry-run" : "schema-migration",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,
       engine,
@@ -184,7 +195,7 @@ export async function POST(req: NextRequest) {
       alwaysConfirm: true,
     });
     if (gate.kind === "answer") {
-      return NextResponse.json(gate.body, { status: gate.status });
+      return NextResponse.json(dryRun ? { ...gate.body, mode: "dry-run" } : gate.body, { status: gate.status });
     }
 
     // The key and the record are the transaction route's, per user under governance.
@@ -207,6 +218,7 @@ export async function POST(req: NextRequest) {
     const caller: TransactionCaller = { signal: req.signal, route: ROUTE };
     const offersTransaction = transactionOffered(target);
     const strategy = determineMigrationStrategy(engine, parsed.innerSql, offersTransaction);
+    if (dryRun) requireTransactionalDdl(strategy);
     const readMark = markTransaction(owned);
     const sessionState = offersTransaction
       ? await readTransactionState(target, caller).catch((error: unknown) => {
@@ -244,7 +256,7 @@ export async function POST(req: NextRequest) {
     emitAuditEvent({
       ...audit,
       action: "PLAN",
-      details: `strategy=${strategy.strategy};statements=${parsed.units.length}`,
+      details: `${dryRun ? "mode=dry-run;" : ""}strategy=${strategy.strategy};statements=${parsed.units.length}`,
       result: "success",
     });
 
@@ -267,7 +279,7 @@ export async function POST(req: NextRequest) {
     // The database has acted by now, so a broken sink never turns a migration that ran into a failed request.
     const recordOutcome = (outcome: ReturnType<typeof outcomeOf>) => {
       try {
-        emitAuditEvent({ ...audit, action: strategy.strategy, ...outcome });
+        emitAuditEvent({ ...audit, action: dryRun ? "dry-run" : strategy.strategy, ...outcome });
       } catch (auditError) {
         logger.error("Failed to record schema migration outcome audit event", auditError, { route: ROUTE });
       }
@@ -276,6 +288,7 @@ export async function POST(req: NextRequest) {
     try {
       const ended = await executeSchemaMigration({
         target,
+        dryRun,
         parsed,
         strategy,
         caller,

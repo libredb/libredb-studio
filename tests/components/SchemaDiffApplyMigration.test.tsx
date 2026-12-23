@@ -245,6 +245,61 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     return { confirmation, banner: view.getByTestId("schema-diff-migration-result").textContent! };
   }
 
+  test("a dry run in the selected catalog shows a failed statement and stops before the next one", async () => {
+    database.refuses = "bravo";
+    const { view } = await open({
+      engine: "postgres",
+      connection: { database: "" },
+      containers: ["analytics", "postgres"],
+      activeCatalog: "analytics",
+      root: ["analytics", "public"],
+      snapshotRoot: ["analytics", "public"],
+      snapshot: ["alpha", "bravo", "charlie"],
+    });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    expect((await view.findByTestId("migration-confirmation-details")).textContent).toContain("analytics");
+    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+    await view.findByText("Dismiss");
+    const banner = view.getByTestId("schema-diff-migration-result").textContent;
+    expect(banner).toMatch(/Passed.*Failed.*Not run/);
+    expect(banner).toContain("bravo was refused");
+    expect(requests.map((body) => body.catalog)).toEqual(["analytics", "analytics"]);
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+  });
+  test("Dry Run explains why it cannot test implicit commits", async () => {
+    const { view } = await open({
+      engine: "mysql",
+      connection: { database: "shop" },
+      containers: ["shop"],
+      root: ["shop"],
+      snapshotRoot: ["shop"],
+      snapshot: ["customers"],
+    });
+    const button = view.getByTestId("schema-diff-migration-dry-run");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.title).toContain("implicit commits");
+  });
+  test("Dry Run warns before sending and reports rollback without refreshing", async () => {
+    const { view } = await open({
+      engine: "postgres",
+      connection: { database: "appdb" },
+      root: ["public"],
+      snapshotRoot: ["public"],
+      snapshot: ["widgets"],
+    });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    const details = await view.findByTestId("migration-confirmation-details");
+    expect(details.textContent).toContain("DDL locks");
+    expect(details.textContent).toContain("appdb");
+    expect(requests).toHaveLength(0);
+    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+    await view.findByText("Dismiss");
+    const banner = view.getByTestId("schema-diff-migration-result").textContent;
+    expect(banner).toContain("Rollback confirmed");
+    expect(banner).toMatch(/Passed.*ms/);
+    expect(database.ran).toEqual([]);
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+  });
   test("PostgreSQL: one transaction, and Current Schema is read again and matches", async () => {
     const connection = { database: "appdb" };
     const shape = { root: ["public"], snapshotRoot: ["public"], snapshot: ["customers", "widgets"] };

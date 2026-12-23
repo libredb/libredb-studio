@@ -53,6 +53,7 @@ export async function applySchemaMigrationRequest(params: {
   const migration = {
     ...buildConnectionPayload(connection),
     sql: plan.sql,
+    ...(plan.dryRun ? { mode: "dry-run", sourceConnectionId: connection.id } : {}),
     ...(plan.catalog === undefined ? {} : { catalog: plan.catalog }),
     // What the audit events name as the migration's target.
     ...(outermost === undefined ? {} : { container: outermost.names.join(", ") }),
@@ -62,6 +63,9 @@ export async function applySchemaMigrationRequest(params: {
   if ("lost" in asked) return { kind: "refused", message: asked.lost };
   if (!isRunConfirmationResult(asked.body)) return { kind: "refused", message: sentenceOf(asked) };
 
+  // An older server ignores mode and offers an Apply token. Never send it back.
+  if (plan.dryRun && asked.body.mode !== "dry-run")
+    return { kind: "refused", message: "This server does not support Dry Run." };
   const { token } = asked.body.confirmation;
   const confirmation = typedConfirmation === undefined ? { token } : { token, typed: typedConfirmation };
   const answer = await post({ ...migration, confirmation });
