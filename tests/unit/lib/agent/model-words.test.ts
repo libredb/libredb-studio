@@ -9,6 +9,7 @@ const secret = `P${randomUUID()}`;
 const scrub: ProviderTextScrub = { type: undefined, forms: secretForms([secret]) };
 const told = `It is ${secret}.`;
 const evidence = [{ source: "artifact", correlationId: "c1" }];
+const cited = (locator: string) => ({ source: "artifact", correlationId: told, locator });
 const scrubbed = (event: Record<string, unknown>) =>
   scrubModelWords(scrub, event as unknown as AgentRunNarrative) as unknown as Record<string, unknown>;
 
@@ -34,7 +35,31 @@ describe("the words the model gives a tool", () => {
       { kind: "recommendation", change: "index", statement: told, rationale: told, evidence },
       { rationale: PROVIDER_TEXT_WITHHELD },
     ],
-    // A declared card names its own fields.
+    // A citation's place is the model's own words; what the citation names is not.
+    [
+      { kind: "report-composed", claims: [{ claim: "One.", evidence: [cited(told), cited("id")] }] },
+      { claims: [{ claim: "One.", evidence: [cited(PROVIDER_TEXT_WITHHELD), cited("id")] }] },
+    ],
+    [
+      { kind: "recommendation", change: "index", statement: "s", rationale: "Why.", evidence: [cited(told)] },
+      { evidence: [cited(PROVIDER_TEXT_WITHHELD)] },
+    ],
+    // A declared card names its own fields, and a group of them holds more.
+    [
+      {
+        kind: "recommendation",
+        change: "resources",
+        rationale: "Why.",
+        evidence,
+        current: { requests: { cpu: told, memory: "1Gi" }, notes: [told, "two"] },
+      },
+      {
+        current: {
+          requests: { cpu: PROVIDER_TEXT_WITHHELD, memory: "1Gi" },
+          notes: [PROVIDER_TEXT_WITHHELD, "two"],
+        },
+      },
+    ],
     [
       { kind: "recommendation", change: told, goal: told, rationale: "Why.", evidence },
       { goal: PROVIDER_TEXT_WITHHELD },

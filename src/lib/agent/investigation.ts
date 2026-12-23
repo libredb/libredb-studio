@@ -3692,6 +3692,8 @@ export async function runInvestigation(
 
     let turns = 0;
     let text = "";
+    /** The same turn's text before the scrub. Only a plan's statement is read from it. */
+    let written = "";
     /*
     The notice bounds below are per RUN and not per drive, and that is what B51 changed.
 
@@ -4042,7 +4044,8 @@ export async function runInvestigation(
         // After the prose, in the order a reader folds them: the statement is a fact
         // ABOUT that prose, and an entry claiming a draft the ledger has no output for
         // would read as a statement arriving from nowhere.
-        if (plan) await recordPlanStatement(text);
+        // Read from what the model wrote: a statement is kept as it is, also where the prose around it is withheld.
+        if (plan) await recordPlanStatement(written);
       }
       const ended = await service.finish(runId, status, {
         stopReason,
@@ -4249,6 +4252,7 @@ export async function runInvestigation(
         return null;
       }
       text = turn.said;
+      written = turn.text;
       // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
       if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {

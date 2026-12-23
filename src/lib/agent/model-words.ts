@@ -7,27 +7,45 @@
  */
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import type { AgentRunNarrative } from "./run-service";
+import type { AgentEvidenceReference, AgentReportClaim } from "./types";
 
-/** The members of a recommendation that are not its words: Studio's or a package's own word, and what is applied. */
-const NO_WORDS: ReadonlySet<string> = new Set(["kind", "change", "statement"]);
+/**
+ * The members of a recommendation that are not its words: Studio's or a package's own word, what is applied, and the
+ * citations, of which `cited` scrubs the model's part.
+ */
+const NO_WORDS: ReadonlySet<string> = new Set(["kind", "change", "statement", "evidence"]);
 
 export function scrubModelWords(scrub: ProviderTextScrub, event: AgentRunNarrative): AgentRunNarrative {
   const words = (text: string): string => scrubProviderText(scrub, text);
-  /** `from` with each text among its members scrubbed: a declared card names its own fields. */
-  const each = <Members extends object>(from: Members): Members =>
-    Object.fromEntries(
-      Object.entries(from).map(([name, value]) => [
-        name,
-        typeof value === "string" && !NO_WORDS.has(name) ? words(value) : value,
-      ]),
-    ) as Members;
+  /** `value` with each text in it scrubbed, however deep: a declared card names its own fields and groups them. */
+  const each = <Value>(value: Value): Value => {
+    if (typeof value === "string") return words(value) as Value;
+    if (Array.isArray(value)) return value.map(each) as Value;
+    if (typeof value !== "object" || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([name, member]) => [name, each(member)])) as Value;
+  };
+  /** The citations with the place in a result scrubbed, which is the model's own words. What is cited stays named. */
+  const cited = (evidence: AgentReportClaim["evidence"]): AgentReportClaim["evidence"] => {
+    const scrubbed = (reference: AgentEvidenceReference): AgentEvidenceReference =>
+      reference.locator === undefined ? reference : { ...reference, locator: words(reference.locator) };
+    const [first, ...rest] = evidence;
+    return [scrubbed(first), ...rest.map(scrubbed)];
+  };
   switch (event.kind) {
     case "report-composed":
-      return { ...event, claims: event.claims.map((claim) => ({ ...claim, claim: words(claim.claim) })) };
+      return {
+        ...event,
+        claims: event.claims.map(({ claim, evidence }) => ({ claim: words(claim), evidence: cited(evidence) })),
+      };
     case "statement-drafted":
       return { ...event, rationale: words(event.rationale) };
     case "recommendation":
-      return each(event);
+      return {
+        ...(Object.fromEntries(
+          Object.entries(event).map(([name, value]) => [name, NO_WORDS.has(name) ? value : each(value)]),
+        ) as typeof event),
+        evidence: cited(event.evidence),
+      };
     case "declared-evidence":
       return { ...event, values: each(event.values) };
     case "call-declined":

@@ -3441,7 +3441,10 @@ describe("the text a run records as its answer (#3890)", () => {
       text: PROVIDER_TEXT_WITHHELD,
       atMs: expect.any(Number),
     });
-    expect(JSON.stringify(events)).not.toContain(secret);
+    // A statement is stored as the model wrote it, because it is run and offered to the editor.
+    const drafts = events.filter((event) => event.kind === "plan-statement-drafted");
+    expect(drafts).toEqual([expect.objectContaining({ sql: `SELECT '${secret}'` })]);
+    expect(JSON.stringify(events.filter((event) => event.kind !== "plan-statement-drafted"))).not.toContain(secret);
     expect(result.text).toBe(PROVIDER_TEXT_WITHHELD);
   });
 });
@@ -8443,6 +8446,47 @@ describe("the text of each turn while it is written (#3890)", () => {
     expect(events.find((event) => event.kind === "statement-drafted")).toMatchObject({ sql: "SELECT id FROM orders" });
     const view = await b.service.conversation(ACTOR.sessionId, runId);
     expect(view?.turns[0]?.answerText).toBe(PROVIDER_TEXT_WITHHELD);
+  });
+
+  test("so is the place in a result that a report's claim cites", async () => {
+    const b = boot(freshDataDir());
+    const password = `P${randomUUID()}`;
+    const { runId } = await startRun(b);
+    await runInvestigation(runId, {
+      service: b.service,
+      model: await modelOver(
+        scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), (turn: Turn) => {
+          const evidence = [
+            { source: "artifact", correlationId: resultIn(turn.transcript), locator: `column password=${password}` },
+          ];
+          return callsTool("compose_report", { claims: [{ claim: "There is one order.", evidence }] }, "call_2")(turn);
+        }).fetch,
+      ),
+      resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+    });
+    const events = await eventsOf(b.store, runId);
+    expect(events.find((event) => event.kind === "report-composed")).toMatchObject({
+      claims: [{ claim: "There is one order.", evidence: [{ locator: PROVIDER_TEXT_WITHHELD }] }],
+    });
+    expect(JSON.stringify(events)).not.toContain(password);
+  });
+
+  test("a plan's statement is drafted also where the password is a word of the reply", async () => {
+    const b = boot(freshDataDir());
+    const { runId } = await startRun(b, "planning");
+    // The fence of a statement is tagged with the engine's name, and that is a password people have.
+    const password = "postgres";
+    await runInvestigation(runId, {
+      service: b.service,
+      model: await modelOver(scriptedModel(answersProse(PLAN)).fetch),
+      resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+    });
+    const events = await eventsOf(b.store, runId);
+    expect(events.find((event) => event.kind === "closing-statement")).toMatchObject({ text: PROVIDER_TEXT_WITHHELD });
+    expect(events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+      sql: "SELECT id FROM orders",
+    });
+    expect(events.at(-1)).toMatchObject({ kind: "run-finished", goalVerdict: { outcome: "answered" } });
   });
 
   test.each(["prompted", "native"] as const)(
