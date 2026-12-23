@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
+import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -3342,6 +3343,84 @@ describe("cancellation is honoured at the next checkpoint", () => {
     // answering); the model's own statement never reached the database.
     expect(modelStatements(b.queryReadOnly)).toEqual([]);
     expect(kindsOf(await eventsOf(b.store, run.runId))).toContain("run-finished");
+  });
+});
+
+describe("the window is read before the first turn", () => {
+  const WINDOW: ModelWindow = { total: 4_096, basis: "served", overflow: "silent" };
+
+  test("it is recorded with the model that drives the run, and may take one turn's time", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), reportOn());
+    const loadTimes: number[] = [];
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+      turnTimeoutMs: 7_000,
+      readWindow: async (loadTimeoutMs) => {
+        loadTimes.push(loadTimeoutMs);
+        return WINDOW;
+      },
+    });
+
+    const events = await eventsOf(b.store, run.runId);
+    expect(kindsOf(events).slice(0, 2)).toEqual(["run-started", "driver-resolved"]);
+    expect(events[1]).toMatchObject({ kind: "driver-resolved", window: WINDOW });
+    expect(loadTimes).toEqual([7_000]);
+  });
+
+  test("a drive that is given no reader records no window", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel(callsTool("run_read_query", { sql: "SELECT id FROM orders" }), reportOn());
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+
+    expect((await eventsOf(b.store, run.runId))[1]).not.toHaveProperty("window");
+  });
+
+  test("a pause while a model is being loaded for it leaves the run paused, with no turn taken", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel();
+
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+      readWindow: async () => {
+        await b.service.pause(run.runId);
+        return WINDOW;
+      },
+    });
+
+    expect(result).toEqual({ runId: run.runId, status: "paused", stopReason: null, turns: 0, text: "" });
+    expect(kindsOf(await eventsOf(b.store, run.runId))).toEqual(["run-started", "run-paused"]);
+  });
+
+  test("a stop while a model is being loaded for it ends the run before its first turn", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel();
+
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+      readWindow: async () => {
+        await b.service.cancel(run.runId, ACTOR);
+        return WINDOW;
+      },
+    });
+
+    expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled", turns: 0 });
   });
 });
 

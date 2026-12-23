@@ -63,6 +63,7 @@ import { deriveDriveCeilings } from "./drive-budget";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import { type AgentInvestigationResult, runInvestigation } from "./investigation";
 import { createAgentModel } from "./model-adapter";
+import { windowForQuestion } from "./model-window";
 import { statementFamilyOf } from "./languages/client";
 import { servedAvailabilityTables } from "./languages/server";
 import { startRefusalSentence } from "./posture";
@@ -318,6 +319,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     const result = await runInvestigation(runId, {
       service,
       model: await createAgentModel(),
+      readWindow: windowForQuestion,
       resources: {
         connection,
         capabilities,

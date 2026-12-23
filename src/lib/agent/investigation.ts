@@ -75,6 +75,7 @@ import {
   reusableSnapshot,
   scrubSnapshotSentences,
 } from "./context-snapshot";
+import type { ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -220,6 +221,11 @@ export interface AgentInvestigationOptions {
   readonly maxTurns?: number;
   /** Ceiling on ONE model call; defaults to `agentModelTurnTimeoutMs()`. */
   readonly turnTimeoutMs?: number;
+  /**
+   * Reads the window the model is served with, given how long loading the model may take. Read by the drive and not
+   * before it, because the run has to be running, and stoppable, while a model is loaded. Absent, no window is recorded.
+   */
+  readonly readWindow?: (loadTimeoutMs: number) => Promise<ModelWindow>;
 }
 
 /**
@@ -2918,6 +2924,13 @@ export async function runInvestigation(
 
     const record = resumed.record.status === "queued" ? await service.markRunning(runId) : resumed.record;
 
+    const window = await options.readWindow?.(turnTimeoutMs);
+    // Loading a model can take a turn's time, and a run paused meanwhile takes no further entry and no turn. A stop asked
+    // for meanwhile is read by the loop's own checkpoint below.
+    if (window !== undefined && (await service.status(runId))?.record.status === "paused") {
+      return { runId, status: "paused", stopReason: null, turns: 0, text: "" };
+    }
+
     /*
       What this stretch is about to be driven with, before it is driven with it.
 
@@ -2933,6 +2946,7 @@ export async function runInvestigation(
       modelId: model.modelId,
       provider: model.provider,
       tuning: tuningProvenance(model.modelId),
+      ...(window === undefined ? {} : { window }),
     });
 
     // Read from the record and not from a module constant: the turn ceiling is one of

@@ -67,6 +67,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "lists and decides who the storage rows of earlier releases belong to, in the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/storage-owners.test.ts)",
   "agent/config":
     "answers whether the agent runtime is enabled, from process.env alone; no database or LLM provider (GET, no POST export). It still requires a session — a bare getSession() like connections/managed, because metering a visibility probe out of the ai bucket would spend a run's budget on rendering a panel — and tests/api/agent/config.test.ts proves an unauthenticated caller learns nothing about the flag",
+  "agent/window":
+    "asks the configured model server how many tokens it serves the model with, a read of its model list that sends no prompt and never loads a model, and its answer is kept for five seconds per process; no database and no model call (GET, no POST export). It still requires a session, with a bare getSession() like agent/config, because the ai bucket would spend a person's questions on rendering a panel, and tests/api/agent/window.test.ts proves an unauthenticated caller gets 401 and no server is asked",
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":
