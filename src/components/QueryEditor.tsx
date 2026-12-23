@@ -184,16 +184,24 @@ function replaceText(editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof
   const model = editor.getModel();
   if (model === null || model.getValue() === text) return;
 
-  const range = model.getFullModelRange();
-  const start = range.getStartPosition();
+  const start = model.getFullModelRange().getStartPosition();
+  const write = (next: string) =>
+    editor.executeEdits(
+      "query-editor",
+      [{ range: model.getFullModelRange(), text: next }],
+      [monaco.Selection.fromPositions(start)],
+    );
   editor.pushUndoStop();
-  editor.executeEdits("query-editor", [{ range, text }], [monaco.Selection.fromPositions(start)]);
-  // An edit writes its line breaks with the model's own endings, so without this the buffer would hold another text
-  // than the caller's: LF turned into CRLF on Windows, and CRLF into LF elsewhere.
+  // An edit writes its line breaks with the model's own endings, so a text with other ones changes those first, or the
+  // buffer would hold another text than the caller's: LF turned into CRLF on Windows, and CRLF into LF elsewhere.
+  // An undo step holds offsets, and a change of endings moves every offset after a line break, so an undo or a redo
+  // of an edit beside such a change cuts the text at the wrong place. An empty buffer has no line break to move.
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   if (text.includes("\n") && model.getEOL() !== eol) {
+    write("");
     model.pushEOL(monaco.editor.EndOfLineSequence[eol === "\n" ? "LF" : "CRLF"]);
   }
+  write(text);
   editor.pushUndoStop();
   // `setValue` also scrolled to the top; an edit leaves the view where the old text was scrolled to.
   editor.revealPosition(start);

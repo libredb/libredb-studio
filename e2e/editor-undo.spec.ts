@@ -95,19 +95,28 @@ test.describe("undo in the query editor", () => {
     expect(await editorValue(page)).toBe(SAVED_REPORT.query);
   });
 
-  test("a saved query keeps its own line endings, and undo brings back those of the typed text", async ({ page }) => {
+  test("each saved query keeps its own line endings, and undo and redo bring back every text exactly", async ({
+    page,
+  }) => {
     await page.locator(".monaco-editor .view-lines").first().click();
     await page.keyboard.type("SELECT 1,");
     await page.keyboard.press("Enter");
     await page.keyboard.type("2");
     await page.keyboard.press("Escape");
     const typed = await editorValue(page);
+    // LF, then CRLF, then LF again: Monaco keeps an undo step as offsets, which a change of line endings moves.
+    await loadSavedQuery(page, SAVED_REPORT);
     await loadSavedQuery(page, CRLF_REPORT);
+    await loadSavedQuery(page, LONG_REPORT);
 
-    await undo(page);
-    expect(await editorValue(page)).toBe(typed);
-    await redo(page);
-    expect(await editorValue(page)).toBe(CRLF_REPORT.query);
+    for (const text of [CRLF_REPORT.query, SAVED_REPORT.query, typed]) {
+      await undo(page);
+      expect(await editorValue(page)).toBe(text);
+    }
+    for (const text of [SAVED_REPORT.query, CRLF_REPORT.query, LONG_REPORT.query]) {
+      await redo(page);
+      expect(await editorValue(page)).toBe(text);
+    }
   });
 
   test("a loaded text puts the caret at its start, so Run still means its first statement", async ({ page }) => {

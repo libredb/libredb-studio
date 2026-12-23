@@ -1712,10 +1712,10 @@ describe("QueryEditor", () => {
     test("the line endings of the new text belong to the same step", () => {
       const { show } = mounted();
       show({ value: "SELECT 1,\r\n2" });
-      expect(capturedUndoSteps).toEqual(["stop", "SELECT 1,\r\n2", "CRLF", "stop"]);
+      expect(capturedUndoSteps).toEqual(["stop", "", "CRLF", "SELECT 1,\r\n2", "stop"]);
       capturedUndoSteps = [];
       show({ value: "SELECT 1,\n2" });
-      expect(capturedUndoSteps).toEqual(["stop", "SELECT 1,\n2", "LF", "stop"]);
+      expect(capturedUndoSteps).toEqual(["stop", "", "LF", "SELECT 1,\n2", "stop"]);
     });
 
     test("the ref's setValue, Format and Clear are one undo step each, and equal text is none", () => {
