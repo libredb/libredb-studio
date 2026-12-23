@@ -61,7 +61,8 @@ export interface QueryEditorProps {
   value: string;
   /**
    * Which document `value` belongs to, so that switching documents is an event and not a
-   * string comparison. The tab id in both hosts.
+   * string comparison. Both hosts pass the open tab's id together with the workspace it belongs to, because a tab
+   * id repeats from one connection to the next.
    *
    * Without it the editor cannot see a switch to a tab whose text happens to equal the
    * string it was already holding, and a new tab therefore opens showing the previous
@@ -72,8 +73,9 @@ export interface QueryEditorProps {
    * It also bounds undo: a new `value` under the same id is one undoable edit, and a new id
    * drops the history, so one document's text is never reachable from another (#3880).
    *
-   * Optional: a host that renders a single document never switches, and omitting it
-   * leaves the text-only reconciliation below in charge.
+   * Optional, for a host that renders a single document and so never switches: omitting it
+   * leaves the text-only reconciliation below in charge. A host that shows more than one
+   * document must pass it, or an undo in one brings back the text of another.
    */
   documentId?: string;
   /** Optional callback for value changes. Only called on blur, execute, or explicit sync - NOT on every keystroke. */
@@ -173,17 +175,38 @@ const getEditorOptions = (showLineNumbers: boolean) => ({
 });
 
 /**
- * Writes `text` over the document in `editor` as one step of its undo history: an undo brings back the text that was
+ * `text` as Monaco's `setValue` reads one: without a leading byte order mark, and with one kind of line break, the more
+ * frequent one where it holds both. `eol` is that kind, or null for a text with no line break.
+ */
+function modelText(text: string): { text: string; eol: "\n" | "\r\n" | null } {
+  const unmarked = text.replace(/^\uFEFF/, "");
+  const breaks = unmarked.match(/\r\n|\r|\n/g);
+  if (breaks === null) return { text: unmarked, eol: null };
+  const eol = breaks.filter((lineBreak) => lineBreak !== "\n").length > breaks.length / 2 ? "\r\n" : "\n";
+  return { text: unmarked.replace(/\r\n|\r|\n/g, eol), eol };
+}
+
+/**
+ * Writes `newText` over the document in `editor` as one step of its undo history: an undo brings back the text that was
  * there and a redo writes the new one again, where Monaco's `setValue` drops the history (#3880). A text the buffer
  * already holds writes nothing.
  *
- * The caret goes to the start of the new text and the view follows it, as after `setValue`, so a run with no selection
- * still means the first statement of a text that was just loaded.
+ * The caret goes to the start of the new text, where `setValue` puts it, so a run with no selection still means the
+ * first statement of a text that was just loaded. The view goes there too, unless `keepView` leaves it in place.
+ *
+ * `silently` runs the steps in the middle of the write, whose texts are nobody's: no change may be reported for them.
  */
-function replaceText(editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof Monaco, text: string): void {
+function replaceText(
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  monaco: typeof Monaco,
+  newText: string,
+  { keepView, silently }: { keepView: boolean; silently: (steps: () => void) => void },
+): void {
   const model = editor.getModel();
+  const { text, eol } = modelText(newText);
   if (model === null || model.getValue() === text) return;
 
+  const view = { scrollTop: editor.getScrollTop(), scrollLeft: editor.getScrollLeft() };
   const start = model.getFullModelRange().getStartPosition();
   const write = (next: string) =>
     editor.executeEdits(
@@ -196,15 +219,16 @@ function replaceText(editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof
   // buffer would hold another text than the caller's: LF turned into CRLF on Windows, and CRLF into LF elsewhere.
   // An undo step holds offsets, and a change of endings moves every offset after a line break, so an undo or a redo
   // of an edit beside such a change cuts the text at the wrong place. An empty buffer has no line break to move.
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  if (text.includes("\n") && model.getEOL() !== eol) {
-    write("");
-    model.pushEOL(monaco.editor.EndOfLineSequence[eol === "\n" ? "LF" : "CRLF"]);
+  if (eol !== null && model.getEOL() !== eol) {
+    silently(() => {
+      write("");
+      model.pushEOL(monaco.editor.EndOfLineSequence[eol === "\n" ? "LF" : "CRLF"]);
+    });
   }
   write(text);
   editor.pushUndoStop();
-  // `setValue` also scrolled to the top; an edit leaves the view where the old text was scrolled to.
-  editor.revealPosition(start);
+  if (keepView) editor.setScrollPosition(view);
+  else editor.revealPosition(start);
 }
 
 export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
@@ -253,7 +277,9 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     // The mounted editor's text, replaced as one undoable step. Set with `editorRef`, at mount.
-    const replaceTextRef = useRef<((text: string) => void) | null>(null);
+    const replaceTextRef = useRef<((text: string, options?: { keepView: boolean }) => void) | null>(null);
+    // True while `replaceText` is between two texts, when a change is nobody's text and is not reported.
+    const midWriteRef = useRef(false);
     const [hasSelection, setHasSelection] = useState(false);
 
     // Both themes are defined in `beforeMount`, from `@/lib/editor/monaco-theme`; this only picks
@@ -486,7 +512,8 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
         // The connection's grammar names the SQL formatter's language (one engine's keeps QUALIFY a
         // clause, SF-041); only the SQL formatter reads it.
         const formatted = formatter(currentValue, sqlText?.grammar);
-        replaceTextRef.current?.(formatted);
+        // The person is reading the place they format, so the view stays there.
+        replaceTextRef.current?.(formatted, { keepView: true });
         onChange?.(formatted);
       } catch (e) {
         logger.warn("Statement formatting failed; the editor text is left as written", {
@@ -698,8 +725,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // Every model change reaches here: a keystroke, and equally the writes Format, Clear
     // and the imperative setValue make, since Monaco reports those through the same
     // change event. All of them are this editor's own text, so all of them are recorded
-    // before they go up, and none of them may come back down into the buffer.
+    // before they go up, and none of them may come back down into the buffer. The one
+    // exception is a step in the middle of such a write: recorded, its empty text would be
+    // taken for a late echo when a parent really empties the document (#3880).
     const handleEditorChange = (val: string | undefined) => {
+      if (midWriteRef.current) return;
       const newValue = val || "";
       if (onContentChange) {
         echoesRef.current.values.push(newValue);
@@ -861,7 +891,16 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
             }
             onMount={(editor, monaco) => {
               editorRef.current = editor;
-              replaceTextRef.current = (text) => replaceText(editor, monaco, text);
+              const silently = (steps: () => void) => {
+                midWriteRef.current = true;
+                try {
+                  steps();
+                } finally {
+                  midWriteRef.current = false;
+                }
+              };
+              replaceTextRef.current = (text, { keepView } = { keepView: false }) =>
+                replaceText(editor, monaco, text, { keepView, silently });
 
               // Sync to parent when editor loses focus
               editor.onDidBlurEditorText(() => {

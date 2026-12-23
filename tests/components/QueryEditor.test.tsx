@@ -33,6 +33,10 @@ let capturedSetValues: string[] = [];
 let capturedUndoSteps: string[] = [];
 // The caret the last `executeEdits` asked for.
 let capturedEndCursor: unknown = null;
+// The view's position as the editor holds it: a reveal of the start is 0.
+let viewPosition = { scrollTop: 0, scrollLeft: 0 };
+// When set, the next `pushEOL` throws it, as a failure in the middle of a write.
+let failingLineEndings: Error | null = null;
 // Every language id the mock Monaco was asked to register before the editor mounted, in order
 // (#1085). The mock's `getLanguages` answers none, so each idempotent register call records.
 let capturedLanguageRegistrations: string[] = [];
@@ -151,7 +155,14 @@ mock.module("@monaco-editor/react", () => ({
           // it is how the parent's mirror learns about a write it did not make.
           onChange?.(next);
         },
-        revealPosition: mock(() => {}),
+        revealPosition: () => {
+          viewPosition = { scrollTop: 0, scrollLeft: 0 };
+        },
+        getScrollTop: () => viewPosition.scrollTop,
+        getScrollLeft: () => viewPosition.scrollLeft,
+        setScrollPosition: (position: { scrollTop: number; scrollLeft: number }) => {
+          viewPosition = position;
+        },
         pushUndoStop: () => {
           capturedUndoSteps.push("stop");
           return true;
@@ -162,6 +173,8 @@ mock.module("@monaco-editor/react", () => ({
           expect(edit.range).toMatchObject({ startColumn: 1, endColumn: valueRef.current.length + 1 });
           capturedUndoSteps.push(edit.text);
           capturedEndCursor = endCursor;
+          // A text of no lines leaves nothing to scroll.
+          if (edit.text === "") viewPosition = { scrollTop: 0, scrollLeft: 0 };
           hasHistoryRef.current = true;
           valueRef.current = edit.text;
           setTextValue(edit.text);
@@ -182,8 +195,11 @@ mock.module("@monaco-editor/react", () => ({
                 canRedo: () => false,
                 getEOL: () => eolRef.current,
                 pushEOL: (eol: number) => {
+                  if (failingLineEndings !== null) throw failingLineEndings;
                   eolRef.current = eol === 1 ? "\r\n" : "\n";
                   capturedUndoSteps.push(eol === 1 ? "CRLF" : "LF");
+                  // A change of line endings is a change of the text, and Monaco reports it as one.
+                  onChange?.(valueRef.current);
                 },
               },
         getPosition: () => ({ lineNumber: 1, column: mockCursorOffset + 1 }),
@@ -412,6 +428,8 @@ describe("QueryEditor", () => {
     capturedSetValues = [];
     capturedUndoSteps = [];
     capturedEndCursor = null;
+    viewPosition = { scrollTop: 0, scrollLeft: 0 };
+    failingLineEndings = null;
     capturedLanguageRegistrations = [];
     deferEditorMount = false;
     mountDeferredEditor = null;
@@ -1716,6 +1734,54 @@ describe("QueryEditor", () => {
       capturedUndoSteps = [];
       show({ value: "SELECT 1,\n2" });
       expect(capturedUndoSteps).toEqual(["stop", "", "LF", "SELECT 1,\n2", "stop"]);
+    });
+
+    test("a change of line endings is sent up once, as the new text, and gates no later outside text", () => {
+      const sentUp: string[] = [];
+      const { editor, show } = mounted({ onContentChange: (text) => sentUp.push(text) });
+      show({ value: "SELECT 1,\r\n2" });
+      expect(sentUp).toEqual(["SELECT 1,\r\n2"]);
+      // The parent empties the text next, as the mobile header's Clear does.
+      show({ value: "" });
+      expect(editor.value).toBe("");
+      expect(sentUp).toEqual(["SELECT 1,\r\n2", ""]);
+    });
+
+    test("an error in the middle of a write does not silence the editor", () => {
+      const sentUp: string[] = [];
+      const { ref, editor } = mounted({ onContentChange: (text) => sentUp.push(text) });
+      failingLineEndings = new Error("no line endings");
+      expect(() => act(() => ref.current?.setValue("SELECT 1,\r\n2"))).toThrow("no line endings");
+      act(() => {
+        fireEvent.change(editor, { target: { value: "SELECT typed" } });
+      });
+      expect(sentUp).toEqual(["SELECT typed"]);
+    });
+
+    test("a text with both kinds of line breaks takes the more frequent one", () => {
+      const { ref } = mounted();
+      act(() => ref.current?.setValue("a\r\nb\nc\nd"));
+      expect(capturedUndoSteps).toEqual(["stop", "a\nb\nc\nd", "stop"]);
+      act(() => ref.current?.setValue("a\r\nb\r\nc\nd"));
+      expect(capturedUndoSteps.slice(3)).toEqual(["stop", "", "CRLF", "a\r\nb\r\nc\r\nd", "stop"]);
+    });
+
+    test("a leading byte order mark is dropped", () => {
+      const { ref } = mounted();
+      act(() => ref.current?.setValue("\uFEFFSELECT 2"));
+      expect(ref.current?.getValue()).toBe("SELECT 2");
+    });
+
+    test("a loaded text is shown from its start, and Format keeps the view where it was", () => {
+      const { ref, editor, show } = mounted({ value: "{}", language: "json" });
+      viewPosition = { scrollTop: 900, scrollLeft: 40 };
+      show({ value: '{"a":1,\r\n"b":2}' });
+      expect(viewPosition).toEqual({ scrollTop: 0, scrollLeft: 0 });
+
+      viewPosition = { scrollTop: 900, scrollLeft: 40 };
+      act(() => ref.current?.format());
+      expect(editor.value).toBe('{\n  "a": 1,\n  "b": 2\n}');
+      expect(viewPosition).toEqual({ scrollTop: 900, scrollLeft: 40 });
     });
 
     test("the ref's setValue, Format and Clear are one undo step each, and equal text is none", () => {

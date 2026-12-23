@@ -1465,6 +1465,12 @@ describe("StudioWorkspace", () => {
     expect(mockUpdateTabById).toHaveBeenCalledWith("tab-1", { query: "SELECT 2" });
   });
 
+  test("the editor's document is the tab manager's, which names the workspace beside the tab (#3880)", () => {
+    tabMgrOverride = { currentDocumentId: "workspace and tab" };
+    renderWorkspace();
+    expect(capturedQueryEditorProps.documentId).toBe("workspace and tab");
+  });
+
   test("editor language defaults to sql", () => {
     renderWorkspace();
     expect(capturedQueryEditorProps.language).toBe("sql");

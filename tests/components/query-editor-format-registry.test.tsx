@@ -51,6 +51,9 @@ mock.module("@monaco-editor/react", () => ({
         getId: () => "vs.editor.ICodeEditor:1",
         getValue: () => valueRef.current,
         revealPosition: () => undefined,
+        getScrollTop: () => 0,
+        getScrollLeft: () => 0,
+        setScrollPosition: () => {},
         pushUndoStop: () => true,
         // QueryEditor writes the formatted text as one edit over the whole text (#3880).
         executeEdits: (_source: string, edits: { text: string }[]) => {
