@@ -18,6 +18,7 @@ import {
   type Turn,
 } from "../isolated/fixtures/agent-scripted-model";
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
+import { LLMStreamError } from "@/lib/llm/types";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
@@ -357,6 +358,47 @@ describe("a turn that is no answer yet", () => {
     }
   });
 
+  test("bare arguments inside an answer are a part of it, and are not run", async () => {
+    const shown = 'This would list them, and I did not run it:\n```json\n{"sql": "SELECT 1", "rationale": "list"}\n```';
+    const run = await drive([answersProse(shown)]);
+    expect(run.modelStatements).toEqual([]);
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(endingOf(run.events).answerText).toBe(shown);
+    // A reply that is the object and nothing else is still a call, as it is for a run that files a report.
+    for (const alone of [
+      '{"sql": "SELECT 1", "rationale": "list"}',
+      '```json\n{"sql": "SELECT 1", "rationale": "list"\n```',
+    ]) {
+      const called = await drive([answersProse(alone), answersProse("One.")]);
+      expect(called.modelStatements, alone).toEqual(["SELECT 1"]);
+      expect(endingOf(called.events).answerText).toBe("One.");
+    }
+  });
+
+  test("bare arguments are read only against the tools the request offered", async () => {
+    const reply = '```json\n{"tables": ["employees"]}\n```';
+    const run = await drive([reads(), ...Array.from({ length: 20 }, () => answersProse(reply))]);
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(endingOf(run.events).answerText).toBe(reply);
+    expect(toolsOf(run.sent.at(-1))).toEqual(["read_result"]);
+    expect(noticesOf(run.events)).toEqual(["answer-due", "json-reply"]);
+  });
+
+  test("JSON in the shape of a call that no tool can be named for is never the answer", async () => {
+    for (const sql of ["SELECT count(*) FROM employees", "DELETE FROM employees"]) {
+      const bare = JSON.stringify({ sql });
+      for (const reply of [bare, `\`\`\`json\n${bare}\n\`\`\``, bare.slice(0, -1)]) {
+        const run = await drive([answersProse(reply), answersProse(reply)]);
+        expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
+        expect(run.modelStatements).toEqual([]);
+        expect(run.stopReason).toBe("model-stopped");
+        expect(run.verdict).toEqual(UNANSWERED);
+      }
+    }
+    const last = await drive([reads(), answersProse('{"sql": "SELECT 1"}')], {}, { maxTurns: 2 });
+    expect(last.verdict).toEqual(UNANSWERED);
+  });
+
   test("in the last turns nothing but the answer is asked for", async () => {
     const done = answersProse("Engineering, 41.");
     const lastWords = async (reply: string) => {
@@ -369,6 +411,34 @@ describe("a turn that is no answer yet", () => {
     expect(await lastWords("[]")).toBe(2);
     const announced = await drive([answersProse("Let me count them."), done], {}, { maxTurns: 2 });
     expect(promptText(announced.sent.at(-1) as Turn)).not.toContain("Make that tool call now");
+    const json = await drive([reads(), answersProse("[]"), done], {}, { maxTurns: 3 });
+    expect(promptText(json.sent.at(-1) as Turn)).toContain("If the person asked for JSON, give it again");
+    const unreadable = (): never => {
+      throw new LLMStreamError("error parsing tool call: raw='Now {', err=invalid character 'N'", "openai");
+    };
+    // In a run of two turns the first is in the reserve already.
+    const callAsText = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
+    for (const [notice, reply] of [
+      ["query-not-run", answersProse("```sql\nSELECT count(*) FROM employees\n```")],
+      ["answer-due", answersProse("")],
+      ["model-output-limit", cutAt("")],
+      ["model-output-limit", cutAt("Let me count them")],
+      ["tool-call-as-text", answersProse(callAsText)],
+      ["tool-call-unreadable", unreadable],
+      ["turn-cut-off", () => new Promise<Response>(() => {})],
+    ] as const) {
+      const run = await drive(
+        [reply, done],
+        {},
+        { maxTurns: 2, turnTimeoutMs: notice === "turn-cut-off" ? 200 : 60_000 },
+      );
+      expect(noticesOf(run.events)).toEqual(["report-reserve", notice]);
+      const asked = promptText(run.sent.at(-1) as Turn);
+      expect(asked.split("treat this as your last turn"), notice).toHaveLength(3);
+      expect(asked).not.toMatch(
+        /Run it now with your tool|make the tool call you need|make one tool call|Make the (?:same )?call again/i,
+      );
+    }
   });
 
   test("a plan is given its name only, and no rows the person would see", async () => {

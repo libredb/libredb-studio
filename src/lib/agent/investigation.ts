@@ -128,6 +128,8 @@ import {
   PROMPTED_PROTOCOL_REMINDER,
   promptedToolContract,
   readPromptedAction,
+  isOnlyArguments,
+  onlyObjectIn,
   readPromptedPayload,
 } from "./prompted-tools";
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
@@ -4182,50 +4184,62 @@ export async function runInvestigation(
       await issueGuidance(why);
     };
 
+    /** What a run that ends in text is told once it is to call nothing more, null while it may. */
+    const answerNow = (): string | null => {
+      if (!inText) return null;
+      if (reserveAnnounced) return TEXT_ANSWER_NOTICES.reserve;
+      return narrowed ? TEXT_ANSWER_NOTICES.enoughRead : null;
+    };
+
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once, and is the answer when it comes again. A run in its
-     * last turns or that was narrowed is to call nothing more, so it is told to answer.
+     * JSON may be meant as they stand. So each is asked about once. A run in its last turns or that was narrowed is to
+     * call nothing more, so it is told to answer.
      *
      * @param reply What the model wrote, without its result markers. Only the server reads it.
+     * @param onlyArguments Whether that is nothing but the arguments of a tool the request offered.
      */
     const lacking = (
       { answerText, suggestedQueries = [] }: AgentTextAnswer,
       reply: string,
+      onlyArguments: boolean,
       events: readonly AgentRunEvent[],
     ): AnswerAsk | null => {
+      const now = answerNow();
       if (answerText === "") {
-        return answerAsks["answer-due"] < 2 ? { why: "answer-due", sentence: TEXT_ANSWER_NOTICES.emptyTurn } : null;
+        return answerAsks["answer-due"] < 2
+          ? { why: "answer-due", sentence: now ?? TEXT_ANSWER_NOTICES.emptyTurn }
+          : null;
       }
       const once = (why: AnswerAsk["why"], sentence: string): AnswerAsk | null =>
         answerAsks[why] > 0 ? null : { why, sentence };
-      /** What a run is told that is to call nothing more, null where it may. */
-      let answerNow: string | null = narrowed ? TEXT_ANSWER_NOTICES.enoughRead : null;
-      if (reserveAnnounced) answerNow = TEXT_ANSWER_NOTICES.reserve;
-      if (isOnlyJson(reply)) {
-        return once("json-reply", answerNow === null ? TEXT_ANSWER_NOTICES.jsonReply : `${answerNow} ${JSON_AGAIN}`);
+      if (onlyArguments || isOnlyJson(reply)) {
+        return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
-      if (announcesACall(reply, holdsTool))
-        return once("announced-call", answerNow ?? TEXT_ANSWER_NOTICES.announcedCall);
+      if (announcesACall(reply, holdsTool)) return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
       return wroteARead && resultsIn(events) === 0
-        ? once("query-not-run", answerNow ?? TEXT_ANSWER_NOTICES.writtenQuery)
+        ? once("query-not-run", now ?? TEXT_ANSWER_NOTICES.writtenQuery)
         : null;
     };
 
     /**
-     * The end of a run that ends in text (#3889): `text`, scrubbed as it is shown, is the answer, whatever the run read, once nothing is lacking
-     * or no turn is left to ask in. An empty text ends the run without an answer, and so does a tool call written as
-     * text a second time. JSON that names a tool of the run was made as a call before this, so none of it is left here.
+     * The end of a run that ends in text (#3889): `text`, scrubbed as it is shown, is the answer, whatever the run
+     * read, once nothing is lacking or no turn is left to ask in. An empty text ends the run without an answer, and so
+     * does a call written as text: one that names its tool, or a reply that is nothing but the arguments of a tool in
+     * `requestTools`, what this request offered. Such arguments come here where more than one tool takes them, because
+     * nothing says which was meant.
      */
     const endInText = async (
       assistant: readonly ModelMessage[],
       cut: boolean,
+      requestTools: readonly AgentToolDefinition[],
     ): Promise<AgentInvestigationResult | null> => {
       const { record: sofar } = await service.resume(runId);
       const reply = readAnswerText(written).text;
+      const onlyArguments = isOnlyArguments(reply, requestTools);
       const engineRecord = runEngine(context);
       const fenceTags = clientFenceTags(servedClientCatalog().catalog);
       const answer = await composeTextAnswer({
@@ -4242,13 +4256,15 @@ export async function runInvestigation(
         },
       });
       const due =
-        turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, reply, sofar.events) : null;
+        turns < maxTurns && resources.deadline.remainingMs() > 0
+          ? lacking(answer, reply, onlyArguments, sofar.events)
+          : null;
       if (due !== null) {
         keepStep(assistant, [], []);
         await askForAnswer(due);
         return null;
       }
-      if (answer.answerText === "" || stoppedWithAToolCall(written, holdsTool)) {
+      if (answer.answerText === "" || onlyArguments || stoppedWithAToolCall(written, holdsTool)) {
         return conclude("succeeded", "model-stopped");
       }
       return conclude("succeeded", "answered-in-text", { answer });
@@ -4281,8 +4297,9 @@ export async function runInvestigation(
       const offeredNames: ReadonlySet<AgentToolName> = narrowed
         ? narrowedToolNames(ledger, offer, narrowedAtEvent)
         : new Set(offer.map((definition) => definition.name));
+      const requestTools = offer.filter((definition) => offeredNames.has(definition.name));
       if (prompted && narrowed && !narrowingDeclared) {
-        const smaller = promptedToolContract(offer.filter((definition) => offeredNames.has(definition.name)));
+        const smaller = promptedToolContract(requestTools);
         if (smaller !== null) {
           narrowingDeclared = true;
           say(
@@ -4366,7 +4383,7 @@ export async function runInvestigation(
           resources.deadline.remainingMs() > 0
         ) {
           unreadableToolCallAnswers += 1;
-          say(notice(BASELINE_NOTICES.unreadableToolCall));
+          say(notice(answerNow() ?? BASELINE_NOTICES.unreadableToolCall));
           await issueGuidance("tool-call-unreadable");
           return null;
         }
@@ -4407,7 +4424,7 @@ export async function runInvestigation(
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
-          say(notice(inText ? TEXT_ANSWER_NOTICES.turnCutOff : BASELINE_NOTICES.turnCutOff));
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.turnCutOff) : BASELINE_NOTICES.turnCutOff));
           await issueGuidance("turn-cut-off");
           return null;
         }
@@ -4424,7 +4441,7 @@ export async function runInvestigation(
         readAnswerText(text).text !== "" &&
         !announcesACall(written, holdsTool) &&
         !stoppedWithAToolCall(written, holdsTool);
-      if (cutAnswer) return endInText(turn.assistantMessages, true);
+      if (cutAnswer) return endInText(turn.assistantMessages, true, requestTools);
 
       /*
         The other cut, and the one this loop could not see at all: the ENDPOINT stopped the answer
@@ -4480,7 +4497,7 @@ export async function runInvestigation(
           resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS
         ) {
           modelOutputLimitAsked += 1;
-          say(notice(inText ? TEXT_ANSWER_NOTICES.outputLimit : BASELINE_NOTICES.modelOutputLimit));
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.outputLimit) : BASELINE_NOTICES.modelOutputLimit));
           await issueGuidance("model-output-limit");
           return null;
         }
@@ -4531,9 +4548,15 @@ export async function runInvestigation(
         authority: what comes back goes through the same schema and the same audited pipeline
         as a native call, so a recovered report citing an id this run never produced is refused
         by the citation contract exactly as it would be.
+
+        In a run that ends in text the reply may be the answer, and an object in it a part of that answer. So there it
+        is read only where the reply is that object and nothing else, and only for a tool this request offered.
       */
+      const payloadText = inText ? onlyObjectIn(turn.text) : turn.text;
       const writtenPayload =
-        promptedAction === null && turn.toolCalls.length === 0 ? readPromptedPayload(turn.text, offer) : null;
+        promptedAction === null && turn.toolCalls.length === 0 && payloadText !== null
+          ? readPromptedPayload(payloadText, inText ? requestTools : offer)
+          : null;
       const recovered = promptedAction ?? writtenPayload;
       // Said here, because a report ends the run and the loop then says nothing of this turn.
       if (recovered !== null) await answerText.notTheAnswer();
@@ -4569,11 +4592,11 @@ export async function runInvestigation(
         ) {
           toolCallAsTextAnswers += 1;
           keepStep(turn.assistantMessages, [], []);
-          say(notice(BASELINE_NOTICES.toolCallAsText));
+          say(notice(answerNow() ?? BASELINE_NOTICES.toolCallAsText));
           await issueGuidance("tool-call-as-text");
           return null;
         }
-        if (inText) return endInText(turn.assistantMessages, false);
+        if (inText) return endInText(turn.assistantMessages, false, requestTools);
         if (await remindToReport(turn.assistantMessages)) return null;
         // A plan that answered the question and skipped the deliverable, where this model was
         // measured needing the reminder. Before `conclude`, because conclude is where the prose
