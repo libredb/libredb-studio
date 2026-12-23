@@ -7,7 +7,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { editorLanguageOfTabType, executionUiOf, planOfferOf, tabTypeOf } from "@/lib/catalog/editor-facts";
+import {
+  editorLanguageOfTabType,
+  executionUiOf,
+  lineCommentMarks,
+  planOfferOf,
+  tabTypeOf,
+} from "@/lib/catalog/editor-facts";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
 import { craftedCatalog, engineIn } from "../../../helpers/planted-editor-engine";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -97,5 +103,29 @@ describe("the editor's entry readers", () => {
     // Vacuity: the published catalog serves an engine whose entry states how its plan is asked, and one that states none.
     expect(engines.some((engine) => engine.client.editor.plan !== null)).toBe(true);
     expect(engines.some((engine) => engine.client.editor.plan === null)).toBe(true);
+  });
+});
+
+describe("the marks a line comment can start with", () => {
+  const marksOf = (language: Record<string, unknown>) => {
+    const catalog = publishedClientCatalog();
+    const [engine] = catalog.engines;
+    const editor = { ...engine.client.editor, language: { accent: engine.client.editor.language.accent, ...language } };
+    return lineCommentMarks({ ...engine, client: { ...engine.client, editor } } as typeof engine);
+  };
+
+  test("a language stated as data gives its own", () => {
+    expect(marksOf({ tokenizerData: { lineComment: "%" } })).toEqual(["%"]);
+    expect(marksOf({ consoleData: { dialect: { commentMarkers: ["#"], bodyComments: true } } })).toEqual(["#", "//"]);
+  });
+
+  test("a language that states none gives every mark that a dialect of SQL knows", () => {
+    for (const language of [{}, { tokenizerData: {} }, { consoleData: { dialect: { commentMarkers: [] } } }]) {
+      expect(marksOf(language)).toEqual(["--", "#", "//"]);
+    }
+  });
+
+  test("every engine of the published catalog has at least one", () => {
+    for (const engine of publishedClientCatalog().engines) expect(lineCommentMarks(engine).length).toBeGreaterThan(0);
   });
 });
