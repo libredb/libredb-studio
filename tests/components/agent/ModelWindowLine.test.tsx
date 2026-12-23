@@ -1,9 +1,10 @@
 import "../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { useLayoutEffect, useState } from "react";
 import { ModelWindowLine } from "@/components/agent/ModelWindowLine";
-import { useModelWindow } from "@/components/agent/use-model-window";
+import { type ModelWindowView, useModelWindow } from "@/components/agent/use-model-window";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import type { AgentRunStatus } from "@/lib/agent/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
@@ -192,6 +193,31 @@ describe("a window under the size the agent is tested with", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(view.getByRole("status")).toBe(status);
     expect(status.textContent).toBe("Context window: 32,768 tokens, read from the model server.");
+    // Told in an effect, which can run after the page has changed.
+    await waitFor(() => expect(roomRestored).toBe(1));
+  });
+
+  test("a press while the page is still settling from the answer before it is not forgotten", () => {
+    const answer = served(16_383, FIX);
+    let found = (): void => {};
+    /** Presses the button in the commit that drew it, before the effects of that render have run. */
+    function PressedAtOnce() {
+      const [view, setView] = useState<Omit<ModelWindowView, "checkAgain">>({
+        answer,
+        tooSmall: true,
+        checking: false,
+      });
+      found = () => setView({ answer: served(32_768), tooSmall: false, checking: false });
+      useLayoutEffect(() => document.querySelector<HTMLElement>("[data-testid=agent-window-check]")?.click(), []);
+      const checkAgain = () => setView((now) => ({ ...now, checking: true }));
+      return <ModelWindowLine view={{ ...view, checkAgain }} onRoomRestored={() => (roomRestored += 1)} />;
+    }
+    const view = render(<PressedAtOnce />);
+    expect(view.getByTestId("agent-window-check").getAttribute("aria-disabled")).toBe("true");
+
+    act(() => found());
+
+    expect(view.queryByTestId("agent-window-notice")).toBeNull();
     expect(roomRestored).toBe(1);
   });
 
