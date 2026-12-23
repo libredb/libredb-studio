@@ -458,6 +458,22 @@ describe("what is said of a result whose rows are not shown", () => {
   });
 });
 
+test("an assumed window is named in no ending, because nobody stated it", () => {
+  const failure = (basis: ModelWindow["basis"], room?: number): RequestTooLargeError => {
+    try {
+      assembleRequest(
+        input({ window: windowOf(32_768, { basis }), question: "why ".repeat(40_000), ...(room && { room }) }),
+      );
+    } catch (error) {
+      return error as RequestTooLargeError;
+    }
+    throw new Error("the request was assembled");
+  };
+  expect(failure("assumed").windowTokens).toBeUndefined();
+  expect(failure("setting").windowTokens).toBe(32_768);
+  expect(failure("served", 9_000).windowTokens).toBeUndefined();
+});
+
 describe("the size of a request", () => {
   const openSteps = steps(6);
   const sent = assembleRequest(input({ openSteps: openSteps.slice(0, 5) }));
@@ -479,14 +495,37 @@ describe("the size of a request", () => {
     expect(account.tokens).toBe(Math.ceil(measured.tokens + 0.9 * (account.estimated - measured.estimated)));
   });
 
-  test.each([
-    [0.01, 0.7],
-    [40, 1.5],
-  ])("believes a report of %d times the estimate only as %d", (factor, believed) => {
-    expect(calibrationOf(factor * 1_000, 1_000)).toBe(believed);
-    const measured = { tokens: factor * sent.account.estimated, estimated: sent.account.estimated };
-    const { account } = assembleRequest(input({ openSteps, calibration: believed, measured }));
-    expect(account.tokens).toBe(Math.ceil(believed * account.estimated));
+  test("a count is never believed to be under 0.7 of the estimate: some servers report what they had not cached", () => {
+    expect(calibrationOf(10, 1_000)).toBe(0.7);
+    expect(calibrationOf(40_000, 1_000)).toBe(1.5);
+    const measured = { tokens: 0.01 * sent.account.estimated, estimated: sent.account.estimated };
+    const { account } = assembleRequest(input({ openSteps, calibration: 0.7, measured }));
+    expect(account.tokens).toBe(Math.ceil(0.7 * account.estimated));
+  });
+
+  test("a count far over the estimate stands, because the next request holds all of it", () => {
+    // Rows of base64 were counted at twice the estimate, which is more than a factor is believed.
+    const measured = { tokens: 2 * sent.account.estimated, estimated: sent.account.estimated };
+    const { account } = assembleRequest(input({ openSteps, calibration: 1.5, measured }));
+    expect(account.tokens).toBe(Math.ceil(measured.tokens + 1.5 * (account.estimated - measured.estimated)));
+
+    const many = steps(17, 1_000);
+    const before = assembleRequest(input({ calibration: 1, openSteps: many.slice(0, 16) })).account;
+    const counted = { tokens: 27_938, estimated: before.estimated };
+    const next = assembleRequest(
+      input({ window: windowOf(32_768, { overflow: "silent" }), calibration: 1.5, measured: counted, openSteps: many }),
+    );
+    expect(next.account.shortened).toBe(true);
+  });
+
+  test("a count larger than the window it was answered in is held at the window", () => {
+    const measured = { tokens: 1_000_000, estimated: sent.account.estimated };
+    const { account } = assembleRequest(
+      input({ window: windowOf(200_000), openSteps: openSteps.slice(0, 5), calibration: 1.5, measured }),
+    );
+    // Taken as it stands it would be five times the window, and the run would end over a number that cannot be.
+    expect(account.shortened).toBe(true);
+    expect(account.tokens).toBeLessThanOrEqual(contextBudget(200_000).input);
   });
 
   test("a higher report starts shortening earlier", () => {
@@ -511,6 +550,32 @@ describe("after the server refused a request", () => {
   const refusedInput = input({ schema: schemaOf(GITLAB), openSteps: steps(10, 900) });
   const sent = assembleRequest(refusedInput);
 
+  test("with a stated limit and no stated size, the smaller of the limit and three quarters is what is filled", () => {
+    // 97% of what was refused would be refused again: nothing says how far the estimate was off.
+    const limit = Math.floor(sent.account.tokens * 0.97);
+    const again = assembleAfterOverflow(refusedInput, sent, { limit })!;
+    expect(again.window.total).toBe(limit);
+    expect(again.request.account.limit).toBe(contextBudget(Math.floor(sent.account.tokens * 0.75)).input);
+  });
+
+  test("nothing larger than a stated limit is sent", () => {
+    expect(assembleAfterOverflow(refusedInput, sent, { limit: 4_000 })!.request.account.tokens).toBeLessThan(4_000);
+    expect(assembleAfterOverflow(refusedInput, sent, { limit: 900 })).toBeNull();
+  });
+
+  test("goes on from what was sent: what was one line in it does not come back whole", () => {
+    const long = input({ openSteps: steps(20, 1_100) });
+    const refused = assembleRequest(long);
+    const shortIn = ({ openSteps }: AssembledRequest) =>
+      openSteps.flatMap(({ answers }) => answers.flatMap((given) => (given.shortened === true ? [given.callId] : [])));
+    const again = assembleAfterOverflow(long, refused, {
+      limit: 32_000,
+      requested: Math.round(refused.account.estimated * 0.7),
+    })!;
+    expect(shortIn(refused).length).toBeGreaterThan(5);
+    expect(shortIn(again.request)).toEqual(expect.arrayContaining(shortIn(refused)));
+  });
+
   test("a stated limit becomes the window, and a stated size the calibration", () => {
     const again = assembleAfterOverflow(refusedInput, sent, {
       limit: 16_384,
@@ -524,13 +589,15 @@ describe("after the server refused a request", () => {
 
   test("without a stated limit three quarters of what was sent is filled, and the window stays the one that is known", () => {
     const again = assembleAfterOverflow(refusedInput, sent, {})!;
-    expect(again.window.total).toBe(Math.floor(sent.account.tokens * 0.75));
+    expect(again.window.total).toBe(32_768);
+    expect(again.room).toBe(Math.floor(sent.account.tokens * 0.75));
+    expect(again.request.account.limit).toBe(contextBudget(again.room!).input);
     expect(again.calibration).toBe(INITIAL_CALIBRATION);
   });
 
   test("a limit that changes nothing is followed by the smaller window", () => {
     const again = assembleAfterOverflow(refusedInput, sent, { limit: 32_768 })!;
-    expect(again.window.total).toBe(Math.floor(sent.account.tokens * 0.75));
+    expect(again.room).toBe(Math.floor(sent.account.tokens * 0.75));
     expect(again.request.messages).not.toEqual(sent.messages);
   });
 

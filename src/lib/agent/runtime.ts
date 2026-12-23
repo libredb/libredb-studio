@@ -435,7 +435,8 @@ async function recordDriveFailure(
 function modelWindowOf(error: unknown): AgentModelWindow | undefined {
   if (error instanceof ModelWindowTooSmallError) return { limitTokens: error.windowTokens };
   if (error instanceof RequestTooLargeError) {
-    return { limitTokens: error.windowTokens, requestedTokens: error.requestedTokens, largest: error.largest };
+    const { windowTokens, requestedTokens, largest } = error;
+    return { ...(windowTokens === undefined ? {} : { limitTokens: windowTokens }), requestedTokens, largest };
   }
   return error instanceof LLMContextLengthError ? statedWindow(error) : undefined;
 }

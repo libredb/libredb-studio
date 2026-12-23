@@ -26,7 +26,10 @@ import type { ModelWindow } from "./window/model-window";
 
 /** The factor on the estimate until the model server has reported a size: 1 / 0.83, the lowest ratio measured. */
 export const INITIAL_CALIBRATION = 1.2;
-/** A report outside of these says more about the report than about the tokenizer. */
+/**
+ * The factor is believed between these. A server that counts under the lower one reports only what it had not cached, so
+ * a size is never taken to be under it either.
+ */
 const CALIBRATION_MIN = 0.7;
 const CALIBRATION_MAX = 1.5;
 /** What the reply of a silent server is not given: the chat template, which no estimate sees. */
@@ -85,6 +88,8 @@ export interface StepNotice {
 
 export interface RequestInput {
   readonly window: ModelWindow;
+  /** What is filled of the window where a refusal showed that it holds less than it states: a guess, never shown. */
+  readonly room?: number;
   /** The reported size of the last request divided by its estimate, `INITIAL_CALIBRATION` before the first report. */
   readonly calibration: number;
   /** The last step as the server counted it, input and output, and the plain estimate of the same messages. */
@@ -115,6 +120,7 @@ export interface RequestInput {
 
 /** What a request holds and what it does not, in tokens. The log, the panel and the tests read it. */
 export interface ContextAccount {
+  /** The tokens the budget was made for: the window, or less after a refusal. */
   readonly window: number;
   /** The most that may be sent. */
   readonly limit: number;
@@ -156,13 +162,14 @@ export function calibrationOf(reported: number, estimated: number): number {
 /**
  * The size of a request whose plain estimate is `estimated`: what the server counted of the last step and the estimate
  * of what came after it. Where the server reported nothing, the estimate stands.
+ *
+ * What was counted cannot be more than the window it was counted in. Nothing else bounds it from above: the next request
+ * holds everything that was counted, however far that is from the estimate.
  */
-function sizeOf({ measured, calibration }: RequestInput, estimated: number): number {
-  const tokens =
-    measured === undefined
-      ? calibration * estimated
-      : calibrationOf(measured.tokens + calibration * (estimated - measured.estimated), estimated) * estimated;
-  return Math.ceil(tokens);
+function sizeOf({ measured, calibration, window }: RequestInput, estimated: number): number {
+  if (measured === undefined) return Math.ceil(calibration * estimated);
+  const counted = Math.min(measured.tokens, window.total);
+  return Math.ceil(Math.max(CALIBRATION_MIN * estimated, counted + calibration * (estimated - measured.estimated)));
 }
 
 /** How many of the newest results stay whole. */
@@ -395,7 +402,8 @@ function shortened(answer: StepAnswer, now: Now): StepAnswer {
  */
 export function assembleRequest(input: RequestInput): AssembledRequest {
   const { window, offered } = input;
-  const budget = contextBudget(window.total, window.input);
+  const total = input.room ?? window.total;
+  const budget = contextBudget(total, window.input);
   const taken = input.preface.reduce((sum, note) => sum + budgetTokens(note.text), 0);
   const schema =
     input.schema === null
@@ -434,7 +442,7 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
     const factor = tokens / estimated;
     const size = (state: Steps): number => Math.ceil(factor * estimateOf(state));
     const aim = factor * beside + Math.max(0, budget.shortenAt - factor * beside) / 2;
-    const keep = wholeResults(window.total);
+    const keep = wholeResults(total);
     steps = shorten(
       steps,
       input,
@@ -454,7 +462,11 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
     steps.notices.some((notice, at) => notice !== given.notices[at]);
 
   const parts = { ...fixed, question: asked, steps: estimated - beside - asked };
-  if (tokens > budget.input) throw new RequestTooLargeError(window.total, tokens, largestOf(parts, tokens / estimated));
+  if (tokens > budget.input) {
+    // A figure nobody stated is not named as the model's window.
+    const stated = input.room === undefined && window.basis !== "assumed" ? window.total : undefined;
+    throw new RequestTooLargeError(stated, tokens, largestOf(parts, tokens / estimated));
+  }
 
   return {
     messages: [
@@ -467,9 +479,9 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
       ...questionSteps(steps, input),
     ],
     // A server that cuts silently would cut the beginning of the request to make room for a long reply.
-    ...(window.overflow === "silent" ? { maxOutputTokens: window.total - tokens - TEMPLATE_RESERVE } : {}),
+    ...(window.overflow === "silent" ? { maxOutputTokens: total - tokens - TEMPLATE_RESERVE } : {}),
     account: {
-      window: window.total,
+      window: total,
       limit: budget.input,
       tokens,
       estimated,
@@ -495,35 +507,45 @@ function largestOf(parts: ContextAccount["parts"], factor: number): { part: Requ
 }
 
 /**
- * The one request that follows a refusal of `sent`, with the window and the calibration the run goes on with; null where
- * nothing smaller can be sent.
+ * The one request that follows a refusal of `sent`, with the window, the room in it and the calibration the drive goes
+ * on with; null where nothing smaller can be sent.
  *
- * The limit the server stated becomes the window, and without one three quarters of what was sent. The second is also
- * what follows where the stated limit changes nothing, because a request that was refused is never sent again.
+ * A limit the server stated becomes the window, and nothing larger is sent. It is filled only where the server also
+ * stated the size it counted: without that nobody knows how far the estimate was off, so three quarters of what was
+ * sent are filled, or the limit where that is less. That is also what follows where the limit changes nothing, because a
+ * request that was refused is never sent again.
  */
 export function assembleAfterOverflow(
   input: RequestInput,
   sent: AssembledRequest,
   stated: { readonly limit?: number; readonly requested?: number },
-): { readonly request: AssembledRequest; readonly window: ModelWindow; readonly calibration: number } | null {
-  const calibration =
-    stated.requested === undefined ? input.calibration : calibrationOf(stated.requested, sent.account.estimated);
+): {
+  readonly request: AssembledRequest;
+  readonly window: ModelWindow;
+  readonly room: number | undefined;
+  readonly calibration: number;
+} | null {
+  const { limit, requested } = stated;
+  const calibration = requested === undefined ? input.calibration : calibrationOf(requested, sent.account.estimated);
   const refused = JSON.stringify(sent.messages);
-  const totals = [
-    ...(stated.limit === undefined ? [] : [Math.min(stated.limit, input.window.total)]),
-    Math.floor((sent.account.tokens * RETRY_PERCENT) / 100),
-  ];
-  for (const total of totals) {
-    const window = { ...input.window, total };
-    const request = assembledOrNull({
-      ...input,
+  const window: ModelWindow =
+    limit === undefined
+      ? input.window
+      : { ...input.window, total: Math.min(limit, input.window.total), basis: "served" };
+  const part = Math.min(window.total, Math.floor((sent.account.tokens * RETRY_PERCENT) / 100));
+  const rooms = limit !== undefined && requested !== undefined ? [undefined, part] : [part];
+  for (const room of rooms) {
+    const { measured: _measured, room: _room, ...given } = input;
+    const next = {
+      ...given,
       window,
+      ...(room === undefined ? {} : { room }),
       calibration,
-      measured: undefined,
       openSteps: sent.openSteps,
       notices: sent.notices,
-    });
-    if (request !== null && JSON.stringify(request.messages) !== refused) return { request, window, calibration };
+    };
+    const request = assembledOrNull(next);
+    if (request !== null && JSON.stringify(request.messages) !== refused) return { request, window, room, calibration };
   }
   return null;
 }

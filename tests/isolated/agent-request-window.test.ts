@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -34,6 +34,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMContextLengthError } from "@/lib/llm/types";
+import { logger } from "@/lib/logger";
 import type { QueryResult } from "@/lib/types";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
@@ -269,6 +270,50 @@ describe("15 reads of 200 rows", () => {
   });
 });
 
+describe("what the server counts", () => {
+  /** The turn of the first request that holds a result as one line, where the server counts `factor` of the estimate. */
+  const firstShortened = async (factor: number): Promise<number> => {
+    const reads = readsPages(15);
+    const { failure } = await ask({
+      window: 32_768,
+      script: (request) => ({ ...reads(request), reportedInput: Math.round(request.sentTokens * factor) }),
+    });
+    expect(failure).toBeUndefined();
+    return server.turns.findIndex((turn) => /^r1: 200 rows, 3 columns\. read_result/m.test(textOf(turn)));
+  };
+
+  test("decides when a request is shortened: earlier where it counts more than the estimate, later where less", async () => {
+    const even = await firstShortened(1);
+    expect(even).toBeGreaterThan(0);
+    expect(await firstShortened(1.4)).toBeLessThan(even);
+    expect(await firstShortened(0.8)).toBeGreaterThan(even);
+  });
+
+  test("is where the next size starts, also where it is more than a factor is believed", async () => {
+    // Both correct the estimate by 1.5, so only the count itself can tell them apart.
+    expect(await firstShortened(2)).toBeLessThan(await firstShortened(1.5));
+  });
+
+  test("the estimate of what came after it is corrected by it too", async () => {
+    // Every answer is a whole step of its own, so the request after a report is the report and one corrected step.
+    const count = async (factor: number): Promise<number> => {
+      const sizes: number[] = [];
+      const info = spyOn(logger, "info").mockImplementation((_message, fields) => {
+        if (fields !== undefined && "estimated" in fields) sizes.push(fields.tokens as number);
+      });
+      await ask({
+        script: (request) => ({
+          ...(answered() <= 1 ? read(1) : { text: "Done." }),
+          reportedInput: Math.round(request.sentTokens * factor),
+        }),
+      });
+      info.mockRestore();
+      return sizes[1]! - Math.round(server.turns[0]!.sentTokens * factor);
+    };
+    expect((await count(1.4)) / (await count(1))).toBeCloseTo(1.4, 1);
+  });
+});
+
 describe("a run that used its calls up", () => {
   test("is told to call no tool it does not hold, and can still read the results that are one line", async () => {
     const report = { claims: [{ claim: "None.", evidence: [{ source: "artifact", correlationId: "r1" }] }] };
@@ -349,21 +394,49 @@ describe("a request the server refuses for its size", () => {
     });
     expect(failure).toBeUndefined();
     expect(readsOf(events)).toBe(15);
-    expect(endingOf(events)!.contextUse!.windowTokens).toBeLessThan(18_000);
+    // What is filled from then on is a guess, so the panel still names the window the server states.
+    expect(endingOf(events)!.contextUse!.windowTokens).toBe(32_768);
+  });
+
+  test("a window nobody stated is not named", async () => {
+    const { events } = await ask({ script: () => ({ text: "Done." }) }, { window: { basis: "assumed" } });
+    expect(endingOf(events)!.contextUse).toEqual({ usedTokens: expect.any(Number), measured: true });
+  });
+
+  test("the smaller request goes on from what was sent: a result that was one line stays one", async () => {
+    const lines = (turn: StandInRequest) => textOf(turn).match(/^r\d+: 200 rows, 3 columns\. read_result/gm) ?? [];
+    let refused = false;
+    const reads = readsPages(15);
+    const { failure } = await ask({
+      window: 32_768,
+      script: (request) => {
+        if (refused || lines(request).length === 0) return reads(request);
+        refused = true;
+        // The size it states is under the estimate, which alone would bring the shortened results back.
+        const n_prompt_tokens = Math.round(request.sentTokens * 0.7);
+        const message = "the request exceeds the available context size";
+        return {
+          status: 400,
+          body: { error: { code: 400, type: "exceed_context_size_error", message, n_prompt_tokens, n_ctx: 32_000 } },
+        };
+      },
+    });
+    expect(failure).toBeUndefined();
+    const at = server.turns.findIndex((turn) => lines(turn).length > 0);
+    expect(lines(server.turns[at + 1]!)).toEqual(expect.arrayContaining(lines(server.turns[at]!)));
   });
 
   test.each([
-    ["stated", "llama.cpp"],
-    ["not stated", withoutNumbers],
-  ] as const)("ends after exactly two different requests where nothing helps, its limit %s", async (_what, refuse) => {
+    ["one request where its limit is stated and holds nothing", "llama.cpp", 1],
+    ["exactly two different requests where it is not", withoutNumbers, 2],
+  ] as const)("ends after %s", async (_what, refuse, requests) => {
     const { failure, events } = await ask(
       { window: 32_768, capacity: 1_000, overflow: { refuse }, script: [] },
       { window: { total: 100_000 } },
     );
     expect(failure).toBeInstanceOf(LLMContextLengthError);
-    // A window of 1,000 tokens holds no request, so three quarters of the refused one are tried in both cases.
-    expect(server.turns).toHaveLength(2);
-    expect(bytesOf()[1]).not.toBe(bytesOf()[0]);
+    expect(server.turns).toHaveLength(requests);
+    expect(new Set(bytesOf()).size).toBe(requests);
     expect(events.some((event) => event.kind === "run-finished")).toBe(false);
   });
 });

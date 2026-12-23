@@ -659,22 +659,24 @@ function windowEndingOf(
 
   const requested: unknown = event.modelWindow?.requestedTokens;
   if (!isTokenCount(requested)) return null;
-  if (!isTokenCount(limit)) return null;
   const part: unknown = event.modelWindow?.largest?.part;
   const tokens: unknown = event.modelWindow?.largest?.tokens;
   if (typeof part === "string" && Object.hasOwn(LARGEST_PART, part) && isTokenCount(tokens)) {
     const repair = part === "question" ? `Ask a shorter question, ${LARGER_WINDOW}` : OVERFLOW_REPAIR;
-    return `${OVERFLOW_FACT} of ${tokenFigure(limit)} tokens, which also holds the reply. ${LARGEST_PART[part as RequestPart]} ${tokenFigure(tokens)} tokens. ${repair}`;
+    // The window is named only where the server or the setting stated it.
+    const window = isTokenCount(limit) ? ` of ${tokenFigure(limit)} tokens` : "";
+    return `${OVERFLOW_FACT}${window}, which also holds the reply. ${LARGEST_PART[part as RequestPart]} ${tokenFigure(tokens)} tokens. ${repair}`;
   }
+  if (!isTokenCount(limit)) return null;
   return `${OVERFLOW_FACT} (${tokenFigure(requested)} of ${tokenFigure(limit)} tokens). ${OVERFLOW_REPAIR}`;
 }
 
-/** What the last request took of the model's window, or null where the ending does not hold both numbers. */
+/** What the last request took of the model's window, or null where the ending does not hold it. */
 function contextUseOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): string | null {
   const used: unknown = event.contextUse?.usedTokens;
   const window: unknown = event.contextUse?.windowTokens;
-  if (!isTokenCount(used) || !isTokenCount(window)) return null;
-  const share = `${tokenFigure(used)} of ${tokenFigure(window)} tokens`;
+  if (!isTokenCount(used)) return null;
+  const share = `${tokenFigure(used)}${isTokenCount(window) ? ` of ${tokenFigure(window)}` : ""} tokens`;
   return event.contextUse?.measured === true ? `Used ${share}.` : `Used about ${share}, by Studio's estimate.`;
 }
 

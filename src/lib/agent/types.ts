@@ -398,7 +398,8 @@ export interface AgentModelWindow {
 /** What the last request of a drive took of the model's window (#3887). */
 export interface AgentContextUse {
   readonly usedTokens: number;
-  readonly windowTokens: number;
+  /** As the server or the setting states it, or the limit a refusal stated. Absent where nobody did. */
+  readonly windowTokens?: number;
   /** Whether the model server counted `usedTokens`. Otherwise it is Studio's estimate. */
   readonly measured: boolean;
 }

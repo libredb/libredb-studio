@@ -350,6 +350,14 @@ describe("foldLedgerEntries", () => {
     expect(describeRunFailure(view)).toBe(whole);
   });
 
+  test("an ending without a stated window names its largest part and no window", () => {
+    expect(
+      describeRunFailure(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } })),
+    ).toBe(
+      "This question and its data did not fit the model's context window, which also holds the reply. The question itself is 31,000 tokens. Ask a shorter question, or serve the model with a larger window.",
+    );
+  });
+
   test.each([null, {}, { part: "question" }, { part: "toString", tokens: 5 }, { part: "question", tokens: "5" }])(
     "a largest part recorded as %p is left out",
     (largest) => {
@@ -373,7 +381,9 @@ describe("foldLedgerEntries", () => {
     expect(used({ usedTokens: 21_400, windowTokens: 32_768, measured: false })).toBe(
       "Used about 21,400 of 32,768 tokens, by Studio's estimate.",
     );
-    for (const unknown of [undefined, null, {}, { usedTokens: 0, windowTokens: 32_768 }, { usedTokens: 5 }]) {
+    expect(used({ usedTokens: 21_400, measured: true })).toBe("Used 21,400 tokens.");
+    expect(used({ usedTokens: 21_400, measured: false })).toBe("Used about 21,400 tokens, by Studio's estimate.");
+    for (const unknown of [undefined, null, {}, { usedTokens: 0, windowTokens: 32_768 }]) {
       expect(used(unknown)).toBeNull();
     }
   });

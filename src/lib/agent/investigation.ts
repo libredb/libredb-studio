@@ -3171,6 +3171,8 @@ export async function runInvestigation(
      * request for its size makes it smaller for the rest of the drive (`ask`).
      */
     let served: ModelWindow = window ?? { total: ASSUMED_WINDOW_TOKENS, basis: "assumed", overflow: "error" };
+    /** What is filled of it, where a refusal showed that it holds less. It is a guess, so nobody is told of it. */
+    let room: number | undefined;
     let calibration = INITIAL_CALIBRATION;
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
@@ -4028,7 +4030,7 @@ export async function runInvestigation(
       } else measured = undefined;
       contextUse = {
         usedTokens: reported > 0 ? reported : account.tokens,
-        windowTokens: account.window,
+        ...(input.window.basis === "assumed" ? {} : { windowTokens: input.window.total }),
         measured: reported > 0,
       };
       return turn;
@@ -4050,9 +4052,9 @@ export async function runInvestigation(
         logger.warn(`agent run ${runId} sends a smaller request after a refusal of its size`, {
           runId,
           modelId: model.modelId,
-          windowTokens: again.window.total,
+          windowTokens: again.request.account.window,
         });
-        ({ window: served, calibration } = again);
+        ({ window: served, room, calibration } = again);
         const leftMs = Math.min(Math.max(1, resources.deadline.remainingMs()), turnTimeoutMs);
         return await send({ ...input, window: served }, again.request, leftMs);
       }
@@ -4101,6 +4103,7 @@ export async function runInvestigation(
       const offered = narrowed && !prompted ? narrowedTools(ledger, offer, narrowedAtEvent) : tools;
       const input: RequestInput = {
         window: served,
+        ...(room === undefined ? {} : { room }),
         held: new Set(
           storedResults(openSteps).flatMap(({ correlationId }) =>
             isHeld(context, correlationId) ? [correlationId] : [],
@@ -4747,7 +4750,7 @@ export async function runInvestigation(
           narrowedAtEvent,
           offer,
           inventory,
-          answerShare: contextBudget(served.total, served.input).result,
+          answerShare: contextBudget(room ?? served.total, served.input).result,
         });
         if (outcome.kind === "cancelled") {
           // `runStep` already ended the run at its checkpoint; finishing again would
