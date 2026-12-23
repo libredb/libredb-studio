@@ -740,31 +740,30 @@ export function VisualExplain({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} />}
-            {/* Tabs */}
-            <div className="flex items-center gap-1 bg-fill rounded-lg p-0.5">
-              {tabs.map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={cn(
-                    "px-3 py-1 text-xs font-medium rounded-md transition-all",
-                    activeTab === tab
-                      ? tab === "ai"
-                        ? "bg-hue-purple-tint/20 text-hue-purple-alt"
-                        : "bg-fill-strong text-fg"
-                      : "text-fg-muted hover:text-fg-secondary",
-                  )}
-                >
-                  {tab === "insights" && <Zap strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                  {tab === "ai" && <Sparkles strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                  {tab === "tree" && <Layers strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                  {tab === "raw" && <FileBraces strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                  {tab === "ai" ? "AI Explain" : tab}
-                </button>
-              ))}
-            </div>
+          {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} className="ml-auto mr-2" />}
+
+          {/* Tabs */}
+          <div className="flex items-center gap-1 bg-fill rounded-lg p-0.5">
+            {tabs.map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={cn(
+                  "px-3 py-1 text-xs font-medium rounded-md transition-all",
+                  activeTab === tab
+                    ? tab === "ai"
+                      ? "bg-hue-purple-tint/20 text-hue-purple-alt"
+                      : "bg-fill-strong text-fg"
+                    : "text-fg-muted hover:text-fg-secondary",
+                )}
+              >
+                {tab === "insights" && <Zap strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "ai" && <Sparkles strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "tree" && <Layers strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "raw" && <FileBraces strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "ai" ? "AI Explain" : tab}
+              </button>
+            ))}
           </div>
         </div>
       </div>
