@@ -71,7 +71,7 @@ export type ClientEngineGrants = Pick<
  * The agent rail's words for an engine granted a statement language declared as data: the reads arm's qualifier, title
  * and body, composed by the server from the language's declared text and filled with the per-statement bounds agent
  * mode runs under, and the plan posture's, present exactly where the language's data states one (`agentRailOf` in
- * src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser module sends it anywhere. The
+ * src/lib/agent/posture.ts). Display text: the panel shows the `readings` words, and no module of Studio shows `reads` or `plan`. The
  * members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts), written out rather than
  * imported, since the published package's declarations reach this module and may reach no agent module
  * (tests/unit/agent-package-boundary.test.ts).
@@ -199,7 +199,7 @@ export interface ClientEngine {
   /**
    * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
    * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
-   * grounding as a composed catalog read. Plan mode's posture names the engines whose grounding is a composed catalog read from it.
+   * grounding as a composed catalog read. No browser module of Studio reads it.
    */
   readonly declaredCatalogCapture: boolean;
   /**

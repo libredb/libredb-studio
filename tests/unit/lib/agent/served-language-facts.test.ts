@@ -287,11 +287,11 @@ describe("the server's client facts of a statement language", () => {
     // The module languages' client facets as the browser reads them: a server reader of a language reads the server's
     // registry instead, which holds every language the installed catalog grants.
     const BROWSER_COMPOSITION: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
-      "src/lib/agent/languages/client": new Set(["languageClientPack", "projectClientPacks"]),
+      "src/lib/agent/languages/client": new Set(["projectClientPacks"]),
       "src/lib/agent/agent-manifest": new Set(["AGENT_PLAN_ESTIMATE_OPERATION"]),
     });
-    // The modules of the browser's tier that read it (client-import-boundary.test.ts's entries).
-    const BROWSER_READERS = ["src/lib/agent/agent-manifest.ts", "src/lib/agent/posture.ts"];
+    // The module of the browser's tier that reads it (client-import-boundary.test.ts's entries).
+    const BROWSER_READERS = ["src/lib/agent/agent-manifest.ts"];
 
     /** The module a specifier names, relative to the root and with no extension, or null for a package. */
     const resolved = (file: string, specifier: string): string | null => {

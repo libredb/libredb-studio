@@ -2223,20 +2223,9 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(transcriptOf(run.turns).includes(words), code).toBe(false);
       expect(opens, code).toBe(1);
 
-      // The rail folds the sentence beside the reason and describes the run by the reason's heading, never by the
-      // sentence the same ending reads without the package's words: each reason the drive records has a heading.
+      // The panel's fold carries the sentence beside the reason, for every reason the drive records one under.
       const timeline = foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event })));
       expect(timeline.packageRefusal, code).toBe(words);
-      const unspoken = foldLedgerEntries(
-        run.events.map((event): AgentLedgerEntry => ({
-          kind: "event",
-          event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
-        })),
-      );
-      expect(unspoken.packageRefusal, code).toBeNull();
-      const described = timeline.items.at(-1)?.detail;
-      expect(described, code).toBeString();
-      expect(described, code).not.toBe(unspoken.items.at(-1)?.detail);
     }
 
     // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own

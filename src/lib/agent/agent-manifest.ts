@@ -3,16 +3,14 @@
  * browser bundle may hold.
  *
  * Client-safe on purpose, like `engine-support.ts`: besides types it imports only the language packs' client facets
- * (`languages/client.ts`) and the leaf `workflow-tool-sets.ts`, which are client-safe themselves, because the panel, the
- * safety strip
- * and the posture read it, and a provider module or `node:crypto` here
- * would reach a browser bundle. What a language DOES (its fingerprint, its advice, its admission) is server code and
+ * (`languages/client.ts`) and the leaf `workflow-tool-sets.ts`, which are client-safe themselves, because the panel
+ * reads it through `posture.ts`, and a provider module or `node:crypto` here would reach a browser bundle. What a language DOES (its fingerprint, its advice, its admission) is server code and
  * lives in `languages/server.ts`.
  *
  * Availability is decided over an engine, `AgentEngine`: its id and the grants of its engine record, so no table here
  * is keyed by an engine. On the server the caller hands the connection's engine record (`servedEngineRecord`), a provider
  * package's engine record; the browser reads the engine's entry in its engine catalog (`servedEngine` in
- * src/lib/catalog/client-catalog.ts), which carries the grants the posture reads. The statement language an engine
+ * src/lib/catalog/client-catalog.ts), which carries the grants the panel reads. The statement language an engine
  * speaks is Studio's grant of the claim its declaration requests, `grants.statementLanguage`,
  * read through `grantedAgentStatementLanguage` of `languages/client.ts`;
  * Studio's review of it is the `statementLanguage` member of the engine's row in the grant register.

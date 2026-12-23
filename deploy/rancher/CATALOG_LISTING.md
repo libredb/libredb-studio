@@ -30,7 +30,7 @@ What gets mailed is `pcsc-listing.html` beside this file, not the sections below
 > Do NOT write "in a read-only session": not every engine has one.
 > "Never writes" is engine-independent and is the sentence to use.
 > "Executes nothing it recommends" is an overclaim this product already rejected: an agent that may read data can run the rewrite it recommends, as a read, before it recommends it (`recommendedQuery` in `src/components/agent/turn-queries.ts`).
-> A listing may say that with "Only suggests queries" the agent "executes nothing it **drafts**" (`src/lib/agent/posture.ts`), and that a query reaches the editor only when the person opens it in a new tab or puts it in the place of their own, and never runs by itself.
+> A listing may say that with "Only suggests queries" the agent "executes nothing it **drafts**" (`src/components/agent/permission-labels.ts`), and that a query reaches the editor only when the person opens it in a new tab or puts it in the place of their own, and never runs by itself.
 >
 > **The chart's own `description`.** `charts/libredb-studio/` is a packaged path, so editing its description or README costs a `Chart.yaml` version bump (#167's required check), the README `--version` examples and the `operator/helm-charts` mirror.
 > Run `bun run chart:bump` rather than editing `operator/helm-charts/libredb-studio/` by hand, or the sync guard fails the required check.

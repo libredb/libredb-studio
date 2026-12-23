@@ -80,7 +80,6 @@ installServerCatalog(CRAFTED);
 
 const { AGENT_PLAN_ESTIMATE_OPERATION, agentVariant, workflowAvailability } =
   await import("@/lib/agent/agent-manifest");
-const { agentPosture } = await import("@/lib/agent/posture");
 const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
 const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");
 const { agentLanguageOfGrant, MODULE_CLIENT_PACKS } = await import("@/lib/agent/languages/client");
