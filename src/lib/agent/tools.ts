@@ -516,6 +516,8 @@ export interface AgentToolContext {
   readonly handover?: AgentResultHandover;
   /** Whether the run may call `run_read_query` at this moment. Absent where nobody asks a model. */
   readonly mayQuery?: boolean;
+  /** The highest number a result of the earlier questions has. Absent or 0 where the model was shown none. */
+  readonly earlierResults?: number;
   /** Injected for the audited-execution elapsed measurement, as in `execution.ts`. */
   readonly clock?: () => number;
 }
@@ -5253,7 +5255,7 @@ function readMisfiledEvidence(
  * loop when the id was right all along.
  */
 function unverifiableCitation(
-  { mayQuery }: AgentToolContext,
+  { mayQuery, earlierResults = 0 }: AgentToolContext,
   events: readonly AgentRunEvent[],
   claims: readonly { readonly evidence: readonly AgentEvidenceReference[] }[],
 ): string | undefined {
@@ -5274,7 +5276,7 @@ function unverifiableCitation(
       const name = reference.source === "artifact" ? reference.correlationId : "";
       const again =
         mayQuery === true ? `. Where the answer needs ${name}, run its query again and cite the new result` : "";
-      const fault = isEarlierResult(events, name)
+      const fault = isEarlierResult(name, earlierResults)
         ? `cites ${name}, a result of an earlier question, and a report cites only what this question read. Leave out the claims that repeat earlier answers${again}`
         : "does not match anything this run produced";
       return [`${path} ${fault}`, offer].filter((part) => part !== undefined).join(" — ");

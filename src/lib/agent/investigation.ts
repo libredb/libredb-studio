@@ -92,7 +92,7 @@ import {
 } from "./context/assemble";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
-import { closedTurn, earlierResultsRule, type ReadForm } from "./context/history";
+import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
@@ -187,7 +187,8 @@ import {
   schemaToolAnswer,
   stepContext,
 } from "./tools";
-import { resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
+import { NO_RATIONALE } from "./run-answer";
+import { lastResultNumber, resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
@@ -2223,16 +2224,16 @@ function priorSteps(record: AgentRunRecord, connection: EngineConnection): reado
 /**
  * The earlier questions of the conversation, from the ledgers of the runs this one continues (#3888). An earlier read is
  * a call only in a run that may make one itself: a server refuses a call of a tool it was not told of, and a model that
- * is shown one tries it.
+ * is shown one tries it. `lastResult` is the highest number a result of theirs has, 0 where they stored none.
  */
 async function earlierQuestions(
   service: AgentRunService,
   record: AgentRunRecord,
   context: AgentToolContext,
   offer: readonly AgentToolDefinition[],
-): Promise<RequestInput["conversation"]> {
+): Promise<{ readonly turns: RequestInput["conversation"]; readonly lastResult: number }> {
   // The operator may have turned conversations off after the run was opened.
-  if (!isThreadContextEnabled()) return [];
+  if (!isThreadContextEnabled()) return { turns: [], lastResult: 0 };
   const nowMs = (context.clock ?? Date.now)();
   const form: ReadForm = offer.some(({ name }) => name === "run_read_query")
     ? {
@@ -2244,7 +2245,11 @@ async function earlierQuestions(
         readsMore: offer.some(({ name }) => name === "read_result"),
       }
     : { kind: "blocks", tag: context.connection.type };
-  return (await service.earlierRuns(record)).map((run) => closedTurn(run, form));
+  const runs = await service.earlierRuns(record);
+  return {
+    turns: runs.map((run) => closedTurn(run, form)),
+    lastResult: runs.reduce((last, { events }) => lastResultNumber(events) ?? last, 0),
+  };
 }
 
 const indeterminateText = (stepId: string, toolName: string): string =>
@@ -2388,7 +2393,7 @@ function draftedStatement(
   >;
   const sql = languageServer(language).canonicalize(statement);
   if (sql === null) return null;
-  return { sql, rationale: typeof rationale === "string" && rationale.length > 0 ? rationale : "(none given)" };
+  return { sql, rationale: typeof rationale === "string" && rationale.length > 0 ? rationale : NO_RATIONALE };
 }
 
 /** A tool a run was offered and has no arm for in its language: the server's own fault, said by name. */
@@ -3105,6 +3110,7 @@ export async function runInvestigation(
      */
     const notice = (text: string): string => (prompted ? `${text} ${PROMPTED_PROTOCOL_REMINDER}` : text);
     let conversation: RequestInput["conversation"] = [];
+    let earlierResults = 0;
     /*
       The contract is a USER message, not an addition to the instructions, and that is the
       vendor's own guidance rather than a preference: the model card for the reasoning family
@@ -4059,7 +4065,9 @@ export async function runInvestigation(
       if (!contextEstablished) {
         await establishContext();
         declareOffer();
-        conversation = await earlierQuestions(service, record, context, offer);
+        ({ turns: conversation, lastResult: earlierResults } = await earlierQuestions(service, record, context, offer));
+        const filing = offer.find(({ name }) => name === "compose_report");
+        if (conversation.length > 0 && filing !== undefined) preface.push({ text: filingRule(filing.name) });
       }
       // After the context, so the inventory a first turn is given still arrives before
       // the sentence telling it to finish, and before the turn is counted, because the
@@ -4743,6 +4751,7 @@ export async function runInvestigation(
           narrowedAtEvent,
           offer,
           inventory,
+          earlierResults,
           answerShare: contextBudget(room ?? served.total, served.input).result,
         });
         if (outcome.kind === "cancelled") {
@@ -4856,8 +4865,11 @@ async function handleCall(input: {
   readonly inventory: AgentContextSnapshot | null;
   /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
+  /** The highest number a result of the earlier questions has (`earlierQuestions`). */
+  readonly earlierResults: number;
 }): Promise<CallResult> {
-  const { service, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare } = input;
+  const { service, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare, earlierResults } =
+    input;
   const offered = narrowed
     ? narrowedToolNames(record, offer, narrowedAtEvent)
     : new Set(offer.map((definition) => definition.name));
@@ -4868,6 +4880,7 @@ async function handleCall(input: {
     ...input.context,
     handover: { share: answerShare, readsMore: offered.has("read_result") },
     mayQuery: offered.has("run_read_query"),
+    earlierResults,
   };
 
   // The ledger-only tools, before any step identity is derived: they settle no step

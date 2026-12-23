@@ -216,6 +216,24 @@ const read = (sql: string, rationale = "why"): StandInReply => ({
 });
 /** A question that reads once and answers. */
 const answers = (text: string, sql = PEOPLE_SQL): readonly StandInReply[] => [read(sql), { text }, { text }];
+/** A report with one claim for each of `results`. */
+const report = (...results: string[]): StandInReply => ({
+  toolCalls: [
+    {
+      name: "compose_report",
+      arguments: {
+        claims: results.map((correlationId) => ({
+          claim: `What ${correlationId} shows.`,
+          evidence: [{ source: "artifact", correlationId }],
+        })),
+      },
+    },
+  ],
+});
+/** What the model was sent last in a turn of the question that ran last. */
+const told = (turn: number): string => String((server.turns[turn]!.body.messages as SentMessage[]).at(-1)?.content);
+const FILE_IT =
+  "Earlier answers are shown as text. Record this question's answer with compose_report, and cite only what this question read.";
 const done: readonly StandInReply[] = [{ text: "Done." }, { text: "Done." }];
 
 interface SentMessage {
@@ -394,6 +412,27 @@ describe("a long conversation", () => {
   });
 });
 
+describe("a later question that ends in a report", () => {
+  test.each([undefined, "prompted"] as const)("is told so right before it is asked (%p)", async (protocol) => {
+    const talk = conversation();
+    const opening = await talk.ask("List the highest salaries.", answers("Here they are."), { protocol });
+    expect(textOf(opening.first)).not.toContain("Earlier answers are shown as text.");
+    const { first } = await talk.ask("And now?", done, { protocol });
+    expect(first.messages.slice(-2)).toEqual([
+      { role: "user", text: FILE_IT },
+      { role: "user", text: "And now?" },
+    ]);
+  });
+
+  test("is not told so where it files none", async () => {
+    const talk = conversation();
+    await talk.ask("List the highest salaries.", answers("Here they are."));
+    const { first } = await talk.ask("And now?", done, { mode: "planning" });
+    expect(textOf(first)).toContain("List the highest salaries.");
+    expect(textOf(first)).not.toContain("Earlier answers are shown as text.");
+  });
+});
+
 describe("what an earlier question was", () => {
   test("stopped, failed or without a query, it is told as that", async () => {
     const talk = conversation();
@@ -426,27 +465,37 @@ describe("what an earlier question was", () => {
   test("a report that cites its result is told whose result that is and what to leave out", async () => {
     const talk = conversation();
     await talk.ask("List the highest salaries.", answers("Person 200 earns the most."));
-    const report = (...results: string[]): StandInReply => ({
-      toolCalls: [
-        {
-          name: "compose_report",
-          arguments: {
-            claims: results.map((correlationId) => ({
-              claim: `What ${correlationId} shows.`,
-              evidence: [{ source: "artifact", correlationId }],
-            })),
-          },
-        },
-      ],
-    });
     await talk.ask("And per department?", [read("SELECT 1"), report("r1", "r2"), report("r2", "r9"), report("r2")]);
 
-    const told = (turn: number): string => String((server.turns[turn]!.body.messages as SentMessage[]).at(-1)?.content);
     expect(told(2)).toContain(
       "claims.0.evidence.0 cites r1, a result of an earlier question, and a report cites only what this question read. " +
         "Leave out the claims that repeat earlier answers. Where the answer needs r1, run its query again and cite the new result",
     );
     expect(told(3)).toContain("claims.1.evidence.0 does not match anything this run produced");
+  });
+
+  test.each([
+    ["before it has read anything", []],
+    [
+      "after it has read the rows of that result again",
+      [{ toolCalls: [{ name: "read_result", arguments: { artifact: "r1" } }] }],
+    ],
+  ] as const)("a report that cites its result %s is told the same", async (_when, before) => {
+    const talk = conversation();
+    await talk.ask("List the highest salaries.", answers("Person 200 earns the most."));
+    await talk.ask("Who earns the most?", [...before, report("r1"), report("r2"), ...done]);
+    expect(told(before.length + 1)).toContain("claims.0.evidence.0 cites r1, a result of an earlier question");
+    expect(told(before.length + 1)).toContain("Where the answer needs r1, run its query again");
+    expect(told(before.length + 2)).toContain("claims.0.evidence.0 does not match anything this run produced");
+  });
+
+  test("a reason the model did not give is not shown as its own", async () => {
+    const talk = conversation();
+    const unexplained = { toolCalls: [{ name: "run_read_query", arguments: { sql: PEOPLE_SQL } }] };
+    await talk.ask("List the highest salaries.", [unexplained, ...done]);
+    const { first } = await talk.ask("And now?", done);
+    const call = sentOf(first)[placeOf(first, "List the highest salaries.") + 1]?.tool_calls?.[0];
+    expect(JSON.parse(call!.function.arguments)).toEqual({ sql: PEOPLE_SQL });
   });
 
   test("a run of a release that wrote a note and no result names gives the same exchange", async () => {

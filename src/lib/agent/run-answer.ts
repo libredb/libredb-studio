@@ -11,9 +11,13 @@ export interface CompletedRead {
   readonly resultId: string;
   /** The statement as the model wrote it, in whatever language the run spoke. */
   readonly statement: string;
+  /** The model's reason, or `NO_RATIONALE`. */
   readonly rationale: string;
   readonly artifact: AgentArtifactReference;
 }
+
+/** What the ledger holds as the reason of a statement whose model gave none. Studio's word, never the model's. */
+export const NO_RATIONALE = "(none given)";
 
 /** How many reads stand for an answer that names none. */
 const READS_WITHOUT_CITATION = 2;

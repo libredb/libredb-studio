@@ -11,7 +11,7 @@ import { fenceUntrustedContent, neutraliseToolInput, neutraliseUntrustedMarkers 
 import type { AgentLanguageCopy, AgentStatementArgument } from "../agent-manifest";
 import { promptedCall } from "../prompted-tools";
 import { columnNames, COLUMNS_NAMED, rowsAgain } from "../result-ids";
-import { answerTextOf, type CompletedRead, readsOfAnswer } from "../run-answer";
+import { answerTextOf, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
 import type { AgentArtifactReference, AgentRunRecord } from "../types";
 import { type OpenStep, stepMessages } from "./assemble";
 import { beginningOf, type ClosedTurn } from "./conversation";
@@ -40,6 +40,13 @@ export type ReadForm =
  */
 export const earlierResultsRule = ({ defect }: Pick<AgentLanguageCopy, "defect">): string =>
   `To count, sum, average or filter an earlier result, run a new query built on ${defect} for that result. Run a query for every question about the data, also when an earlier answer looks close.`;
+
+/**
+ * Said right before a later question of a run that files its answer with `tool`: such a run sees its earlier answers as
+ * text, and without this Qwen3.6 answered in text too and then cited their results, two turns more for each question.
+ */
+export const filingRule = (tool: string): string =>
+  `Earlier answers are shown as text. Record this question's answer with ${tool}, and cite only what this question read.`;
 
 /** What an answer keeps where its question is not sent in full. */
 const SHORT_ANSWER_CHARACTERS = 300;
@@ -80,7 +87,7 @@ function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }
 function callMessages(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }>): readonly ModelMessage[] {
   const input = neutraliseToolInput({
     [form.argument]: read.statement,
-    ...(read.rationale === "" ? {} : { rationale: read.rationale }),
+    ...(read.rationale === NO_RATIONALE ? {} : { rationale: read.rationale }),
   });
   const callId = `call${read.resultId.slice(1).padStart(CALL_ID_DIGITS, "0")}`;
   const toolName = "run_read_query";

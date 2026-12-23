@@ -52,12 +52,9 @@ export function lastResultNumber(events: readonly AgentRunEvent[]): number | nul
   return last?.kind === "tool-completed" && last.resultId !== undefined ? numberOf(last.resultId) : null;
 }
 
-/** Whether `name` is the name of a result stored before this run's first one: a result of an earlier question. */
-export function isEarlierResult(events: readonly AgentRunEvent[], name: string): boolean {
-  const first = events.find((event) => event.kind === "tool-completed");
-  if (first?.kind !== "tool-completed" || first.resultId === undefined || !RESULT_ID.test(name)) return false;
-  return numberOf(name) < numberOf(first.resultId);
-}
+/** Whether `name` is the name of a result of an earlier question. `before` is the highest number those have. */
+export const isEarlierResult = (name: string, before: number): boolean =>
+  RESULT_ID.test(name) && numberOf(name) <= before;
 
 /**
  * What the model is told to call the result `correlationId` names. A ledger that does not say, which only a record that

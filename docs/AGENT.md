@@ -114,6 +114,7 @@ The parts stand in this order, what changes least first, so a model server can r
 3. The earlier questions of the conversation ([The conversation a run belongs to](#the-conversation-a-run-belongs-to)).
 4. The tables chosen for this question, with their columns.
 5. What Studio read beside the schema, such as row estimates, or why the schema could not be read.
+   A later question of a run that files a report is also told here to file it.
    It is paid from the schema's share.
 6. The question.
 7. The steps of this question, and what Studio said to the model between them.
@@ -353,13 +354,14 @@ A model that writes its calls as text gets the same exchanges in that form.
 A run that has no `run_read_query`, such as one that only suggests queries, gets each query as a fenced block in the answer, and nothing about its rows.
 
 The newest questions are sent in full while they fit their share of the window.
-The ones before them become the question, the names of the results and the first 300 characters of the answer.
+The ones before them become the question, the first 300 characters of the answer and, for a run that reads, the names of the results.
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
 The run records that something was shortened (`run-finished.contextUse.earlierShortened`), and the panel says "Earlier messages were shortened for the model. You still see all."
 
 The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
 A run whose ledger this Studio cannot read is left out.
 A run is told to count or filter an earlier result with a new query.
+The earlier answers are text whatever tool recorded them, so a run that files a report is told right before the question to file this one too.
 Its report cites only what this question read: a citation of an earlier result is refused, and the refusal says to leave the repeated claims out or to run that query again.
 
 `LIBREDB_AGENT_THREAD_CONTEXT=false` makes every run open on its own, and the rail says so when a follow-up is not read as one.

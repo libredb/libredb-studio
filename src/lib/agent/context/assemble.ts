@@ -38,7 +38,7 @@ const TEMPLATE_RESERVE = 512;
 /** Of a request the server refused without naming its limit, the part that is sent next. */
 const RETRY_PERCENT = 75;
 
-/** A sentence of Studio's about the database, such as what could not be read. It is paid from the schema's share. */
+/** A sentence of Studio's before the question, such as what could not be read. It is paid from the schema's share. */
 export interface ContextNote {
   readonly text: string;
 }

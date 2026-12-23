@@ -2072,21 +2072,9 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
     describe("a citation of an earlier question's result", () => {
       const cited = (mayQuery: boolean) => {
-        const completed: AgentRunEvent = {
-          kind: "tool-completed",
-          atMs: 1,
-          stepId: "s4",
-          resultId: "r4",
-          artifact: {
-            correlationId: "corr_4",
-            runId: "run-1",
-            operationId: "sql.query.read",
-            summary: { rowCount: 1, columnNames: ["n"], elapsedMs: 1 },
-          },
-        };
         const claims = [{ claim: "c", evidence: [{ source: "artifact", correlationId: "r1" }] }];
-        const run = { runId: "run-1", workflowType: "investigation", events: [completed] } as const;
-        const outcome = composeReportTool({ ...harness().context, mayQuery }, run, { claims });
+        const run = { runId: "run-1", workflowType: "investigation", events: [] } as const;
+        const outcome = composeReportTool({ ...harness().context, mayQuery, earlierResults: 3 }, run, { claims });
         if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
         return outcome.modelText;
       };

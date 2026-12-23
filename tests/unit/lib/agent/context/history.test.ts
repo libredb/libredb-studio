@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { validateModelMessages } from "ai";
 import { closedTurn, earlierResultsRule, type ReadForm } from "@/lib/agent/context/history";
+import { NO_RATIONALE } from "@/lib/agent/run-answer";
 import type { AgentResultSummary, AgentRunEvent, AgentRunRecord } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
@@ -134,8 +135,8 @@ describe("an earlier question of a run with tools", () => {
     }
   });
 
-  test("the statement stands in the argument its language's tool takes, without an empty reason", () => {
-    const { messages } = closedTurn(run(read(1, SHAPE, "FIND people", "")), calls({ argument: "statement" }));
+  test("the statement stands in the argument its language's tool takes, without a reason it was not given", () => {
+    const { messages } = closedTurn(run(read(1, SHAPE, "FIND people", NO_RATIONALE)), calls({ argument: "statement" }));
     expect(messages[1]).toMatchObject({ content: [{ input: { statement: "FIND people" } }] });
     expect(JSON.stringify(messages[1])).not.toContain("rationale");
   });
