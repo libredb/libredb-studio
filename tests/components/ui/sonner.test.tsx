@@ -15,7 +15,11 @@ afterEach(() => {
 
 /** What sonner is given in a window under 768 px, or in a wider one. */
 function given(isPhone: boolean): Record<string, unknown> {
-  atWidth = spyOn(window, "matchMedia").mockImplementation((query) => ({ ...realMatchMedia(query), matches: isPhone }));
+  atWidth = spyOn(window, "matchMedia").mockImplementation((query) => {
+    const list = realMatchMedia.call(window, query);
+    Object.defineProperty(list, "matches", { value: isPhone });
+    return list;
+  });
   render(<Toaster />);
   return mockToaster.mock.lastCall![0];
 }
