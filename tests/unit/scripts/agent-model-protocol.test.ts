@@ -71,9 +71,7 @@ class SmallStudio {
       this.asked.push(sent as unknown as Asked);
       return Response.json({ runId: `run-${this.asked.length}` }, { status: 202 });
     }
-    if (route === "/api/db/transaction") {
-      return Response.json(sent.action === "query" ? rowsAsStudio(this.right("suggest", "sample")) : { success: true });
-    }
+    if (route === "/api/db/query") return Response.json(rowsAsStudio(this.right("suggest", "sample")));
     return this.answerAboutRun(route, Number(/run-(\d+)/.exec(route)?.[1]));
   }
 
@@ -203,19 +201,24 @@ describe("a measurement", () => {
     expect(read("to-read.md")).toContain(verdict);
   });
 
-  test("runs a suggested query in a transaction that is rolled back, and nothing that is not one query", async () => {
+  test("runs a suggested query once, and nothing that is not one reading query", async () => {
     await ask();
-    const transaction = studio.sent.filter(({ action }) => action !== undefined).slice(0, 3);
-    expect(transaction.map(({ action }) => action)).toEqual(["begin", "query", "rollback"]);
-    expect(transaction[1]).toMatchObject({ sql: "SELECT 1", confirmation: "ask" });
+    expect(studio.calls.filter((call) => call === "POST /api/db/query")).toHaveLength(5);
+    expect(studio.sent.find(({ sql }) => sql !== undefined)).toMatchObject({ sql: "SELECT 1", confirmation: "ask" });
 
-    rmSync(folder(), { recursive: true });
-    studio.sent.length = 0;
-    studio.suggested = "SELECT 1; DROP TABLE t";
-    await ask();
-    expect(studio.sent.some(({ action }) => action !== undefined)).toBe(false);
-    expect(read("table.md")).toContain("it is not one query, so it was not run");
-    expect(read("table.md")).toContain("| suggest on sample | no | 0 of 10 |");
+    for (const [written, why] of [
+      ["SELECT 1; DROP TABLE t", "MULTIPLE_STATEMENTS"],
+      ["WITH gone AS (DELETE FROM t RETURNING id) SELECT id FROM gone", "SIDE_EFFECT_KEYWORD"],
+      ["EXPLAIN SELECT 1", "it leads with neither SELECT nor WITH"],
+    ]) {
+      rmSync(folder(), { recursive: true });
+      studio.calls.length = 0;
+      studio.suggested = written;
+      await ask();
+      expect(studio.calls).not.toContain("POST /api/db/query");
+      expect(read("table.md")).toContain(`it was not run: ${why}`);
+      expect(read("table.md")).toContain("| suggest on sample | no | 0 of 10 |");
+    }
   });
 
   test("waits as long as the rate limit says, and signs in again when the session ended", async () => {

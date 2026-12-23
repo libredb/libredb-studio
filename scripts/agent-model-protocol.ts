@@ -27,8 +27,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AgentAttachment } from "../src/lib/agent/attachments";
+import { inspectAgentStatement } from "../src/lib/db/operations/statement-guard";
 import { classifySelectPrefix } from "../src/lib/sql/select-prefix";
-import { countCodeStatements } from "../src/lib/sql/statement-splitter";
 import { type JudgedRun, statementToRunAgain } from "./agent-model-judge";
 import {
   type AskedTask,
@@ -213,22 +213,17 @@ function rowsOf(result: unknown): readonly (readonly unknown[])[] {
 type Again = NonNullable<KeptRun["ended"]>["again"];
 
 /**
- * Runs a statement that Studio has not run, a suggested one, in a transaction that is rolled back. Studio runs again
- * read-only only what an answer has read, so what may be sent here is one query, and Studio asks nobody to confirm it.
+ * Runs a statement that Studio has not run, a suggested one. Studio runs again read-only only what an answer has read,
+ * and not every engine has a transaction to roll back, so what is sent is only what the agent itself might read: the
+ * agent's own guard reads the statement first.
  */
 async function runSuggested(studio: Studio, connectionId: string, sql: string): Promise<Again> {
-  if (countCodeStatements(sql) !== 1 || classifySelectPrefix(sql) === null) {
-    return { error: "it is not one query, so it was not run" };
-  }
-  const route = "/api/db/transaction";
-  await studio.read("POST", route, { connectionId, action: "begin" });
-  try {
-    const response = await studio.ask("POST", route, { connectionId, action: "query", sql, confirmation: "ask" });
-    const answer = (await response.json()) as Fields;
-    return response.ok ? { rows: rowsOf(answer) } : { error: `${response.status} ${String(answer.error)}` };
-  } finally {
-    await studio.read("POST", route, { connectionId, action: "rollback" });
-  }
+  const refused =
+    inspectAgentStatement(sql) ?? (classifySelectPrefix(sql) === null ? "it leads with neither SELECT nor WITH" : null);
+  if (refused !== null) return { error: `it was not run: ${refused}` };
+  const response = await studio.ask("POST", "/api/db/query", { connectionId, sql, confirmation: "ask" });
+  const answer = (await response.json()) as Fields;
+  return response.ok ? { rows: rowsOf(answer) } : { error: `${response.status} ${String(answer.error)}` };
 }
 
 /** Executes the final statement of the answer again, where the task is judged by its rows. */
