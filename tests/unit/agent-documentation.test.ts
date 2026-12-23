@@ -27,6 +27,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
+import { BUTTONS, factSentence, PERMISSIONS, QUERY_HEADINGS } from "@/components/agent/copy";
+import { ACTIONS, HOW_TO_FIX } from "@/components/agent/failure-copy";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
 import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
@@ -125,47 +128,48 @@ describe("the two companion pages exist and are reachable", () => {
   });
 });
 
-/**
- * The rail runs on MongoDB, Redis, Couchbase, Elasticsearch, OpenSearch, Druid,
- * ClickHouse and Trino as well as on the two dialects the agent composes SQL for, and
- * #414 took the SQL-and-tables vocabulary out of the surfaces themselves: the answer
- * card lists identifiers it could not find as bare chips under a sentence about the
- * inventory, `applyStatementName` builds its accessible name from `draft.noun.singular`,
- * and the schema-capture entry renders the count in `noun.singular`/`noun.plural` — "17
- * key patterns" on Redis, "3 datasources" on Druid.
- *
- * These pages are what the next change reads to learn what the panel is allowed to say,
- * so prose describing those surfaces in tables and SQL is how the noun comes back. Each
- * claim below is pinned against the code that decides the word, so the assertion fails
- * whichever side drifts.
- */
-describe("the panel's documentation describes the rail in the words it renders", () => {
+/** The guide quotes the panel, so each sentence it quotes is held against the module that writes it (`copy.ts`). */
+describe("the guide says what the panel says", () => {
   const AGENT_GUIDE = read("docs/AGENT_GUIDE.md");
-  const ANSWER_CARD = read("src/components/agent/AnswerCard.tsx");
-  const RAIL_PARTS = read("src/components/agent/rail-parts.tsx");
-  const TIMELINE = read("src/components/agent/timeline.ts");
+  const { maxResultRows } = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
-  test("the answer card marks names the inventory does not hold, in the noun the rail takes from the draft", () => {
-    // What the card actually says about names the inventory does not hold, and where
-    // the control beside them takes its own noun from.
-    expect(ANSWER_CARD).toContain("These names are not in the inventory this run read");
-    expect(RAIL_PARTS).toContain("draft.noun.singular");
+  test.each(Object.values(PERMISSIONS))("the permission $name", ({ name }) => {
+    expect(AGENT_GUIDE).toContain(`| **${name}** |`);
   });
 
-  test("the guide's Schema captured row states the engine's own noun, not a table count", () => {
-    // The renderer takes the word from the provider's labels, never from the shape the
-    // capture happens to be recorded in.
-    // A regex rather than the line, so a reflow of that ternary is not a doc failure.
-    expect(TIMELINE).toMatch(/tableCount === 1\s*\?\s*noun\.singular\s*:\s*noun\.plural/);
+  test.each([
+    factSentence({ kind: "no-query" }),
+    factSentence({ kind: "row-limit", rowCount: maxResultRows }),
+    factSentence({ kind: "part-read", shown: 50, rowCount: 120 }),
+    factSentence({ kind: "unknown-result" }),
+    factSentence({ kind: "reply-cut" }),
+    factSentence({ kind: "schema-incomplete", part: "..." }),
+  ])("the fact: %s", (sentence) => {
+    expect(AGENT_GUIDE).toContain(`| *${sentence}* |`);
+  });
 
-    // The row, not the paragraph above it that also names the entry: the fingerprint is
-    // what only the row states.
-    const row = AGENT_GUIDE.split("\n").find(
-      (line) => line.includes("`Schema captured`") && line.includes("fingerprint"),
+  test.each([...new Set(Object.values(QUERY_HEADINGS))])("the heading of a suggested query: %s", (heading) => {
+    expect(AGENT_GUIDE).toContain(`**${heading}**`);
+  });
+
+  test.each([
+    BUTTONS.openInNewTab,
+    BUTTONS.correct,
+    BUTTONS.readAgain,
+    BUTTONS.history,
+    BUTTONS.new,
+    ACTIONS["ask-again"],
+    ACTIONS["check-again"],
+    ACTIONS.details,
+    HOW_TO_FIX,
+  ])("the button %s", (name) => {
+    expect(AGENT_GUIDE).toContain(`**${name}**`);
+  });
+
+  test("the smallest window and the tested one", () => {
+    expect(AGENT_GUIDE).toContain(
+      `at least ${AGENT_MINIMUM_WINDOW.toLocaleString("en-US")} tokens, and the agent is tested from ${AGENT_TESTED_WINDOW.toLocaleString("en-US")}`,
     );
-    expect(row).toBeDefined();
-    expect(row).not.toContain("table count");
-    expect(row).toContain("the engine's own noun");
   });
 });
 
@@ -199,7 +203,7 @@ describe("docs/AGENT_DATA_FLOW.md states the frozen ceilings as they are", () =>
 describe("the guide's history bound is the retention constant", () => {
   const AGENT_GUIDE = read("docs/AGENT_GUIDE.md");
 
-  test("the number in the newest-conversations sentence is AGENT_HISTORY_MAX_CONVERSATIONS", () => {
+  test("the number of conversations it says the list keeps is AGENT_HISTORY_MAX_CONVERSATIONS", () => {
     // Prose is the one part nothing else checks: "50" could become "5" here and
     // every gate stays green, which is exactly the drift this guard exists for.
     const match = AGENT_GUIDE.match(/keeps the (\d+) newest conversations/);
