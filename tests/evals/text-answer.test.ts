@@ -562,6 +562,27 @@ describe("a turn that is no answer yet", () => {
     }
   });
 
+  test("a reply that writes in circles is stopped, and asked for once more", async () => {
+    const passage =
+      "But without a history table, I cannot determine this. Let me try to run a query to see if there is any table that tracks segment changes. " +
+      "I will search for tables with that word in the name before I answer the question. ";
+    const circles = answersProse(...Array.from({ length: 60 }, () => passage));
+    const run = await drive([circles, answersProse("No table keeps the history of a segment.")]);
+
+    expect(run).toMatchObject({ status: "succeeded", stopReason: "answered-in-text", turns: 2 });
+    expect(noticesOf(run.events)).toEqual(["reply-repeats"]);
+    expect(endingOf(run.events).answerText).toBe("No table keeps the history of a segment.");
+    const asked = promptText(run.sent[1] as Turn);
+    expect(asked).toContain("wrote the same sentences over and over");
+    expect(asked).not.toContain("any table that tracks segment changes");
+    // The model server stops writing only when its request is ended.
+    expect(run.sent.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
+
+    const again = await drive([circles, circles]);
+    expect(again).toMatchObject({ status: "failed", stopReason: "model-output-limit" });
+    expect(noticesOf(again.events)).toEqual(["reply-repeats"]);
+  });
+
   test("a run that files a report keeps its own words in the last turns", async () => {
     const written = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
     const run = await drive(

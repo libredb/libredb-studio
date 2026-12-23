@@ -42,6 +42,11 @@ export const BASELINE_NOTICES: AgentNotices = Object.freeze({
     "Do not work that turn out again — a turn cut for taking too long will be cut again. Act in ONE short move now: if you already know what you would say, call compose_report with what this conversation established; otherwise make one tool call and nothing else.",
     CITATION_RULE,
   ].join(" "),
+  replyRepeats: [
+    "Your last turn wrote the same sentences over and over, so it was stopped, and nothing from it was kept.",
+    "Do not work it out again. Act in ONE short move now: if you already know what you would say, call compose_report with what this conversation established, and say what could not be found out; otherwise make one tool call and nothing else.",
+    CITATION_RULE,
+  ].join(" "),
   /*
     The other cut, and the one sentence that separates them is the last: this turn was stopped for
     its LENGTH, not for the time it took, so the repair is to write less rather than to wait less.

@@ -257,6 +257,8 @@ export interface AgentNotices {
    * of 36 turns unspent, while the same cell's longest PASSING run took 183 seconds.
    */
   readonly turnCutOff: string;
+  /** A reply this server stopped because it wrote the same passage for the fourth time. */
+  readonly replyRepeats: string;
   /**
    * A turn the ENDPOINT stopped at its output limit, on a run with turns and time left.
    *

@@ -136,6 +136,7 @@ import {
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
 import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
+import { writesInCircles } from "./repetition";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
@@ -2518,11 +2519,16 @@ const unknownToolText = (name: string): string =>
 /** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
 type SaidTurn = ModelTurn & { readonly said: string };
 
+/** How much a reply grows, in characters, before it is read for circles again. */
+const REPETITION_STEP = 200;
+
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
   /** The run's own deadline cut the call short. */
   readonly aborted: boolean;
+  /** It was cut because its reply wrote in circles (`writesInCircles`). */
+  readonly repeats?: true;
   /*
     Why the model stopped talking, as the SDK mapped it off the provider's own field.
 
@@ -2805,6 +2811,8 @@ async function takeTurn(
     const detail = error instanceof Error ? error.message : String(error);
     throw new LLMConfigError(`Cannot decide the ${agentModel.provider} sampling: ${detail}`, agentModel.provider);
   });
+  /** Ends this one call when its reply writes in circles, so that the model server stops writing too. */
+  const circles = new AbortController();
   const stream = streamText({
     model: agentModel.model,
     ...(turnSampling.temperature !== undefined ? { temperature: turnSampling.temperature } : {}),
@@ -2822,7 +2830,7 @@ async function takeTurn(
     ...(Object.keys(tools).length === 0 ? {} : { tools }),
     providerOptions,
     maxRetries: 0,
-    abortSignal,
+    abortSignal: AbortSignal.any([abortSignal, circles.signal]),
     onError: () => {
       // Silenced deliberately, as in the probe: the error part is read below, and
       // the SDK's own logging would carry the prompt with it.
@@ -2830,6 +2838,8 @@ async function takeTurn(
   });
 
   let text = "";
+  /** How much of the text `writesInCircles` has seen. */
+  let looked = 0;
   let aborted = false;
   let failure: unknown;
   /*
@@ -2848,6 +2858,10 @@ async function takeTurn(
       if (part.type === "text-delta") {
         text += part.text;
         onText(part.text);
+        if (text.length - looked >= REPETITION_STEP) {
+          looked = text.length;
+          if (writesInCircles(text)) circles.abort();
+        }
       } else if (part.type === "tool-call") {
         toolCalls.push({ toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
       } else if (part.type === "finish-step" || part.type === "finish") {
@@ -2863,7 +2877,10 @@ async function takeTurn(
   }
 
   if (failure !== undefined) throw mapAgentModelError(failure, agentModel.provider, request.messages);
-  if (aborted) return { text, toolCalls: [], aborted: true, finishReason: null, assistantMessages: [] };
+  if (aborted) {
+    const repeats = circles.signal.aborted && !abortSignal.aborted ? { repeats: true as const } : {};
+    return { text, toolCalls: [], aborted: true, ...repeats, finishReason: null, assistantMessages: [] };
+  }
 
   // Only awaited on the path where the request succeeded; the SDK's own assistant
   // message is used rather than a hand-built one, so the transcript this loop
@@ -2983,6 +3000,7 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
     "report-reminder": 0,
     "plan-statement": 0,
     "turn-cut-off": 0,
+    "reply-repeats": 0,
     "model-output-limit": 0,
     "report-reserve": 0,
     "plan-bar": 0,
@@ -4404,8 +4422,9 @@ export async function runInvestigation(
           ended is one call, which is exactly what this ceiling says it bounds.
         */
         const cutByTurnCeiling = turnBudgetMs < remainingMs;
+        const repeats = turn.repeats === true;
         if (
-          cutByTurnCeiling &&
+          (repeats || cutByTurnCeiling) &&
           !turnCutOffRetried &&
           record.mode === "agent" &&
           turns < maxTurns &&
@@ -4414,10 +4433,12 @@ export async function runInvestigation(
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
-          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.turnCutOff) : BASELINE_NOTICES.turnCutOff));
-          await issueGuidance("turn-cut-off");
+          const cause = repeats ? "replyRepeats" : "turnCutOff";
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES[cause]) : BASELINE_NOTICES[cause]));
+          await issueGuidance(repeats ? "reply-repeats" : "turn-cut-off");
           return null;
         }
+        if (repeats) return conclude("failed", "model-output-limit");
         return conclude("failed", cutByTurnCeiling ? "model-timeout" : "deadline-exceeded");
       }
       /*
