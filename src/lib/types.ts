@@ -324,6 +324,12 @@ export interface DatabaseConnection {
    * Never carried by a duplicate or an import: exposing is a deliberate act on one connection.
    */
   mcp?: boolean;
+  /**
+   * The values of the text columns that hold few different ones go to the agent's model with the schema, in a question
+   * that may read data: ticked by a user on a connection of their own in its AI access, or set by an operator on a seed
+   * connection. Absent is off, and like `mcp` it is never carried by a duplicate or an import.
+   */
+  agentColumnValues?: boolean;
 }
 
 export interface ForeignKeySchema {
