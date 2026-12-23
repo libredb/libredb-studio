@@ -1,0 +1,95 @@
+/**
+ * GET /api/agent/window (#3883): how many tokens the configured model is served with, for the panel's model line.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
+import * as realAuth from "@/lib/auth";
+import * as answers from "../../fixtures/agent/window/server-answers";
+import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
+import { parseResponseJSON } from "../../helpers/mock-next";
+
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => null);
+mock.module("@/lib/auth", () => ({ ...realAuth, getSession: mockGetSession }));
+
+const { GET } = await import("@/app/api/agent/window/route");
+
+const asked: string[] = [];
+let inMemory: unknown = answers.OLLAMA_NOTHING_LOADED;
+const server = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch(request) {
+    const route = `${request.method} ${new URL(request.url).pathname}`;
+    asked.push(route);
+    if (route === "GET /api/ps") return Response.json(inMemory);
+    if (route === "GET /v1/models") return Response.json(answers.VLLM_MODELS);
+    return Response.json({}, { status: 404 });
+  },
+});
+const origin = `http://127.0.0.1:${server.port}`;
+afterAll(() => server.stop(true));
+
+const savedFlag = process.env[AGENT_ENABLED_ENV];
+
+beforeEach(() => {
+  asked.length = 0;
+  delete process.env[AGENT_ENABLED_ENV];
+  configureAgentModel();
+  process.env.LLM_PROVIDER = "custom";
+  process.env.LLM_MODEL = "tiny";
+  process.env.LLM_API_URL = `${origin}/v1`;
+  mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
+});
+
+afterEach(() => {
+  restoreAgentModel();
+  if (savedFlag === undefined) delete process.env[AGENT_ENABLED_ENV];
+  else process.env[AGENT_ENABLED_ENV] = savedFlag;
+});
+
+describe("GET /api/agent/window", () => {
+  test("without a session it is 401 and no server is asked", async () => {
+    mockGetSession.mockResolvedValue(null);
+
+    const response = await GET();
+
+    expect(response.status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+
+  test("without an agent there is nothing to say about its model", async () => {
+    process.env[AGENT_ENABLED_ENV] = "false";
+
+    expect((await GET()).status).toBe(404);
+    expect(asked).toEqual([]);
+  });
+
+  test("a user reads the model and its window, and not where it was asked", async () => {
+    const response = await GET();
+
+    expect(response.status).toBe(200);
+    expect(await parseResponseJSON<unknown>(response)).toEqual({
+      model: "tiny",
+      window: { total: 32_768, basis: "served", overflow: "error" },
+    });
+  });
+
+  test("an administrator also reads the address and the paths that were asked", async () => {
+    mockGetSession.mockResolvedValue({ role: "admin", username: "root" });
+
+    expect(await parseResponseJSON<unknown>(await GET())).toEqual({
+      model: "tiny",
+      window: { total: 32_768, basis: "served", overflow: "error" },
+      asked: { address: origin, paths: ["/v1/models"] },
+    });
+  });
+
+  test("an Ollama model that is not in memory is reported as that, and never loaded", async () => {
+    process.env.LLM_PROVIDER = "ollama";
+    process.env.LLM_MODEL = "qwen3:0.6b";
+    inMemory = answers.OLLAMA_NOTHING_LOADED;
+
+    expect(await parseResponseJSON<unknown>(await GET())).toEqual({ model: "qwen3:0.6b", notLoaded: true });
+    expect(asked).toEqual(["GET /api/ps"]);
+  });
+});

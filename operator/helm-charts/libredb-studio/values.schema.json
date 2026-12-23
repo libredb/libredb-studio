@@ -212,6 +212,13 @@
           "enum": ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"],
           "description": "LLM_MODEL_EFFORT, the reasoning effort for llmProvider openai only. Empty (default) writes nothing and the model keeps its own default. Which values a model takes is the model's own (GPT-6.1 Sol has no none), and the app refuses the variable with any other provider. Needs an application image after 1.0.0; 1.0.0 does not read it"
         },
+        "llmContextWindow": {
+          "oneOf": [
+            { "type": "string", "pattern": "^([1-9][0-9]*)?$" },
+            { "type": "integer", "minimum": 1 }
+          ],
+          "description": "LLM_CONTEXT_WINDOW, how many tokens the agent may count on. Empty (default) writes nothing and the agent uses the window the model server states. It lowers a served window and never raises one"
+        },
         "oidcIssuer": {
           "type": "string",
           "description": "OIDC issuer URL"

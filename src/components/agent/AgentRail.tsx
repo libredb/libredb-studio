@@ -66,6 +66,7 @@ import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentenc
 import { AnswerCard, answerCardState } from "./AnswerCard";
 import { AgentHistory } from "./AgentHistory";
 import { ConsentCard } from "./ConsentCard";
+import { ModelWindowLine } from "./ModelWindowLine";
 /*
   The pieces the answer card renders too, in the module they moved to when it was split
   out of this file: this file imports that card, so anything it shares with it cannot
@@ -2199,6 +2200,8 @@ export const AgentRail = React.memo(function AgentRail({
         handover={handoverConsented}
         refusedHere={refusedHere}
       />
+
+      <ModelWindowLine readAgainOn={run.timeline.status} />
 
       <div className="p-3 border-b border-hairline shrink-0">
         {/*

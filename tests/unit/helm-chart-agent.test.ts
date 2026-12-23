@@ -644,3 +644,34 @@ describe("the reasoning effort is a typed value", () => {
     expect(run.stderr).toContain("llmModelEffort");
   });
 });
+
+/** `LLM_CONTEXT_WINDOW` (#3883), written by name like the variables above. */
+describe("the context window is a typed value", () => {
+  const window = (args: string[]) =>
+    helmTemplate([...JWT, "--show-only", "templates/configmap.yaml", "--set", "config.llmProvider=custom", ...args]);
+
+  test("unset writes nothing, so the model server decides", () => {
+    const run = window([]);
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).not.toContain("LLM_CONTEXT_WINDOW");
+  });
+
+  // A number of a values file reaches a template as a float, which Helm prints as 1.048576e+06.
+  test.each([
+    ["a number on the command line", ["--set", "config.llmContextWindow=1048576"]],
+    ["text on the command line", ["--set-string", "config.llmContextWindow=1048576"]],
+    ["a number as a values file gives it", ["--set-json", "config.llmContextWindow=1048576"]],
+  ])("%s is written digit by digit", (_name, args) => {
+    const run = window(args);
+    if (run.exitCode !== 0) throw new Error(`helm template ${howItFailed(run)}: ${run.stderr}`);
+    expect(run.stdout).toContain('LLM_CONTEXT_WINDOW: "1048576"');
+  });
+
+  test.each(["0", "-1", "32k", "1.5"])("%s, which the app would refuse, fails the render", (value) => {
+    for (const flag of ["--set", "--set-string"]) {
+      const run = window([flag, `config.llmContextWindow=${value}`]);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toContain("llmContextWindow");
+    }
+  });
+});

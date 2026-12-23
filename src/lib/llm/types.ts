@@ -48,6 +48,11 @@ export interface LLMConfig {
    * `validModelEffort`, which narrows it.
    */
   modelEffort?: string;
+  /**
+   * `LLM_CONTEXT_WINDOW`, trimmed, or absent when it is not set. Held as configured for the reason
+   * `modelEffort` is; read it through `validContextWindow`, which answers the number of tokens.
+   */
+  contextWindow?: string;
 }
 
 // ============================================================================

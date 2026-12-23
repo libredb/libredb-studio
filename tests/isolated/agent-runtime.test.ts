@@ -31,7 +31,7 @@ import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage, withheldProviderError } f
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
-import type { AgentToolResources } from "@/lib/agent/investigation";
+import type { AgentInvestigationOptions } from "@/lib/agent/investigation";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { servedResolveOver } from "../helpers/served-resolve";
@@ -67,10 +67,11 @@ const mockResolveConnection = mock(async () => CONNECTION);
 const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
 const mockAccountAllowsRun = mock<(username: string) => Promise<boolean>>(async () => true);
 
-let investigationCalls: { runId: string; resources: AgentToolResources }[] = [];
+type InvestigationCall = Pick<AgentInvestigationOptions, "resources" | "readWindow">;
+let investigationCalls: ({ runId: string } & InvestigationCall)[] = [];
 
-const mockRunInvestigation = mock(async (runId: string, options: { resources: AgentToolResources }) => {
-  investigationCalls.push({ runId, resources: options.resources });
+const mockRunInvestigation = mock(async (runId: string, options: InvestigationCall) => {
+  investigationCalls.push({ runId, resources: options.resources, readWindow: options.readWindow });
   return { runId, status: "succeeded", stopReason: "report-composed", turns: 1, text: "" };
 });
 
@@ -152,6 +153,30 @@ describe("driveAgentRun", () => {
       expect(deadline.remainingMs()).toBeLessThanOrEqual(expected);
     },
   );
+
+  test("hands the drive the reader of the configured model's window", async () => {
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => Response.json({ data: [{ id: "tiny", max_model_len: 32_768 }] }),
+    });
+    try {
+      process.env.LLM_PROVIDER = "custom";
+      process.env.LLM_MODEL = "tiny";
+      process.env.LLM_API_URL = `http://127.0.0.1:${server.port}/v1`;
+      await openRun("arun_window");
+
+      await driveAgentRun("arun_window");
+
+      expect(await investigationCalls[0].readWindow?.(1_000)).toEqual({
+        total: 32_768,
+        basis: "served",
+        overflow: "error",
+      });
+    } finally {
+      await server.stop(true);
+    }
+  });
 
   test("refuses a run that does not exist", async () => {
     await expect(driveAgentRun("arun_nosuchrun")).rejects.toThrow(AgentRunServiceError);

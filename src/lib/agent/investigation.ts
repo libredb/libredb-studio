@@ -75,6 +75,7 @@ import {
   reusableSnapshot,
   scrubSnapshotSentences,
 } from "./context-snapshot";
+import type { ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -220,6 +221,11 @@ export interface AgentInvestigationOptions {
   readonly maxTurns?: number;
   /** Ceiling on ONE model call; defaults to `agentModelTurnTimeoutMs()`. */
   readonly turnTimeoutMs?: number;
+  /**
+   * Reads the window the model is served with, given how long loading the model may take. Read by the drive and not
+   * before it, because the run has to be running, and stoppable, while a model is loaded. Absent, no window is recorded.
+   */
+  readonly readWindow?: (loadTimeoutMs: number) => Promise<ModelWindow>;
 }
 
 /**
@@ -243,14 +249,14 @@ export interface AgentInvestigationResultBase {
 }
 
 /**
- * What one drive ended with. The union keeps `status` and `stopReason` tied
- * together: a terminal status always carries a stop reason, and `paused` never
- * does, so a reader who narrows on the status knows from the type alone.
+ * What one drive ended with. A terminal status carries the stop reason the loop
+ * ended for, null only where the run was ended outside its loop while the window
+ * was read, and `paused` never carries one.
  */
 export type AgentInvestigationResult =
   | (AgentInvestigationResultBase & {
       readonly status: AgentRunTerminalStatus;
-      readonly stopReason: AgentInvestigationStopReason;
+      readonly stopReason: AgentInvestigationStopReason | null;
     })
   | (AgentInvestigationResultBase & {
       /** The drive stopped at the pause checkpoint; the run is left paused, not ended. */
@@ -2918,6 +2924,17 @@ export async function runInvestigation(
 
     const record = resumed.record.status === "queued" ? await service.markRunning(runId) : resumed.record;
 
+    const window = await options.readWindow?.(turnTimeoutMs);
+    // Loading a model can take a turn's time. A run that was paused or ended meanwhile takes no further entry and no
+    // turn. A stop asked for while it runs is read by the loop's own checkpoint below.
+    const meanwhile = window === undefined ? undefined : (await service.status(runId))?.record;
+    if (meanwhile !== undefined && meanwhile.status !== "running") {
+      const ending = meanwhile.events.findLast((event) => event.kind === "run-finished");
+      return ending === undefined
+        ? { runId, status: "paused", stopReason: null, turns: 0, text: "" }
+        : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns: 0, text: "" };
+    }
+
     /*
       What this stretch is about to be driven with, before it is driven with it.
 
@@ -2933,6 +2950,7 @@ export async function runInvestigation(
       modelId: model.modelId,
       provider: model.provider,
       tuning: tuningProvenance(model.modelId),
+      ...(window === undefined ? {} : { window }),
     });
 
     // Read from the record and not from a module constant: the turn ceiling is one of

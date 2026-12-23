@@ -2949,7 +2949,7 @@ async function planAgentRun(ctx: Context): Promise<string> {
         );
         return {
           runId,
-          evidence: `plan-mode run ${runId} on ${connectionId} (engine ${engine}) succeeded within ${elapsed} ms, stopReason model-stopped, its driver the ${STUDIO.agent.provider} provider's ${STAND_IN_MODEL} model, its closing statement ${JSON.stringify(agent.prose)}; the endpoint was asked once, a streamed ${endpoint.requests[0]?.method} ${endpoint.requests[0]?.path} offering no tools; the agent-mode start answered ${refused.status} ${JSON.stringify(refused.body)}, and the endpoint was asked nothing more`,
+          evidence: `plan-mode run ${runId} on ${connectionId} (engine ${engine}) succeeded within ${elapsed} ms, stopReason model-stopped, its driver the ${STUDIO.agent.provider} provider's ${STAND_IN_MODEL} model, its closing statement ${JSON.stringify(agent.prose)}; the endpoint was asked for one completion, a streamed ${endpoint.requests[0]?.method} ${endpoint.requests[0]?.path} offering no tools; the agent-mode start answered ${refused.status} ${JSON.stringify(refused.body)}, and the endpoint was asked for no other`,
         };
       },
       (answer, output) => {

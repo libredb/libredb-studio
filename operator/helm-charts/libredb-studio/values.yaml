@@ -220,6 +220,11 @@ config:
   # own default. Which values a model takes is the model's own (GPT-6.1 Sol has no none), and the
   # app refuses the variable with any other provider. Needs an application image after 1.0.0.
   llmModelEffort: ""
+  # -- LLM_CONTEXT_WINDOW, how many tokens the agent may count on (optional): a whole number above
+  # zero, such as 32768. Empty writes nothing and the agent uses the window the model server
+  # states. It lowers a window the server serves the model with and never raises one, and it
+  # stands where the server states none. Needs an application image after 2.5.0.
+  llmContextWindow: ""
   # -- OIDC issuer URL (required when authProvider=oidc)
   oidcIssuer: ""
   # -- The URL people open Studio at, written as OIDC_PUBLIC_URL under authProvider=oidc. It

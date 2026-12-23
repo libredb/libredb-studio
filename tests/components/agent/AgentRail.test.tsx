@@ -14,6 +14,16 @@ import {
 import { withGrants } from "../../helpers/planted-client-catalog";
 import { CLOSED_ENGINE, closedClientCatalog } from "../../helpers/closed-agent-engine";
 
+/**
+ * The model line reads its own route on its own schedule, and its tests are in ModelWindowLine.test.tsx. It stands in
+ * here so that the requests these tests count are the rail's own; what the rail hands it is held below.
+ */
+mock.module("@/components/agent/ModelWindowLine", () => ({
+  ModelWindowLine: ({ readAgainOn }: { readonly readAgainOn: string }) => (
+    <span data-testid="agent-model-line" data-read-again-on={readAgainOn} />
+  ),
+}));
+
 /** The closed engine's display name, as the catalog the rail reads serves it. */
 const CLOSED_NAME = closedClientCatalog().engines.find((engine) => engine.id === CLOSED_ENGINE)?.client
   .displayName as string;
@@ -456,6 +466,17 @@ describe("AgentRail", () => {
 
     expect(getByTestId("agent-mode-planning").getAttribute("aria-pressed")).toBe("true");
     expect(getByTestId("agent-mode-agent").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the model line is drawn before a run, and is handed the state of the run that is followed", async () => {
+    mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
+    const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
+    expect(getByTestId("agent-model-line").dataset.readAgainOn).toBe("queued");
+
+    fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
+    fireEvent.click(getByTestId("agent-start"));
+
+    await waitFor(() => expect(getByTestId("agent-model-line").dataset.readAgainOn).toBe("succeeded"));
   });
 
   test("switching to agent mode and back is free", () => {

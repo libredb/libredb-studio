@@ -55,7 +55,14 @@ import {
 // ─── environment isolation ──────────────────────────────────────────────────
 
 /** The existing settings surface — the only variables the adapter may honour. */
-const LLM_ENV_KEYS = ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_API_URL", "LLM_MODEL_EFFORT"] as const;
+const LLM_ENV_KEYS = [
+  "LLM_PROVIDER",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+  "LLM_API_URL",
+  "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
+] as const;
 
 /** Vendor fallbacks the ratified packages read when a setting is left undefined. */
 const VENDOR_ENV_KEYS = [

@@ -9,7 +9,7 @@ import {
   GOVERNANCE_HOLD_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
-import { resolveConfig, validateConfig } from "@/lib/llm/utils/config";
+import { resolveConfig, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 
 /**
@@ -452,7 +452,9 @@ function availabilityWithoutIO(): AgentAvailability {
   }
 
   try {
-    validateConfig(resolveConfig());
+    const config = resolveConfig();
+    validateConfig(config);
+    validContextWindow(config);
   } catch (error) {
     return { available: false, reason: "NO_MODEL_CONFIGURED", detail: describeCause(error) };
   }

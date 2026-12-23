@@ -152,6 +152,7 @@ const LLM_CONFIG_FIELDS: Record<keyof LLMConfig, FieldClass> = {
   apiUrl: "public",
   providerExplicit: "public",
   modelEffort: "public",
+  contextWindow: "public",
 };
 
 type ResultFieldClass = "payload" | "summary";

@@ -7,6 +7,7 @@ How the agent is turned on and bounded is in [AGENT.md](./AGENT.md), and the sec
 ## Where a request goes
 
 Every model request goes to the one provider configured through `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_API_URL` and, for `openai` only, `LLM_MODEL_EFFORT`.
+`LLM_CONTEXT_WINDOW` is read by Studio and sent nowhere.
 The agent and the other AI features read that configuration through the same code (`src/lib/llm`, and `src/lib/agent/model-adapter.ts` for the agent).
 
 | `LLM_PROVIDER` | Where the agent's requests go |
@@ -28,8 +29,24 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 - With no model configured there is no agent and no AI feature; every agent route that reaches a run answers 404.
   A model is configured when the configuration validates, not when a key is set: `ollama`, and `custom` with an `LLM_API_URL`, need no key.
 - `GET /api/agent/config` makes no model call.
-- Opening the rail sends nothing; the first model call happens when the user presses Start.
+- Opening the rail calls no model; the first model call happens when the user presses Start.
+  It does ask the model server for the model's context window, as the next section says.
 - Every other AI feature fires only on a control the user presses.
+
+## The context window request
+
+When the rail opens, when a run in it changes its state, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
+These are `GET` requests to the configured host with the credential of a model call, and they carry nothing of the user's and nothing from a database.
+A redirect is not followed.
+
+| `LLM_PROVIDER` | What is asked |
+| --- | --- |
+| `gemini` | The configured model's own entry, which has its name in the path. |
+| `openai` | Nothing on `api.openai.com` and OpenAI's regional hosts below it, whose windows Studio ships as a table. Any other host is asked what `custom` is asked. |
+| `ollama` | `/api/ps`, the models in memory. |
+| `custom` | The model list, then `/api/ps`, then `/api/v1/models`, until one states the window. |
+
+Before a run's first turn only, a server that answers `/api/ps` as Ollama does is also sent `POST /api/generate`, which carries the model's name and no prompt, so that the model is loaded with the size the run gets.
 
 ## Before a run: the probe
 

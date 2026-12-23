@@ -91,6 +91,7 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
     modelId: "qwen3:8b",
     provider: "ollama",
     tuning: { origin: "operator", digest: "f".repeat(64) },
+    window: { total: 16_384, basis: "setting", stated: 32_768, statedBasis: "served", overflow: "silent" },
   },
   // A call the server turned back, carrying the verifier's own name for what was missing.
   // `shortfall` is optional because the purpose-written notices answer conditions the

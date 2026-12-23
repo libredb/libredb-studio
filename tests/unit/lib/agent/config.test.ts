@@ -40,6 +40,7 @@ const ENV_KEYS = [
   "LLM_MODEL",
   "LLM_API_URL",
   "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
   AGENT_THREAD_CONTEXT_ENV,
   "GOVERNANCE_SOURCE",
   "KUBERNETES_ACCESS_REVIEW",
@@ -237,6 +238,23 @@ describe("resolveAgentAvailability", () => {
     expect(String((availability as { detail: string }).detail)).toContain("LLM_API_KEY");
     expect(fs.existsSync(dataDir)).toBe(false);
   });
+
+  test.each(["gemini", "openai", "ollama", "custom"])(
+    "names LLM_CONTEXT_WINDOW and its value when it is no number of tokens, for %s",
+    async (provider) => {
+      process.env.LLM_PROVIDER = provider;
+      process.env.LLM_API_KEY = "test-key";
+      process.env.LLM_API_URL = "http://localhost:8000/v1";
+      process.env.LLM_CONTEXT_WINDOW = "32k";
+
+      expect(isAgentRuntimeEnabled()).toBe(false);
+      expect(await resolveAgentAvailability()).toEqual({
+        available: false,
+        reason: "NO_MODEL_CONFIGURED",
+        detail: 'LLM_CONTEXT_WINDOW is "32k". It must be a whole number of tokens above zero, such as 32768.',
+      });
+    },
+  );
 
   test("names the ledger when its directory cannot be created, instead of offering a Start that must fail", async () => {
     configureModel();

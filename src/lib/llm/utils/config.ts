@@ -98,6 +98,12 @@ function resolveModelEffort(): string | undefined {
   return effort === "" ? undefined : effort;
 }
 
+/** `LLM_CONTEXT_WINDOW`, trimmed; unset or blank means that there is no setting. */
+function resolveContextWindow(): string | undefined {
+  const tokens = (process.env.LLM_CONTEXT_WINDOW ?? "").trim();
+  return tokens === "" ? undefined : tokens;
+}
+
 // ============================================================================
 // Configuration Resolution
 // ============================================================================
@@ -108,6 +114,7 @@ function resolveModelEffort(): string | undefined {
 export function resolveConfig(overrides?: Partial<LLMConfig>): LLMConfig {
   const provider = overrides?.provider ?? resolveProvider();
   const modelEffort = overrides?.modelEffort ?? resolveModelEffort();
+  const contextWindow = overrides?.contextWindow ?? resolveContextWindow();
 
   return {
     provider,
@@ -118,6 +125,7 @@ export function resolveConfig(overrides?: Partial<LLMConfig>): LLMConfig {
     // Absent rather than undefined when unset, so a configuration without it is the same object
     // it was before the variable existed.
     ...(modelEffort === undefined ? {} : { modelEffort }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
   };
 }
 
@@ -166,6 +174,26 @@ const unknownEffortMessage = (effort: string): string =>
 
 const effortProviderMessage = (provider: string): string =>
   `LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the ${provider} provider.`;
+
+/**
+ * The number of tokens `LLM_CONTEXT_WINDOW` names, or undefined when it is not set.
+ *
+ * Read by the agent alone, which is why `validateConfig` does not call it: the chat surface sends no
+ * window and fits nothing into one, so a wrong value stops the agent and not the chat.
+ *
+ * @throws LLMConfigError for anything but a whole number above zero
+ */
+export function validContextWindow(config: LLMConfig): number | undefined {
+  const tokens = config.contextWindow;
+  if (tokens === undefined) return undefined;
+  if (!/^[1-9]\d*$/.test(tokens) || !Number.isSafeInteger(Number(tokens))) {
+    throw new LLMConfigError(contextWindowMessage(tokens), config.provider);
+  }
+  return Number(tokens);
+}
+
+const contextWindowMessage = (tokens: string): string =>
+  `LLM_CONTEXT_WINDOW is "${tokens}". It must be a whole number of tokens above zero, such as 32768.`;
 
 /**
  * Validate LLM configuration
@@ -224,5 +252,6 @@ export function getSafeConfigForLogging(config: LLMConfig): Record<string, strin
     apiUrl: config.apiUrl,
     apiKey: config.apiKey ? "***" : undefined,
     modelEffort: config.modelEffort,
+    contextWindow: config.contextWindow,
   };
 }

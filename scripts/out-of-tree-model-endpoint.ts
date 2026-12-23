@@ -1,7 +1,7 @@
 /**
  * The stand-in model endpoint of the out-of-tree acceptance's agent leg (scripts/out-of-tree-acceptance.ts): an
  * OpenAI-compatible chat completions endpoint, the shape Studio's `custom` model provider speaks, that answers each
- * request with the next prose of a script the leg wrote, and records every request it was asked.
+ * request with the next prose of a script the leg wrote, and records every request it was asked but the model list's.
  *
  * It runs in the acceptance's own process with Bun.serve on 127.0.0.1, on a port the system hands out, so the leg needs
  * no model credential and no network, and the server it drives reaches it on the loopback address alone. The step that
@@ -19,8 +19,13 @@
 
 /** The model name the endpoint answers as, and the one the server is configured with. */
 export const STAND_IN_MODEL = "stand-in";
-/** The one route the endpoint answers, under its base URL's `/v1`. */
+/** The route the script answers, under the endpoint's base URL's `/v1`. */
 export const CHAT_COMPLETIONS_PATH = "/v1/chat/completions";
+/**
+ * The model list, which a drive reads for its model's window before its first turn (#3883). It is answered as a server
+ * that states one does, and is not recorded: it is no model call, so it is no part of what the script is held to.
+ */
+export const MODELS_PATH = "/v1/models";
 /** The largest request body the endpoint reads; a larger one is answered 413 by Bun before the handler runs. */
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
@@ -102,6 +107,12 @@ export function startModelEndpoint(script: readonly string[]): ModelEndpoint {
     maxRequestBodySize: MAX_REQUEST_BYTES,
     async fetch(request) {
       const { pathname } = new URL(request.url);
+      if (request.method === "GET" && pathname === MODELS_PATH) {
+        return Response.json({
+          object: "list",
+          data: [{ id: STAND_IN_MODEL, object: "model", max_model_len: 32_768 }],
+        });
+      }
       const body = parsedOrUndefined(await request.text());
       const record = (scripted: boolean): number =>
         requests.push({
@@ -115,7 +126,7 @@ export function startModelEndpoint(script: readonly string[]): ModelEndpoint {
         record(false);
         return errorAnswer(
           404,
-          `The stand-in model endpoint answers only POST ${CHAT_COMPLETIONS_PATH}, not ${request.method}${pathname === CHAT_COMPLETIONS_PATH ? "" : ` ${pathname}`}.`,
+          `The stand-in model endpoint answers only POST ${CHAT_COMPLETIONS_PATH} and GET ${MODELS_PATH}, not ${request.method} ${pathname}.`,
         );
       }
       if (!isRecord(body)) {

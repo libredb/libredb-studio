@@ -52,6 +52,7 @@ import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from
 import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
+import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
@@ -1274,6 +1275,11 @@ export type AgentRunEvent =
        * read `bundled` here, and for why no path is carried.
        */
       readonly tuning: AgentRunTuningProvenance;
+      /**
+       * How many tokens the model was served with when this stretch started, and what decided it (#3883).
+       * An absent field means that it was not recorded; a window nobody stated is recorded as `assumed`.
+       */
+      readonly window?: ModelWindow;
     })
   | (AgentRunEventBase & {
       readonly kind: "context-captured";
