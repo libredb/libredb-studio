@@ -44,181 +44,162 @@ The reasons, one per operator action:
 
 ## The context window
 
-A model server accepts a fixed number of tokens per request, its context window.
-Studio asks the server for it before a run's first turn, records it with the run, and shows it under the model's name in the rail together with who stated it.
+A model server accepts a fixed number of tokens in one request: its context window.
+Studio reads that number before each question, records it with the run and shows it in the rail with who stated it.
+A number from a catalogue does not change, so that one is read once and kept until Studio restarts.
 
-| Basis | Where the number comes from |
+| Basis | Who stated it |
 | --- | --- |
-| `served` | What the server runs the model with now: llama.cpp, vLLM, SGLang, Ollama and LM Studio state it. |
-| `declared` | What the model accepts, as a hosted provider's model list, Gemini, or Studio's own table for OpenAI's endpoint states it. |
+| `served` | The running server: llama.cpp, vLLM, SGLang, Ollama or LM Studio says what it runs the model with. |
+| `declared` | A catalogue says what the model accepts: a hosted provider's model list, Gemini, or Studio's own list for OpenAI's endpoint. |
 | `setting` | `LLM_CONTEXT_WINDOW`. |
-| `assumed` | 32,768 tokens, when nothing else is known. |
+| `assumed` | Nobody. Studio works with 32,768 tokens and says so. |
 
-`LLM_CONTEXT_WINDOW` lowers a served window and never raises one, because the server refuses or cuts what is longer.
-Over a declared window it decides, in both directions.
-A value that is not a whole number above zero stops the agent, and `GET /api/agent/config` names it as `NO_MODEL_CONFIGURED`.
-The length a model was trained for is never used, because it says nothing about what is served.
+`LLM_CONTEXT_WINDOW` lowers a served window and never raises it, because the server would refuse or cut what is longer.
+Over a declared window it decides in both directions.
+A value that is not a whole number above zero keeps the agent off, with the reason `NO_MODEL_CONFIGURED`.
+The length a model was trained for is never used, because it does not say what the server gives.
 
-The model is looked up in the server's list by the exact name in `LLM_MODEL`.
-A server that answers to any name, as llama.cpp does, states the window only for a name in its list.
-
-A llama.cpp router, which loads a model on its first request, states no window before that, so the first question counts on the assumed one unless the model is loaded.
-
-Ollama decides the size when it loads a model, so a model that is not in memory has no window yet and the rail says so.
-A run loads it first, for at most the time limit of one turn, also when another program has it in memory with a size of its own.
-
-What Studio does depends on the size of the window (`src/lib/agent/context/window/ranges.ts`):
+The size of the window decides what Studio does (`src/lib/agent/context/window/ranges.ts`):
 
 | Window | What Studio does |
 | --- | --- |
-| 32,768 or more | Works. This is the size the agent is tested from. |
-| 16,384 to 32,767 | Works, with a standing line in the rail and how to raise the window. |
-| Under 16,384 | Does not start. The rail disables Start, says what to change and offers to read the window again. |
+| 32,768 or more | Works. The agent is tested from here. |
+| 16,384 to 32,767 | Works, and the rail says that this size is not tested. |
+| Under 16,384 | Does not start, and says what to change. |
 
-No setting moves the two numbers.
-A model that was not in memory shows its window only when a run loads it, so the drive refuses a small one too, before the first turn: the run ends as failed with the reason `context-window-too-small`, and `run-finished.modelWindow.limitTokens` holds the window.
-The request that classifies a question and the capability probe are sent before that, and are short.
-How to raise a window on Ollama and llama.cpp is in [llms/setup.md](./llms/setup.md#the-context-window).
+No setting moves these two numbers.
 
-Ollama drops what does not fit without an error, which the run's record marks as `silent`; Studio cannot see it, and therefore it asks for the window before each question and refuses a small one.
+Ollama decides the size when it loads the model, so a model that is not in memory has no window yet.
+A run loads the model first, for at most the time of one turn, and reads the window then.
+If it is too small, the run fails with `context-window-too-small` before the first turn, and `run-finished.modelWindow.limitTokens` holds the size.
+A llama.cpp router states no window before the model is loaded, so the first question counts on the assumed one.
 
-Under 32,768 tokens the answer of `GET /api/agent/window` has a field `fix`, the sentence that says how to raise the window.
+`GET /api/agent/window` answers what the rail shows, and never loads a model.
+Under 32,768 tokens its field `fix` says how to raise the window.
 An administrator's answer also names the address and the paths that were asked.
+What each model server states, and how to set it, is in [llms/setup.md](./llms/setup.md#the-context-window).
 
 ### The shares of the window
 
-Each part of a request may take a stated share of the window `W` (`contextBudget` in `src/lib/agent/context/budget.ts`).
-A share is a ceiling, all divisions round down, and there is one set of shares for every window and model.
-A window that nobody stated is worked with as 32,768 tokens.
+Every part of a request has a share of the window `W` (`contextBudget` in `src/lib/agent/context/budget.ts`).
+A share is the most a part may take, and the same rules hold for every model.
 
 | Share | Rule | At 16,384 | At 32,768 | At 131,072 |
 | --- | --- | --- | --- | --- |
 | Reply | 15% of `W`, at most 16,384 | 2,457 | 4,915 | 16,384 |
-| Input | `W` less the reply and 512, or the provider's own input limit less 512 when that is smaller | 13,415 | 27,341 | 114,176 |
+| Input | `W` less the reply, or the provider's own input limit where that is smaller, and less 512 | 13,415 | 27,341 | 114,176 |
 | Shortening starts | 80% of the input, at most 128,000 | 10,732 | 21,872 | 91,340 |
 | Schema | 20% of `W`, at most 24,000 | 3,276 | 6,553 | 24,000 |
 | Names within the schema | half of the schema's share | 1,638 | 3,276 | 12,000 |
-| One result | 5% of `W`, at most 8,000 | 819 | 1,638 | 6,553 |
+| One result, or one answer of a schema tool | 5% of `W`, at most 8,000 | 819 | 1,638 | 6,553 |
 | Earlier questions | 10% of `W`, at most 16,000 | 1,638 | 3,276 | 13,107 |
 
 Everything in the table is held to its share.
-Tokens are estimated from the text, with a margin of 20%, because the model's tokenizer is not known (`src/lib/agent/context/estimate.ts`).
+Studio does not know the model's tokenizer, so it estimates tokens from the text and adds 20% (`src/lib/agent/context/estimate.ts`).
 
 ### How a request is built
 
 One function builds every request from what the run holds (`assembleRequest` in `src/lib/agent/context/assemble.ts`).
-The parts stand in this order, what changes least first, so a model server can reuse what it computed for an equal beginning:
+What changes least stands first, so that a model server can reuse what it computed for an equal beginning:
 
-1. The instructions and the tools, or the contract that describes the tools in prose.
+1. The instructions and the tools.
 2. The names of the tables, or the whole schema where it fits.
 3. The earlier questions of the conversation ([The conversation a run belongs to](#the-conversation-a-run-belongs-to)).
 4. The tables chosen for this question, with their columns.
-5. What Studio read beside the schema, such as row estimates, or why the schema could not be read.
-   A later question of a run that files a report is also told here to file it.
-   It is paid from the schema's share.
-6. What the person attached to the question, one message for each.
+5. What Studio read beside the schema, such as row estimates.
+6. What the person attached, one message each.
 7. The question.
-8. The steps of this question, and what Studio said to the model between them.
+8. The steps of this question.
 
-Within one question the messages of a request grow at their end only, until its size passes the start of shortening.
-The list of tools changes when the run is left with only the tools that finish it: that request is read from its beginning again, and it still holds `read_result`.
-Then it is made smaller, down to half of what this question may use where that can be reached:
+Within one question a request only grows at its end, until it passes the size where shortening starts.
+One change comes earlier: when a run is left with only the tools that finish it and `read_result`, its list of tools is another one, so the server reads that request from its beginning again.
+At the size where shortening starts it is made smaller in this order, so that several steps fit before it has to be done again:
 
-1. What Studio said between the steps is dropped, but for the last sentence, one that took tools away and one that answers a reply without a call.
-   The oldest results become one line, such as `r2: 200 rows, 3 columns. read_result shows its rows again.`, with the names of their first 12 columns in the untrusted fence.
-   The newest stay whole: one under 32,768 tokens, two from there and three from 100,000.
-   So does every error, and every answer the model has not read yet, unless the request would not fit the input with all of them: then only the last one is sure to stay.
-2. Where the size is still past the start of shortening, the oldest steps become one message, "Work so far in this question", with a line for each step from the run's own record.
-   A resumed run starts with the same message for everything its earlier drives did.
-   The message says once how to point at these results: as evidence in a run that files a report, and with a marker such as `[r1]` in one that ends in text and holds two results or more.
-3. Where the rest is still larger than the input's share, the run ends with `context-overflow` and names the largest part, such as "The question itself is 31,000 tokens."
-   The question and its attachments are never shortened.
+1. The oldest results become one line each, such as `r2: 200 rows, 3 columns. read_result shows its rows again.`, with the names of their first 12 columns.
+   The newest stay whole: one under 32,768 tokens, two from there, three from 100,000.
+   So do errors, and every answer the model has not read yet.
+2. If that is not enough, the oldest steps become one message, "Work so far in this question", with a line for each result or finding from the run's own record.
+   It says once how to point at these results: as evidence in a report, or with a marker such as `[r1]` in an answer in text.
+3. If the rest still does not fit the input, results the model has not read are shortened too, all but the newest.
+4. If it does not fit even then, the run fails with `context-overflow` and names the largest part.
 
-No model writes a summary, and a call is never separated from its answer.
-What such a line says is written again for each request: it names only a tool the run holds at that moment, and a result whose rows are no longer held is told as that.
+The question and its attachments are never shortened, and no model writes a summary.
 
-The size of a request is what the model server reported for the last step, input and output, and the estimate of what came after it.
-The reported size divided by the estimate corrects the estimates that follow, between 0.7 and 1.5; before the first report it is 1.2.
-A size is never taken to be under 0.7 of its estimate, because some servers report only what they had not cached.
-Where a server reports nothing, the estimate stands.
-On a server that cuts silently each request also states how long the reply may be: the window less the request and 512.
+The size of a request is what the server reported for the last step and an estimate of what came after it.
+What the server reports also corrects the estimate, by a factor between 0.7 and 1.5.
+On a server that cuts without an error, each request also states how long the reply may be, so that a long reply does not push out the beginning.
 
-The server log has a line for each request with the size of each part and what was left out, and none of its text.
-The panel's run details say how much of the window the last request took, "Used 21,400 of 32,768 tokens.", which `run-finished.contextUse` holds.
-The window is named only where the server or the setting stated it, or a refusal did; otherwise the line is "Used 21,400 tokens."
+A server can still refuse a request as too large.
+Studio then sends one smaller request, and never the same one again.
+A limit the server names becomes the window for the rest of the drive.
+If the server does not also name the size it counted, the next request is at most three quarters of the refused one.
+If that is refused too, or nothing smaller can be sent, the run fails with `context-overflow`, and `run-finished.modelWindow` holds the numbers the server stated.
+Studio knows such a refusal by its error code or by the sentences of the common model servers (`src/lib/llm/context-overflow.ts`).
+
+The server log has one line for each request with the size of each part, and none of its text.
+The run's details in the rail say how much the last request took, such as "Used 21,400 of 32,768 tokens.", from `run-finished.contextUse`.
 
 ### What the model sees of a schema
 
-A run reads the schema once, before the first turn, and each request states it in layers (`src/lib/agent/context/schema-block.ts`):
+Studio reads the schema once, before the first turn, and shows it in layers (`src/lib/agent/context/schema-block.ts`).
+If every table with its columns fits the schema's share, the model sees all of them.
+Otherwise it sees:
 
-1. When a line for every table fits the schema's share, every table is described and nothing is ranked.
-2. Otherwise the names of all tables come first, in at most half of the share.
-   Names that do not fit are written as counts of the names that begin alike, such as `ci_* (63 tables)`, the most expensive ones first.
-3. The rest of the share holds the lines of the tables closest to the question, the closest first.
-   The ranking compares the words of the question with the names of tables and columns, and follows foreign keys from the tables it found (`src/lib/agent/context/rank.ts`).
-   The words of the question before it in the conversation count half.
-   It compares spelling and does not translate, so a question in another language than the schema's names finds less.
-4. A last sentence says how many tables there are and how many are described.
+1. The names of all tables, in at most half of the share.
+   Where they do not fit, names that begin alike become a count, such as `ci_* (63 tables)`.
+   Where that is not enough either, only the number of tables in each schema is given.
+2. The tables closest to the question, with their columns, as many as fit.
+3. How many tables there are and how many are described, and which tools find the others.
 
-A line is `orders(id int8 pk, customer_id int8 > customers.id, placed_at timestamptz)`: `pk` marks the primary key and `>` the column a foreign key refers to.
-Nullability and indexes are not on it; `describe_tables` adds the indexes.
-Notes before the first name say what was not read, what was inferred from sampled documents, and what the foreign keys do not say.
-They take at most a third of the share, and those that do not fit are counted.
+The closest tables are found by comparing the words of the question with the names of tables and columns, and then by following foreign keys (`src/lib/agent/context/rank.ts`).
+The question before it in the conversation counts half.
+Words are compared by their spelling and not translated, so a question in another language than the names finds less.
 
-An Agent run that captured at least one object gets two tools over the same inventory, in every workflow but `operations`:
+A table is one line: `orders(id int8 pk, customer_id int8 > customers.id, placed_at timestamptz)`.
+`pk` is the primary key, and `>` points to the column a foreign key refers to.
+Notes before the first name say what could not be read and what was inferred from samples.
+
+In Agent mode the model can look up the rest, in every workflow but `operations` and wherever the schema holds at least one object:
 
 | Tool | What it answers |
 | --- | --- |
-| `search_schema` | Up to 20 tables whose names or columns match the given words, at most 30, the best match first, with the names of their columns. |
-| `describe_tables` | The columns, keys and indexes of up to 20 tables by name, or the nearest names where one does not exist. |
+| `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. |
+| `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, or the nearest names where one does not exist. |
 
-They send nothing to the database, need no approval and spend none of the run's statements, so a call of them is not a step in the run's record.
-What they answer is as old as the inventory.
-A table too wide for one answer is cut, and its line counts the columns left out.
-Where the inventory is not complete, both say so and call no table missing from the database.
-A run whose schema could not be read has neither tool, and is told to read the engine's own catalog with a statement.
+Both read the schema Studio already holds, so they send nothing to the database and spend no statement.
+Where that schema is not complete, they say so and do not call a table missing.
 Plan mode gets the same schema and no tools.
 
 ### What the model sees of a result
 
-A result is stored whole or refused.
-The model sees a stated part of a whole stored result, and is told how much it does not see.
+Studio stores a result whole or refuses it.
+The model sees as much of it as one result's share allows, and is told what it does not see.
 
-Every completed call that stored rows has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
-The name is on the ledger's `tool-completed` event as `resultId`, beside `rowsShown`, the number of rows the model was first shown.
-A run recorded before these fields has the same numbers, by the order of its events (`src/lib/agent/result-ids.ts`).
-Every tool that takes a result takes its name; the ledger keeps the correlation id.
+Each stored result has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
+In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`.
 
-A data read is written in at most one result's share (`src/lib/agent/context/digest.ts`):
+The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
 
-- The first lines say how many rows and columns there are and which rows are shown, that a part is not to be counted, summed or ranked, and how to read on.
-- Facts over all stored rows come next: for each column the smallest and largest number or date, or else how many different values it has, and how many rows are empty in it.
-- Then the column names and the rows, tab-separated, as many as fit.
-  A cell ends after 200 characters with the number of characters left out, such as `[+1,840 characters]`.
-  A binary value is its size and its first 16 bytes.
-  Where not even one row fits, the columns that fit are shown and the others are named.
-- At 200 rows a sentence says that a read returns no more and there may be more.
+- First, how many rows and columns there are and which rows are shown.
+  Where only a part is shown, the model is told not to count, sum or rank from it.
+- Then, for more than one row, facts over all stored rows: for each column the smallest and largest number or date, or how many different values it has, and how many rows are empty in it.
+- Then the rows, as many as fit.
+  A cell ends after 200 characters and says how many are left out, and a binary value is shown as its first 16 bytes and its size.
 
-Plans, profiles, curated readings and server activity keep their JSON form, in at most twice that share, and are cut at a line or a key with the number of characters not shown.
-Facts, cells and column names are database content and stay inside the fence.
+A read returns at most 200 rows, and at exactly 200 the model is told that there may be more.
+Plans, profiles and server readings stay JSON, in at most twice the share.
+Everything that comes from the database stands inside the untrusted fence.
 
-Every run in Agent mode has one more tool:
+In Agent mode `read_result` shows another part of a stored result: from a row, a number of rows, or some of the columns.
+It reads only results of the same conversation, sends nothing to the database and spends no statement.
+A report can cite only what its own run read, and an [answer in text](#an-answer-in-text) can point at any result of its conversation.
 
-| Tool | What it answers |
-| --- | --- |
-| `read_result` | Another part of a stored result of this conversation: from a row, a number of rows, or some of the columns. |
+The same statement again in one run sends nothing while its rows are held.
 
-It sends nothing to the database, spends no statement and records no step.
-It finds results of this conversation only, so a result of another person or another conversation is answered as one that does not exist.
-A result of an earlier question can be read but not cited, because a report cites what its own run read.
-An [answer in text](#an-answer-in-text) can point at any result of its conversation.
-
-An identical statement in the same run sends nothing while its rows are held: the model gets the stored result again.
-Where the rows are gone, the statement runs once more as a new step with a new name, and is charged like any other.
-
-The rows are in the memory of the Studio process, for up to one hour after the run ends, and 180 results at most.
-At that number the results of ended runs go first, the oldest first, and then the oldest of the run that is storing.
-A restart drops them all, and the ledger keeps what was read but not the rows.
+Rows are held in the memory of the Studio process for up to one hour after the run ends, and 180 results at most.
+When there is no room, results of ended runs go first, the oldest first.
+A restart drops all rows, and the ledger keeps the statements and not the rows.
 
 ## Plan mode and Agent mode
 
@@ -372,14 +353,8 @@ Raise it for a local model; a value that is not a positive whole number is ignor
 A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
 
 A model request that breaks in transport is sent again, at most twice in a drive.
-A request the model server refuses as larger than its context window is never sent again as it was.
-One smaller request is sent instead, and the two are one turn.
-A limit the server states becomes the window for the rest of the drive, and nothing larger is sent.
-Where the server does not also state the size it counted, or a request for that limit would be the same one or does not fit, at most three quarters of the size that was refused are filled, for the rest of the drive too.
-When that is refused too, or nothing smaller can be sent, the run ends as failed with the reason `context-overflow`, and `run-finished.modelWindow` holds the window and the size of the request, in tokens, where the model server stated them.
+A request the model server refuses for its size is followed by [one smaller request](#how-a-request-is-built), and the two are one turn.
 A reply that is cut at the output limit is answered with one request to go on in agent mode; a cut plan ends the run as failed with the reason `model-output-limit`, and its text is kept but never read as a plan.
-The panel shows the two numbers when the server gave both.
-Studio recognises the refusal from the error's code, or from the known sentences of the common model servers (`src/lib/llm/context-overflow.ts`).
 
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
 
@@ -417,7 +392,9 @@ It takes no statement from the request: it reads the one the run recorded, and r
 
 ## The conversation a run belongs to
 
-A follow-up asked on the same connection continues the previous run's conversation.
+A conversation is a row of runs on one connection and database, one run for each question, and its id is the id of the first.
+A further question names it in `conversationId`, or an earlier run of it in `previousRunId` ([One question at a time in a conversation](#one-question-at-a-time-in-a-conversation)).
+Each question has its own permission, so one that only suggests can follow one that read data.
 When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
 1. The question, after what the person attached to it.
@@ -433,7 +410,7 @@ When a question starts, the server reads the earlier ones from the ledgers of th
 A model that writes its calls as text gets the same exchanges in that form.
 A run that has no `run_read_query`, such as one that only suggests queries, gets each query as a fenced block in the answer, and nothing about its rows.
 
-The newest questions are sent in full while they fit their share of the window.
+The newest questions are sent in full while they fit [their share of the window](#the-shares-of-the-window).
 The ones before them become the question, the first 300 characters of the answer and, for a run that reads, the names of the results.
 Of an attachment such a question keeps its line, "Attached by the person: Query 1, lines 4 to 9."
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
@@ -617,6 +594,7 @@ What a user lost:
 | --- | --- | --- |
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
 | `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether a follow-up continues its conversation. |
+| `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on. |
 | `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
@@ -626,6 +604,6 @@ What a user lost:
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 | `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `LLM_CONTEXT_WINDOW`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

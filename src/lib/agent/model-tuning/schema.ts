@@ -145,17 +145,149 @@ const entryShape = {
   rationale: rationaleSchema.default({}),
 } as const;
 
-const modelSchema = z.strictObject({
-  id: z.string().min(1),
-  /** The runs that earned these settings, in the words of whoever measured them. */
+/** The window every model of protocol 2 is served with, in tokens. */
+const PROTOCOL_2_WINDOW = 32_768;
+
+/** The model server a measurement ran on: the same weights can pass on one version of it and fail on another. */
+const serverSchema = z.strictObject({ name: z.string().min(1), version: z.string().min(1) });
+
+/**
+ * What protocol 2 asks, as "<task> on <database>" of its key, `tests/fixtures/agent/model-protocol/key.json`, in the
+ * key's order.
+ */
+export const PROTOCOL_2_TASKS = [
+  "cost on sample",
+  "cost on app-500",
+  "large on sample",
+  "large on app-500",
+  "slow on sample",
+  "suggest on sample",
+  "server on app-500",
+] as const;
+
+/** A task is asked until this many runs in a row pass, or until that cannot happen any more within so many runs. */
+export const PROTOCOL_2_PASSES_IN_A_ROW = 5;
+export const PROTOCOL_2_MOST_RUNS = 10;
+
+type Protocol2Task = (typeof PROTOCOL_2_TASKS)[number];
+
+/** The question that each further question continues. It is asked once for each run of that one. */
+export const PROTOCOL_2_QUESTION_OF: Readonly<Partial<Record<Protocol2Task, Protocol2Task>>> = {
+  "large on sample": "cost on sample",
+  "large on app-500": "cost on app-500",
+};
+
+/** How the runs of one task ended, as far as it decides the task. */
+interface Protocol2Runs {
+  readonly runs: number;
+  readonly inARow: number;
+  readonly rowAtEnd: number;
+}
+
+/**
+ * Whether a task passed: `yes`, `no` when the runs that are left cannot make the row any more, `open` until then.
+ * A further question has the runs left that its question has, and `waiting` when the newest of those was not continued.
+ */
+export function protocol2Result(
+  task: Protocol2Task,
+  tasks: Readonly<Record<Protocol2Task, Protocol2Runs>>,
+  waiting = false,
+): "yes" | "no" | "open" {
+  const { inARow, rowAtEnd } = tasks[task];
+  if (inARow >= PROTOCOL_2_PASSES_IN_A_ROW) return "yes";
+  const left = PROTOCOL_2_MOST_RUNS - tasks[PROTOCOL_2_QUESTION_OF[task] ?? task].runs + (waiting ? 1 : 0);
+  return rowAtEnd + left >= PROTOCOL_2_PASSES_IN_A_ROW ? "open" : "no";
+}
+
+/** How the runs of one task ended. A run that did not count is in none of the numbers. */
+const taskResultSchema = z
+  .strictObject({
+    runs: z.int().min(0).max(PROTOCOL_2_MOST_RUNS),
+    passed: z.int().min(0),
+    /** The longest row of passes, which decides. */
+    inARow: z.int().min(0),
+    /** How many passes stand after the last failure. They say whether the task could still have passed. */
+    rowAtEnd: z.int().min(0),
+    /** What a person has to know about the runs that failed. */
+    note: z.string().min(1).optional(),
+  })
+  .superRefine(({ runs, passed, inARow, rowAtEnd }, context) => {
+    const refuse = (message: string) => context.addIssue({ code: "custom", message });
+    const failed = runs - passed;
+    // The passes before the last failure stand in as many rows as runs failed, some of them empty.
+    const before = passed - rowAtEnd;
+    const canBe =
+      failed === 0
+        ? inARow === runs && rowAtEnd === runs
+        : failed > 0 && rowAtEnd <= inARow && before >= (rowAtEnd === inARow ? 0 : inARow) && before <= failed * inARow;
+    if (!canBe) {
+      refuse(`${passed} passes of ${runs} runs with ${inARow} in a row and ${rowAtEnd} at the end cannot be`);
+    }
+  });
+
+const tasksSchema = z.record(z.enum(PROTOCOL_2_TASKS), taskResultSchema);
+
+/** The same model measured once more at a larger window, with the settings of its entry. */
+const largerWindowSchema = z.strictObject({
+  contextWindow: z.int().gt(PROTOCOL_2_WINDOW),
+  server: serverSchema,
   measured: z.string().min(1),
-  settings: modelSettingsSchema,
-  ...entryShape,
+  tasks: tasksSchema,
 });
+
+/*
+  What protocol 2 records about a run and protocol 1 did not. None of it reaches a run: the window is read from the
+  model server, and a number here sets nothing.
+*/
+const measurementShape = {
+  /** Which of the document's protocols the entry was measured with. Absent means the first. */
+  protocol: z.union([z.literal(1), z.literal(2)]).optional(),
+  /** The served window, as it was read back from the model server. */
+  contextWindow: z.literal(PROTOCOL_2_WINDOW).optional(),
+  server: serverSchema.optional(),
+  tasks: tasksSchema.optional(),
+  /** One more row of this model for each, and never an entry of its own: the settings go by the model's id. */
+  largerWindows: z.array(largerWindowSchema).optional(),
+} as const;
+
+const modelSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    /** The runs that earned these settings, in the words of whoever measured them. */
+    measured: z.string().min(1),
+    settings: modelSettingsSchema,
+    ...entryShape,
+    ...measurementShape,
+  })
+  .superRefine((entry, context) => {
+    const refuseAt = (path: (string | number)[], message: string) =>
+      context.addIssue({ code: "custom", path, message });
+    if (entry.protocol !== 2) {
+      // Protocol 1 recorded neither, so an entry that states one was measured with protocol 2 and does not say so.
+      for (const key of ["contextWindow", "server", "tasks", "largerWindows"] as const) {
+        if (entry[key] !== undefined) refuseAt([key], "only an entry of protocol 2 states it");
+      }
+      return;
+    }
+    if (entry.contextWindow === undefined) {
+      refuseAt(["contextWindow"], `an entry of protocol 2 states the served window, ${PROTOCOL_2_WINDOW}`);
+    }
+    if (entry.server === undefined) refuseAt(["server"], "an entry of protocol 2 states the model server");
+    if (entry.tasks === undefined) refuseAt(["tasks"], "an entry of protocol 2 states how its tasks went");
+    const windows = (entry.largerWindows ?? []).map((row) => row.contextWindow);
+    windows.forEach((window, index) => {
+      if (windows.indexOf(window) !== index) refuseAt(["largerWindows", index, "contextWindow"], "appears twice");
+    });
+  });
+
+/** The protocols the entries were measured with, each with the sentence the model list shows for it. */
+const protocolsSchema = z.tuple([
+  z.strictObject({ id: z.literal(1), text: z.string().min(1) }),
+  z.strictObject({ id: z.literal(2), text: z.string().min(1) }),
+]);
 
 const measuredAgainstSchema = z.strictObject({
   turnTimeoutMs: z.int().positive(),
-  protocol: z.string().min(1),
   defaults: z.strictObject({
     sampling: samplingSchema,
     unreportedCallCeiling: z.int().positive(),
@@ -186,6 +318,7 @@ export const TUNING_SETTING_KEYS = Object.keys(settingsShape) as readonly string
 
 const documentSchema = z.strictObject({
   schemaVersion: z.literal(TUNING_SCHEMA_VERSION),
+  protocols: protocolsSchema,
   measuredAgainst: measuredAgainstSchema,
   models: z.array(modelSchema),
 });
@@ -207,7 +340,7 @@ const documentSchema = z.strictObject({
   and the refusal of wording. A tolerant schema is not an unchecked one.
 
   `looseObject` at the entry and settings level only. The document level stays strict because its
-  three keys are the shape itself rather than a list that grows.
+  keys are the shape itself rather than a list that grows.
 */
 const operatorSettingsSchema = z.looseObject(settingsShape).partial();
 
@@ -282,6 +415,15 @@ const operatorDocumentSchema = z.strictObject({
   models: z.array(z.unknown()),
 });
 
+/*
+  A copy of Studio's own document, which is where an operator can start from. It lists its protocols beside the basis,
+  so its basis holds no `protocol` sentence. What the list says is not read: nothing here depends on it.
+*/
+const operatorCopySchema = operatorDocumentSchema.extend({
+  protocols: z.array(z.unknown()),
+  measuredAgainst: operatorMeasuredAgainstSchema.partial({ protocol: true }).optional(),
+});
+
 type TuningDocument = z.infer<typeof documentSchema>;
 
 /** Raised for every rejection, so a caller can tell a bad document from a bug in reading it. */
@@ -349,7 +491,8 @@ type RecordedDefaults = TuningDocument["measuredAgainst"]["defaults"];
  */
 export interface RecordedBasis {
   readonly turnTimeoutMs: number;
-  readonly protocol: string;
+  /** An operator's own sentence. Studio's document lists its protocols beside the basis instead. */
+  readonly protocol?: string;
   readonly defaults: Partial<RecordedDefaults>;
 }
 
@@ -488,7 +631,15 @@ function entryLabel(entry: unknown, index: number): string {
 export function parseTuning(document: unknown, origin: string): ModelTuning {
   const parsed = documentSchema.safeParse(document);
   if (!parsed.success) refuse(origin, parsed.error);
-  return assemble(parsed.data as ReadDocument, origin);
+  const { measuredAgainst, models } = parsed.data;
+  return assemble(
+    {
+      measuredAgainst,
+      // How an entry was measured is for the model list (`scripts/models-doc.ts`), and drives no run.
+      models: models.map(({ id, measured, settings, rationale }) => ({ id, measured, settings, rationale })),
+    },
+    origin,
+  );
 }
 
 /**
@@ -499,7 +650,8 @@ export function parseTuning(document: unknown, origin: string): ModelTuning {
  * call site cannot pick the tolerant rules for Studio's own document by passing the wrong flag.
  */
 export function parseOperatorTuning(document: unknown, origin: string): ModelTuning {
-  const parsed = operatorDocumentSchema.safeParse(document);
+  const isCopy = typeof document === "object" && document !== null && "protocols" in document;
+  const parsed = (isCopy ? operatorCopySchema : operatorDocumentSchema).safeParse(document);
   if (!parsed.success) refuse(origin, parsed.error);
 
   const models: ReadDocument["models"][number][] = [];

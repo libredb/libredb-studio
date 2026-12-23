@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
+import { PROTOCOL_2_TASKS } from "@/lib/agent/model-tuning/schema";
 import { BLOCK_END, BLOCK_START, type Io, main, MODELS_DOC, PROFILES, realIo } from "../../../scripts/models-doc";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -41,20 +42,35 @@ const STATED = {
   refusalExamples: false,
 };
 
+const SECOND_HEADING = "## Measured with protocol 2, at 32K";
+const FIRST_HEADING = "## Measured before it";
+
 /** A planted entry: the stated defaults with `changes` over them. */
 function entry(id: string, changes: Record<string, unknown> = {}): Record<string, unknown> {
   return { id, measured: `${id} measured.`, settings: { ...STATED, ...changes } };
 }
 
+/** What an entry of the second protocol states beside its settings. */
+const TASKS = Object.fromEntries(
+  PROTOCOL_2_TASKS.map((task) => [task, { runs: 5, passed: 5, inARow: 5, rowAtEnd: 5 }]),
+);
+const SECOND = {
+  protocol: 2,
+  contextWindow: 32768,
+  server: { name: "llama.cpp", version: "b9100" },
+  tasks: TASKS as Record<string, unknown>,
+};
+const ALL_PASSED = `${" yes, 5 of 5 |".repeat(7)}`;
+
 /** A profiles document holding `models`. */
 function profiles(models: readonly Record<string, unknown>[]): string {
   return `${JSON.stringify({
     schemaVersion: 1,
-    measuredAgainst: {
-      turnTimeoutMs: 90000,
-      protocol: "six surfaces, five consecutive passing runs each",
-      defaults: DEFAULTS,
-    },
+    protocols: [
+      { id: 1, text: "six surfaces, five consecutive passing runs each" },
+      { id: 2, text: "five tasks, five passes in a row for each" },
+    ],
+    measuredAgainst: { turnTimeoutMs: 90000, defaults: DEFAULTS },
     models,
   })}\n`;
 }
@@ -147,6 +163,120 @@ describe("the generated model roster", () => {
     const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
     expect(text).toContain("`sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`");
     expect(text).toContain("90 seconds");
+  });
+
+  test("has one table and no heading for a protocol while no model was measured with protocol 2, and says so", () => {
+    const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    expect(text).not.toContain(SECOND_HEADING);
+    expect(text).not.toContain(FIRST_HEADING);
+    expect(text).toContain(
+      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\n",
+    );
+    expect(text).toContain(
+      "\nNo model has been measured with protocol 2 yet: five tasks, five passes in a row for each.\n\n| Model |",
+    );
+    expect(rows(text)).toHaveLength(3);
+  });
+
+  test("lists a model of protocol 2 under its own heading, with its window and its server, and no longer under the other", () => {
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b", { retryEmptyTurn: true }), ...SECOND }]),
+      [MODELS_DOC]: README,
+    });
+    const [second, first] = text.split(`${FIRST_HEADING}\n`);
+    expect(text).toContain("**4 models are supported.**");
+    expect(text).not.toContain("No model has been measured");
+    expect(rows(second)).toEqual([
+      "| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |",
+      `| \`beta:9b\` | 32,768 |${ALL_PASSED}`,
+    ]);
+    expect(rows(first)).toHaveLength(3);
+  });
+
+  test("writes the same model at a larger window as one more row of it, smallest window first, and counts it once", () => {
+    const larger = (contextWindow: number) => ({
+      contextWindow,
+      server: { name: "vLLM", version: "0.9" },
+      measured: "m",
+      tasks: TASKS,
+    });
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, largerWindows: [larger(262144), larger(131072)] }]),
+      [MODELS_DOC]: README,
+    });
+    expect(text).toContain("**1 model is supported.**");
+    expect(rows(text)).toEqual([
+      "| `beta:9b` | 32,768 | llama.cpp b9100 | none |",
+      "| `beta:9b` | 131,072 | vLLM 0.9 | none |",
+      "| `beta:9b` | 262,144 | vLLM 0.9 | none |",
+      `| \`beta:9b\` | 32,768 |${ALL_PASSED}`,
+      `| \`beta:9b\` | 131,072 |${ALL_PASSED}`,
+      `| \`beta:9b\` | 262,144 |${ALL_PASSED}`,
+    ]);
+    // Every model was measured again, so the second heading has nothing left to say.
+    expect(text).not.toContain(FIRST_HEADING);
+  });
+
+  test("says how many runs of a task passed, so four of five in a row does not look like none", () => {
+    const tasks = {
+      ...TASKS,
+      "cost on sample": {
+        runs: 10,
+        passed: 7,
+        inARow: 4,
+        rowAtEnd: 0,
+        note: "names the right department with a wrong amount.",
+      },
+      "large on sample": { runs: 7, passed: 7, inARow: 7, rowAtEnd: 7 },
+      "slow on sample": { runs: 6, passed: 1, inARow: 1, rowAtEnd: 0 },
+      "large on app-500": { runs: 0, passed: 0, inARow: 0, rowAtEnd: 0 },
+      "server on app-500": { runs: 4, passed: 4, inARow: 4, rowAtEnd: 4 },
+    };
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks }]),
+      [MODELS_DOC]: README,
+    });
+    expect(rows(text)[1]).toBe(
+      "| `beta:9b` | 32,768 | no, 7 of 10 | yes, 5 of 5 | yes, 7 of 7 | not judged | no, 1 of 6 | yes, 5 of 5 | not finished, 4 of 4 |",
+    );
+    expect(text).toContain(
+      "- `beta:9b` at 32,768 tokens, question on the sample: names the right department with a wrong amount.\n",
+    );
+  });
+
+  test("says no for a further question that has too few runs of its question left", () => {
+    const tasks = {
+      ...TASKS,
+      "cost on app-500": { runs: 8, passed: 2, inARow: 2, rowAtEnd: 0 },
+      "large on app-500": { runs: 2, passed: 2, inARow: 2, rowAtEnd: 2 },
+    };
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks }]),
+      [MODELS_DOC]: README,
+    });
+    expect(rows(text)[1]).toContain("| no, 2 of 8 |");
+    expect(rows(text)[1]).toContain("| no, 2 of 2 |");
+    expect(text).not.toContain("not finished");
+  });
+
+  test("puts a model of which a task did not pass under the known limits with the reason, and does not count it", () => {
+    const cost = { runs: 6, passed: 0, inARow: 0, rowAtEnd: 0, note: "names no department." };
+    const failed = { ...entry("gamma:1b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } };
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b"), ...SECOND }, failed]),
+      [MODELS_DOC]: README,
+    });
+    expect(text).toContain("**4 models are supported.**");
+    const [second, limits] = text.split("\n## Known limits\n");
+    expect(second).toContain("`beta:9b`");
+    expect(second).not.toContain("gamma:1b");
+    const [known] = limits.split(FIRST_HEADING);
+    expect(rows(known)).toHaveLength(2);
+    expect(known).toContain("- `gamma:1b` at 32,768 tokens, question on the sample: names no department.\n");
+
+    const alone = generated({ [PROFILES]: profiles([failed]), [MODELS_DOC]: README });
+    expect(alone).toContain("**0 models are supported.**");
+    expect(alone).toContain("No model has passed every task yet.\n\n## Known limits\n");
   });
 
   test("a write over a current README writes nothing", () => {
