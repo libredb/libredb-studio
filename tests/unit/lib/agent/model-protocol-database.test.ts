@@ -60,6 +60,19 @@ describe("one reading of the salary question is right", () => {
     expect(first("SELECT COUNT(*) - COUNT(DISTINCT employee_id) FROM employee_salaries")).toBe(0);
   });
 
+  test("the three that cost the most are not the three with more than 100 people", () => {
+    const dearest = `SELECT d.name, COUNT(*) ${BY_DEPARTMENT} ${now} ${TOP} SUM(s.annual_salary) DESC`;
+    const people = company.query(dearest).values() as [string, number][];
+    expect(people.slice(0, 3).some(([, count]) => count < 100)).toBe(true);
+    expect(people.slice(3).some(([, count]) => count > 100)).toBe(true);
+  });
+
+  test("every department has people, so a list that keeps the empty ones has the same rows", () => {
+    const empty =
+      "SELECT COUNT(*) FROM departments d LEFT JOIN employees e ON e.department_id = d.id AND e.left_on IS NULL";
+    expect(first(`${empty} WHERE e.id IS NULL`)).toBe(0);
+  });
+
   test("three departments have more than 100 people, and four or five when a mistake is made", () => {
     const large = (from: string) =>
       company.query(`SELECT d.name ${from} GROUP BY d.name HAVING COUNT(*) > 100 ORDER BY 1`).values().flat();

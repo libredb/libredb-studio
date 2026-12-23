@@ -2,19 +2,13 @@
  * What the driver of measurement protocol 2 (#3893, `agent-model-protocol.ts`) knows without a Studio: which question
  * comes next, the file a person reads, the verdicts in it and the table. Nothing here reads or writes.
  */
-import {
-  PROTOCOL_2_MOST_RUNS,
-  PROTOCOL_2_PASSES_IN_A_ROW,
-  PROTOCOL_2_TASKS,
-} from "../src/lib/agent/model-tuning/schema";
-import { judge, type Judgement, type JudgedRun, type KeyTask } from "./agent-model-judge";
+import { PROTOCOL_2_MOST_RUNS, PROTOCOL_2_TASKS, protocol2Result } from "../src/lib/agent/model-tuning/schema";
+import { judge, type Judgement, type JudgedRun, type KeyTask, type Served } from "./agent-model-judge";
 
 /** A task of the key with what asking it needs. */
 export interface AskedTask extends KeyTask {
   readonly question: string;
   readonly permission: string;
-  /** The task whose conversation this one continues. */
-  readonly follows?: string;
   /** The text of the editor tab that goes with the question. */
   readonly attachment?: string;
 }
@@ -24,6 +18,8 @@ export interface ProtocolKey {
   readonly contextWindow: number;
   /** The connection of Studio that each database is, unless the command line names another. */
   readonly connections: Readonly<Record<string, string>>;
+  /** The engine of each database, as a connection of Studio names it. */
+  readonly engines: Readonly<Record<string, string>>;
   readonly tasks: readonly AskedTask[];
 }
 
@@ -76,28 +72,26 @@ export function baseOf(key: ProtocolKey, runs: readonly KeptRun[], run: Omit<Kep
 }
 
 /** What the judge says about a run that ended. */
-export function judgementOf(
-  key: ProtocolKey,
-  contextWindow: number,
-  runs: readonly KeptRun[],
-  run: KeptRun,
-): Judgement {
+export function judgementOf(key: ProtocolKey, served: Served, runs: readonly KeptRun[], run: KeptRun): Judgement {
   if (run.ended === undefined) throw new Error(`Run ${run.number} has not ended.`);
   const base = baseOf(key, runs, run);
   return judge({
     task: taskOf(key, run.task),
     database: run.database,
-    contextWindow,
+    served,
     runs: [...(base?.ended === undefined ? [] : [base.ended.report.record]), run.ended.report.record],
     again: run.ended.again,
   });
 }
 
-/** How a run counts. Until a person has read it, the judge alone decides. */
+/**
+ * How a run counts. Until a person has read it, the judge alone decides. A `fail` also counts a run that the judge
+ * leaves out, because not every fault of a model is recorded as one.
+ */
 export function outcomeOf(judgement: Judgement, verdict: Verdict | undefined): Outcome {
+  if (verdict?.kind === "fail") return "failed";
   if (!judgement.counts.ok) return "not counted";
   const failed = judgement.checks.filter(({ ok }) => !ok);
-  if (verdict?.kind === "fail") return "failed";
   if (verdict?.kind === "overrule") return failed.every(({ name }) => name === "rows") ? "passed" : "failed";
   return failed.length === 0 ? "passed" : "failed";
 }
@@ -105,7 +99,7 @@ export function outcomeOf(judgement: Judgement, verdict: Verdict | undefined): O
 /** The runs with their outcomes. A follow-up on a question that failed is not judged. */
 export function outcomesOf(
   key: ProtocolKey,
-  contextWindow: number,
+  served: Served,
   runs: readonly KeptRun[],
   verdicts: Verdicts,
 ): ReadonlyMap<number, Outcome> {
@@ -113,7 +107,7 @@ export function outcomesOf(
   for (const run of runs) {
     if (run.ended === undefined) continue;
     const base = baseOf(key, runs, run);
-    const own = outcomeOf(judgementOf(key, contextWindow, runs, run), verdicts.get(run.number));
+    const own = outcomeOf(judgementOf(key, served, runs, run), verdicts.get(run.number));
     const follows = base === undefined || outcomes.get(base.number) === "passed";
     outcomes.set(run.number, follows ? own : "not counted");
   }
@@ -124,6 +118,7 @@ export interface Tally {
   readonly runs: number;
   readonly passed: number;
   readonly inARow: number;
+  readonly rowAtEnd: number;
 }
 
 /** The numbers of one task, as a profile states them. */
@@ -132,17 +127,14 @@ export function tallyOf(pair: string, runs: readonly KeptRun[], outcomes: Readon
     .filter((run) => pairOf(run) === pair)
     .map(({ number }) => outcomes.get(number))
     .filter((outcome) => outcome === "passed" || outcome === "failed");
-  let row = 0;
+  let rowAtEnd = 0;
   let inARow = 0;
   for (const outcome of counted) {
-    row = outcome === "passed" ? row + 1 : 0;
-    inARow = Math.max(inARow, row);
+    rowAtEnd = outcome === "passed" ? rowAtEnd + 1 : 0;
+    inARow = Math.max(inARow, rowAtEnd);
   }
-  return { runs: counted.length, passed: counted.filter((outcome) => outcome === "passed").length, inARow };
+  return { runs: counted.length, passed: counted.filter((outcome) => outcome === "passed").length, inARow, rowAtEnd };
 }
-
-const isFinished = ({ runs, inARow }: Tally): boolean =>
-  inARow >= PROTOCOL_2_PASSES_IN_A_ROW || runs >= PROTOCOL_2_MOST_RUNS;
 
 export interface NextQuestion {
   readonly number: number;
@@ -154,16 +146,16 @@ export interface NextQuestion {
 }
 
 /**
- * The next question of a measurement, or null when every task has five passes in a row or ten runs.
+ * The next question of a measurement, or null when every task has five passes in a row or cannot reach them any more.
  *
- * A question with a follow-up is asked for both: while either of the two is open it is asked again, up to its own ten
- * runs, and the follow-up only after one that passed.
+ * A question with a follow-up is asked for both: while either of the two can still reach its five it is asked again, up
+ * to its own ten runs. The follow-up is asked after each one that counts, also one the judge fails: a person may overrule that, and
+ * by then it is too late to ask.
  */
 export function nextQuestion(
   key: ProtocolKey,
   runs: readonly KeptRun[],
   outcomes: ReadonlyMap<number, Outcome>,
-  verdicts: Verdicts,
 ): NextQuestion | null {
   const number = runs.length + 1;
   for (const pair of PROTOCOL_2_TASKS) {
@@ -171,15 +163,17 @@ export function nextQuestion(
     if (taskOf(key, id).follows !== undefined) continue;
     const further = key.tasks.find((task) => task.follows === id && task.databases[database] !== undefined);
     const own = tallyOf(pair, runs, outcomes);
-    const furtherOpen = further !== undefined && !isFinished(tallyOf(`${further.id} on ${database}`, runs, outcomes));
-
     const last = runs.findLast((run) => pairOf(run) === pair);
-    // One that a person has read belongs to an earlier measurement day, and Studio may not hold its conversation.
-    const isFresh = last !== undefined && outcomes.get(last.number) === "passed" && !verdicts.has(last.number);
-    if (furtherOpen && isFresh && runs.at(-1) === last) {
+    const isNewest = last !== undefined && runs.at(-1) === last && outcomes.get(last.number) !== "not counted";
+    // A follow-up has only the runs of its question that are still to come, and the newest one it has not continued.
+    const left = PROTOCOL_2_MOST_RUNS - own.runs + (isNewest ? 1 : 0);
+    const furtherOpen =
+      further !== undefined &&
+      protocol2Result(tallyOf(`${further.id} on ${database}`, runs, outcomes), left) === "open";
+    if (furtherOpen && isNewest) {
       return { number, task: further.id, database, round: last.round, base: last };
     }
-    if (isFinished(own) && (!furtherOpen || own.runs >= PROTOCOL_2_MOST_RUNS)) continue;
+    if (protocol2Result(own) !== "open" && !furtherOpen) continue;
     return { number, task: id, database, round: (last?.round ?? 0) + 1 };
   }
   return null;
@@ -196,6 +190,7 @@ export function readingHead(model: string, contextWindow: number): string {
     "",
     `Read each run and write one of ${VERDICT_WORDS} behind its "Verdict:".`,
     "`overrule` is for rows alone: they are right in a form the key does not foresee. Quote the statement in the reason.",
+    "`fail` also counts a run that the judge left out, where the fault was the model's.",
     "Lines that begin with > are the model's or the database's.",
     "",
   ].join("\n");
@@ -217,14 +212,16 @@ function rowsToRead(rows: readonly (readonly unknown[])[]): string[] {
 }
 
 /** What a person reads about one run, with an empty place for the verdict. */
-export function readingOf(key: ProtocolKey, contextWindow: number, runs: readonly KeptRun[], run: KeptRun): string {
+export function readingOf(key: ProtocolKey, served: Served, runs: readonly KeptRun[], run: KeptRun): string {
   const { ended } = run;
   if (ended === undefined) throw new Error(`Run ${run.number} has not ended.`);
-  const { counts, checks, toRead } = judgementOf(key, contextWindow, runs, run);
+  const { counts, checks, toRead } = judgementOf(key, served, runs, run);
   const { question, attachment, databases } = taskOf(key, run.task);
   const [text, ...points] = toRead;
   const said = [counts, ...checks].map(({ name, ok, detail }) => `${name} ${ok ? "ok" : "NOT OK"}: ${detail}`);
   const { again } = ended;
+  // An answer that read nothing itself rests on the result of the question before it.
+  const first = again === undefined ? baseOf(key, runs, run)?.ended?.again : undefined;
   // The rows behind a plan or a reading are the only thing its text can be compared with.
   const results = databases[run.database]?.readings === undefined ? ended.results : [];
   return [
@@ -243,6 +240,7 @@ export function readingOf(key: ProtocolKey, contextWindow: number, runs: readonl
     ...quoted(text),
     "",
     ...(again !== undefined && "rows" in again ? rowsToRead(again.rows) : []),
+    ...(first !== undefined && "rows" in first ? ["The first result:", "", ...rowsToRead(first.rows)] : []),
     ...results.flatMap(({ correlationId, answer }) => [
       `Result ${correlationId}:`,
       "",
@@ -281,13 +279,13 @@ export function verdictsIn(text: string): Verdicts {
 /** One run in one line. */
 export function lineOf(
   key: ProtocolKey,
-  contextWindow: number,
+  served: Served,
   runs: readonly KeptRun[],
   run: KeptRun,
   outcome: Outcome,
   verdict: Verdict | undefined,
 ): string {
-  const { counts, checks } = judgementOf(key, contextWindow, runs, run);
+  const { counts, checks } = judgementOf(key, served, runs, run);
   const { seconds, turns } = run.ended ?? {};
   const failed = counts.ok ? checks.filter(({ ok }) => !ok) : [counts];
   const why = [
@@ -314,27 +312,26 @@ function median(values: readonly number[]): string {
 
 /** The table of one model, one line for each of its runs, and the `tasks` of its profile. */
 export function tableOf(
-  model: { readonly id: string; readonly contextWindow: number; readonly server: string },
+  measured: Served & { readonly server: string },
   key: ProtocolKey,
   runs: readonly KeptRun[],
   verdicts: Verdicts,
 ): string {
-  const { id, contextWindow, server } = model;
-  const outcomes = outcomesOf(key, contextWindow, runs, verdicts);
+  const { model, contextWindow, server } = measured;
+  const outcomes = outcomesOf(key, measured, runs, verdicts);
   const ended = runs.filter((run) => run.ended !== undefined);
   const tallies = PROTOCOL_2_TASKS.map((pair) => [pair, tallyOf(pair, runs, outcomes)] as const);
   const counts = (run: KeptRun): boolean => outcomes.get(run.number) !== "not counted";
   const unread = ended.filter((run) => counts(run) && !verdicts.has(run.number)).length;
   const row = ([pair, tally]: (typeof tallies)[number]): string => {
     const own = ended.filter((run) => pairOf(run) === pair);
-    const yes = tally.inARow >= PROTOCOL_2_PASSES_IN_A_ROW;
-    const result = yes ? "yes" : tally.runs >= PROTOCOL_2_MOST_RUNS ? "no" : "open";
+    const result = tally.runs === 0 ? "not judged" : protocol2Result(tally);
     const seconds = median(own.filter(counts).flatMap((run) => (run.ended === undefined ? [] : [run.ended.seconds])));
     const { runs: made, passed, inARow } = tally;
     return `| ${pair} | ${result} | ${passed} of ${made} | ${inARow} | ${own.length - made} | ${seconds} |`;
   };
   return [
-    `# ${id} at ${contextWindow.toLocaleString("en-US")} tokens on ${server}`,
+    `# ${model} at ${contextWindow.toLocaleString("en-US")} tokens on ${server}`,
     "",
     unread === 0
       ? "A person has read every run that counts."
@@ -345,8 +342,7 @@ export function tableOf(
     ...tallies.map(row),
     "",
     ...ended.map(
-      (run) =>
-        `- ${lineOf(key, contextWindow, runs, run, outcomes.get(run.number) as Outcome, verdicts.get(run.number))}`,
+      (run) => `- ${lineOf(key, measured, runs, run, outcomes.get(run.number) as Outcome, verdicts.get(run.number))}`,
     ),
     "",
     "The `tasks` of its profile:",

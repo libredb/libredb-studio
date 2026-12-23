@@ -235,7 +235,7 @@ describe("what the contract refuses", () => {
 });
 
 describe("which protocol an entry of Studio's own document was measured with", () => {
-  const five = { runs: 5, passed: 5, inARow: 5 };
+  const five = { runs: 5, passed: 5, inARow: 5, rowAtEnd: 5 };
   const TASKS = Object.fromEntries(PROTOCOL_2_TASKS.map((task) => [task, five]));
   /** An entry of protocol 2, complete. */
   const SECOND = {
@@ -284,17 +284,31 @@ describe("which protocol an entry of Studio's own document was measured with", (
     expect(parsed({ ...SECOND, tasks: { ...TASKS, "slow on app-500": five } })).toThrow(/models\.0\.tasks/);
   });
 
-  test("takes a task that failed, with a word about it, and one that was never asked", () => {
-    const cost = { runs: 10, passed: 6, inARow: 4, note: "names the right department with a wrong amount" };
-    const tasks = { ...TASKS, "cost on sample": cost, "large on sample": { runs: 0, passed: 0, inARow: 0 } };
+  test("takes a task that failed, with a word about it, and one that was never judged", () => {
+    const cost = {
+      runs: 10,
+      passed: 6,
+      inARow: 4,
+      rowAtEnd: 0,
+      note: "names the right department with a wrong amount",
+    };
+    const tasks = {
+      ...TASKS,
+      "cost on sample": cost,
+      "large on sample": { runs: 0, passed: 0, inARow: 0, rowAtEnd: 0 },
+    };
     expect(parsed({ ...SECOND, tasks })).not.toThrow();
   });
 
   test.each([
-    ["more passes than runs", { runs: 5, passed: 6, inARow: 5 }],
-    ["more in a row than passed", { runs: 10, passed: 4, inARow: 5 }],
-    ["a run that failed and a row of all of them", { runs: 5, passed: 5, inARow: 4 }],
-    ["more runs than are made", { runs: 11, passed: 5, inARow: 5 }],
+    ["more passes than runs", { runs: 5, passed: 6, inARow: 5, rowAtEnd: 5 }],
+    ["more in a row than passed", { runs: 10, passed: 4, inARow: 5, rowAtEnd: 0 }],
+    ["a run that failed and a row of all of them", { runs: 5, passed: 5, inARow: 4, rowAtEnd: 4 }],
+    ["passes and no row at all", { runs: 6, passed: 5, inARow: 0, rowAtEnd: 0 }],
+    ["a row shorter than one failure can leave", { runs: 6, passed: 5, inARow: 2, rowAtEnd: 0 }],
+    ["a row at the end longer than the longest", { runs: 6, passed: 4, inARow: 3, rowAtEnd: 4 }],
+    ["no failure and a shorter row at the end", { runs: 5, passed: 5, inARow: 5, rowAtEnd: 4 }],
+    ["more runs than are made", { runs: 11, passed: 5, inARow: 5, rowAtEnd: 5 }],
   ])("refuses a task with %s", (_name, cost) => {
     expect(parsed({ ...SECOND, tasks: { ...TASKS, "cost on sample": cost } })).toThrow(
       /models\.0\.tasks\.cost on sample/,

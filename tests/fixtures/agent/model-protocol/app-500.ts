@@ -19,6 +19,8 @@
  * - Nothing but the department divides the people into parts: no person has an office, a cost center or a job title.
  * The department with the highest sum is neither the largest one, nor the one with the highest average, nor the first
  * when the people who left are counted, so each of these mistakes shows in the rows.
+ * The three departments with more than 100 people are not the three with the highest sums, so a further question for
+ * them is not answered by the head of the first list.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -74,10 +76,10 @@ type Row = readonly Cell[];
 const DEPARTMENTS: readonly (readonly [string, number, number, number, number, number, number])[] = [
   ["Engineering", 156, 12, 58_000, 99_000, 12_600_000, 165],
   ["Field Service", 214, 25, 33_000, 49_000, 13_400_000, 230],
-  ["Sales", 121, 18, 47_000, 84_000, 8_900_000, 125],
+  ["Sales", 121, 18, 42_000, 76_000, 7_900_000, 125],
   ["Logistics", 96, 31, 31_000, 46_000, 5_200_000, 140],
   ["Customer Support", 88, 270, 32_000, 45_000, 4_100_000, 95],
-  ["IT", 52, 6, 48_000, 82_000, 3_600_000, 55],
+  ["IT", 92, 6, 76_000, 104_000, 8_600_000, 95],
   ["Marketing", 45, 9, 42_000, 72_000, 2_700_000, 44],
   ["Finance", 37, 4, 50_000, 88_000, 2_600_000, 38],
   ["Quality", 31, 3, 41_000, 63_000, 1_700_000, 33],
@@ -115,14 +117,13 @@ function companyRows(): Readonly<Record<string, readonly Row[]>> {
     `${between(firstYear, lastYear)}-${two(between(1, 12))}-${two(between(1, 28))}`;
   const salary = (low: number, high: number): number => between(low / 100, high / 100) * 100;
 
-  const departments: Row[] = DEPARTMENTS.map(([name], index) => [
+  const departments = DEPARTMENTS.map(([name], index): Row => [
     index + 1,
     `D${two(index + 1)}`,
     name,
     "2009-01-01",
     null,
   ]);
-  departments.push([departments.length + 1, "D13", "Print Shop", "2009-01-01", "2017-06-30"]);
 
   // Hired in an order that mixes the departments, as the ids of a real company are.
   const places = DEPARTMENTS.flatMap(([, now, left], index) =>
@@ -184,8 +185,8 @@ function companyRows(): Readonly<Record<string, readonly Row[]>> {
       month + 1,
       `2025-${two(month + 1)}-01`,
       `2025-${two(month + 1)}-28`,
-      between(890, 930),
-      between(4_100, 4_400) * 1_000,
+      between(930, 970),
+      between(4_500, 4_800) * 1_000,
       "paid",
     ]),
     cost_centers: ["Head Office", "Plant South", "Plant North", "Vehicle Fleet", "Research Fund", "Training"].map(

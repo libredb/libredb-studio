@@ -51,7 +51,9 @@ function entry(id: string, changes: Record<string, unknown> = {}): Record<string
 }
 
 /** What an entry of the second protocol states beside its settings. */
-const TASKS = Object.fromEntries(PROTOCOL_2_TASKS.map((task) => [task, { runs: 5, passed: 5, inARow: 5 }]));
+const TASKS = Object.fromEntries(
+  PROTOCOL_2_TASKS.map((task) => [task, { runs: 5, passed: 5, inARow: 5, rowAtEnd: 5 }]),
+);
 const SECOND = {
   protocol: 2,
   contextWindow: 32768,
@@ -215,21 +217,48 @@ describe("the generated model roster", () => {
   test("says how many runs of a task passed, so four of five in a row does not look like none", () => {
     const tasks = {
       ...TASKS,
-      "cost on sample": { runs: 10, passed: 7, inARow: 4, note: "names the right department with a wrong amount." },
-      "large on sample": { runs: 7, passed: 7, inARow: 7 },
-      "slow on sample": { runs: 10, passed: 0, inARow: 0 },
-      "server on app-500": { runs: 0, passed: 0, inARow: 0 },
+      "cost on sample": {
+        runs: 10,
+        passed: 7,
+        inARow: 4,
+        rowAtEnd: 0,
+        note: "names the right department with a wrong amount.",
+      },
+      "large on sample": { runs: 7, passed: 7, inARow: 7, rowAtEnd: 7 },
+      "slow on sample": { runs: 6, passed: 1, inARow: 1, rowAtEnd: 0 },
+      "large on app-500": { runs: 0, passed: 0, inARow: 0, rowAtEnd: 0 },
+      "server on app-500": { runs: 4, passed: 4, inARow: 4, rowAtEnd: 4 },
     };
     const text = generated({
       [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks }]),
       [MODELS_DOC]: README,
     });
     expect(rows(text)[1]).toBe(
-      "| `beta:9b` | 32,768 | no, 7 of 10 | yes, 5 of 5 | yes, 7 of 7 | yes, 5 of 5 | no, 0 of 10 | yes, 5 of 5 | not asked |",
+      "| `beta:9b` | 32,768 | no, 7 of 10 | yes, 5 of 5 | yes, 7 of 7 | not judged | no, 1 of 6 | yes, 5 of 5 | not finished, 4 of 4 |",
     );
     expect(text).toContain(
       "- `beta:9b` at 32,768 tokens, question on the sample: names the right department with a wrong amount.\n",
     );
+  });
+
+  test("puts a model of which a task did not pass under the known limits with the reason, and does not count it", () => {
+    const cost = { runs: 6, passed: 0, inARow: 0, rowAtEnd: 0, note: "names no department." };
+    const failed = { ...entry("gamma:1b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } };
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b"), ...SECOND }, failed]),
+      [MODELS_DOC]: README,
+    });
+    expect(text).toContain("**4 models are supported.**");
+    const [second, limits] = text.split("\n## Known limits\n");
+    expect(second).toContain("`beta:9b`");
+    expect(second).not.toContain("gamma:1b");
+    const [known] = limits.split(FIRST_HEADING);
+    expect(rows(known)).toHaveLength(2);
+    expect(known).toContain("- `gamma:1b` at 32,768 tokens, question on the sample: names no department.\n");
+
+    const alone = generated({ [PROFILES]: profiles([failed]), [MODELS_DOC]: README });
+    expect(alone).toContain("**0 models are supported.**");
+    expect(alone).toContain("No model has passed every task yet.\n\n## Known limits\n");
   });
 
   test("a write over a current README writes nothing", () => {

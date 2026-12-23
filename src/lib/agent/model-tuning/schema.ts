@@ -165,9 +165,21 @@ export const PROTOCOL_2_TASKS = [
   "server on app-500",
 ] as const;
 
-/** A task is asked until this many runs in a row pass, or this many were made. */
+/** A task is asked until this many runs in a row pass, or until that cannot happen any more within so many runs. */
 export const PROTOCOL_2_PASSES_IN_A_ROW = 5;
 export const PROTOCOL_2_MOST_RUNS = 10;
+
+/**
+ * Whether a task passed: `yes`, `no` when the runs that are left cannot make the row any more, `open` until then.
+ * `left` is how many runs can still be made.
+ */
+export function protocol2Result(
+  { runs, inARow, rowAtEnd }: { readonly runs: number; readonly inARow: number; readonly rowAtEnd: number },
+  left = PROTOCOL_2_MOST_RUNS - runs,
+): "yes" | "no" | "open" {
+  if (inARow >= PROTOCOL_2_PASSES_IN_A_ROW) return "yes";
+  return rowAtEnd + left >= PROTOCOL_2_PASSES_IN_A_ROW ? "open" : "no";
+}
 
 /** How the runs of one task ended. A run that did not count is in none of the numbers. */
 const taskResultSchema = z
@@ -176,13 +188,18 @@ const taskResultSchema = z
     passed: z.int().min(0),
     /** The longest row of passes, which decides. */
     inARow: z.int().min(0),
+    /** How many passes stand after the last failure. They say whether the task could still have passed. */
+    rowAtEnd: z.int().min(0),
     /** What a person has to know about the runs that failed. */
     note: z.string().min(1).optional(),
   })
-  .superRefine(({ runs, passed, inARow }, context) => {
+  .superRefine(({ runs, passed, inARow, rowAtEnd }, context) => {
     const refuse = (message: string) => context.addIssue({ code: "custom", message });
-    if (passed > runs || inARow > passed || (passed === runs && inARow !== runs)) {
-      refuse(`${passed} passes of ${runs} runs with ${inARow} in a row cannot be`);
+    // The runs that failed cut the passes into at most one row more than there are of them.
+    const shortest = Math.ceil(passed / (runs - passed + 1));
+    const isWhole = passed === runs && rowAtEnd !== runs;
+    if (passed > runs || inARow > passed || inARow < shortest || rowAtEnd > inARow || isWhole) {
+      refuse(`${passed} passes of ${runs} runs with ${inARow} in a row and ${rowAtEnd} at the end cannot be`);
     }
   });
 

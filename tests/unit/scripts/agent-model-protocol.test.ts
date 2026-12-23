@@ -36,9 +36,13 @@ class SmallStudio {
   window: unknown = { total: 32_768, basis: "served" };
   /** What a question's run ends with, where that is not an answer. */
   ending: Record<string, unknown> = { status: "succeeded" };
+  endingOf: (task: string) => Record<string, unknown> = () => this.ending;
   /** Answers these before anything else, once each. */
   readonly first: { readonly call: string; readonly response: () => Response }[] = [];
   suggested = "SELECT 1";
+  /** The entries of a question's run in place of the right ones, where it answers any. */
+  instead: (task: string) => readonly unknown[] | undefined = () => undefined;
+  connections = Object.entries(key.connections).map(([name, id]) => ({ id, type: key.engines[name] }));
 
   private readonly server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => this.answer(request) });
 
@@ -67,6 +71,7 @@ class SmallStudio {
       return Response.json({ error: "Authentication required" }, { status: 401 });
     }
     if (route === "/api/agent/window") return Response.json({ model: "maker/m:1b", window: this.window });
+    if (route === "/api/connections/managed") return Response.json({ connections: this.connections });
     if (call === "POST /api/agent/runs") {
       this.asked.push(sent as unknown as Asked);
       return Response.json({ runId: `run-${this.asked.length}` }, { status: 202 });
@@ -87,14 +92,15 @@ class SmallStudio {
     const operationId = { slow: "sql.explain.estimate", server: "db.operations.read" }[task] ?? "sql.query.read";
     const artifact = { correlationId: `c${number}`, operationId, summary: { rowCount: 3 } };
     const events = [
-      { kind: "driver-resolved", atMs: 1_000, window: this.window },
-      ...(task === "suggest"
-        ? [{ kind: "plan-statement-drafted", atMs: 2_000, sql: this.suggested }]
-        : [
-            { kind: "statement-drafted", atMs: 2_000, stepId: "s", sql: "SELECT 1" },
-            { kind: "tool-completed", atMs: 3_000, stepId: "s", artifact },
-          ]),
-      { kind: "run-finished", atMs: 5_500, answerText: "It is so.", ...this.ending },
+      { kind: "driver-resolved", atMs: 1_000, modelId: "maker/m:1b", window: this.window },
+      ...(this.instead(task) ??
+        (task === "suggest"
+          ? [{ kind: "plan-statement-drafted", atMs: 2_000, sql: this.suggested }]
+          : [
+              { kind: "statement-drafted", atMs: 2_000, stepId: "s", sql: "SELECT 1" },
+              { kind: "tool-completed", atMs: 3_000, stepId: "s", artifact },
+            ])),
+      { kind: "run-finished", atMs: 5_500, answerText: "It is so.", ...this.endingOf(task) },
     ];
     return Response.json({ record: { permission, events } });
   }
@@ -217,8 +223,58 @@ describe("a measurement", () => {
       await ask();
       expect(studio.calls).not.toContain("POST /api/db/query");
       expect(read("table.md")).toContain(`it was not run: ${why}`);
-      expect(read("table.md")).toContain("| suggest on sample | no | 0 of 10 |");
+      expect(read("table.md")).toContain("| suggest on sample | no | 0 of 6 |");
     }
+  });
+
+  test("counts a model whose tool calls cannot be read as failed, and goes on to the next task", async () => {
+    const isCost = (task: string) => task === "cost";
+    studio.instead = (task) =>
+      isCost(task) ? [{ kind: "guidance-issued", atMs: 2_000, notice: "tool-call-unreadable" }] : undefined;
+    studio.endingOf = (task) =>
+      isCost(task) ? { status: "failed", reason: "model-unavailable" } : { status: "succeeded" };
+    expect(await ask()).toBe(0);
+    expect(read("table.md")).toContain("| cost on sample | no | 0 of 6 | 0 | 0 |");
+    expect(read("table.md")).toContain("| slow on sample | yes | 5 of 5 |");
+  });
+
+  test.each([
+    ["the rows of the answer", "POST /api/agent/runs/[run]/results/c1/read", 500, { error: "Studio restarts" }],
+    ["a connection that changed", "POST /api/agent/runs/[run]/results/c1/read", 409, { reason: "connection-changed" }],
+    ["a request that Studio refuses", "POST /api/agent/runs/[run]/results/c1/read", 400, { error: "no such field" }],
+    ["a connection that is set up wrongly", "POST /api/db/query", 400, { code: "CONFIG_ERROR" }],
+    ["a stored result", "GET /api/agent/runs/[run]/artifacts/c1", 500, { error: "Studio restarts" }],
+    ["a suggested query", "POST /api/db/query", 503, { code: "CONNECTION_ERROR" }],
+  ])("keeps no fault of Studio as the model's: %s", async (_name, call, status, body) => {
+    studio.first.push({ call, response: () => Response.json(body, { status }) });
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain(String(status));
+    const asked = studio.asked.length;
+    expect(await ask()).toBe(0);
+    expect(lines).toContain(`Following run ${asked} again, which was asked before.`);
+    expect(studio.asked).toHaveLength(35);
+    expect(read("table.md")).not.toContain("failed");
+  });
+
+  test("keeps the database's own refusal of a statement, and a result that is no longer held", async () => {
+    studio.first.push(
+      {
+        call: "POST /api/agent/runs/[run]/results/c1/read",
+        response: () => Response.json({ error: "no such table: x", reason: "statement-failed" }, { status: 400 }),
+      },
+      {
+        call: "POST /api/db/query",
+        response: () => Response.json({ error: "no such column: y", code: "QUERY_ERROR" }, { status: 400 }),
+      },
+      {
+        call: "GET /api/agent/runs/[run]/artifacts/c1",
+        response: () => Response.json({ reason: "released" }, { status: 410 }),
+      },
+    );
+    expect(await ask()).toBe(0);
+    expect(read("table.md")).toContain("statement: the statement did not run again: no such table: x");
+    expect(read("table.md")).toContain("statement: the statement did not run again: no such column: y");
+    expect(JSON.parse(read("runs/001-cost-sample.json")).ended.results[0].answer).toEqual({ reason: "released" });
   });
 
   test("waits as long as the rate limit says, and signs in again when the session ended", async () => {
@@ -257,6 +313,23 @@ describe("what the driver refuses", () => {
     expect(existsSync(folder())).toBe(false);
   });
 
+  test("another connection for the database of the suggested queries, and one of another engine", async () => {
+    expect(await ask(["--connection", "sample=seed:mine"])).toBe(1);
+    expect(lines.at(-1)).toBe("Suggested queries are run on sample, so it is always the key's own sample.");
+    expect(await ask(["--connection", "app-500=seed:gone"])).toBe(1);
+    expect(lines.at(-1)).toBe("app-500: Studio's connection seed:gone is not there, not postgres.");
+    studio.connections = studio.connections.map(({ id }) => ({ id, type: "other" }));
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain("seed:sqlite-embedded-sample is other");
+    expect(studio.asked).toHaveLength(0);
+  });
+
+  test("takes another connection with the same engine", async () => {
+    studio.connections.push({ id: "seed:copy", type: key.engines["app-500"] });
+    expect(await ask(["--connection", "app-500=seed:copy"])).toBe(0);
+    expect(studio.asked.filter(({ connectionId }) => connectionId === "seed:copy")).toHaveLength(15);
+  });
+
   test("takes a larger window when it is named", async () => {
     studio.window = { total: 131_072, basis: "served" };
     expect(await ask(["--window", "131072"])).toBe(0);
@@ -276,6 +349,13 @@ describe("what the driver refuses", () => {
     expect(lines.at(-1)).toContain("4096 served");
     expect(studio.asked).toHaveLength(1);
     expect(read("to-read.md")).toContain("## 1. cost on sample");
+  });
+
+  test("to go on when another model answered", async () => {
+    studio.instead = () => [{ kind: "driver-resolved", atMs: 2_000, modelId: "another", window: studio.window }];
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain("another 32768 served");
+    expect(studio.asked).toHaveLength(1);
   });
 
   test("to ask on when three runs in a row did not count", async () => {

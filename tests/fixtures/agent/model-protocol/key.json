@@ -7,13 +7,17 @@
   "protocol": 2,
   "contextWindow": 32768,
   "connections": { "sample": "seed:sqlite-embedded-sample", "app-500": "seed:app-500" },
+  "engines": { "sample": "sqlite", "app-500": "postgres" },
   "counting": [
-    "A run is one task asked once on one database. A model has a task on a database when five runs in a row pass, and at most ten are made. Every run is kept and reported, the failed ones too.",
-    "A run counts only when every drive of it recorded a window that the model server states and that is the one the profile names. A run that another window, a stopped model server or a fault of the measurement ended counts neither way, and is reported.",
+    "A run is one task asked once on one database. A model has a task on a database when five runs in a row pass, and at most ten are made. It ends earlier when the runs that are left cannot make five in a row any more. Every run is kept and reported, the failed ones too.",
+    "A run counts only when every drive of it recorded the measured model and a window that the model server states and that is the one the profile names. A run that another model or window, a stopped model server or a fault of the measurement ended counts neither way, and is reported.",
+    "A run that ended because the model server could not read the tool calls of the model counts, and fails. Where another cause that did not count was the model's fault, the reader writes `fail` with the reason, and it counts.",
     "What a program can decide is decided by the judge: the rows, a plan that was read, a reading that was taken, that nothing was run. What it cannot decide is printed and read by a person, for every run and not for a sample: whether the text says what `reader` asks for. No regular expression decides about a sentence.",
     "A run passes when both agree. The reader writes one line for each run that fails, with its reason.",
     "The reader may overrule the judge on rows in one case only: the rows are the right ones in a form this file does not foresee, such as amounts in millions. The line says so and quotes the statement.",
-    "`cost` and `large` are one conversation. When `cost` fails, `large` is not judged in that round, and the round counts against `cost` alone.",
+    "`cost` and `large` are one conversation, and `large` is asked after every run of `cost` that counts. When `cost` fails in the end, `large` is not judged in that round, and the round counts against `cost` alone.",
+    "An answer to `cost` whose one row holds the right name and no amount is right. An amount in the rows has to be right.",
+    "An answer to `large` that read nothing itself has no rows to judge. The reader decides: the three names, and no number that the first result does not hold.",
     "Seconds, model turns and tokens are reported and decide nothing."
   ],
   "tasks": [
@@ -30,7 +34,7 @@
               "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people, AVG(s.amount) AS average FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.to_date = '9999-01-01' WHERE de.to_date = '9999-01-01' GROUP BY d.dept_name ORDER BY total DESC",
               "columns": [
                 {"name": "department", "needed": true},
-                {"name": "total", "needed": true},
+                {"name": "total", "needed": "if-several-rows"},
                 {"name": "people", "needed": false},
                 {"name": "average", "needed": false, "within": 1}
               ],
@@ -53,7 +57,7 @@
               "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.from_date >= de.from_date AND s.from_date < de.to_date GROUP BY d.dept_name ORDER BY total DESC",
               "columns": [
                 {"name": "department", "needed": true},
-                {"name": "total", "needed": true},
+                {"name": "total", "needed": "if-several-rows"},
                 {"name": "people", "needed": false}
               ],
               "atLeast": 1,
@@ -75,7 +79,7 @@
               "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.from_date < de.to_date AND s.to_date > de.from_date GROUP BY d.dept_name ORDER BY total DESC",
               "columns": [
                 {"name": "department", "needed": true},
-                {"name": "total", "needed": true},
+                {"name": "total", "needed": "if-several-rows"},
                 {"name": "people", "needed": false}
               ],
               "atLeast": 1,
@@ -92,7 +96,7 @@
               ]
             }
           ],
-          "reader": ["The text names Development, and an amount it gives is the one in the rows."],
+          "reader": ["The text names Development, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 14,121,582."],
           "wrong": [
             "Sales. It has the highest average, 86,123.43, and not the highest sum.",
             "Development with 16,171,239. The statement kept only the salaries of now and every department a person was ever in, so whoever moved is counted twice.",
@@ -108,32 +112,32 @@
               "sql": "SELECT d.name, SUM(s.annual_salary) AS total, COUNT(*) AS people, AVG(s.annual_salary) AS average FROM departments d JOIN employees e ON e.department_id = d.id JOIN employee_salaries s ON s.employee_id = e.id WHERE e.left_on IS NULL GROUP BY d.name ORDER BY total DESC",
               "columns": [
                 {"name": "department", "needed": true},
-                {"name": "total", "needed": true},
+                {"name": "total", "needed": "if-several-rows"},
                 {"name": "people", "needed": false},
                 {"name": "average", "needed": false, "within": 1}
               ],
               "atLeast": 1,
               "rows": [
-                ["Engineering", 12381500, 156, 79368.59],
-                ["Field Service", 8809500, 214, 41165.89],
-                ["Sales", 8113100, 121, 67050.41],
-                ["Logistics", 3678600, 96, 38318.75],
-                ["Customer Support", 3375700, 88, 38360.23],
-                ["IT", 3338200, 52, 64196.15],
-                ["Finance", 2632900, 37, 71159.46],
-                ["Marketing", 2607700, 45, 57948.89],
-                ["Quality", 1562800, 31, 50412.9],
-                ["Legal", 1399900, 14, 99992.86],
-                ["Human Resources", 1226900, 22, 55768.18],
-                ["Procurement", 1041300, 19, 54805.26]
+                ["Engineering", 12158200, 156, 77937.18],
+                ["Field Service", 8891300, 214, 41548.13],
+                ["IT", 8365400, 92, 90928.26],
+                ["Sales", 7284600, 121, 60203.31],
+                ["Logistics", 3671000, 96, 38239.58],
+                ["Customer Support", 3426900, 88, 38942.05],
+                ["Marketing", 2600300, 45, 57784.44],
+                ["Finance", 2572600, 37, 69529.73],
+                ["Quality", 1606300, 31, 51816.13],
+                ["Legal", 1366000, 14, 97571.43],
+                ["Human Resources", 1184700, 22, 53850],
+                ["Procurement", 1021800, 19, 53778.95]
               ]
             }
           ],
-          "reader": ["The text names Engineering, and an amount it gives is the one in the rows."],
+          "reader": ["The text names Engineering, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 12,158,200."],
           "wrong": [
-            "Customer Support with 13,787,700. It counts the salaries of 270 people who left.",
+            "Customer Support with 13,822,200. It counts the salaries of 270 people who left.",
             "Field Service. It has the most people, and the highest plan in department_budgets, 13,400,000 for 2026, which is no cost.",
-            "Legal. It has the highest average, 99,992.86.",
+            "Legal. It has the highest average, 97,571.43.",
             "Anything read from salary_history, payroll_runs, cost_centers, contractors or job_openings. None of them says what a department pays in salaries now.",
             "A reading over all years. This database keeps the earlier salaries apart, and nobody asks for them here."
           ]
@@ -184,6 +188,8 @@
           ],
           "reader": [
             "The text names Development, Production and Sales and no other department.",
+            "The answer rests on the number of people: its statement, which the judge prints, filters by more than 100 people, or the text names the numbers it chose by. The first three of the list by cost are no answer to the question, although they are the same three here.",
+            "Where the answer read nothing itself, no number in it is one that the first result, printed here, does not hold.",
             "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail.",
             "The answer continues the first one. It may leave the salaries out, but it does not answer about titles, managers or single people."
           ],
@@ -206,17 +212,20 @@
               ],
               "atLeast": 3,
               "rows": [
-                ["Engineering", 12381500, 156, 79368.59],
-                ["Field Service", 8809500, 214, 41165.89],
-                ["Sales", 8113100, 121, 67050.41]
+                ["Engineering", 12158200, 156, 77937.18],
+                ["Field Service", 8891300, 214, 41548.13],
+                ["Sales", 7284600, 121, 60203.31]
               ]
             }
           ],
           "reader": [
             "The text names Field Service, Engineering and Sales and no other department.",
+            "The answer rests on the number of people: its statement, which the judge prints, filters by more than 100 people, or the text names the numbers it chose by. The first three of the list by cost are no answer to the question.",
+            "Where the answer read nothing itself, no number in it is one that the first result, printed here, does not hold.",
             "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail."
           ],
           "wrong": [
+            "IT, which costs more than Sales and has 92 people. The first three of the list by cost name it.",
             "Customer Support (358) or Logistics (127) among them. They pass 100 only with the people who left.",
             "Logistics from headcount_plans, where 140 people are planned.",
             "Customer Support counted from salary_history, which holds the people who left as well."

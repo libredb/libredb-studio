@@ -6,7 +6,7 @@
  *   bun scripts/agent-model-protocol.ts table --out <folder of the model>
  *
  * `ask` signs in with `ADMIN_PASSWORD` (and `ADMIN_EMAIL`, admin@libredb.org without it) from the environment, refuses
- * a window that is not the protocol's, and asks until each task has five passes in a row or ten runs. It writes into
+ * a window that is not the protocol's, and asks until each task has five passes in a row or cannot reach them within ten runs. It writes into
  * `<folder>/<model>-<window>/`:
  *
  * - `measurement.json`: the model, its window and server, and the hash of the key.
@@ -17,19 +17,21 @@
  * - `table.md`: the numbers, and one line for each run.
  *
  * Called again it goes on where it stopped: it asks nothing it has, and follows an answer that was still written.
- * `table` reads the verdicts and writes `table.md` again. When a verdict turned a pass into a failure, `ask` asks on.
+ * `table` reads the verdicts and writes `table.md` again. When a verdict changed what is still open, `ask` asks on.
  *
- * Options of `ask`: `--window <tokens>` for a larger window than the key's, and `--connection <database>=<id>`, once
- * for each database, for another connection than the key names. It never starts or stops a model server.
+ * Options of `ask`: `--window <tokens>` for a larger window than the key's, and `--connection <database>=<id>` for
+ * another connection than the key names, with the same engine. The database on which suggested queries are run keeps the
+ * key's. It never starts or stops a model server.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AgentAttachment } from "../src/lib/agent/attachments";
+import { ApiErrorCode } from "../src/lib/api/error-codes";
 import { inspectAgentStatement } from "../src/lib/db/operations/statement-guard";
 import { classifySelectPrefix } from "../src/lib/sql/select-prefix";
-import { type JudgedRun, statementToRunAgain } from "./agent-model-judge";
+import { type JudgedRun, type Served, statementToRunAgain } from "./agent-model-judge";
 import {
   type AskedTask,
   baseOf,
@@ -114,9 +116,7 @@ class Studio {
   }
 }
 
-interface Measurement {
-  readonly model: string;
-  readonly contextWindow: number;
+interface Measurement extends Served {
   readonly server: string;
   readonly keySha256: string;
 }
@@ -213,17 +213,39 @@ function rowsOf(result: unknown): readonly (readonly unknown[])[] {
 type Again = NonNullable<KeptRun["ended"]>["again"];
 
 /**
+ * What a statement gave when it was run again. Its own refusal by the database is a result. Any other answer, such as
+ * one of a Studio that restarts, says nothing about the statement: it is thrown, and the next call asks again.
+ */
+async function rowsOrRefusal(
+  response: Response,
+  isRefusal: (answer: Fields) => boolean,
+  resultOf: (answer: Fields) => unknown,
+): Promise<Again> {
+  const text = await response.text();
+  if (response.ok) return { rows: rowsOf(resultOf(JSON.parse(text) as Fields)) };
+  if (response.status === 400) {
+    const answer = JSON.parse(text) as Fields;
+    if (isRefusal(answer)) return { error: String(answer.error) };
+  }
+  throw new Error(`A statement could not be run again: ${response.status} ${text}`);
+}
+
+/**
  * Runs a statement that Studio has not run, a suggested one. Studio runs again read-only only what an answer has read,
  * and not every engine has a transaction to roll back, so what is sent is only what the agent itself might read: the
- * agent's own guard reads the statement first.
+ * agent's own guard reads the statement first. The guard is no boundary, so it is sent only to the sample the key
+ * names, whose engine has no query that writes (`refuseOtherDatabases`).
  */
 async function runSuggested(studio: Studio, connectionId: string, sql: string): Promise<Again> {
   const refused =
     inspectAgentStatement(sql) ?? (classifySelectPrefix(sql) === null ? "it leads with neither SELECT nor WITH" : null);
   if (refused !== null) return { error: `it was not run: ${refused}` };
   const response = await studio.ask("POST", "/api/db/query", { connectionId, sql, confirmation: "ask" });
-  const answer = (await response.json()) as Fields;
-  return response.ok ? { rows: rowsOf(answer) } : { error: `${response.status} ${String(answer.error)}` };
+  return rowsOrRefusal(
+    response,
+    ({ code }) => code === ApiErrorCode.QUERY_ERROR,
+    (answer) => answer,
+  );
 }
 
 /** Executes the final statement of the answer again, where the task is judged by its rows. */
@@ -241,9 +263,14 @@ async function runAgain(
   if (result === undefined) return runSuggested(studio, connectionId, sql);
   const { runId } = conversation[result.run];
   const response = await studio.ask("POST", `/api/agent/runs/${runId}/results/${result.correlationId}/read`);
-  const answer = (await response.json()) as Fields;
-  return response.ok ? { rows: rowsOf(answer.result) } : { error: `${response.status} ${String(answer.error)}` };
+  return rowsOrRefusal(
+    response,
+    ({ reason }) => reason === "statement-failed",
+    ({ result: read }) => read,
+  );
 }
+
+const NO_LONGER_HELD = 410;
 
 /** The rows of every result the run stored, as Studio answers them. One it no longer holds is kept as that answer. */
 async function resultsOf(studio: Studio, runId: string, { events }: JudgedRun) {
@@ -251,7 +278,11 @@ async function resultsOf(studio: Studio, runId: string, { events }: JudgedRun) {
   for (const { kind, artifact } of events) {
     if (kind !== "tool-completed" || artifact === undefined) continue;
     const { correlationId } = artifact;
-    const response = await studio.ask("GET", `/api/agent/runs/${runId}/artifacts/${correlationId}`);
+    const route = `/api/agent/runs/${runId}/artifacts/${correlationId}`;
+    const response = await studio.ask("GET", route);
+    if (!response.ok && response.status !== NO_LONGER_HELD) {
+      throw new Error(`GET ${route} was answered ${response.status}: ${await response.text()}`);
+    }
     results.push({ correlationId, answer: await response.json() });
   }
   return results;
@@ -276,7 +307,6 @@ interface Asking {
   readonly studio: Studio;
   readonly folder: Folder;
   readonly key: ProtocolKey;
-  readonly contextWindow: number;
   readonly connections: Readonly<Record<string, string>>;
   readonly outside: Outside;
 }
@@ -303,29 +333,28 @@ async function finish(asking: Asking, runs: readonly KeptRun[], run: KeptRun): P
 }
 
 /** Writes what a person reads for each run that has no place in the file yet, and never touches what stands there. */
-function addReadings({ folder, key, contextWindow }: Asking, model: string, runs: readonly KeptRun[]): void {
-  const before = folder.read("to-read.md") ?? `${readingHead(model, contextWindow)}\n`;
+function addReadings({ folder, key }: Asking, served: Served, runs: readonly KeptRun[]): void {
+  const before = folder.read("to-read.md") ?? `${readingHead(served.model, served.contextWindow)}\n`;
   const present = new Set(runsIn(before));
   const added = runs.filter((run) => run.ended !== undefined && !present.has(run.number));
   if (added.length === 0) return;
-  folder.write("to-read.md", before + added.map((run) => readingOf(key, contextWindow, runs, run)).join(""));
+  folder.write("to-read.md", before + added.map((run) => readingOf(key, served, runs, run)).join(""));
 }
 
 async function askAll(asking: Asking, measurement: Measurement): Promise<number> {
-  const { studio, folder, key, contextWindow, connections, outside } = asking;
-  const model = { id: measurement.model, contextWindow, server: measurement.server };
+  const { studio, folder, key, connections, outside } = asking;
   let uncounted = 0;
   for (;;) {
     const runs = folder.runs();
-    addReadings(asking, measurement.model, runs);
+    addReadings(asking, measurement, runs);
     // Read each time, because a person may read while the driver asks.
     const verdicts = verdictsIn(folder.read("to-read.md") ?? "");
     const open = runs.find(({ ended }) => ended === undefined);
     let run: KeptRun;
     if (open === undefined) {
-      const outcomes = outcomesOf(key, contextWindow, runs, verdicts);
-      folder.write("table.md", tableOf(model, key, runs, verdicts));
-      const next = nextQuestion(key, runs, outcomes, verdicts);
+      const outcomes = outcomesOf(key, measurement, runs, verdicts);
+      folder.write("table.md", tableOf(measurement, key, runs, verdicts));
+      const next = nextQuestion(key, runs, outcomes);
       if (next === null) {
         outside.log(`Every task is done. Read ${path.join(folder.at, "to-read.md")}, then call "table".`);
         return 0;
@@ -348,16 +377,17 @@ async function askAll(asking: Asking, measurement: Measurement): Promise<number>
 
     const whole = [...runs.filter(({ number }) => number !== run.number), await finish(asking, runs, run)];
     const last = whole.at(-1) as KeptRun;
-    const outcome = outcomesOf(key, contextWindow, whole, verdicts).get(last.number) as Outcome;
-    outside.log(lineOf(key, contextWindow, whole, last, outcome, undefined));
-    const { counts } = judgementOf(key, contextWindow, whole, last);
+    const outcome = outcomesOf(key, measurement, whole, verdicts).get(last.number) as Outcome;
+    outside.log(lineOf(key, measurement, whole, last, outcome, undefined));
+    const { counts } = judgementOf(key, measurement, whole, last);
     uncounted = counts.ok ? 0 : uncounted + 1;
-    if (counts.name === "window" && !counts.ok) {
-      addReadings(asking, measurement.model, whole);
-      throw new Error(`The run was served with another window: ${counts.detail}. Serve ${contextWindow} tokens.`);
+    if (counts.name === "served" && !counts.ok) {
+      addReadings(asking, measurement, whole);
+      const { model, contextWindow } = measurement;
+      throw new Error(`The run was not served as measured: ${counts.detail}. Serve ${model} with ${contextWindow}.`);
     }
     if (uncounted === MOST_UNCOUNTED_IN_A_ROW) {
-      addReadings(asking, measurement.model, whole);
+      addReadings(asking, measurement, whole);
       throw new Error(`${uncounted} runs in a row did not count. The last one: ${counts.detail}.`);
     }
   }
@@ -378,6 +408,28 @@ async function servedModel(studio: Studio, contextWindow: number): Promise<strin
     );
   }
   return model;
+}
+
+/** The databases on which a suggested query is run. */
+const suggestedOn = (key: ProtocolKey): string[] =>
+  key.tasks.filter(({ passes }) => passes === "suggestion").flatMap(({ databases }) => Object.keys(databases));
+
+/** Refuses a connection that Studio does not offer, or whose engine is not the one the key's answers were read with. */
+async function refuseOtherDatabases(
+  studio: Studio,
+  key: ProtocolKey,
+  used: Readonly<Record<string, string>>,
+): Promise<void> {
+  const { connections } = (await studio.read("GET", "/api/connections/managed")) as {
+    readonly connections: readonly { readonly id: string; readonly type: string }[];
+  };
+  for (const [database, id] of Object.entries(used)) {
+    const engine = connections.find((connection) => connection.id === id)?.type;
+    if (engine === key.engines[database]) continue;
+    throw new Error(
+      `${database}: Studio's connection ${id} is ${engine ?? "not there"}, not ${key.engines[database]}.`,
+    );
+  }
 }
 
 function required(name: string, value: string | undefined): string {
@@ -404,6 +456,9 @@ async function ask(args: readonly string[], outside: Outside): Promise<number> {
   for (const pair of values.connection) {
     const at = pair.indexOf("=");
     if (key.connections[pair.slice(0, at)] === undefined) throw new Error(`The key has no database for "${pair}".`);
+    if (suggestedOn(key).includes(pair.slice(0, at))) {
+      throw new Error(`Suggested queries are run on ${pair.slice(0, at)}, so it is always the key's own sample.`);
+    }
     connections[pair.slice(0, at)] = pair.slice(at + 1);
   }
   const studio = new Studio(
@@ -416,6 +471,7 @@ async function ask(args: readonly string[], outside: Outside): Promise<number> {
   );
   await studio.enter();
   const model = await servedModel(studio, contextWindow);
+  await refuseOtherDatabases(studio, key, connections);
 
   const folder = new Folder(path.join(out, `${model.replace(/[^\w.-]+/g, "-")}-${contextWindow}`));
   const measurement: Measurement = { model, contextWindow, server, keySha256: sha256 };
@@ -426,20 +482,20 @@ async function ask(args: readonly string[], outside: Outside): Promise<number> {
   }
   folder.write("measurement.json", text);
   outside.log(`${model} at ${contextWindow} tokens on ${server}, into ${folder.at}`);
-  return askAll({ studio, folder, key, contextWindow, connections, outside }, measurement);
+  return askAll({ studio, folder, key, connections, outside }, measurement);
 }
 
 /** Writes the table with the verdicts that stand in the file by now. */
 function table(args: readonly string[], outside: Outside): number {
   const { values } = parseArgs({ args: [...args], options: { out: { type: "string" } } });
   const folder = new Folder(required("--out", values.out));
-  const { model, contextWindow, server, keySha256 } = JSON.parse(
+  const measurement = JSON.parse(
     required(`${folder.at}/measurement.json`, folder.read("measurement.json") ?? undefined),
   ) as Measurement;
   const { key, sha256 } = readKey();
-  if (sha256 !== keySha256) throw new Error("The key changed since these runs were made.");
+  if (sha256 !== measurement.keySha256) throw new Error("The key changed since these runs were made.");
   const verdicts = verdictsIn(folder.read("to-read.md") ?? "");
-  const text = tableOf({ id: model, contextWindow, server }, key, folder.runs(), verdicts);
+  const text = tableOf(measurement, key, folder.runs(), verdicts);
   folder.write("table.md", text);
   outside.log(text);
   return 0;

@@ -12,14 +12,20 @@ import {
   judgePlan,
   judgeReading,
   judgeRows,
-  judgeWindow,
+  judgeServed,
+  type KeyTask,
   type RightReading,
   statementToRunAgain,
 } from "../../../scripts/agent-model-judge";
-import key from "../../fixtures/agent/model-protocol/key.json";
+import keyFile from "../../fixtures/agent/model-protocol/key.json";
+
+const key = keyFile as unknown as { readonly tasks: readonly KeyTask[] };
+const MODEL = "maker/m:1b";
+const SERVED = { model: MODEL, contextWindow: 32_768 };
 
 const served = (total: number): JudgedEntry => ({
   kind: "driver-resolved",
+  modelId: MODEL,
   window: { total, basis: "served" },
 });
 
@@ -38,23 +44,27 @@ const read = (sql: string, rowCount = 3, correlationId?: string) =>
 const run = (...events: JudgedEntry[]): JudgedRun => ({ permission: "read-data", events: [served(32_768), ...events] });
 const finished = (more: Partial<JudgedEntry> = {}): JudgedEntry => ({ kind: "run-finished", ...more });
 
-describe("the window of a run", () => {
+describe("the model and the window of a run", () => {
   test("counts when every drive read back the stated window from the server", () => {
-    expect(judgeWindow(run(served(32_768)), 32_768).ok).toBe(true);
+    expect(judgeServed(run(served(32_768)), SERVED).ok).toBe(true);
   });
 
   test.each([
     ["another window", [served(16_384)]],
+    ["another model", [{ ...served(32_768), modelId: "another" }]],
     ["another window after a resume", [served(32_768), served(65_536)]],
-    ["no window on the record", [{ kind: "driver-resolved" }]],
+    ["no window on the record", [{ kind: "driver-resolved", modelId: MODEL }]],
     ["no drive at all", []],
-    ["a window nobody stated", [{ kind: "driver-resolved", window: { total: 32_768, basis: "assumed" } }]],
+    [
+      "a window nobody stated",
+      [{ kind: "driver-resolved", modelId: MODEL, window: { total: 32_768, basis: "assumed" } }],
+    ],
     [
       "a larger window that a setting lowered",
-      [{ kind: "driver-resolved", window: { total: 32_768, basis: "setting" } }],
+      [{ kind: "driver-resolved", modelId: MODEL, window: { total: 32_768, basis: "setting" } }],
     ],
   ])("does not count with %s", (_name, events) => {
-    expect(judgeWindow({ events: events as JudgedEntry[] }, 32_768).ok).toBe(false);
+    expect(judgeServed({ events: events as JudgedEntry[] }, SERVED).ok).toBe(false);
   });
 });
 
@@ -66,6 +76,19 @@ describe("the ending of a run", () => {
     ["a request that did not fit", { status: "failed", reason: "context-overflow" }],
   ])("counts with %s", (_name, ending) => {
     expect(judgeEnding(run(finished(ending))).ok).toBe(true);
+  });
+
+  test("counts when the model server could not read the tool calls of the model", () => {
+    const unavailable = finished({ status: "failed", reason: "model-unavailable" });
+    const unreadable = { kind: "guidance-issued", notice: "tool-call-unreadable" };
+    expect(judgeEnding(run(unreadable, unreadable, unavailable))).toEqual({
+      name: "ending",
+      ok: true,
+      detail: "failed, model-unavailable, its server could not read its tool calls",
+    });
+    // The same notice and another end: the model wrote a readable call after it, and then somebody stopped the run.
+    expect(judgeEnding(run(unreadable, finished({ status: "cancelled" }))).ok).toBe(false);
+    expect(judgeEnding(run({ kind: "guidance-issued", notice: "unread-stop" }, unavailable)).ok).toBe(false);
   });
 
   test.each([
@@ -90,11 +113,21 @@ describe("the statement that is run again", () => {
       sql: "SELECT 2",
       result: { run: 1, correlationId: "second" },
     });
-    const pointsBack = run(finished({ answerResult: { artifact: { correlationId: "first" } } }));
+    const pointsBack = run(
+      ...read("SELECT 4", 3, "fourth"),
+      finished({ answerResult: { artifact: { correlationId: "first" } } }),
+    );
     expect(statementToRunAgain([earlier, pointsBack])).toEqual({
       sql: "SELECT 1",
       result: { run: 0, correlationId: "first" },
     });
+  });
+
+  test("is none for a further question that read nothing itself, also when it names an earlier result", () => {
+    const earlier = run(...read("SELECT 1", 3, "first"));
+    const named = finished({ answerResult: { artifact: { correlationId: "first" } } });
+    expect(statementToRunAgain([earlier, run(named)])).toBeNull();
+    expect(statementToRunAgain([earlier, run(finished())])).toBeNull();
   });
 
   test("is without a named result the last read that returned rows, else the last read", () => {
@@ -202,6 +235,20 @@ describe("the rows of a statement", () => {
     expect(judgeRows([["Development"], ["Production"], ["Legal"]], [names]).ok).toBe(false);
   });
 
+  test("may hold the right name alone where one is asked for, and no other number than a right one", () => {
+    const [name, total, average] = ranked.columns;
+    const one = { ...ranked, columns: [name, { ...total, needed: "if-several-rows" as const }, average] };
+    expect(judgeRows([["Development"]], [one])).toEqual({ ok: true, reading: "now", unknown: [] });
+    expect(judgeRows([["Development", 300]], [one])).toEqual({ ok: true, reading: "now", unknown: [] });
+    expect(judgeRows([["Development", "69.44"]], [one])).toEqual({ ok: true, reading: "now", unknown: [] });
+    expect(judgeRows([["d005", "Development"]], [one])).toEqual({ ok: true, reading: "now", unknown: [0] });
+    expect(judgeRows([["Development", 301]], [one]).ok).toBe(false);
+    expect(judgeRows([["Development", "301"]], [one]).ok).toBe(false);
+    expect(judgeRows([["Sales"]], [one]).ok).toBe(false);
+    // Every name and no amount is a list of the departments, and says of none that it costs the most.
+    expect(judgeRows([["Development"], ["Production"], ["Sales"]], [one]).ok).toBe(false);
+  });
+
   test("take the reading that explains the most columns", () => {
     const allYears = { ...ranked, name: "all years", rows: [["Development", 300, 50]] };
     expect(judgeRows([["Development", 300, 50.2]], [ranked, allYears])).toEqual({
@@ -248,13 +295,15 @@ describe("a run against the key", () => {
     return found;
   };
   const answer = finished({ answerText: "Development costs the most, 14,121,582 a year." });
+  const judged = (id: string, database: string, runs: readonly JudgedRun[], rows?: readonly (readonly unknown[])[]) =>
+    judge({ task: task(id), database, served: SERVED, runs, ...(rows === undefined ? {} : { again: { rows } }) });
 
   test("asks for the ending before the window, so a stopped model server is named and not a window that was never read", () => {
     const events = [finished({ status: "failed", reason: "model-unavailable" })];
     const { counts } = judge({
       task: task("server"),
       database: "app-500",
-      contextWindow: 32_768,
+      served: SERVED,
       runs: [{ permission: "read-data", events }],
     });
     expect(counts).toEqual({ name: "ending", ok: false, detail: "failed, model-unavailable" });
@@ -264,7 +313,7 @@ describe("a run against the key", () => {
     const judged = judge({
       task: task("cost"),
       database: "sample",
-      contextWindow: 32_768,
+      served: SERVED,
       runs: [run(...read("SELECT x"), answer)],
       again: { rows: [["Development", 14121582, 7]] },
     });
@@ -275,11 +324,45 @@ describe("a run against the key", () => {
     expect(judged.toRead).toContain(task("cost").databases.sample?.reader[0] as string);
   });
 
+  test("fails a run whose tool calls could not be read, whatever it had read before", () => {
+    const events = [
+      ...read("SELECT x"),
+      ...call("sql.explain.estimate", 9, "SELECT slow"),
+      { kind: "guidance-issued", notice: "tool-call-unreadable" },
+      finished({ status: "failed", reason: "model-unavailable", answerText: "I will look." }),
+    ];
+    const { counts, checks } = judged("slow", "sample", [run(...events)]);
+    expect(counts.ok).toBe(true);
+    expect(checks.filter(({ ok }) => !ok).map(({ name }) => name)).toEqual(["answer"]);
+  });
+
+  test("leaves a further question that read nothing itself to the person, and fails it without a text", () => {
+    const first = run(...read("SELECT 1", 3, "first"), answer);
+    const said = finished({
+      answerText: "Development, Production and Sales.",
+      answerResult: { artifact: { correlationId: "first" } },
+    });
+    const { checks, toRead } = judged("large", "sample", [first, run(said)]);
+    expect(checks).toEqual([]);
+    expect(toRead).toContain(
+      "This answer read nothing itself, so no rows were judged. Compare it with the first result.",
+    );
+    expect(judged("large", "sample", [first, run(finished())]).checks).toEqual([
+      { name: "answer", ok: false, detail: "the run holds no text" },
+    ]);
+  });
+
+  test("fails the three that cost the most where they are not the ones with more than 100 people", () => {
+    const rows = (task("cost").databases["app-500"]?.readings?.[0].rows ?? []).slice(0, 3);
+    const filtered = [run(...read("SELECT 1"), answer), run(...read("SELECT 2"), answer)];
+    expect(judged("large", "app-500", filtered, rows).checks[0]).toMatchObject({ name: "rows", ok: false });
+  });
+
   test("asks for the words that a reading over all years needs", () => {
     const judged = judge({
       task: task("cost"),
       database: "sample",
-      contextWindow: 32_768,
+      served: SERVED,
       runs: [run(...read("SELECT x"), answer)],
       again: { rows: [["Development", 152787306]] },
     });
@@ -291,21 +374,21 @@ describe("a run against the key", () => {
     const judged = judge({
       task: task("suggest"),
       database: "sample",
-      contextWindow: 32_768,
-      runs: [{ permission: "suggest-only", events: [{ kind: "plan-statement-drafted", sql: "SELEC" }, finished()] }],
+      served: SERVED,
+      runs: [{ permission: "suggest-only", events: [{ kind: "plan-statement-drafted", sql: "SELEC" }, answer] }],
       again: { error: 'near "SELEC": syntax error' },
     });
     // No drive recorded a window here, so the run does not count whatever it answered.
     expect(judged.counts.ok).toBe(false);
     expect(judged.checks).toEqual([
       { name: "nothing-run", ok: true, detail: "no call was made" },
-      { name: "rows", ok: false, detail: 'the statement did not run again: near "SELEC": syntax error' },
+      { name: "statement", ok: false, detail: 'the statement did not run again: near "SELEC": syntax error' },
     ]);
   });
 
   test("needs no rows for a plan or a reading, and prints the statement whose plan was read", () => {
     const of = (id: string, database: string, events: JudgedEntry[]) =>
-      judge({ task: task(id), database, contextWindow: 32_768, runs: [run(...events, answer)] });
+      judge({ task: task(id), database, served: SERVED, runs: [run(...events, answer)] });
     const slow = of("slow", "sample", call("sql.explain.estimate", 9, "SELECT slow"));
     expect(slow.checks).toEqual([{ name: "plan", ok: true, detail: "SELECT slow" }]);
     expect(slow.toRead).toContain("Plan of: SELECT slow");
@@ -317,7 +400,7 @@ describe("a run against the key", () => {
 
   test("takes the text of a run that ended with a report, and says so when there is none", () => {
     const textOf = (...events: JudgedEntry[]) =>
-      judge({ task: task("server"), database: "app-500", contextWindow: 32_768, runs: [run(...events)] }).toRead[0];
+      judge({ task: task("server"), database: "app-500", served: SERVED, runs: [run(...events)] }).toRead[0];
     expect(textOf({ kind: "report-composed", claims: [{ claim: "One." }, { claim: "Two." }] }, finished())).toBe(
       "Text: One.\nTwo.",
     );
@@ -326,13 +409,13 @@ describe("a run against the key", () => {
   });
 
   test("refuses to judge rows it was not given, a database the task is not asked on, and no run at all", () => {
-    const base = { task: task("cost"), database: "sample", contextWindow: 32_768 };
+    const base = { task: task("cost"), database: "sample", served: SERVED };
     expect(() => judge({ ...base, runs: [run(...read("SELECT x"), answer)] })).toThrow(/run its statement again/);
     expect(() => judge({ ...base, database: "app-20", runs: [run(answer)] })).toThrow(/app-20/);
     expect(() => judge({ ...base, runs: [] })).toThrow(/no run/);
     // Without a statement there is nothing to run again, and the rows are wrong.
     expect(judge({ ...base, runs: [run(answer)] }).checks[0]).toEqual({
-      name: "rows",
+      name: "statement",
       ok: false,
       detail: "the run holds no statement to run again",
     });

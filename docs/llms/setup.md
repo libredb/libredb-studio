@@ -161,9 +161,25 @@ A model that answers in prose is not refused by that alone: Studio then drives i
 It refuses a model whose tool calling is established as absent and which cannot be driven in prose either.
 The `tools` tag on an Ollama model page and a `.Tools` block in its chat template prove nothing either way.
 
-To measure the model, ask each of the six questions in [How it was measured](README.md#how-it-was-measured) five times in a row.
-A run passes only when its goal verdict is `answered`, and a surface counts only after five consecutive passes.
-If a result surprises you, run it again before writing it down: a model that passes sometimes is the finding.
+To measure the model, let `scripts/agent-model-protocol.ts` ask the questions of [measurement protocol 2](../../tests/fixtures/agent/model-protocol/key.json), whose right answers were written before any run.
+It needs:
+
+* a model server that serves the model with 32,768 tokens, and a Studio that runs with it and offers the embedded sample
+* a second database, filled with what `bun tests/fixtures/agent/model-protocol/app-500.ts` prints, on the engine the key names under `engines`, and a [seed connection](../SEED_CONNECTIONS.md) to it with the id `app-500` and a role that can only read
+* a file with the `ADMIN_PASSWORD` of that Studio, and its `ADMIN_EMAIL` if it has another than the default
+
+Then one call measures the model:
+
+```bash
+bun --env-file=<file> scripts/agent-model-protocol.ts ask \
+  --studio http://127.0.0.1:3000 --server "llama.cpp b9100" --out <folder>
+```
+
+A task passes with five runs in a row, and ends when that cannot happen any more within ten runs.
+Stopped and called again, the driver goes on where it was.
+It judges the rows, and a person judges the text: read `to-read.md` in the folder of the model, write a verdict for each run as its head says, and call `ask` again, which asks what the verdicts opened again.
+With nothing left to ask, `bun scripts/agent-model-protocol.ts table --out <folder>/<model>-32768` writes the numbers into `table.md`.
+If a result surprises you, read its run before writing it down: a model that passes sometimes is the finding.
 
 What to look for on a run's ledger:
 
@@ -183,10 +199,13 @@ Note these, because a number without them cannot be compared:
 * the exact tag (`qwen3:4b`, not "qwen")
 * disk size and parameter count, from `ollama list` and `/api/show`
 * the machine, and its power mode
-* seconds per surface, and the verdict of each run
+* `table.md` of the measurement
 
 A model that needed settings the defaults do not give it gets them from a model-tuning document you mount, with no Studio release: [`model-tuning.md`](model-tuning.md) is its contract.
-A model joins the roster as an entry in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json), with its `measured` text and a `rationale` for every setting that differs from the defaults; then run `bun run models:docs` and update `tests/unit/lib/agent/model-resolution-table.test.ts`.
+A model joins the roster as an entry in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json), with its `measured` text and a `rationale` for every setting that differs from the defaults.
+It states `protocol: 2`, `contextWindow`, `server` and the `tasks` that `table.md` ends with; a task that did not pass also gets a `note` with the reason.
+A model of which a task did not pass is listed under the known limits and is not counted as supported.
+Then run `bun run models:docs` and update `tests/unit/lib/agent/model-resolution-table.test.ts`.
 
 ## Run one
 

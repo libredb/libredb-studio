@@ -113,7 +113,8 @@ What changes least stands first, so that a model server can reuse what it comput
 8. The steps of this question.
 
 Within one question a request only grows at its end, until it passes the size where shortening starts.
-Then it is made smaller in this order, so that several steps fit before it has to be done again:
+One change comes earlier: when a run is left with only the tools that finish it and `read_result`, its list of tools is another one, so the server reads that request from its beginning again.
+At the size where shortening starts it is made smaller in this order, so that several steps fit before it has to be done again:
 
 1. The oldest results become one line each, such as `r2: 200 rows, 3 columns. read_result shows its rows again.`, with the names of their first 12 columns.
    The newest stay whole: one under 32,768 tokens, two from there, three from 100,000.

@@ -12,8 +12,9 @@
  * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
- * has the same rows with how many runs of each task passed, and under it the notes on the tasks. With no entry of
- * protocol 2 its heading says so, and with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
+ * has the same rows with how many runs of each task passed, and under it the notes on the tasks. An entry of protocol 2
+ * of which a task did not pass stands under "Known limits" instead, in the same two tables, and is not in the count.
+ * With no entry of protocol 2 its heading says so, and with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
  * defaults record none and the leaf is not `false`, which is what an absent switch means. A recorded default that an
  * object the entry states leaves out differs too, rendered as `path: not sent`, because such an object is a complete
  * statement. Nothing else is read from an entry: its `measured` and `rationale` text stay in the document, which the
@@ -28,7 +29,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parseTuning, PROTOCOL_2_PASSES_IN_A_ROW, PROTOCOL_2_TASKS } from "../src/lib/agent/model-tuning/schema";
+import {
+  parseTuning,
+  PROTOCOL_2_PASSES_IN_A_ROW,
+  PROTOCOL_2_TASKS,
+  protocol2Result,
+} from "../src/lib/agent/model-tuning/schema";
 
 /** The README that carries the generated roster, repository-relative. */
 export const MODELS_DOC = "docs/llms/README.md";
@@ -93,6 +99,7 @@ interface TaskResult {
   readonly runs: number;
   readonly passed: number;
   readonly inARow: number;
+  readonly rowAtEnd: number;
   readonly note?: string;
 }
 
@@ -161,13 +168,39 @@ function differing(
 }
 
 /** Whether the task passed as the protocol asks, and how many of its runs did: four of five must not look like none. */
-function taskCell({ runs, passed, inARow }: TaskResult): string {
-  if (runs === 0) return "not asked";
-  return `${inARow >= PROTOCOL_2_PASSES_IN_A_ROW ? "yes" : "no"}, ${passed} of ${runs}`;
+function taskCell(result: TaskResult): string {
+  // Only a further question has none: it counts where the question before it passed.
+  if (result.runs === 0) return "not judged";
+  const decided = protocol2Result(result);
+  return `${decided === "open" ? "not finished" : decided}, ${result.passed} of ${result.runs}`;
+}
+
+/** Whether every task passed. A model of which one did not is a known limit and not a supported model. */
+const passesAll = ({ tasks }: ServedAt): boolean =>
+  PROTOCOL_2_TASKS.every((task) => protocol2Result(tasks[task]) === "yes");
+
+interface MeasuredRow extends ServedAt {
+  readonly id: string;
+  /** The settings that differ from the defaults, as the block writes them. */
+  readonly settings: string;
+}
+
+/** Both tables of the models measured with protocol 2: where each ran, and how its tasks went. */
+function renderMeasured(measured: readonly MeasuredRow[]): string[] {
+  return [
+    "",
+    "| Model | Served window, tokens | Model server | Settings that differ from the defaults |",
+    "| --- | --- | --- | --- |",
+    ...measured.map(
+      ({ id, contextWindow, server, settings }) =>
+        `| \`${id}\` | ${contextWindow.toLocaleString("en-US")} | ${server.name} ${server.version} | ${settings} |`,
+    ),
+    ...renderTasks(measured),
+  ];
 }
 
 /** The table of the tasks with the notes under it, one row for each window a model was measured at. */
-function renderTasks(measured: readonly (ServedAt & { readonly id: string })[]): string[] {
+function renderTasks(measured: readonly MeasuredRow[]): string[] {
   const window = ({ contextWindow }: ServedAt): string => contextWindow.toLocaleString("en-US");
   const notes = measured.flatMap((row) =>
     PROTOCOL_2_TASKS.flatMap((task) => {
@@ -202,17 +235,27 @@ function renderBlock(profiles: Profiles): string {
   const changed = ({ settings }: Entry): string => differing(settings, defaultsByPath).join(", ") || "none";
   const before = models.filter((model) => model.protocol !== 2);
   const again = models.filter((model) => model.protocol === 2);
-  const measured = again.flatMap((model) =>
-    [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
-      ({ contextWindow, server, tasks }) => ({ id: model.id, settings: changed(model), contextWindow, server, tasks }),
-    ),
-  );
+  const passed = again.filter(passesAll);
+  const limited = again.filter((model) => !passesAll(model));
+  const supported = before.length + passed.length;
+  const rowsOf = (entries: readonly SecondEntry[]): MeasuredRow[] =>
+    entries.flatMap((model) =>
+      [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
+        ({ contextWindow, server, tasks }) => ({
+          id: model.id,
+          settings: changed(model),
+          contextWindow,
+          server,
+          tasks,
+        }),
+      ),
+    );
   const limit = `The turn limit was ${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
   return [
     BLOCK_START,
     GENERATED_NOTE,
     "",
-    `**${models.length} ${models.length === 1 ? "model is" : "models are"} supported.**`,
+    `**${supported} ${supported === 1 ? "model is" : "models are"} supported.**`,
     `Each row names the settings that differ from the defaults the measurement recorded: ${recorded.map(leaf).join(", ")}.`,
     `What each model was measured at, and why each setting is there, is its entry's \`measured\` and \`rationale\` text in [\`measured-profiles.json\`](${PROFILES_LINK}).`,
     "",
@@ -221,16 +264,18 @@ function renderBlock(profiles: Profiles): string {
     `The protocol: ${second.text}.`,
     ...(again.length === 0
       ? ["No model has been measured with it yet."]
+      : passed.length === 0
+        ? ["No model has passed every task yet."]
+        : [limit, ...renderMeasured(rowsOf(passed))]),
+    ...(limited.length === 0
+      ? []
       : [
-          limit,
           "",
-          "| Model | Served window, tokens | Model server | Settings that differ from the defaults |",
-          "| --- | --- | --- | --- |",
-          ...measured.map(
-            ({ id, contextWindow, server, settings }) =>
-              `| \`${id}\` | ${contextWindow.toLocaleString("en-US")} | ${server.name} ${server.version} | ${settings} |`,
-          ),
-          ...renderTasks(measured),
+          "## Known limits",
+          "",
+          "These models were measured with protocol 2 and did not pass every task, so they are not counted as supported.",
+          limit,
+          ...renderMeasured(rowsOf(limited)),
         ]),
     ...(before.length === 0
       ? []

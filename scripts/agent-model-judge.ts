@@ -4,8 +4,8 @@
  * Plain functions with no input or output: the recorded entries of a run come in, with the rows that its statement
  * gave when it was executed again, read-only. Who drives the models executes it; `statementToRunAgain` says which.
  *
- * They decide only what a program can: that the run ended by itself, the served window, the rows, a plan that was read, a reading that was taken,
- * that nothing was run. Whether the text names the right department or agrees with a reading is for a person, so
+ * They decide only what a program can: that the run ended by itself, the model and its served window, the rows, a plan
+ * that was read, a reading that was taken, that nothing was run. Whether the text names the right department or agrees with a reading is for a person, so
  * `judge` hands that over as lines to read and never as a verdict.
  */
 import { PLAN_ESTIMATE_OPERATIONS } from "../src/lib/agent/agent-manifest";
@@ -20,7 +20,10 @@ export interface JudgedEntry {
   readonly operationId?: string;
   readonly sql?: string;
   readonly text?: string;
+  readonly modelId?: string;
   readonly window?: { readonly total: number; readonly basis: string };
+  /** Which sentence of Studio a run was sent. */
+  readonly notice?: string;
   readonly artifact?: {
     readonly correlationId: string;
     readonly operationId?: string;
@@ -51,7 +54,8 @@ export interface RightReading {
   readonly atLeast: number;
   readonly columns: readonly {
     readonly name: string;
-    readonly needed: boolean;
+    /** With `if-several-rows`, one row that holds the right name and no amount at all is right without it. */
+    readonly needed: boolean | "if-several-rows";
     /** How far a number may be off, exclusive, because an average can be rounded or cut. Absent means not at all. */
     readonly within?: number;
   }[];
@@ -67,6 +71,8 @@ interface KeyAnswer {
 export interface KeyTask {
   readonly id: string;
   readonly passes: string;
+  /** The task whose conversation this one continues. */
+  readonly follows?: string;
   readonly databases: Readonly<Record<string, KeyAnswer | undefined>>;
 }
 
@@ -77,29 +83,52 @@ interface Check {
 }
 
 /**
+ * The model server could not read a tool call the model wrote. After the third one Studio ends the run with the reason
+ * of a server that is not there, so only this notice says that it was the model.
+ */
+const UNREADABLE_CALL = "tool-call-unreadable";
+
+/**
  * Whether the run came to an end of its own. One that Studio, the model server or a person cut off says nothing about
- * the model. A request too large for the window does: what a model writes and reads decides how large it grows.
+ * the model. Two such ends are the model's: a request too large for the window, because what a model writes and reads
+ * decides how large it grows, and tool calls that its server could not read.
  */
 export function judgeEnding({ events }: JudgedRun): Check {
   const ending = events.findLast(({ kind }) => kind === "run-finished");
   if (ending === undefined) return { name: "ending", ok: false, detail: "the run has no end" };
   const { status, reason, stopReason } = ending;
+  const unreadable = reason === "model-unavailable" && events.some(({ notice }) => notice === UNREADABLE_CALL);
   return {
     name: "ending",
-    ok: status !== "cancelled" && (reason === undefined || reason === "context-overflow"),
-    detail: [status, reason, stopReason].filter((word) => word !== undefined).join(", "),
+    ok: status !== "cancelled" && (reason === undefined || reason === "context-overflow" || unreadable),
+    detail: [status, reason, stopReason, unreadable ? "its server could not read its tool calls" : undefined]
+      .filter((word) => word !== undefined)
+      .join(", "),
   };
 }
 
-/** Whether the run was asked at the window of the protocol: each of its drives read the stated window back from the model server. */
-export function judgeWindow({ events }: JudgedRun, contextWindow: number): Check {
-  const windows = events.filter(({ kind }) => kind === "driver-resolved").map(({ window }) => window);
+/** What was measured: the model, and the window it has to be served with. */
+export interface Served {
+  readonly model: string;
+  readonly contextWindow: number;
+}
+
+/** Whether each drive of the run asked the measured model, and read the stated window back from its server. */
+export function judgeServed({ events }: JudgedRun, { model, contextWindow }: Served): Check {
+  const drives = events.filter(({ kind }) => kind === "driver-resolved");
   return {
-    name: "window",
-    ok: windows.length > 0 && windows.every((window) => window?.basis === "served" && window.total === contextWindow),
+    name: "served",
+    ok:
+      drives.length > 0 &&
+      drives.every(
+        ({ modelId, window }) => modelId === model && window?.basis === "served" && window.total === contextWindow,
+      ),
     detail:
-      windows.map((window) => (window === undefined ? "not recorded" : `${window.total} ${window.basis}`)).join(", ") ||
-      "no drive was recorded",
+      drives
+        .map(({ modelId, window }) =>
+          [modelId, ...(window === undefined ? ["no window recorded"] : [window.total, window.basis])].join(" "),
+        )
+        .join(", ") || "no drive was recorded",
   };
 }
 
@@ -137,7 +166,8 @@ export interface FinalStatement {
  * The statement whose rows are the answer, of the last run of a conversation, or null where there is none.
  *
  * It follows the screen: the result the answer names, else the last read that returned rows, else the last read. A
- * question that only suggests has the query it wrote.
+ * question that only suggests has the query it wrote. A further question that read nothing itself has none: its answer
+ * rests on the earlier result, and the rows of that one are not the answer.
  */
 export function statementToRunAgain(runs: readonly JudgedRun[]): FinalStatement | null {
   const last = runs.at(-1);
@@ -149,8 +179,9 @@ export function statementToRunAgain(runs: readonly JudgedRun[]): FinalStatement 
     return sql === undefined ? null : { sql };
   }
   const completed = runs.flatMap((each, run) => completedStatements(each).map((statement) => ({ ...statement, run })));
-  const named = ending?.answerResult?.artifact.correlationId;
   const reads = completed.filter(({ isPlan, run }) => !isPlan && run === runs.length - 1);
+  if (reads.length === 0) return null;
+  const named = ending?.answerResult?.artifact.correlationId;
   const final =
     named === undefined
       ? (reads.findLast(({ rowCount }) => rowCount > 0) ?? reads.at(-1))
@@ -185,14 +216,19 @@ function unknownColumns(rows: Rows, reading: RightReading): number[] | null {
     // Every right name is found, and there are as many rows as names, so no row is left over or stands twice.
     if (paired.some((row) => row === undefined)) continue;
     const free = new Set(positions.filter((position) => position !== naming));
+    let isLeftOut = false;
     const missing = reading.columns.slice(1).some(({ needed, within }, index) => {
       const found = [...free].find((position) =>
         right.every((row, line) => sameCell(paired[line]?.[position], row[index + 1], within)),
       );
       if (found !== undefined) free.delete(found);
-      return found === undefined && needed;
+      else if (needed === "if-several-rows" && rows.length === 1) isLeftOut = true;
+      else return needed !== false;
+      return false;
     });
-    if (!missing) return [...free];
+    // A number that nothing explains may be the amount that was asked for, and then it is a wrong one.
+    const holdsNumber = [...free].some((position) => numberOf(rows[0][position]) !== null);
+    if (!missing && !(isLeftOut && holdsNumber)) return [...free];
   }
   return null;
 }
@@ -241,11 +277,11 @@ export function judgeNothingRun({ permission, events }: JudgedRun): Check {
 }
 
 /** What the person reads as the answer. */
-function textOf({ events }: JudgedRun): string {
+function textOf({ events }: JudgedRun): string | undefined {
   const answer = events.findLast(({ kind }) => kind === "run-finished")?.answerText;
   const claims = events.findLast(({ kind }) => kind === "report-composed")?.claims?.map(({ claim }) => claim);
   const closing = events.findLast(({ kind }) => kind === "closing-statement")?.text;
-  return answer ?? claims?.join("\n") ?? closing ?? "(none)";
+  return answer ?? claims?.join("\n") ?? closing;
 }
 
 export interface Judgement {
@@ -259,22 +295,28 @@ export interface Judgement {
 export interface ToJudge {
   readonly task: KeyTask;
   readonly database: string;
-  /** The window the profile states. */
-  readonly contextWindow: number;
+  readonly served: Served;
   /** The conversation up to the judged run, which is the last. */
   readonly runs: readonly JudgedRun[];
   /** What `statementToRunAgain` gave when it was executed again, read-only. */
   readonly again?: { readonly rows: Rows } | { readonly error: string };
 }
 
-export function judge({ task, database, contextWindow, runs, again }: ToJudge): Judgement {
+export function judge({ task, database, served, runs, again }: ToJudge): Judgement {
   const run = runs.at(-1);
   if (run === undefined) throw new Error(`${task.id}: no run to judge`);
   const answer = task.databases[database];
   if (answer === undefined) throw new Error(`${task.id}: the key does not ask it on ${database}`);
 
   const checks: Check[] = [];
-  const toRead = [`Text: ${textOf(run)}`];
+  const text = textOf(run);
+  const toRead = [`Text: ${text ?? "(none)"}`];
+  const ending = judgeEnding(run);
+  const { reason } = run.events.findLast(({ kind }) => kind === "run-finished") ?? {};
+  // A run that was cut off can hold the right rows and has not answered.
+  if (text === undefined || reason !== undefined) {
+    checks.push({ name: "answer", ok: false, detail: reason === undefined ? "the run holds no text" : ending.detail });
+  }
 
   if (task.passes === "plan") {
     const plan = judgePlan(run);
@@ -288,11 +330,13 @@ export function judge({ task, database, contextWindow, runs, again }: ToJudge): 
   if (readings !== undefined) {
     const statement = statementToRunAgain(runs);
     if (statement === null) {
-      checks.push({ name: "rows", ok: false, detail: "the run holds no statement to run again" });
+      if (task.follows === undefined) {
+        checks.push({ name: "statement", ok: false, detail: "the run holds no statement to run again" });
+      } else toRead.push("This answer read nothing itself, so no rows were judged. Compare it with the first result.");
     } else if (again === undefined) {
       throw new Error(`${task.id}: run its statement again and hand over the rows`);
     } else if ("error" in again) {
-      checks.push({ name: "rows", ok: false, detail: `the statement did not run again: ${again.error}` });
+      checks.push({ name: "statement", ok: false, detail: `the statement did not run again: ${again.error}` });
     } else {
       const { ok, reading, unknown } = judgeRows(again.rows, readings);
       checks.push({ name: "rows", ok, detail: reading ?? `${again.rows.length} rows are no right answer of the key` });
@@ -305,9 +349,8 @@ export function judge({ task, database, contextWindow, runs, again }: ToJudge): 
     if (statement !== null) toRead.push(`Statement: ${statement.sql}`);
   }
 
-  const ending = judgeEnding(run);
   return {
-    counts: ending.ok ? judgeWindow(run, contextWindow) : ending,
+    counts: ending.ok ? judgeServed(run, served) : ending,
     checks,
     toRead: [...toRead, ...answer.reader],
   };
