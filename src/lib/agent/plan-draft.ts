@@ -3,7 +3,7 @@
  * the refusal it wrote instead, or neither.
  *
  * Split out of `plan-statement.ts` on 2026-08-15 for a reason CSP measured (#396). The
- * rail has to reach this reader — the browser deciding for itself whether a run refused
+ * panel has to reach this reader — the browser deciding for itself whether a run refused
  * is what let the two disagree about the same run — but `plan-statement.ts` also holds
  * the validation half, which imports the shared statement guard, which imports **zod
  * v4**. Zod v4 probes `new Function("")` at module load to decide whether it may JIT,
@@ -42,7 +42,7 @@ export const PLAN_NO_STATEMENT_MARKER = "NO STATEMENT:";
  * that single line opens a block nothing closes, and every line after it is read as
  * part of the statement. `src/components/rich-text.tsx` carries the identical
  * pattern for the identical reason (#389), and the two MUST agree: this module
- * decides what the ledger records and that one decides what the rail renders, so a
+ * decides what the ledger records and that one decides what the panel renders, so a
  * disagreement is a user shown a block the run does not know it wrote.
  *
  * Duplicated rather than imported because that module is client code — it returns
@@ -131,7 +131,7 @@ export interface PlanDraftConnection {
  * with nothing in it is not a statement, for the same reason `renderProse` renders no
  * empty block — recording one would say the run drafted something — and a fence the
  * model tagged as something other than a query language is a block it told us is not
- * SQL, which the rail believes and so does this. Both questions are asked of `fenceTags`,
+ * SQL, which the panel believes and so does this. Both questions are asked of `fenceTags`,
  * the fence tags of the catalog the run's engine is served from, and the engine a tag
  * names is checked against `engine`, the id of the connection's engine.
  */
@@ -165,11 +165,10 @@ function fencedBlock(
  * halves to that, and both were paid for:
  *
  *  - the first, because the contract asks for one statement and nothing here can tell
- *    which of two the user meant. The rest are not lost — #389's per-block control
- *    still offers every block in the rail by hand — they are simply not the run's
- *    recorded deliverable.
- *  - the tag, because `renderProse` offers the editor only a block `isQueryFenceTag`
- *    accepts, and this reader used to take any block at all. A run that opened with a
+ *    which of two the user meant. The rest are not lost: the answer's text still
+ *    shows each block with its Copy button. They are simply not the run's recorded
+ *    deliverable.
+ *  - the tag, because this reader used to take any block at all. A run that opened with a
  *    ```text illustration and wrote its SQL below had the illustration recorded as its
  *    deliverable, shown in the statement card, and — the guard reading prose as
  *    `NO_STATEMENT` — marked there as SQL that may change data. Asking the shared
@@ -177,13 +176,13 @@ function fencedBlock(
  *
  * Which tags hold a query, and which engine each names, is read from `fenceTags`: the
  * fence tags of the catalog the run's engine is served from (`clientFenceTags`), the
- * composition the rail reads too, so a provider package's id and aliases name its engine
+ * composition the panel reads too, so a provider package's id and aliases name its engine
  * here as they do there. A block whose tag names an engine other than `connection.engine`
  * is not this run's deliverable; with no `connection` no tag contradicts the draft, and an
  * unfenced statement ends under `connection.grammar`, the compatibility grammar when there
  * is no `connection`.
  *
- * Fail-closed on an unrecognised tag, exactly as the rail is: a run whose only block is
+ * Fail-closed on an unrecognised tag, exactly as the panel is: a run whose only block is
  * a `bash` script drafted no statement, and the verdict reads that as the shortfall it
  * is rather than recording a shell command as this run's SQL.
  *

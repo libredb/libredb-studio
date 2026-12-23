@@ -498,7 +498,7 @@ function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): Ag
     These were one label until 2026-08-12, on the reasoning that the user's next move
     is the same for all of them — look at the model settings. A live run falsified it.
     A Gemini free-tier quota (15 requests a minute) was exhausted by testing, and the
-    rail told the user the provider "is not configured or could not be reached" about a
+    panel told the user the provider "is not configured or could not be reached" about a
     provider that was configured and had answered seconds earlier. For a quota the next
     move is to wait a minute; for a refused key it is to fix the key; only the rest send
     anyone to the settings. The subclasses are checked before `LLMError` itself, which
@@ -537,6 +537,6 @@ function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): Ag
 
   // Everything else, deliberately unnamed: a provider that could not be built and a
   // programming error are both "this server could not carry the run", and guessing
-  // between them would put a claim on the rail that this function cannot support.
+  // between them would put a claim on the panel that this function cannot support.
   return "internal";
 }

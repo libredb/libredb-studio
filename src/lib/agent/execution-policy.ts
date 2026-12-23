@@ -162,7 +162,7 @@ function workflowBudget(input: {
  * per-workflow record whose values are frozen constants, because the alternatives were
  * refused for reasons that do not expire. A per-run choice would make `version` a lie —
  * a request-chosen ceiling cannot be traced to a constant. And an environment-configured
- * ceiling would have to cross to the browser through a route or the rail's meter would
+ * ceiling would have to cross to the browser through a route or the panel's meter would
  * state a number the server is not enforcing, since this module is statically imported
  * into the browser bundle. If a knob is wanted later, the right shape is another named
  * row with its own `version`, not a variable.
@@ -448,11 +448,11 @@ export const AGENT_MAX_REPAIR_ATTEMPTS = 3;
  * The longest objective a run may be started on.
  *
  * Here rather than at either end of the wire, because it used to be written twice —
- * once in the start route and once in the rail, kept in step by a COMMENT saying one
+ * once in the start route and once in the panel, kept in step by a COMMENT saying one
  * mirrored the other. That held only while the box a user types into was the sole way
  * an objective could be set. #331 T1 added a second way, a shortcut that fills the
- * rail programmatically, and review found what two constants and a comment cannot
- * catch: a prefill longer than this bypassed the textarea's `maxLength`, so the rail
+ * panel programmatically, and review found what two constants and a comment cannot
+ * catch: a prefill longer than this bypassed the textarea's `maxLength`, so the panel
  * accepted a state its own UI forbids and the route then refused the run the user
  * pressed Start on. The statement an editor shortcut prefills is exactly the kind of
  * text that reaches this length.

@@ -57,7 +57,7 @@ export async function DELETE(req: Request, { params }: RunParams) {
 /**
  * Pauses or resumes the run. Pause lands only on a
  * RUNNING run; resume only on a PAUSED one — the service refuses anything else,
- * so the rail renders whichever control the ledger says the service can honour.
+ * so a client offers whichever control the ledger says the service can honour.
  *
  * Resume also drives the run again in this process: the run is being watched, so
  * continuing it must not wait for the orphan-reaper's staleness window (B9's

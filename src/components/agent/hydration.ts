@@ -7,9 +7,9 @@ import type { AgentChartSpec, QueryResult } from "@/lib/types";
 /**
  * One agent artifact, read into a surface this app already has (#329 T11).
  *
- * The rail cites results; it does not render them. What a user asks to SEE is
+ * The panel cites results; it does not render them. What a user asks to SEE is
  * hydrated into the bottom panel's existing grid and explain view, because a run's
- * result is an ordinary result and a second grid inside the rail would be a second
+ * result is an ordinary result and a second grid inside the panel would be a second
  * thing to keep correct. This module is the whole translation, and it is pure so it
  * can be tested without a browser.
  *
@@ -78,7 +78,7 @@ export function hydrateAgentArtifact(
   payload: unknown,
   /**
    * The presentation the run recorded for this artifact, when it recorded one. It
-   * comes from the ledger the rail is already reading, not from this payload: the
+   * comes from the ledger the panel is already reading, not from this payload: the
    * decision is the run's, and the route serves rows and their provenance.
    */
   chartSpec?: AgentChartSpec,

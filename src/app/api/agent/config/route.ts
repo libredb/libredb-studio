@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
  * GET /api/agent/config — whether this server runs agents (#329 T10a; derived
  * availability #331 T5).
  *
- * The rail is a client component and everything that decides the answer is
+ * The panel is a client component and everything that decides the answer is
  * server-side only, so visibility is discovered at runtime the way the storage mode
  * already is (`readStorageMode` in `src/lib/storage/workspace-owner.ts` reads `/api/storage/config`). Reading
  * it at build time instead would answer for the build: the standalone pages are
@@ -24,17 +24,17 @@ import { getSession } from "@/lib/auth";
  *
  *  - **A session is required.** T9 pinned that the availability check sits after the
  *    session check in every agent route, so an unauthenticated caller cannot learn
- *    whether an agent surface exists here. The rail only ever renders for a
+ *    whether an agent surface exists here. The panel only ever renders for a
  *    logged-in user, so nothing is lost.
  *  - **`enabled` is a literal boolean.** `use-agent-capability.ts` compares
  *    `body.enabled === true`, so the field cannot become a code or a string without
- *    the rail silently disappearing everywhere.
+ *    the panel silently disappearing everywhere.
  *  - **It never fails.** `resolveAgentAvailability` catches its own refusals and
  *    turns them into a reason, because a 500 here is indistinguishable from a server
  *    that simply runs no agents — hiding the misconfiguration behind the symptom an
  *    operator would be trying to diagnose.
  *
- * The `reason`/`detail` pair is for the operator, not for the rail: the rail renders
+ * The `reason`/`detail` pair is for the operator, not for the panel: the panel renders
  * nothing when the answer is no, so it reads only `enabled`. The pair is what turns
  * `curl /api/agent/config` into a diagnosis instead of a shrug — which is the
  * requirement the ratified T5 proposal states, that the surface says which condition
@@ -44,7 +44,7 @@ import { getSession } from "@/lib/auth";
  * name an operator action and no path, which is what makes them the field to filter
  * on and safe to hand anybody. The details are the underlying messages, and
  * `LEDGER_UNAVAILABLE`'s carries an absolute server filesystem path plus the OS
- * error string — server topology an ordinary user has no use for, since the rail
+ * error string — server topology an ordinary user has no use for, since the panel
  * renders nothing either way. It is withheld as a whole rather than per reason: a
  * rule that has to be re-audited every time a reason is added is a rule that
  * eventually leaks the next detail somebody writes. Non-admin sessions get one
@@ -65,7 +65,7 @@ import { getSession } from "@/lib/auth";
  *
  * The route still stays out of the `ai` bucket, and the reason is unchanged: metering a
  * visibility probe there would spend a run's budget on rendering a panel, and a
- * throttled probe makes the rail vanish for a user who reloads — the hook asks once per
+ * throttled probe makes the panel vanish for a user who reloads — the hook asks once per
  * mount and never retries, so a single 429 costs that browser its whole page session.
  * What bounds the cost instead is that the ledger answer is memoised for
  * `LEDGER_PROBE_TTL_MS` (`src/lib/agent/config.ts`): however often this route is
@@ -89,7 +89,7 @@ export async function GET() {
   const availability = await resolveAgentAvailability();
   /*
     Reported on BOTH answers, because it is the one part of the agent's configuration that fails
-    open: every other misconfiguration takes the rail away, so an operator finds out by looking,
+    open: every other misconfiguration takes the panel away, so an operator finds out by looking,
     while a tuning document that cannot be read leaves a working agent running settings nobody
     chose. The enabled answer is exactly where that needs saying.
 
@@ -105,7 +105,7 @@ export async function GET() {
     // the same reason `modelTuning` reports itself — and `curl` is how they check.
     //
     // Deliberately NOT sent to every session, and the earlier reasoning for that was
-    // simply false: the rail's "switched off on this server" sentence comes from the
+    // simply false: the panel's "switched off on this server" sentence comes from the
     // RUN's own `thread.declined`, not from this probe (`use-agent-capability.ts` reads
     // `enabled` and nothing else). Telling every session on page load would also be the
     // wrong moment — the user needs it when a follow-up is not read as one, which is

@@ -517,7 +517,7 @@ export function useConnectionManager(storageReady = false) {
         // without clearing them leaves the PREVIOUS connection's tables under this
         // connection's name - D31 again (see `readSchema`'s own catch), and the grounding
         // failure #414 measured, since `schemaContext` is what the AI panels and the agent
-        // rail are handed.
+        // panel are handed.
         setSchemaRead(nothingRead(readOwner(conn, engineCatalog)));
         // The superseded read will not clear this: its own `finally` asks whether it is still
         // current and it is not. Nothing is being read here, so a spinner would report a read
@@ -674,7 +674,7 @@ export function useConnectionManager(storageReady = false) {
     visibleActive !== null && (readingFor === visibleActive.id || (!openReadEnded && !scanDeferred(visibleActive)));
 
   /**
-   * The schema as the AI panels and the agent rail are handed it.
+   * The schema as the AI panels and the agent panel are handed it.
    *
    * MEASURED after the object surface was joined in, because the review asked what the two
    * new fields cost the prompt (#789). Against a live `dvdrental` database on one shipped engine,

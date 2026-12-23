@@ -4,7 +4,7 @@
  * This module exists because of a measurement, not a design preference. On
  * 2026-08-12 nine consecutive runs against a real model produced zero reports
  * (#341), and every gate this repository owns was green while they did: the unit
- * suites passed, line coverage was 100%, and the rail rendered a timeline for each
+ * suites passed, line coverage was 100%, and the panel rendered a timeline for each
  * one. Nothing was broken. The code ran correctly, and no requirement said a run
  * has to ANSWER, so nothing looked.
  *
@@ -147,7 +147,7 @@ export type AgentGoalVerifierId =
 
 /**
  * What a run was required to produce and did not. Deliberately a closed union of
- * FACTS about the ledger, never a sentence: the rail and the eval harness render
+ * FACTS about the ledger, never a sentence: the panel and the eval harness render
  * their own words, and a reason a machine cannot group is a reason nothing can
  * count.
  */

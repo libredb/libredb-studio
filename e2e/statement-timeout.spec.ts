@@ -180,7 +180,7 @@ test.describe("Functional smoke: a statement that reaches its query timeout", ()
       const body = request.postDataJSON() as { sql?: string; explain?: unknown } | null;
       return body?.sql === STATEMENT && body.explain === undefined;
     });
-    // Exact, so the agent rail's "Run history" button, drawn where an LLM is configured, is never matched too (U46).
+    // Exact, so no other button whose name holds the word is matched too (U46).
     await page.getByRole("button", { name: "RUN", exact: true }).click();
 
     const answer = await answered;

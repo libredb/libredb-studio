@@ -241,6 +241,7 @@ describe("the agent panel's module boundary", () => {
     "conversation-store.ts",
     "conversation-turns.ts",
     "conversation-wire.ts",
+    "permission-labels.ts",
     "permissions.ts",
     "result-rows.ts",
     "use-agent-shell.ts",

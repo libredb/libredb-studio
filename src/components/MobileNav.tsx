@@ -9,7 +9,7 @@ interface MobileNavProps {
   onTabChange: (tab: "database" | "schema" | "editor") => void;
   hasResult?: boolean;
   /**
-   * Opens the agent rail as a sheet (#329 T10a). Absent unless the server says the
+   * Opens the agent panel as a sheet (#329 T10a). Absent unless the server says the
    * agent runtime is enabled — an absent handler means there is no agent surface at
    * all, rather than a control that does nothing. Deliberately not a tab: the sheet
    * opens over whatever tab the user is on, so it never becomes `activeTab`.

@@ -850,11 +850,11 @@ export default function Studio() {
   // A run persists a connection ID and no credential, so the process that resumes it
   // re-resolves the connection server-side. Only a connection the server can rebuild
   // to the SAME database has an id that survives that, which is why anything else
-  // reaches the rail as null: the rail says why instead of posting a request the route
+  // reaches the panel as null: the panel says why instead of posting a request the route
   // could only refuse — or, worse, accept while meaning a different database.
   //
-  // Memoized because the resolver answers a new object on every call, and the rail is
-  // memoized: a fresh one per keystroke re-rendered the whole rail (X5).
+  // Memoized because the resolver answers a new object on every call, and the panel is
+  // memoized: a fresh one per keystroke re-rendered the whole panel (X5).
   const agentConnectionId = useMemo(
     () =>
       conn.activeConnection === null
@@ -1628,7 +1628,7 @@ export default function Studio() {
               onExplain={metadata?.capabilities.supportsExplain ? handleMobileExplain : undefined}
               offersFormat={metadata?.capabilities.supportsSqlFormat !== false}
               // Absent while the runtime is off, so the header carries no control
-              // that would open a rail that does not exist.
+              // that would open a panel that does not exist.
               onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
             />
 

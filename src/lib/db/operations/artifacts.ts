@@ -25,7 +25,7 @@
  *    that ended. After that the bound is spent run-fairly: it evicts the OLDEST
  *    ARTIFACT OF THE RUN THAT IS STORING, not the oldest in the map. The store is
  *    process-wide, so oldest-in-the-map made a run that executed a lot pay with a
- *    quieter run's evidence, and the rail's "Show result" 404s mid-run on a run
+ *    quieter run's evidence, and the panel's "Show result" 404s mid-run on a run
  *    that had done nothing. A run that is storing
  *    its first artifact into a full store has nothing of its own to give up, and
  *    then — and only then — the store's oldest goes, because the entry count is

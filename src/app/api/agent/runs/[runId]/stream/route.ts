@@ -8,7 +8,7 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  *
  * Newline-delimited JSON rather than Server-Sent Events. The entries ARE JSON
  * objects — one ledger line each — so NDJSON carries them with no framing to
- * invent, and the reader is a `fetch` the rail already has a session cookie for,
+ * invent, and the reader is a `fetch` the panel already has a session cookie for,
  * where SSE's `EventSource` would buy reconnection this stream does not want
  * (a reconnect must resume at an index, which is what the ledger's own cursor is
  * for).

@@ -8,7 +8,7 @@ import { storedPlanOf } from "@/lib/plan/server-plan";
 /**
  * One artifact's rows, for the surfaces that already render rows (#329 T11).
  *
- * The rail shows what a run cited; a user who asks to SEE a cited result gets it
+ * The panel shows what a run cited; a user who asks to SEE a cited result gets it
  * here, and the bottom panel's existing grid and explain view render it: a plan
  * operation's artifact carries the plan drawn from its rows (`storedPlanOf`). Nothing new
  * renders results, so there is one grid in this app and one place its behaviour lives.

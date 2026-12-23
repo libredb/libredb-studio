@@ -34,7 +34,7 @@ export const dynamic = "force-dynamic";
  *
  * Both answers carry `ownConnections`, whether Agent, Plan and MCP may use a connection the user keeps in
  * Studio's server storage and every condition that keeps them off (`ownConnectionsAvailability`, #3632), so
- * the connection dialog, the agent rail and the MCP settings page can name what the operator would change.
+ * the connection dialog, the agent panel and the MCP settings page can name what the operator would change.
  *
  * The answer only decides what the editor offers. The rule itself is enforced in
  * `resolveServedConnection`, on every route that builds a provider, whatever a client believes.

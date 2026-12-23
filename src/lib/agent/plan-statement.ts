@@ -19,7 +19,7 @@
  * this half cannot read is handed to the engine's own request check where the engine states
  * one (#3379); which check that is lives in `plan-draft-request-check.ts`, not here.
  *
- * They became two files rather than two functions when the rail had to reach the reader
+ * They became two files rather than two functions when the panel had to reach the reader
  * (#396). This half imports the shared statement guard, which imports zod v4, which
  * probes `new Function("")` at module load — so a browser that imported this module for
  * its reader took a CSP `script-src` violation on every page showing an agent run. The

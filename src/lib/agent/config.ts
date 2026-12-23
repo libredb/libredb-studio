@@ -41,7 +41,7 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution
  * configuration present and no agent. Its spelling and its negative values are
  * unchanged. An affirmative value is still accepted and still means "yes", but it
  * cannot conjure a model: deriving the answer is what keeps the surface from
- * appearing where it cannot work, and an override that renders a rail whose first
+ * appearing where it cannot work, and an override that renders a panel whose first
  * Start must fail would give that back.
  *
  * Governance mode holds the agent off before any of that is read: this version does
@@ -61,7 +61,7 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution
  */
 
 /**
- * Explicit off-switch for the whole agent rail. Absent means "derive the answer"
+ * Explicit off-switch for the whole agent panel. Absent means "derive the answer"
  * rather than "off" (#331 T5).
  */
 export const AGENT_ENABLED_ENV = "LIBREDB_AGENT_ENABLED";
@@ -377,7 +377,7 @@ const unrecognizedThreadFlagMessage = (raw: string): string =>
  * away, and it must not silently turn one on either. Landing on the default satisfies
  * both, and the warning is what makes the typo visible.
  *
- * Switched off, a run still OPENS — with no conversation, and the rail says so. The
+ * Switched off, a run still OPENS — with no conversation, and the panel says so. The
  * setting decides what a run may be told, never whether a question may be asked; and
  * an operator who switches something off must not then hear silence, which is why
  * `GET /api/agent/config` reports it.
@@ -477,7 +477,7 @@ function availabilityWithoutIO(): AgentAvailability {
  * The consequence, stated rather than hidden: a deployment with a model but an
  * unwritable ledger path answers `true` here, so its agent routes exist and a run
  * fails when the world is built — which is where a filesystem error can be
- * reported as itself. The rail still stays absent, because the browser asks the
+ * reported as itself. The panel still stays absent, because the browser asks the
  * probe route.
  */
 export function isAgentRuntimeEnabled(): boolean {
@@ -500,7 +500,7 @@ export function resolveAgentLedgerDirectory(): string {
  * served concurrently would write and remove the *same* file — A writes, B writes,
  * A removes, and B's removal meets nothing and is reported as an unwritable
  * ledger on a server whose ledger is perfectly writable. `use-agent-capability`
- * probes once on mount and never retries, so that browser would have no rail for
+ * probes once on mount and never retries, so that browser would have no panel for
  * the rest of the page session.
  */
 let probeSequence = 0;
@@ -523,7 +523,7 @@ let probeSequence = 0;
  * calling it would turn a read-only visibility probe into one that initialises the
  * ledger on every page load. And the mirror is kept as narrow as an equality: no
  * version comparison, no package-name check, no repair. A change upstream therefore
- * shows up as this probe refusing a ledger the world would have accepted — a rail
+ * shows up as this probe refusing a ledger the world would have accepted — a panel
  * that is absent and says exactly which file it read — rather than as a silent
  * divergence.
  */
@@ -554,7 +554,7 @@ const LEDGER_VERSION_QUOTE_LIMIT = 120;
  *
  * A parseable version that DIFFERS from the running one is also green, deliberately.
  * `initDataDir` hands a mismatch to `upgradeVersion`, which logs and returns, so
- * such a ledger builds a world successfully; refusing it would take away a rail that
+ * such a ledger builds a world successfully; refusing it would take away a panel that
  * works, which is the same class of error as the one this check exists to fix.
  */
 async function checkLedgerVersionFile(directory: string): Promise<AgentAvailability | null> {
@@ -601,7 +601,7 @@ async function checkLedgerVersionFile(directory: string): Promise<AgentAvailabil
  * It still does not promise that a run SUCCEEDS. The world is built from a directory
  * that other processes share, so a ledger can be corrupted between this answer and
  * the Start that follows it; what a green answer rules out is a fault that was
- * already on disk when the rail rendered.
+ * already on disk when the panel rendered.
  */
 async function runLedgerProbe(directory: string): Promise<AgentAvailability> {
   probeSequence += 1;
@@ -648,11 +648,11 @@ let ledgerProbeMemo: LedgerProbeMemo | null = null;
  *
  * The route that reaches this requires a session but deliberately sits outside the
  * `ai` rate-limit bucket — metering a visibility probe there would spend a run's
- * budget on rendering a panel, and throttling it would make the rail vanish for a
+ * budget on rendering a panel, and throttling it would make the panel vanish for a
  * user who reloads. That leaves a `mkdir` + write + unlink per authenticated
  * request, which a logged-in caller can issue in a loop. Memoising bounds the
  * filesystem work to once per interval per directory per process instead, and the
- * interval is short enough that an operator who fixes a permission sees the rail
+ * interval is short enough that an operator who fixes a permission sees the panel
  * appear without a restart.
  *
  * **The in-flight promise is shared, and that is what makes "once per interval"
@@ -719,7 +719,7 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
   // and the only way to test it is to open a connection — on every page load of a
   // logged-in user, from a route outside the rate-limit bucket. So this backend is
   // accepted WITHOUT being contacted, and the answer says so rather than reading like
-  // the probed one: with an unreachable WORKFLOW_POSTGRES_URL the rail appears and
+  // the probed one: with an unreachable WORKFLOW_POSTGRES_URL the panel appears and
   // the first Start fails, which is the outcome deriving availability exists to
   // prevent, surviving here in a narrower case. A real readiness check is a separate
   // piece of work; what is NOT acceptable is leaving this reading as verified.

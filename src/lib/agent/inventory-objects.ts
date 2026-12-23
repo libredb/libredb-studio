@@ -60,7 +60,7 @@ export function addressableObjects(inventory: AgentInventory): readonly AgentInv
  * walk wrote from `DatabaseProvider.inventoryNeedsConfiguration`. `undefined` for every other inventory, an empty one
  * included, so "reported no tables" stays the answer where the engine was asked and answered none.
  *
- * Here rather than beside the packing because the rail reads it too, and this module imports nothing but types.
+ * Here rather than beside the packing because the panel reads it too, and this module imports nothing but types.
  */
 export function unlistedInventoryReason(inventory: InventoryReading): string | undefined {
   const kinds = inventory.kinds ?? [];
@@ -94,7 +94,7 @@ export const UNREAD_CATALOG_PART_NAMES: Readonly<Record<AgentUnreadCatalogPart["
 
 /**
  * What a reading of `inventory` did not read (#3377), as a Plan run's preface counts it, a reuse entry records it and
- * the rail names it: each kind whose count was refused, each parent a scoped walk could not list, then each read the walk
+ * the panel names it: each kind whose count was refused, each parent a scoped walk could not list, then each read the walk
  * could not make, then each part of a composed catalog reading, in that order and each with the sentence it carries;
  * `notNamed` is how many of the parents and the reads of the walk the inventory only counted.
  * A kind refused because nothing could be listed without configuration the connection lacks

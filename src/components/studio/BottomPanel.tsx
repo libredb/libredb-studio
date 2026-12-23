@@ -570,14 +570,14 @@ export const BottomPanel = React.memo(function BottomPanel({
     /*
       A container, not the viewport: everything in this header is sized against the
       PANEL's width, and the panel loses width to things the viewport knows nothing
-      about — the agent rail opening, the sidebar staying open, a narrowed window.
+      about — the agent panel opening, the sidebar staying open, a narrowed window.
     */
     <div className="h-full flex flex-col bg-sunken @container/panel">
       <div className="h-9 bg-surface border-b border-hairline flex items-center justify-between gap-2 px-2">
         {/*
           The tab strip is the part that yields. It scrolls (without a visible bar in
           a 36px-tall row) rather than pushing the export group out of the header:
-          nine mode tabs plus a rail plus a sidebar is enough to clip the right-hand
+          nine mode tabs plus a panel plus a sidebar is enough to clip the right-hand
           side entirely, and what got clipped was the only way to save a result.
         */}
         <div className="flex items-center h-full gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -683,7 +683,7 @@ export const BottomPanel = React.memo(function BottomPanel({
       </div>
 
       {/*
-        Provenance, stated where the rows are read rather than only in the rail: these
+        Provenance, stated where the rows are read rather than only in the panel: these
         rows were produced by a run, not by the statement in the editor above them.
       */}
       {hydratedHere && agentArtifact !== null && (

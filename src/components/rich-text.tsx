@@ -131,7 +131,7 @@ const statementText = (code: string): string => code.trim().replace(/;$/, "").tr
  * One fenced block: the model's text as typed, and what a reader may do with it.
  *
  * The controls sit UNDER the block rather than floating over its corner. A plan's SQL
- * is often wider than the rail, so the block scrolls sideways; a control pinned inside
+ * is often wider than the panel, so the block scrolls sideways; a control pinned inside
  * it would sit on top of the text a user is reading, and one pinned outside the scroll
  * would drift away from it.
  */
@@ -163,7 +163,7 @@ function CodeBlock({ code, size }: { readonly code: string; readonly size: Prose
  * Renders a block of model prose (#373 review).
  *
  * Measured in plan mode against a live model: the closing statement came back as
- * markdown — `### Step 1: Schema Integrity`, `* **What to inspect:** …` — and the rail
+ * markdown — `### Step 1: Schema Integrity`, `* **What to inspect:** …` — and the panel
  * rendered it into one paragraph as literal characters. Plan mode's entire output is
  * one such block, so the mode read as broken.
  *

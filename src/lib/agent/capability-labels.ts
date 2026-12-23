@@ -5,12 +5,12 @@ import type { AgentModelCapability } from "./capability-probe";
  *
  * It lives apart from `capability-probe.ts` because both ends of a refusal need these
  * words and only one end can import that module: the probe runs the AI SDK, and the
- * rail is a client component, so importing the probe from the browser would ship `ai`
+ * panel is a client component, so importing the probe from the browser would ship `ai`
  * and the provider packages into the page. The type import above is erased, so nothing
  * of the probe reaches a bundle through this file.
  *
  * One map, two readers: the sentence the server writes into the `422` and the list the
- * rail composes from `missing` name the same three things by construction rather than by
+ * panel composes from `missing` name the same three things by construction rather than by
  * two authors happening to agree.
  *
  * The field names are this repository's own identifiers. Reading `structuredOutput` back

@@ -3,13 +3,12 @@
  *
  * Extracted from `src/components/rich-text.tsx` on 2026-08-15, when a SECOND reader of
  * the same fences appeared: `src/lib/agent/plan-statement.ts` reads a plan run's
- * deliverable out of its closing prose on the server, and the rail renders the same
- * text in the browser. While the predicate lived in the browser layer only, the two
+ * deliverable out of its closing prose on the server, and the browser rendered the same
+ * text. While the predicate lived in the browser layer only, the two
  * disagreed about which block is a statement — the reader took the FIRST fenced block
  * whatever its info string, so a run that opened with a ```text illustration recorded
- * the illustration as its deliverable while the rail offered the editor the SQL block
- * below it. One shared answer is what makes the agreement those two modules claim an
- * enforced fact rather than a comment.
+ * the illustration as its deliverable while the browser offered the editor the SQL block
+ * below it. The browser now offers only Copy on a block, whatever its tag.
  *
  * The fence PATTERN itself stays duplicated in both callers, and deliberately: it is
  * three characters of regex whose reason is recorded in both places, and the server
@@ -30,8 +29,8 @@ import type { GenericFenceTag } from "@libredb/provider-sdk/manifest";
 /**
  * The fence tags that name an engine, each mapped to that engine's id: every served engine's id and each of its
  * declared aliases. An entry names the id a block's text runs on, which is not always the product the tag spells: an
- * alias names the id of the engine its product connects through. A tag missing from it costs the user a button and
- * never a wrong one: the copy control is offered on every block regardless.
+ * alias names the id of the engine its product connects through. A block whose tag is missing from it is not
+ * read as a query; its Copy button is there regardless.
  */
 export type FenceTags = ReadonlyMap<string, string>;
 

@@ -231,7 +231,7 @@ export function StudioOverlays({
         onTabChange={onMobileTabChange}
         hasResult={hasResult}
         // Absent while the runtime is off, so the nav carries no control that
-        // would open a rail that does not exist.
+        // would open a panel that does not exist.
         onOpenAgent={onOpenAgent}
       />
     </>

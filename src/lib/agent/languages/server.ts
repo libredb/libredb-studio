@@ -2,7 +2,7 @@
  * What the server does differently for each statement language agent mode reads in.
  *
  * Server only. `agent-manifest.ts` holds the facts a browser may read (which engine speaks which language, which
- * workflows a language offers, the copy the rail shows); the server packs hold the behaviour that must stay on the
+ * workflows a language offers, the copy the panel shows); the server packs hold the behaviour that must stay on the
  * server: the statement text a model's argument is read as, the descriptor a model-written read is evaluated under,
  * the repair ledger's identity of one call, and the advice a refused read carries back. The adapters reach
  * `node:crypto`, which is why they are separate modules and why nothing a client component imports may reach them.

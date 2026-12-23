@@ -206,7 +206,7 @@ export interface ClientEngine {
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
    * engine, one granted a language declared as data included: composing the words would load agent modules into the
-   * package, which tests/unit/agent-package-boundary.test.ts refuses, and no library component draws the agent rail.
+   * package, which tests/unit/agent-package-boundary.test.ts refuses, and no library component draws the agent panel.
    */
   readonly agentRail: ClientAgentRail | null;
 }

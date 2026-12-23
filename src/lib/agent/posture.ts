@@ -1,7 +1,7 @@
 /**
  * What the SELECTED MODE does to the database, on one axis: what does it execute?
  *
- * The rail used to answer that question in six places at once - a mode description, a
+ * The panel used to answer that question in six places at once - a mode description, a
  * consent paragraph, a budget note, a guard line, a refusal and a claim under the answer -
  * and a user comparing two of them could not tell which one bounded the run. This module is
  * the single reading, in four levels, and it is the ONLY thing the safety strip renders.
@@ -119,7 +119,7 @@ type PostureEngine = {
 };
 
 /**
- * How the rail reads an engine's granted statement language: a module language, whose words are Studio's code
+ * How the panel reads an engine's granted statement language: a module language, whose words are Studio's code
  * (`languageClientPack`), or a language declared as data, whose reads words its engine's catalog entry carries, with
  * its plan posture's words where the language states them.
  */
@@ -138,7 +138,7 @@ function isModuleLanguage(language: string): language is AgentModuleLanguageId {
 }
 
 /**
- * The rail's reading of `engine`'s granted statement language, from its catalog entry: null where it is granted none, a
+ * The panel's reading of `engine`'s granted statement language, from its catalog entry: null where it is granted none, a
  * module language by its id, and a language declared as data with the words its entry carries (`agentRail`).
  *
  * @throws {Error} Naming the engine and the language, where the grant names no module language and the entry carries
@@ -396,7 +396,7 @@ function readsPosture(language: RailLanguage): AgentPosture {
 }
 
 /**
- * The rail's reading of the selected mode, in the order the arms EXCLUDE each other.
+ * The panel's reading of the selected mode, in the order the arms EXCLUDE each other.
  *
  * Plan mode first: it is safe on every engine, in the shared words except where the engine's language pack
  * says its own, because the shared ones are not true of it (an engine whose grounding sends no

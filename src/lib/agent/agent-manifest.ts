@@ -3,7 +3,7 @@
  * browser bundle may hold.
  *
  * Client-safe on purpose, like `engine-support.ts`: besides types it imports only the language packs' client facets
- * (`languages/client.ts`) and the leaf `workflow-tool-sets.ts`, which are client-safe themselves, because the rail, the
+ * (`languages/client.ts`) and the leaf `workflow-tool-sets.ts`, which are client-safe themselves, because the panel, the
  * safety strip
  * and the posture read it, and a provider module or `node:crypto` here
  * would reach a browser bundle. What a language DOES (its fingerprint, its advice, its admission) is server code and
@@ -249,7 +249,7 @@ export function planObjectiveOf(
 /**
  * Whether a run of one workflow opens on one engine in one mode, and under what.
  *
- * Read by the start route, which refuses before a run id or a model turn is spent. The rail and the strip read the
+ * Read by the start route, which refuses before a run id or a model turn is spent. The panel and the strip read the
  * `statementLanguage` grant the engine's catalog entry serves to say the same thing before Start is pressed, the same
  * grant this reads, so the notice and the refusal cannot disagree about an engine.
  */
