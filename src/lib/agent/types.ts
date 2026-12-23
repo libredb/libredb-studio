@@ -1763,7 +1763,7 @@ export type AgentRunEvent =
        * `statement` is DDL or SQL that is never executed by anything in this
        * runtime — no tool maps onto a write, and this event reaches no database at
        * all. It exists so the rail can offer it to the user, who owns the decision;
-       * "apply to editor" hands them the statement, and nothing else happens.
+       * "Open in new tab" hands them the statement, and nothing else happens.
        *
        * `evidence` is non-empty by type for the same reason a claim's is: a
        * recommendation nothing backs is a recommendation the run invented.
@@ -1855,7 +1855,7 @@ export type AgentRunEvent =
        */
       readonly kind: "answer-composed";
       /**
-       * The statement the answer rests on — what "Apply to editor" hands over.
+       * The statement the answer rests on — what "Open in new tab" hands over.
        *
        * Read from this run's own ledger, never supplied by the model: a statement the
        * model described about its own work could name a read that produced something

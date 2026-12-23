@@ -28,7 +28,7 @@
  *  3. **The run measured that execution as quick** — `artifact.summary.elapsedMs`,
  *     which is already on the ledger and costs nothing to read.
  *
- * Any one failing means the statement is applied to the editor unrun, with a warning
+ * Any one failing means the statement is opened in the editor unrun, with a warning
  * naming which condition failed. Never a silent skip: a user who ticked the box and
  * sees the statement sitting there has to be told that was the feature working.
  */

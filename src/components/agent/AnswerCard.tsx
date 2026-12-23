@@ -44,7 +44,7 @@ import {
  *
  * Three properties are correctness rather than layout, and each is pinned by a test:
  *
- *  - **`Apply to editor` keeps the accessible name `applyStatementName` builds.** That
+ *  - **`Open in new tab` keeps the accessible name `applyStatementName` builds.** That
  *    name is WCAG 2.5.3 and it carries the guard's marks — the one thing a control which
  *    can put a `DELETE` in the user's editor may not lose by being moved.
  *  - **On an engine whose statements are not SQL there is no read-only chip.** Nothing
@@ -488,7 +488,7 @@ function PlanChips({
  * of a hand-off precisely BECAUSE this card offers it, so a suppression derived from the
  * ledger instead of from this function is a second, independent reading of the same
  * question — and two readings of one question is how the rail came to withhold the only
- * `Apply to editor` a run had while the card was showing something else entirely.
+ * `Open in new tab` a run had while the card was showing something else entirely.
  *
  * The run's PRODUCT decides, and the status does not:
  *
@@ -677,7 +677,7 @@ function PlanAnswer({
             )}
           >
             <PencilLine strokeWidth={1.5} className="w-3 h-3" />
-            Apply to editor
+            Open in new tab
           </button>
         </div>
       )}

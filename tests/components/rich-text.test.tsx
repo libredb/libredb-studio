@@ -116,6 +116,7 @@ describe("renderProse code hand-off to the editor", () => {
     const onApplySql = mock((_sql: string) => {});
     const { getByTestId } = render(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>);
 
+    expect(getByTestId("prose-code-apply").textContent).toBe("Open in new tab");
     fireEvent.click(getByTestId("prose-code-apply"));
     expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
   });

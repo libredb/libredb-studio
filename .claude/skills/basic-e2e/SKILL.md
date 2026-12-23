@@ -176,7 +176,7 @@ Containers toggle on a row click; an object row click opens a data tab instead, 
 
 **4. Agent, Plan mode.**
 On the seed connection: Plan, objective "Which city has the most customers, and how many customers live there?", Start.
-Passes when `POST /api/agent/runs` answers 202 with a run id, `GET /api/agent/runs/<id>` shows status `succeeded`, the ledger holds a `plan-statement-drafted` event with a statement and **no** `tool-invoked` event (nothing executed), the goal verifier says `answered`, the rail renders the plan card, and the draft, applied to the editor and run, answers without an error.
+Passes when `POST /api/agent/runs` answers 202 with a run id, `GET /api/agent/runs/<id>` shows status `succeeded`, the ledger holds a `plan-statement-drafted` event with a statement and **no** `tool-invoked` event (nothing executed), the goal verifier says `answered`, the rail renders the plan card, and the draft, opened in a new tab and run, answers without an error.
 Whether the draft's answer is Istanbul is recorded as a note: it is model quality, not a Studio property.
 
 **5. Agent, Agent mode with auto-execute.**

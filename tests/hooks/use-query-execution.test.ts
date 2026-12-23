@@ -3,6 +3,7 @@ import { mockToastSuccess, mockToastError, mockToastDefault, mockToastLoading } 
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
+import type { SetStateAction } from "react";
 import { act, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
@@ -5380,6 +5381,8 @@ describe("useQueryExecution", () => {
    */
   describe("a statement handed over by an agent run", () => {
     const HANDOVER_SQL = "SELECT region, SUM(net_total) AS net_total FROM orders GROUP BY region";
+    /** The tab the shell opened for the statement. */
+    const TARGET = { id: "tab-1", name: "Query 1" };
 
     const handoverResult = {
       runId: "arun_1",
@@ -5410,7 +5413,7 @@ describe("useQueryExecution", () => {
       const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(callsTo(fetchMock, "/api/db/query")).toHaveLength(0);
@@ -5427,7 +5430,7 @@ describe("useQueryExecution", () => {
       const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(callsTo(fetchMock, "/api/agent/runs")[0][1]?.body).toBeUndefined();
@@ -5438,20 +5441,20 @@ describe("useQueryExecution", () => {
       const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("../../db/query", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("../../db/query", HANDOVER_SQL, TARGET);
       });
 
       expect(String(callsTo(fetchMock, "/api/agent/runs")[0][0])).toBe("/api/agent/runs/..%2F..%2Fdb%2Fquery/handover");
     });
 
-    test("the rows land in the active tab, and in history under the statement's own text", async () => {
+    test("the rows land in the tab, and in history under the statement's own text", async () => {
       const fetchMock = mockGlobalFetch(handoverRoutes());
       const historySpy = spyOn(storage, "addToHistory");
       const params = createDefaultParams();
       const { result } = renderHook(() => useQueryExecution(params));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(params.setTabs).toHaveBeenCalled();
@@ -5481,34 +5484,58 @@ describe("useQueryExecution", () => {
       );
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(engineText(tabs[0].result?.rows[0]?.doc)).toBe(text);
       expect("jsonTexts" in tabs[0].result!).toBe(false);
     });
 
-    test("only the tab the user is on is touched", async () => {
-      // The hand-over arrives while the user may have several tabs open, and the run's
-      // answer belongs in the one they are looking at. A sibling tab keeps its own
-      // result untouched — asserted by identity, so a rebuilt-but-equal object fails.
-      mockGlobalFetch(handoverRoutes());
-      const active = createTab();
-      const other = createTab({ id: "tab-2", name: "Query 2", query: "SELECT 2" });
-      let updated: QueryTab[] = [];
-      const setTabs = mock((fn: unknown) => {
-        if (typeof fn === "function") updated = (fn as (tabs: QueryTab[]) => QueryTab[])([active, other]);
+    test("the rows and the history entry go to the tab that was named, wherever the person is by then", async () => {
+      // The shell opens the tab and hands the statement over in one tick, so the hook has not been rendered with that
+      // tab yet, and the person may go to another tab before the answer is there. The tab in front is asserted by
+      // identity, so a rebuilt but equal object fails.
+      const held = Promise.withResolvers<void>();
+      const fetchMock = mock(async () => {
+        await held.promise;
+        return Response.json(handoverResult);
       });
-      const { result } = renderHook(() =>
-        useQueryExecution({ ...createDefaultParams(), tabs: [active, other], setTabs }),
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const typed = createTab();
+      const { tabs, setTabs } = mutableTabs([typed]);
+      const { result, rerender } = renderHook((props: Record<string, unknown>) =>
+        useQueryExecution(createDefaultParams({ tabs: [typed], currentTab: typed, setTabs, ...props })),
       );
+      const target = { id: "tab-of-the-run", name: "Query 2" };
+
+      let handed: Promise<void> | undefined;
+      act(() => {
+        tabs.push(createTab({ ...target, query: HANDOVER_SQL }));
+        handed = result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, target);
+      });
+      expect(tabs.map(({ isExecuting }) => isExecuting)).toEqual([false, true]);
+      rerender({ tabs: [...tabs], activeTabId: typed.id });
+      await act(async () => {
+        held.resolve();
+        await handed;
+      });
+
+      expect(tabs[0]).toBe(typed);
+      expect(tabs[1].result).toEqual(handoverResult.result);
+      expect(tabs[1].isExecuting).toBe(false);
+      expect(addToHistorySpy).toHaveBeenCalledTimes(1);
+      expect(addToHistorySpy).toHaveBeenCalledWith(expect.objectContaining({ tabName: "Query 2", status: "success" }));
+    });
+
+    test("a hand-over that failed is recorded under its own tab's name too", async () => {
+      mockGlobalFetch(handoverRoutes({ ok: false, status: 500, json: { error: "it did not answer" } }));
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, { id: "tab-2", name: "Query 2" });
       });
 
-      expect(updated.find((tab) => tab.id === "tab-2")).toBe(other);
-      expect(updated.find((tab) => tab.id === "tab-1")?.result).toEqual(handoverResult.result);
+      expect(addToHistorySpy).toHaveBeenCalledWith(expect.objectContaining({ tabName: "Query 2", status: "error" }));
     });
 
     test("a refusal from the route reaches the user as an error, not as an empty result", async () => {
@@ -5521,7 +5548,7 @@ describe("useQueryExecution", () => {
       const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(mockToastError).toHaveBeenCalled();
@@ -5534,7 +5561,7 @@ describe("useQueryExecution", () => {
       const { result } = renderHook(() => useQueryExecution({ ...createDefaultParams(), activeConnection: null }));
 
       await act(async () => {
-        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL, TARGET);
       });
 
       expect(fetchMock).not.toHaveBeenCalled();
@@ -7606,6 +7633,54 @@ describe("control 3.47: the safety confirmation and the connection it was raised
     expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
       description: confirmationRefusal(raisedOn(mockConnection), elsewhere),
     });
+  });
+
+  /**
+   * The agent's hand-over opens a tab of its own without a gesture, also while the dialog is open (#3881). The statement
+   * was raised in another tab, and Proceed is an answer about that one.
+   */
+  test("Proceed runs the statement in the tab it was raised in, though a hand-over opened another one", async () => {
+    const [raisedIn, ofTheRun] = [createTab(), createTab({ id: "tab-of-the-run", name: "Query 2" })];
+    let tabs = [raisedIn, ofTheRun];
+    const setTabs = (update: SetStateAction<QueryTab[]>) => {
+      tabs = typeof update === "function" ? update(tabs) : update;
+    };
+    const agentRows = { rows: [{ emp_no: 10_001 }], fields: ["emp_no"], rowCount: 1, executionTime: 1 };
+    const sql = "SELECT emp_no FROM employee";
+    mockGlobalFetch({
+      "/api/agent/runs": { ok: true, json: { runId: "arun_1", sql, result: agentRows } },
+      "/api/db/query": { ok: true, json: mockQueryResult },
+    });
+    const inFront = (tab: QueryTab) =>
+      createDefaultParams({ tabs, setTabs, activeTabId: tab.id, currentTab: tab }) as Parameters<
+        typeof useQueryExecution
+      >[0];
+    const { result, rerender } = renderHook((props) => useQueryExecution(props), { initialProps: inFront(raisedIn) });
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE users");
+    });
+    expect(result.current.safetyCheckQuery).toBe("DROP TABLE users");
+
+    rerender(inFront(ofTheRun));
+    await act(async () => {
+      await result.current.executeHandedOverStatement("arun_1", sql, ofTheRun);
+    });
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+
+    await waitFor(() => expect(addToHistorySpy).toHaveBeenCalledTimes(2));
+    const entries = (addToHistorySpy.mock.calls as [{ tabName: string; query: string }][]).map(([entry]) => [
+      entry.tabName,
+      entry.query,
+    ]);
+    expect(entries).toEqual([
+      ["Query 2", sql],
+      ["Query 1", "DROP TABLE users"],
+    ]);
+    await waitFor(() => expect(tabs[0].resultQuery).toBe("DROP TABLE users"));
+    expect(tabs[1].result?.rows).toEqual(agentRows.rows);
+    expect(tabs[1].resultQuery).toBe(sql);
   });
 
   test("a run waiting on the server's typed ask is ended, not sent, when Proceed comes after the move", async () => {

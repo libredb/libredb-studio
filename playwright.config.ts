@@ -31,8 +31,8 @@ const firestoreStubPort = Number(process.env.E2E_FIRESTORE_STUB_PORT ?? 3014);
 // provider: see the chromium-unknown-provider-seed project for why.
 const unknownSeedPort = Number(process.env.E2E_UNKNOWN_SEED_PORT ?? 3015);
 
-// agent-window.spec.ts and agent-last-answer.spec.ts get a seventh server process, whose model is the stand-in each
-// starts on a fixed loopback port: see the chromium-agent project for why.
+// agent-window.spec.ts, agent-last-answer.spec.ts and agent-new-tab.spec.ts get a seventh server process, whose model is
+// the stand-in each starts on a fixed loopback port: see the chromium-agent project for why.
 const agentPort = Number(process.env.E2E_AGENT_PORT ?? 3016);
 const agentModelPort = Number(process.env.E2E_AGENT_MODEL_PORT ?? 3017);
 
@@ -84,9 +84,9 @@ export default defineConfig({
       // the unknown-provider connection spec run under their own projects below, against the second server, passkey.spec.ts,
       // totp-enrolment-qr.spec.ts and storage-mode-read.spec.ts against the third,
       // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
-      // against the sixth, and the agent window and last answer specs against the seventh.
+      // against the sixth, and the agent window, last answer and new tab specs against the seventh.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-window|agent-last-answer|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-window|agent-last-answer|agent-new-tab|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -273,7 +273,7 @@ export default defineConfig({
       name: "chromium-agent",
       workers: 1,
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${agentPort}` },
-      testMatch: /(^|\/)agent-(window|last-answer)\.spec\.ts$/,
+      testMatch: /(^|\/)agent-(window|last-answer|new-tab)\.spec\.ts$/,
     },
     {
       // Passkeys need an account registry, so this server runs in store mode (STORAGE_PROVIDER=sqlite)

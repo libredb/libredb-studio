@@ -555,7 +555,7 @@ describe("what the removed panels did that these runs do not", () => {
 
   test("an investigation cannot propose a statement it did not run", async () => {
     // Half of this one IS covered and the honest wording matters. The rail renders
-    // "Apply to editor" for every statement a run drafted and for a recommendation
+    // "Open in new tab" for every statement a run drafted and for a recommendation
     // (`src/components/agent/timeline.ts`, the `statement-drafted` and
     // `recommendation` cases both carry `applySql`), so NL2SQL's Load to Editor
     // survives. What does not survive is the panels' one-click Run/Execute, and this:

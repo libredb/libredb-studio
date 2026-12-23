@@ -305,7 +305,7 @@ export function HydrationControls({
           className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
         >
           <PencilLine strokeWidth={1.5} className="w-3 h-3" />
-          Apply to editor
+          Open in new tab
         </button>
       )}
       {artifactId !== undefined && onShow !== undefined && (
@@ -328,7 +328,7 @@ export function HydrationControls({
  * that puts a plan run's statement into the editor (item 7 of the plan-mode design).
  *
  * The visible label comes FIRST and unaltered, which is WCAG 2.5.3: a voice user says
- * what they can see, so "Apply to editor" has to be inside whatever this returns.
+ * what they can see, so "Open in new tab" has to be inside whatever this returns.
  * Everything after it is the part a colour cannot carry.
  *
  * Both warnings are stated in the terms the server established and no stronger, and the
@@ -354,7 +354,7 @@ export function HydrationControls({
  * from shipping unnamed the way all three of them had (L6).
  */
 export function applyStatementName(draft: AgentPlanStatementView | null): string {
-  if (draft === null) return "Apply to editor.";
+  if (draft === null) return "Open in new tab.";
   const marks: string[] = [];
   // The guard's reach comes FIRST, and it replaces the objection rather than joining
   // it (#414). On an engine whose statements are not SQL the guard read nothing, so
@@ -389,5 +389,5 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
       `It names ${draft.identifiers.unknownTables.length} ${draft.noun.singular}(s) the inventory this run read does not hold, so it may not run as written.`,
     );
   }
-  return ["Apply to editor.", ...marks].join(" ");
+  return ["Open in new tab.", ...marks].join(" ");
 }

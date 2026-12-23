@@ -537,6 +537,11 @@ function iconOf(element: HTMLElement): string {
   return [...(svg?.classList ?? [])].find((name) => name.startsWith("lucide-")) ?? "none";
 }
 
+/** The rail handing over a statement that its run may run in the editor; answers whether the shell took it. */
+function runStatement(sql: string, runId: string): boolean {
+  return (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => boolean)(sql, runId);
+}
+
 function tabNames(): string[] {
   return screen.getAllByRole("tab").map((tab) => tab.textContent ?? "");
 }
@@ -953,38 +958,36 @@ describe("no statement runs while the tab on screen is a definition", () => {
     expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
-  test("the agent rail's Apply and Run write into a query tab and never into a Source tab", async () => {
-    /*
-     * The rail is the one entry point in this class that both WRITES and EXECUTES: `onRunStatement`
-     * puts the statement on the active tab and then sends it to the hand-over route. Over a Source
-     * tab that is a statement running while the pane shows a read-only definition, with nothing on
-     * screen saying what ran.
-     */
+  test("the agent's queries open tabs of their own over a query tab and over a Source tab, and change neither (#3881)", async () => {
     agentCapabilityAnswer = true;
     render(<Studio />);
-    // The control, on the ordinary tab: both reach the editor, and Run also runs.
+    fire(capturedPaletteProps, "onLoadSavedQuery", "SELECT typed;");
+    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT typed;"));
+
     fire(capturedAgentRailProps, "onApplyStatement", "SELECT 5;");
     await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 5;"));
-    act(() => (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => void)("SELECT 6;", "run-1"));
-    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 6;"));
-    expect(mockExecuteHandedOverStatement).toHaveBeenCalledTimes(1);
-    // The run's own id and the run's own statement, in the order the hand-over entry point takes.
-    expect(mockExecuteHandedOverStatement).toHaveBeenLastCalledWith("run-1", "SELECT 6;");
+    expect(tabNames()).toEqual(["Query 1", "Query 2"]);
+    expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
 
     await openSourceTab();
-    fire(capturedAgentRailProps, "onApplyStatement", "DROP TABLE app.orders;");
-    expect(activeQuery()).toBe("");
-
-    act(() =>
-      (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => void)(
-        "DROP TABLE app.customers;",
-        "run-2",
-      ),
-    );
-    expect(activeQuery()).toBe("");
+    const sourceTabName = tabNames()[2];
+    act(() => void runStatement("SELECT 6;", "run-1"));
+    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 6;"));
+    expect(tabNames()).toEqual(["Query 1", "Query 2", sourceTabName, "Query 4"]);
+    // The run's own id and statement, and the tab that was opened for its rows.
     expect(mockExecuteHandedOverStatement).toHaveBeenCalledTimes(1);
-    expect(mockExecuteHandedOverStatement).toHaveBeenLastCalledWith("run-1", "SELECT 6;");
-    expect((screen.getByTestId("source-editor") as HTMLTextAreaElement).value).toBe(DEFINITION);
+    expect(mockExecuteHandedOverStatement).toHaveBeenLastCalledWith("run-1", "SELECT 6;", {
+      id: expect.any(String),
+      name: "Query 4",
+    });
+
+    act(() => screen.getAllByRole("tab")[2].click());
+    await waitFor(() => expect((screen.getByTestId("source-editor") as HTMLTextAreaElement).value).toBe(DEFINITION));
+    fire(capturedAgentRailProps, "onApplyStatement", "SELECT 7;");
+    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 7;"));
+    act(() => screen.getAllByRole("tab")[0].click());
+    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT typed;"));
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
   test("switching back to the query tab makes every one of them live again", async () => {
@@ -1004,24 +1007,6 @@ describe("no statement runs while the tab on screen is a definition", () => {
     fire(capturedPaletteProps, "onExecuteQuery");
     fire(capturedMobileHeaderProps, "onExecuteQuery");
     expect(mockExecuteQuery).toHaveBeenCalledTimes(2);
-  });
-
-  test("switching back makes the agent rail's two entry points live again as well", async () => {
-    // Same control as above for the rail, which needs its own render because the capability
-    // flag is read once per mount.
-    agentCapabilityAnswer = true;
-    render(<Studio />);
-    await openSourceTab();
-    act(() => {
-      screen.getAllByRole("tab")[0].click();
-    });
-    await waitFor(() => expect(screen.getByTestId("query-toolbar")).toBeTruthy());
-
-    fire(capturedAgentRailProps, "onApplyStatement", "SELECT 7;");
-    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 7;"));
-    act(() => (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => void)("SELECT 8;", "run-3"));
-    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 8;"));
-    expect(mockExecuteHandedOverStatement).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -2180,5 +2165,45 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
     await waitFor(() =>
       expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)", "Source: /app/cfg"]),
     );
+  });
+
+  test("the agent opens no tab in the same window: the button says why, and a hand-over is declined without a toast", async () => {
+    agentCapabilityAnswer = true;
+    applyAnswer = { status: 200, body: CONFLICT };
+    await confirmAndHold();
+    const open = ["Query 1", "Source: app.order_total(integer)"];
+    const refusal = {
+      title: "Waiting for the apply to answer",
+      description:
+        "Opening a tab would close this dialog before the apply reports. Try again once you have read the answer.",
+    };
+
+    // Nobody pressed anything, so the refusal is the answer to the rail, which says it at the run's own entry.
+    mockToast.mockClear();
+    let taken: boolean[] = [];
+    act(() => {
+      const place = capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean;
+      taken = [runStatement("SELECT 6;", "run-1"), place("SELECT 7;")];
+    });
+    expect(taken).toEqual([false, false]);
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
+    expect(tabNamesInDom()).toEqual(open);
+
+    const press = () => act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT 5;"));
+    press();
+    expect(mockToast).toHaveBeenCalledWith(refusal);
+    expect(tabNamesInDom()).toEqual(open);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+
+    await act(async () => {
+      releaseApply?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+
+    // The control: with the answer on screen the same button opens its tab.
+    press();
+    await waitFor(() => expect(tabNamesInDom()).toEqual([...open, "Query 3"]));
   });
 });

@@ -174,8 +174,8 @@ class Server {
 }
 
 let server: Server;
-/** What the shell is handed: a statement for a tab, a statement to run there, a result to open. */
-const delivered = { apply: mock(() => {}), run: mock(() => {}), show: mock(() => {}) };
+/** What the shell is handed without a press: a statement for a tab, a statement to run there, a result to open. */
+const delivered = { place: mock(() => true), run: mock(() => true), show: mock(() => {}) };
 
 beforeEach(() => {
   localStorage.clear();
@@ -197,7 +197,7 @@ function openPanel(connection: typeof SALES = SALES, shell = delivered) {
     <AgentRail
       {...on}
       flushStorage={async () => ({ ok: true })}
-      onApplyStatement={shell.apply}
+      onPlaceStatement={shell.place}
       onRunStatement={shell.run}
       onShowArtifact={shell.show}
     />
@@ -286,7 +286,7 @@ describe("the next question", () => {
     const panel = openPanel();
     await askAndAnswer(panel, "sales by region", "EMEA sells the most");
     await askAndAnswer(panel, "only this year", "APAC sells the most this year");
-    expect(delivered.apply).toHaveBeenCalledTimes(2);
+    expect(delivered.place).toHaveBeenCalledTimes(2);
     expect(delivered.show).toHaveBeenCalledTimes(2);
     server.instead.set("POST /api/agent/runs", () => json({ error: "The model did not answer." }, 503));
 
@@ -302,7 +302,7 @@ describe("the next question", () => {
 
     panel.switchTo(CRM);
     panel.switchTo(SALES);
-    expect(delivered.apply).toHaveBeenCalledTimes(2);
+    expect(delivered.place).toHaveBeenCalledTimes(2);
     expect(delivered.show).toHaveBeenCalledTimes(2);
 
     server.instead.clear();
@@ -310,7 +310,7 @@ describe("the next question", () => {
     await waitFor(() => expect(panel.getByTestId("agent-run-id").textContent).toBe("arun_3"));
 
     expect(server.asked.map((body) => body.previousRunId)).toEqual([undefined, "arun_1", "arun_2", "arun_2"]);
-    expect(delivered.apply).toHaveBeenCalledTimes(2);
+    expect(delivered.place).toHaveBeenCalledTimes(2);
     expect(delivered.show).toHaveBeenCalledTimes(2);
   });
 
@@ -530,20 +530,20 @@ describe("after a reload", () => {
 
     expect(delivered.run.mock.calls as unknown[]).toEqual([[SQL, "arun_1"]]);
     expect(delivered.show).toHaveBeenCalledTimes(1);
-    expect(delivered.apply).not.toHaveBeenCalled();
+    expect(delivered.place).not.toHaveBeenCalled();
     // The line stands beside the answer from before the reload alone.
     expect(panel.getAllByTestId("agent-handover-reopened")).toHaveLength(1);
   });
 
   test.each([
     ["an auto-executed answer", answer("auto-executed"), delivered.run],
-    ["a drafted query", answer("applied"), delivered.apply],
+    ["a drafted query", answer("applied"), delivered.place],
   ])("with two tabs open, %s is delivered by the tab that asked alone", async (_, recorded, delivery) => {
     const asking = openPanel();
     asking.type("sales by region");
     await asking.press("agent-start");
     await asking.findByTestId("agent-stop");
-    const own = { apply: mock(() => {}), run: mock(() => {}), show: mock(() => {}) };
+    const own = { place: mock(() => true), run: mock(() => true), show: mock(() => {}) };
     const other = await inAnotherTab(async () => {
       const panel = openPanel(CRM, own);
       await panel.findByTestId("agent-stop");
@@ -591,7 +591,7 @@ describe("after a reload", () => {
     try {
       const asking = openPanel();
       await askAndAnswer(asking, "sales by region", "EMEA sells the most");
-      expect(delivered.apply).toHaveBeenCalledTimes(1);
+      expect(delivered.place).toHaveBeenCalledTimes(1);
       server.keep("arun_1", "sales by region", []);
       const panel = reload();
       await panel.findByTestId("agent-stop");
@@ -619,7 +619,7 @@ describe("after a reload", () => {
 
     await waitFor(() => expect(delivered.run).toHaveBeenCalledTimes(1));
     expect(panel.getByTestId("agent-run-status").textContent).toBe("succeeded");
-    expect(delivered.apply).not.toHaveBeenCalled();
+    expect(delivered.place).not.toHaveBeenCalled();
     expect(delivered.show).toHaveBeenCalledTimes(1);
   });
 

@@ -70,6 +70,7 @@ import {
   type ServerRequestWriter,
   type ServerRowActionWriter,
   useTabManager,
+  type OpenedTab,
 } from "@/hooks/use-tab-manager";
 import {
   httpServerRequestWriter,
@@ -299,9 +300,9 @@ export default function Studio() {
    *   outside its branch, and `BottomPanel.tsx` wires that one prop to both `QueryHistory`'s
    *   and `SavedQueries`' `onSelectQuery`. That makes it the plainest desktop gesture in the
    *   class: open a Source tab, open History in the bottom panel, click a past query.
-   * - the AGENT RAIL's `onApplyStatement` and its `onRunStatement`. The second is the only
-   *   entry point here that both WRITES and EXECUTES, so over a Source tab it ran a statement
-   *   while the pane showed a read-only definition and nothing on screen said what ran.
+   *
+   * The AGENT RAIL was on this list and is not any more (#3881): its queries open tabs of their
+   * own, so they address no tab that is open and work over a Source tab too.
    *
    * MEASURED before this existed: `updateCurrentTab({ query })` leaves a Source tab a Source
    * tab, so a statement loaded from the palette landed on a tab whose pane shows a read-only
@@ -461,8 +462,11 @@ export default function Studio() {
    * the router is a double in the harness. They leave the page rather than reshuffle it, which is
    * an act with its own confirmation and is not this guard's to intercept.
    *
-   * So the guard is bound to the two handlers that OPEN AND ACTIVATE A TAB, and the message is one
-   * string for both: a gesture and its keyboard twin refusing on different words is the drift this
+   * The AGENT opens tabs too (#3881). Its button takes this refusal. Its automatic hand-over has no
+   * gesture to answer, so `openHandedOver` below declines it and the rail says so at the run's entry.
+   *
+   * So the guard is bound to the handlers that OPEN AND ACTIVATE A TAB, and the message is one
+   * string for all: a gesture and its keyboard twin refusing on different words is the drift this
    * helper exists to prevent.
    *
    * REFUSED IS NOT SWALLOWED, which is the cost of this shape and is paid rather than accepted.
@@ -515,14 +519,18 @@ export default function Studio() {
     addTab();
   }, [addTab, applyInFlight, refuseWhileApplying]);
 
-  /** Schema Diff's "Open in Editor" (#3592). It opens and activates a tab, so it is refused on the same rule. */
-  const openMigrationInEditor = useCallback(
-    (sql: string) => {
+  /**
+   * Schema Diff's "Open in Editor" (#3592) and the agent's "Open in new tab" (#3881). It opens and activates a tab, so
+   * it is refused on the same rule. Answers whether the tab was opened.
+   */
+  const openInNewTab = useCallback(
+    (sql: string): boolean => {
       if (applyInFlight) {
         refuseWhileApplying();
-        return;
+        return false;
       }
       openQueryTab(sql);
+      return true;
     },
     [openQueryTab, applyInFlight, refuseWhileApplying],
   );
@@ -815,8 +823,8 @@ export default function Studio() {
   const agentPrefill = useAgentPrefill();
 
   // Artifact hydration (#329 T11). The rail cites what a run stored; showing it puts
-  // the rows into the bottom panel that already renders rows, and applying a drafted
-  // statement puts it into the editor that already holds statements. There is no
+  // the rows into the bottom panel that already renders rows, and opening a drafted
+  // statement puts it into a new tab of the editor that already holds statements. There is no
   // second grid, no second chart component and no second editor. Which surface opens
   // is the hydration's answer, and it comes from what the run recorded — the operation
   // for a read or a plan, the composed answer for a chart — never from the shape of
@@ -824,12 +832,11 @@ export default function Studio() {
   //
   // HYDRATION happens on a user action — a click on a citation. The HAND-OVER below
   // does not, and this comment used to claim otherwise. The rail's handover effect
-  // calls `onApplyStatement` (for `handover: "applied"`) and `onRunStatement` (for
+  // calls `onPlaceStatement` (for `handover: "applied"`) and `onRunStatement` (for
   // `"auto-executed"`) from a `useEffect` over ledger entries, so an auto-execute run
-  // writes `currentTab.query` with no click at that moment. The consent was given
-  // once, when the run was opened with the checkbox ticked, and it is the whole of
-  // what makes this acceptable — so anything added here that would lose unsaved
-  // editor content must guard it rather than trusting a click to have happened.
+  // opens a tab with no click at that moment. The consent was given once, when the run
+  // was opened with the checkbox ticked. It covers a tab of the run's own and never the
+  // text of a tab that is open (#3881).
   const agentArtifact = useAgentArtifact({
     onShown: (surface) => queryExec.setBottomPanelMode(surface),
     onError: (message) => toast({ title: "The agent result could not be shown", description: message }),
@@ -849,8 +856,13 @@ export default function Studio() {
     keep showing the run's plan after the user asked for their own.
   */
   const agentArtifactDismiss = agentArtifact.dismiss;
+  // The tab a hand-over just opened. It comes to the front together with the run's own result, so that one change of the
+  // active tab is not the user's and leaves the result on screen; the next change, or rows in the tab, ends the view.
+  const tabOfHandOver = useRef<string | null>(null);
   useEffect(() => {
-    agentArtifactDismiss();
+    const openedByHandOver = tabOfHandOver.current === tabMgr.activeTabId;
+    tabOfHandOver.current = null;
+    if (!openedByHandOver) agentArtifactDismiss();
   }, [tabMgr.activeTabId, tabMgr.currentTab.result, tabMgr.currentTab.explainPlan, agentArtifactDismiss]);
 
   // A run persists a connection ID and no credential, so the process that resumes it
@@ -1523,18 +1535,28 @@ export default function Studio() {
    */
   const handleApplyStatement = useCallback(
     (sql: string) => {
-      if (!runsTheActiveTab) return;
-      updateCurrentTab({ query: sql });
+      if (!openInNewTab(sql)) return;
+      // On a phone the sheet covers the editor, and the editor may not be the view under it.
+      setIsAgentSheetOpen(false);
+      setActiveMobileTab("editor");
     },
-    [runsTheActiveTab, updateCurrentTab],
+    [openInNewTab],
   );
 
-  // Stable: `executeHandedOverStatement` depends on the tabs (X5). The rail calls this from
-  // its hand-over effect, which `useStableCallback` keeps current for.
-  const handleRunStatement = useStableCallback((sql: string, runId: string) => {
-    if (!runsTheActiveTab) return;
-    updateCurrentTab({ query: sql });
-    void queryExec.executeHandedOverStatement(runId, sql);
+  /** Opens the tab of a statement a run handed over, or answers null while an apply waits (`refuseWhileApplying`). */
+  const openHandedOver = (sql: string): OpenedTab | null => {
+    if (applyInFlightNow.current) return null;
+    const opened = openQueryTab(sql);
+    tabOfHandOver.current = opened.id;
+    return opened;
+  };
+  // Stable (X5), and current for the rail's hand-over effect, which calls both. They answer whether the statement was taken.
+  const handlePlaceStatement = useStableCallback((sql: string): boolean => openHandedOver(sql) !== null);
+  const handleRunStatement = useStableCallback((sql: string, runId: string): boolean => {
+    const opened = openHandedOver(sql);
+    if (opened === null) return false;
+    void queryExec.executeHandedOverStatement(runId, sql, opened);
+    return true;
   });
 
   const agentRail = useMemo(
@@ -1550,8 +1572,8 @@ export default function Studio() {
         connectionType={conn.activeConnection?.type ?? null}
         onApplyStatement={handleApplyStatement}
         /*
-          The handover a run's answer can record (§2.1): the statement goes
-          into the editor AND is run there. Through the hook's own entry point
+          The handover a run's answer can record (§2.1): the statement gets a
+          tab of its own AND is run there. Through the hook's own entry point
           rather than `executeQuery`, and the difference is the boundary
           (#373 review): `executeQuery` goes to the editor's read-WRITE route,
           where a `SELECT` calling a VOLATILE function that writes would
@@ -1565,6 +1587,7 @@ export default function Studio() {
           server executes is the ledger's, not this component's copy of it.
         */
         onRunStatement={handleRunStatement}
+        onPlaceStatement={handlePlaceStatement}
         onShowArtifact={agentArtifact.show}
       />
     ),
@@ -1578,6 +1601,7 @@ export default function Studio() {
       agentPrefill.request,
       handleApplyStatement,
       handleRunStatement,
+      handlePlaceStatement,
       agentArtifact.show,
     ],
   );
@@ -1987,7 +2011,7 @@ export default function Studio() {
                         onCopyResults={copyResults}
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
-                        onOpenMigrationInEditor={openMigrationInEditor}
+                        onOpenMigrationInEditor={openInNewTab}
                         migration={migration}
                       />
                     </ResizablePanel>

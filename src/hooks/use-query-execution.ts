@@ -4,6 +4,7 @@ import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction, type RefObject } from "react";
 import type { DatabaseConnection, QueryTab, ResultSource } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { OpenedTab } from "@/hooks/use-tab-manager";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import { useToast } from "@/hooks/use-toast";
@@ -376,12 +377,14 @@ export function useQueryExecution({
    * The statement the safety dialog shows, and what the person types before it runs: the local verdict's ask, the
    * server's, or `undefined` where the dialog reads the ask itself. `raisedOn` is the connection it was raised on (null
    * where none was open), so Proceed (`proceedSafetyCheck`) runs it on no other: the connection manager can open
-   * another one while the dialog is open.
+   * another one while the dialog is open. `tabId` is the tab it was raised for, and Proceed runs it there: a hand-over
+   * of the agent, or the new-tab shortcut, can bring another tab to the front meanwhile (#3881).
    */
   const [safetyCheck, showSafetyCheck] = useState<{
     readonly query: string;
     readonly typedConfirmation: TypedConfirmation | null | undefined;
     readonly raisedOn: RaisedOn | null;
+    readonly tabId: string;
   } | null>(null);
   /**
    * The server's confirmation token for the statement the safety dialog shows, when the server opened it (an ask for a
@@ -404,6 +407,7 @@ export function useQueryExecution({
         query: string;
         typedConfirmation: TypedConfirmation | null | undefined;
         raisedOn: RaisedOn | null;
+        tabId: string;
       } | null,
     ) => {
       serverConfirmationRef.current = null;
@@ -414,7 +418,7 @@ export function useQueryExecution({
     },
     [],
   );
-  /** Raises the dialog for `query` on the connection open now (null with none), or closes it with null. */
+  /** Raises the dialog for `query` on the connection and the tab open now, or closes it with null. */
   const setSafetyCheckQuery = useCallback(
     (query: string | null) =>
       openSafetyCheck(
@@ -424,6 +428,7 @@ export function useQueryExecution({
               query,
               typedConfirmation: undefined,
               raisedOn: activeConnection === null ? null : raisedOn(activeConnection),
+              tabId: activeTabIdRef.current,
             },
       ),
     [openSafetyCheck, activeConnection],
@@ -579,6 +584,7 @@ export function useQueryExecution({
           query: queryToExecute,
           typedConfirmation: typedConfirmationFor(activeConnection.name, activeConnection.environment),
           raisedOn: raisedOn(activeConnection),
+          tabId: targetTabId,
         });
         return false;
       }
@@ -762,7 +768,12 @@ export function useQueryExecution({
           function onAbort() {
             openSafetyCheck(null);
           }
-          openSafetyCheck({ query: queryToExecute, typedConfirmation, raisedOn: raisedOn(activeConnection) });
+          openSafetyCheck({
+            query: queryToExecute,
+            typedConfirmation,
+            raisedOn: raisedOn(activeConnection),
+            tabId: targetTabId,
+          });
           if (signal.aborted) {
             openSafetyCheck(null);
             wait.settle(undefined);
@@ -960,7 +971,12 @@ export function useQueryExecution({
             response = await sendRun({ token });
           } else {
             commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
-            openSafetyCheck({ query: queryToExecute, typedConfirmation: null, raisedOn: raisedOn(activeConnection) });
+            openSafetyCheck({
+              query: queryToExecute,
+              typedConfirmation: null,
+              raisedOn: raisedOn(activeConnection),
+              tabId: targetTabId,
+            });
             serverConfirmationRef.current = { query: queryToExecute, token };
             return false;
           }
@@ -1351,9 +1367,10 @@ export function useQueryExecution({
   // server's typed-less ask opened hands its token on, so the run is sent confirmed; one this editor's own gate opened
   // asks the server, which may answer with a token that `executeQuery` then sends, with `typed` where it asks for it.
   // It runs on the connection open now, whichever that is: the dialog's Proceed reaches it only through
-  // `proceedSafetyCheck`, which first holds the connection to the one the statement was confirmed for.
+  // `proceedSafetyCheck`, which first holds the connection to the one the statement was confirmed for and names the tab
+  // it was raised for as `tabId`. Without one it runs in the active tab.
   const forceExecuteQuery = useCallback(
-    (query: string, typed?: string) => {
+    (query: string, typed?: string, tabId?: string) => {
       const wait = typedWaitRef.current;
       if (wait !== null && wait.query === query) {
         typedWaitRef.current = null;
@@ -1365,15 +1382,16 @@ export function useQueryExecution({
       const server = serverConfirmationRef.current;
       const confirmationToken = server !== null && server.query === query ? server.token : undefined;
       setSafetyCheckQuery(null);
-      executeQuery(query, undefined, false, { skipSafety: true, confirmationToken, typedConfirmation: typed });
+      executeQuery(query, tabId, false, { skipSafety: true, confirmationToken, typedConfirmation: typed });
     },
     [executeQuery, setSafetyCheckQuery],
   );
 
   /**
    * The safety dialog's Proceed: runs the pending statement, with what the person typed, on the connection it was
-   * confirmed for. When another connection, or none, is open by now, it runs nothing: it closes the dialog (which also
-   * ends a run waiting on the server's typed ask, with nothing, and drops the server's token) and says why.
+   * confirmed for and in the tab it was raised for. When another connection, or none, is open by now, it runs nothing:
+   * it closes the dialog (which also ends a run waiting on the server's typed ask, with nothing, and drops the server's
+   * token) and says why.
    */
   const proceedSafetyCheck = useCallback(
     (typed?: string) => {
@@ -1384,7 +1402,7 @@ export function useQueryExecution({
         toast({ title: CONFIRMATION_REFUSED_TITLE, description: refusal, variant: "destructive" });
         return;
       }
-      forceExecuteQuery(safetyCheck.query, typed);
+      forceExecuteQuery(safetyCheck.query, typed, safetyCheck.tabId);
     },
     [safetyCheck, activeConnection, openSafetyCheck, toast, forceExecuteQuery],
   );
@@ -1413,21 +1431,22 @@ export function useQueryExecution({
    * the published package's module graph by construction
    * (`tests/unit/agent-package-boundary.test.ts`), and this hook is in it.
    *
+   * `target` is the tab the shell opened for the statement (#3881). It is named by the caller because that tab is not
+   * in this render's `tabs` yet, and because the person may be in another tab when the rows arrive.
+   *
    * Nothing here appends a `LIMIT`, and nothing refreshes the schema afterwards: the
    * text stays the text the run's ledger holds, and a read that the engine itself
    * holds read-only cannot have changed one.
    */
   const executeHandedOverStatement = useCallback(
-    async (runId: string, sql: string) => {
+    async (runId: string, sql: string, target: OpenedTab) => {
       if (!activeConnection) {
         toast(NO_CONNECTION);
         return;
       }
       const engine = servedEngine(engineCatalog, activeConnection.type);
-      const targetTabId = activeTabId;
-      const tabToExec = tabs.find((t) => t.id === targetTabId) || currentTab;
 
-      setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: true } : t)));
+      setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: true } : t)));
       setBottomPanelMode("results");
 
       const startTime = Date.now();
@@ -1443,7 +1462,7 @@ export function useQueryExecution({
           id: newLocalId(),
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
-          tabName: tabToExec.name,
+          tabName: target.name,
           query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: result.executionTime ?? Date.now() - startTime,
           status: "success",
@@ -1460,7 +1479,7 @@ export function useQueryExecution({
         };
         setTabs((prev) =>
           prev.map((t) =>
-            t.id === targetTabId
+            t.id === target.id
               ? { ...t, ...rowsRead(result, payload.sql, source), runError: undefined, isExecuting: false }
               : t,
           ),
@@ -1471,7 +1490,7 @@ export function useQueryExecution({
           id: newLocalId(),
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
-          tabName: tabToExec.name,
+          tabName: target.name,
           query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: Date.now() - startTime,
           status: "error",
@@ -1479,11 +1498,11 @@ export function useQueryExecution({
           errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(engine.client.editor.dialect)),
         });
         setHistoryKey((prev) => prev + 1);
-        setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: false } : t)));
+        setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: false } : t)));
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
       }
     },
-    [activeConnection, engineCatalog, activeTabId, tabs, currentTab, setTabs, toast],
+    [activeConnection, engineCatalog, setTabs, toast],
   );
 
   /**

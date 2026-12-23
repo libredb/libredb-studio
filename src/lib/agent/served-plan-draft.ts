@@ -2,7 +2,7 @@
  * Plan mode's reading of a run's drafted statement on the server. Server-only: it reads the served catalog.
  *
  * The draft is read with the fence tags of the very catalog GET /api/engines serves the browser
- * (`servedClientCatalog`), composed once per installed catalog (`clientFenceTags`), so the rail's "Apply to editor"
+ * (`servedClientCatalog`), composed once per installed catalog (`clientFenceTags`), so the rail's "Open in new tab"
  * control and the recorded draft agree on every served engine's tags, a provider package's id and aliases included. A
  * read while boot composes the catalog, or after a boot that did not finish, is `servedClientCatalog`'s named refusal,
  * never an answer composed without the catalog.
