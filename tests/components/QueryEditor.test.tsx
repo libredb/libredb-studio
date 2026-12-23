@@ -15,6 +15,8 @@ let capturedContextKeys: Record<string, boolean> = {};
 // Every query the editor handed its `onExecute`, in order; `createDefaultProps` wires it.
 let executedQueries: string[] = [];
 let mockSelectionReturn: { isEmpty: () => boolean } | null = null;
+/** Every cursor's selection, where a test has more than the main one. */
+let mockSelections: unknown[] | null = null;
 let mockSelectedText = "";
 let mockUseMonacoReturn: unknown = null;
 let mockCursorOffset = 0;
@@ -177,6 +179,7 @@ mock.module("@monaco-editor/react", () => ({
           return true;
         },
         getSelection: () => mockSelectionReturn,
+        getSelections: () => mockSelections ?? (mockSelectionReturn === null ? null : [mockSelectionReturn]),
         getModel: () =>
           mockGetModelReturn !== null
             ? mockGetModelReturn()
@@ -422,6 +425,7 @@ describe("QueryEditor", () => {
     capturedActions = [];
     capturedContextKeys = {};
     mockSelectionReturn = null;
+    mockSelections = null;
     mockSelectedText = "";
     mockUseMonacoReturn = null;
     mockCursorOffset = 0;
@@ -1765,6 +1769,25 @@ describe("QueryEditor", () => {
       });
       mockSelectionReturn = null;
       expect(ref.current?.getSelectedRange()).toBeNull();
+    });
+
+    test("several cursors with text are no one selection, so the whole query is asked about", () => {
+      const { ref } = mounted({ onAskAgent: () => {} });
+      const range = { startLineNumber: 1, startColumn: 8, endLineNumber: 1, endColumn: 10 };
+      const second = { ...range, startColumn: 12, endColumn: 15, isEmpty: () => false };
+      mockSelections = [{ ...range, isEmpty: () => false }, second];
+      select("id", range);
+      expect(askEntries().map((entry) => entry.label)).toEqual(["Ask about this query"]);
+      expect(ref.current?.getSelectedRange()).toBeNull();
+      // What runs and what is copied stays the main selection.
+      expect(ref.current?.getSelectedText()).toBe("id");
+      // A second selection that holds a blank alone takes nothing away.
+      mockSelections = [
+        { ...range, isEmpty: () => false },
+        { ...second, startColumn: 15, endColumn: 16 },
+      ];
+      select("id", range);
+      expect(askEntries().map((entry) => entry.label)).toEqual(["Ask about selection"]);
     });
 
     const NAMES = { startLine: 1, startColumn: 8, endLine: 1, endColumn: 15 };

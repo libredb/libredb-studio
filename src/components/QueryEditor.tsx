@@ -59,7 +59,10 @@ const ASK_ABOUT_QUERY = "Ask about this query";
 
 export interface QueryEditorRef {
   getSelectedText: () => string;
-  /** The selected text with its place in the document, which is empty at a bare caret. Null before the editor is there. */
+  /**
+   * The selected text with its place in the document, which is empty at a bare caret. Null before the editor is there, and
+   * where several cursors select text: those are no one part of the document.
+   */
   getSelectedRange: () => { readonly text: string; readonly range: TextRange } | null;
   getEffectiveQuery: () => string;
   getValue: () => string;
@@ -597,10 +600,21 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       }
     };
 
+    const getSelectedText = () => {
+      if (!editorRef.current) return "";
+      const selection = editorRef.current.getSelection();
+      const model = editorRef.current.getModel();
+      if (!selection || !model) return "";
+      return model.getValueInRange(selection);
+    };
+
     const getSelectedRange = () => {
-      const selection = editorRef.current?.getSelection();
-      const model = editorRef.current?.getModel();
-      if (!selection || !model) return null;
+      const editor = editorRef.current;
+      const selection = editor?.getSelection();
+      const model = editor?.getModel();
+      if (!editor || !selection || !model) return null;
+      const withText = (editor.getSelections() ?? []).filter((each) => model.getValueInRange(each).trim() !== "");
+      if (withText.length > 1) return null;
       return {
         text: model.getValueInRange(selection),
         range: {
@@ -611,8 +625,6 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
         },
       };
     };
-
-    const getSelectedText = () => getSelectedRange()?.text ?? "";
 
     const getEffectiveQuery = () => {
       const editorValue = editorRef.current?.getValue() || "";
@@ -1001,7 +1013,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
               editor.onDidChangeCursorSelection(() => {
                 const selection = editor.getSelection();
                 const isSelected = selection ? !selection.isEmpty() : false;
-                const holdsText = isSelected && getSelectedText().trim() !== "";
+                const holdsText = (getSelectedRange()?.text ?? "").trim() !== "";
                 setHasSelection(isSelected);
                 setSelectsText(holdsText);
                 selectsTextKey.set(holdsText);
