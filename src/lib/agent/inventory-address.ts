@@ -64,7 +64,7 @@ export type InventoryAddressResolution = ObjectAddressResolution<AgentInventoryO
  * breaks a TIE between entries that already rank equally, and it never promotes a
  * worse-ranked match. A caller with no such context passes nothing and keeps the refusal.
  */
-export function resolveInventoryAddress(
+function resolveInventoryAddress(
   objects: readonly AgentInventoryObject[],
   spelling: string,
   preferredContainer?: readonly string[],
