@@ -113,7 +113,7 @@ What changes least stands first, so that a model server can reuse what it comput
 4. The tables chosen for this question, with their columns.
 5. What Studio read beside the schema, such as row estimates.
 6. What the person attached, one message each.
-7. The question.
+7. The question, and behind it the day in the time zone of the server.
 8. The steps of this question.
 
 Within one question a request only grows at its end, until it passes the size where shortening starts.

@@ -21,6 +21,7 @@ import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-tr
 import { LLMStreamError } from "@/lib/llm/types";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import { calendarNote } from "@/lib/agent/context/calendar";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -81,6 +82,21 @@ const ANSWERED = { outcome: "answered", verifier: "agent-investigation.2", unmet
 const UNANSWERED = { outcome: "unanswered", verifier: "agent-investigation.2", unmet: ["no-answer"] } as const;
 
 describe("the first text without a call is the answer", () => {
+  test("the model is told what day it is, in the message that asks the question", async () => {
+    const objective = "Which department has the most people?";
+    // The day can change while the run goes on.
+    const days = [calendarNote(Date.now())];
+    const run = await drive([reads(), answersProse("Engineering has the most, 41.")], { objective });
+    days.push(calendarNote(Date.now()));
+    const asked = days.map((day) => `${objective}\n\n(${day})`);
+    expect(run.sent).toHaveLength(2);
+    for (const { body } of run.sent) {
+      const messages = body.messages as readonly { content: unknown }[];
+      expect(messages.filter(({ content }) => asked.includes(String(content)))).toHaveLength(1);
+      expect(messages.filter(({ content }) => String(content).includes("Today is "))).toHaveLength(1);
+    }
+  });
+
   test("it ends the question with its evidence, and nothing else is written about it", async () => {
     const run = await drive([reads(), answersProse("Engineering has the most, 41 [r1].")]);
 

@@ -62,7 +62,7 @@ A question opens a run, and the [permission](./AGENT.md#the-permission-of-a-ques
 Each request of a run holds these parts, with any permission and on any engine; [How a request is built](./AGENT.md#how-a-request-is-built) has their order and when they are shortened:
 
 1. The system instructions, which are server text only.
-2. The objective, verbatim, at most 4,000 characters.
+2. The objective, verbatim, at most 4,000 characters, and behind it the day in the time zone of the server.
    What the person attached to it goes with it, fenced: at most four texts, errors, table names or statements, of at most 16,000 characters each and 16,000 more for the tab around a selection ([What a person attaches to a question](./AGENT.md#what-a-person-attaches-to-a-question)).
    The rows of a result are never attached.
 3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([A conversation and its questions](./AGENT.md#a-conversation-and-its-questions)).

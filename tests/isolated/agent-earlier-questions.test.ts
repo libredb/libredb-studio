@@ -31,6 +31,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
+import { sentQuestion } from "../helpers/agent-question";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
@@ -278,7 +279,10 @@ describe("a later question", () => {
     );
     expect(first.messages[at + 2]?.text).toEndWith("read_result shows its rows again.");
     expect(first.messages[at + 3]).toEqual({ role: "assistant", text: "Here are the 200 highest salaries." });
-    expect(first.messages.at(-1)).toEqual({ role: "user", text: "How many of them are in Sales?" });
+    expect(first.messages.at(-1)).toEqual({
+      role: "user",
+      text: expect.stringMatching(sentQuestion("How many of them are in Sales?")),
+    });
   });
 
   test("shows a model that writes its calls as text the earlier ones in that form", async () => {
@@ -326,7 +330,9 @@ describe("a later question", () => {
 
   test("starts with no conversation in the request where it continues none", async () => {
     const { first, record } = await conversation().ask("How many are there?", done);
-    expect(first.messages.filter(({ role }) => role !== "system").at(-1)?.text).toBe("How many are there?");
+    expect(first.messages.filter(({ role }) => role !== "system").at(-1)?.text).toMatch(
+      sentQuestion("How many are there?"),
+    );
     expect(textOf(first)).not.toMatch(/earlier question|read_result shows/);
     expect(record.thread.steps).toEqual([]);
   });
@@ -490,7 +496,7 @@ describe("a later question that ends in a report", () => {
     const { first } = await talk.ask("And now?", done, { protocol, verifier: "agent-investigation.1" });
     expect(first.messages.slice(-2)).toEqual([
       { role: "user", text: FILE_IT },
-      { role: "user", text: "And now?" },
+      { role: "user", text: expect.stringMatching(sentQuestion("And now?")) },
     ]);
   });
 

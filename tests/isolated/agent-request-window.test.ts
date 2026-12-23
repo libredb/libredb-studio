@@ -47,6 +47,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMContextLengthError } from "@/lib/llm/types";
 import { logger } from "@/lib/logger";
 import type { QueryResult } from "@/lib/types";
+import { sentQuestion } from "../helpers/agent-question";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
@@ -900,7 +901,7 @@ describe("what a person attached", () => {
     for (const { messages } of server.turns) {
       const at = (part: string): number => messages.findIndex(({ text }) => text.includes(part));
       const first = at("Attached by the person: Query 1, lines 4 to 9.");
-      const question = messages.findIndex(({ text }) => text === QUESTION);
+      const question = messages.findIndex(({ text }) => sentQuestion(QUESTION).test(text));
       expect(at("With their columns")).toBeLessThan(first);
       expect(messages.slice(first, question)).toHaveLength(2);
       expect(messages[first + 1]?.text).toStartWith("Attached by the person: the error in Query 1.");
