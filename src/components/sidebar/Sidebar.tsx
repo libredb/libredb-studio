@@ -193,6 +193,8 @@ interface SidebarProps {
    * object tree's own row handlers.
    */
   onOpenKey?: (key: string, type: string | null, database: number | null) => void;
+  /** Saves an object's bytes as a file. Offered on a key whose kind states content; absent where the shell saves none. */
+  onDownloadObject?: (object: DatabaseObject) => void;
 }
 
 export const Sidebar = React.memo(function Sidebar({
@@ -232,6 +234,7 @@ export const Sidebar = React.memo(function Sidebar({
   currentContainer,
   onContainerActivate,
   onOpenKey,
+  onDownloadObject,
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
@@ -449,6 +452,10 @@ export const Sidebar = React.memo(function Sidebar({
     keyKind === undefined || runRowAction === undefined
       ? undefined
       : (key: string, actionId: string): void => runRowAction({ path: [key], kind: keyKind.id, name: key }, actionId);
+  const downloadKey =
+    keyKind?.hasContent !== true || onDownloadObject === undefined
+      ? undefined
+      : (key: string): void => onDownloadObject({ path: [key], kind: keyKind.id, name: key });
 
   return (
     <div className="flex w-full h-full border-r border-border flex-col bg-background select-none">
@@ -614,6 +621,7 @@ export const Sidebar = React.memo(function Sidebar({
                     onOpenKey={onOpenKey}
                     rowActions={keyRowActions}
                     onRowAction={runKeyRowAction}
+                    onDownload={downloadKey}
                   />
                 </div>
               )}

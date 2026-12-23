@@ -31,6 +31,7 @@ import {
   isCountUnavailable,
   isIndexesUnavailable,
   kindHasColumns,
+  kindHasContent,
   kindHasSource,
   isSourcePartUnavailable,
   isSourcePartStatement,
@@ -392,6 +393,18 @@ describe("kindHasSource", () => {
       objectKinds: [{ id: "function", role: "routine", label: "F", labelPlural: "Fs", hasSource: true }],
     } as unknown as ProviderCapabilities;
     expect(kindHasSource(caps, "function")).toBe(true);
+  });
+});
+
+describe("kindHasContent", () => {
+  test("only a kind that states content has it: absent, a source and an undeclared kind do not", () => {
+    const model = {
+      objectKinds: [
+        { id: "file", role: "config", label: "F", labelPlural: "Fs", hasContent: true },
+        { id: "function", role: "routine", label: "F", labelPlural: "Fs", hasSource: true },
+      ],
+    } as const;
+    expect(["file", "function", "gone"].map((id) => kindHasContent(model, id))).toEqual([true, false, false]);
   });
 });
 

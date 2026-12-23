@@ -3056,6 +3056,12 @@ export interface ObjectKindSpec {
   /** Phase 2. The Monaco language id the source renders in. */
   readonly sourceLanguage?: string;
   /**
+   * Whether an object of this kind has stored bytes the engine's package hands over as a file (#3854). Absent and
+   * undeclared both read as FALSE: read through `kindHasContent()`. What is drawn follows it, and the route asks the
+   * session again.
+   */
+  readonly hasContent?: boolean;
+  /**
    * Whether an object of THIS KIND has COLUMNS a reader can be shown (#789, and the restoration
    * of what the flat explorer drew until 0.15.0).
    *

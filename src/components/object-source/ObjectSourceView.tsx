@@ -1,7 +1,7 @@
 "use client";
 
 import Editor from "@monaco-editor/react";
-import { FileWarning, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { Download, FileWarning, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import type * as Monaco from "monaco-editor";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApplyPreviewDialog, type ApplyPreviewState } from "./ApplyPreviewDialog";
@@ -171,6 +171,8 @@ export interface ObjectSourceViewProps {
   readonly readHeld?: boolean;
   /** What the held pane's action calls: the person's use of the connection, which lifts the hold. */
   readonly onUse?: () => void;
+  /** Saves the object's bytes as a file (#3855). Absent where its kind states no content or the shell saves none. */
+  readonly onDownload?: () => void;
 }
 
 /** The sentence for a body neither shell can draw, which is OUR fact and not the engine's. */
@@ -1479,6 +1481,21 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
           <span className="shrink-0 text-[11px] text-muted-foreground" data-testid="object-source-read-at">
             Read {new Date(props.readAt).toLocaleTimeString()}
           </span>
+        )}
+        {/* Not tied to the document: an object whose definition could not be read may still be downloaded. */}
+        {props.onDownload !== undefined && connection !== null && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="shrink-0"
+            data-testid="object-source-download"
+            aria-label="Download this object"
+            title="Download this object"
+            onClick={props.onDownload}
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+          </Button>
         )}
         {/*
           Available whenever a document is shown (#1407), not only after a catalog change (the

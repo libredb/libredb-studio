@@ -33,6 +33,7 @@ export function declaredObjectKind(spec: ObjectKindSpec): ObjectKind {
     label: spec.label,
     labelPlural: spec.labelPlural,
     ...(spec.sourceLanguage === undefined ? {} : { sourceLanguage: spec.sourceLanguage }),
+    ...(spec.hasContent === true ? { hasContent: true as const } : {}),
     ...(spec.hasColumns === true ? { hasColumns: true as const } : {}),
     ...(spec.acceptsSourceEdits === true ? { acceptsSourceEdits: true as const } : {}),
     ...(spec.childKinds === undefined || spec.childKinds.length === 0 ? {} : { childKinds: [...spec.childKinds] }),

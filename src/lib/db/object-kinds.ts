@@ -31,6 +31,7 @@ export interface ObjectKindView {
   readonly labelPlural: string;
   readonly hasSource?: boolean;
   readonly sourceLanguage?: string | null;
+  readonly hasContent?: boolean;
   readonly hasColumns?: boolean;
   readonly acceptsSourceEdits?: boolean;
   readonly childKinds?: readonly string[];
@@ -476,6 +477,16 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
  */
 export function kindHasSource(model: ObjectModelView, id: string): boolean {
   return findKind(model, id)?.hasSource === true;
+}
+
+/**
+ * Whether THIS KIND has stored bytes that can be downloaded as a file (#3855).
+ *
+ * Absent and undeclared both read as FALSE. It is a different question from `kindHasSource`: a source is text the engine
+ * writes about an object, and content is what the object holds.
+ */
+export function kindHasContent(model: ObjectModelView, id: string): boolean {
+  return findKind(model, id)?.hasContent === true;
 }
 
 /**

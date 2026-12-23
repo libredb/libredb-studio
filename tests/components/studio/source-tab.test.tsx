@@ -479,6 +479,8 @@ let releaseApply: (() => void) | undefined;
 let releaseRequest: ((text: string) => void) | undefined;
 /** The bodies the shell posted to the object request route, in order. */
 let requestBodies: Record<string, unknown>[] = [];
+/** What the shell asked the content route for, in order. */
+let downloads: Record<string, unknown>[] = [];
 
 const realFetch = globalThis.fetch;
 
@@ -506,6 +508,11 @@ function installFetch(): void {
       return new Promise<Response>((resolve) => {
         releaseRequest = (answer) => resolve(Response.json({ text: answer }));
       });
+    }
+    if (text.includes("/api/db/objects/content")) {
+      const { path, kind, action } = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      downloads.push({ path, kind, action });
+      return Response.json({ error: "No such object." }, { status: 409 });
     }
     if (text.includes("/api/db/objects/source")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { path?: unknown; kind?: unknown };
@@ -580,6 +587,7 @@ beforeEach(() => {
   releaseApply = undefined;
   releaseRequest = undefined;
   requestBodies = [];
+  downloads = [];
   mockToast.mockClear();
   connectionManagerAnswer.activeConnection = pgConn;
   connectionManagerAnswer.activeAwaitsUse = false;
@@ -1282,6 +1290,34 @@ describe("a key activated in the key browser opens its Source tab", () => {
     await waitFor(() =>
       expect((screen.getByTestId("source-editor") as HTMLTextAreaElement).value).toBe('{"mode":"on"}'),
     );
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
+  test("a kind that states content offers its download, from the pane and from the panel, and no other does", async () => {
+    render(<Studio />);
+    act(() => openKey("/app/cfg"));
+    await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
+    expect(screen.queryByTestId("object-source-download")).toBeNull();
+    cleanup();
+
+    capabilitiesOverride = { objectKinds: [...KINDS, { ...KEY_KIND, hasContent: true }], keyScan: ETCD_SCAN };
+    buildMetadata();
+    render(<Studio />);
+    act(() => openKey("/app/cfg"));
+    fireEvent.click(await screen.findByTestId("object-source-download"));
+    await waitFor(() => expect(downloads).toEqual([{ path: ["/app/cfg"], kind: "key", action: "download" }]));
+    act(() =>
+      (capturedSidebarProps.onDownloadObject as (object: DatabaseObject) => void)({
+        path: ["/app/other"],
+        kind: "key",
+        name: "/app/other",
+      }),
+    );
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(downloads[1]).toEqual({ path: ["/app/other"], kind: "key", action: "download" });
+    // The reader asked for it, so it is their use of the connection, and it opens no tab and runs nothing.
+    expect(connectionManagerAnswer.markActiveUsed).toHaveBeenCalledTimes(2);
+    expect(tabNames()).toEqual(["Query 1", "Source: /app/cfg"]);
     expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
