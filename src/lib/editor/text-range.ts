@@ -25,6 +25,12 @@ export function rangeBetween(text: string, start: number, end: number): TextRang
 
 export const wholeRange = (text: string): TextRange => rangeBetween(text, 0, text.length);
 
+export const isSameRange = (one: TextRange, other: TextRange): boolean =>
+  one.startLine === other.startLine &&
+  one.startColumn === other.startColumn &&
+  one.endLine === other.endLine &&
+  one.endColumn === other.endColumn;
+
 /** The offsets of a part, or null where the text has no such place. */
 export function offsetsOf(
   text: string,

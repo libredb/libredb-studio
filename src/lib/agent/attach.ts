@@ -2,7 +2,7 @@
  * What a person attaches from each place in Studio that offers it (#3892), as the attachment that goes with the next
  * question. The text is taken here, once, and is never cut: one that is too long is not attached, and a sentence says so.
  */
-import { rangeBetween, wholeRange } from "@/lib/editor/text-range";
+import { isSameRange, rangeBetween, wholeRange } from "@/lib/editor/text-range";
 import type { StatementAtRun } from "@/lib/types";
 import {
   AGENT_MAX_ATTACHED_CHARACTERS,
@@ -52,6 +52,22 @@ export function editorTextPlace(tab: TabText, selection: SelectedText | null): s
   if (isBlank(tab.text)) return null;
   const part = partOf(tab, selection);
   return part === null ? tab.name : `${tab.name}, ${linesOf(part.range)}`;
+}
+
+/** Whether `attachments` hold what `attachEditorText` would attach, taken from the tab as its text is now. */
+export function isAttached(
+  tab: TabText,
+  selection: SelectedText | null,
+  attachments: readonly AgentAttachment[],
+): boolean {
+  const range = partOf(tab, selection)?.range ?? wholeRange(tab.text);
+  return attachments.some(
+    (held) =>
+      held.kind === "editor-text" &&
+      held.tab.id === tab.id &&
+      isSameRange(held.range, range) &&
+      held.tab.textHash === tabTextHash(tab.text),
+  );
 }
 
 /** The selected text with the tab around it, or the whole tab where nothing but blanks is selected. */

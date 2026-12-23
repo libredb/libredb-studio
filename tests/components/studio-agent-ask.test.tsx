@@ -464,6 +464,66 @@ describe("into the conversation", () => {
     expect(attached()).toEqual(["Query 1, lines 2 to 3"]);
   });
 
+  describe("the button above the box beside what is attached already", () => {
+    const offered = (view: Awaited<ReturnType<typeof studio>>) => view.queryByTestId("agent-attach")?.textContent;
+
+    test("it is gone while the question carries the same text, and back when that is removed", async () => {
+      const view = await studio();
+      await view.press("Attach Query 1");
+      expect(view.attached()).toEqual(["Query 1"]);
+      expect(offered(view)).toBeUndefined();
+      await view.press("Remove Query 1");
+      expect(offered(view)).toBe("Attach Query 1");
+    });
+
+    test("it is there again once the text has changed, and gone after undo", async () => {
+      const view = await studio();
+      await view.press("Attach Query 1");
+      type(`${TEXT} -- more`);
+      expect(offered(view)).toBe("Attach Query 1");
+      type(TEXT);
+      expect(offered(view)).toBeUndefined();
+    });
+
+    test("it is there again once another part is selected", async () => {
+      const view = await studio();
+      select(QUERY);
+      await view.press("Attach Query 1, lines 2 to 3");
+      expect(offered(view)).toBeUndefined();
+      select("SELECT 3");
+      expect(offered(view)).toBe("Attach Query 1, line 4");
+      select(null);
+      expect(offered(view)).toBe("Attach Query 1");
+      select(QUERY);
+      expect(offered(view)).toBeUndefined();
+    });
+
+    test("it is there again once the text around the attached part has changed", async () => {
+      const view = await studio();
+      select(QUERY);
+      await view.press("Attach Query 1, lines 2 to 3");
+      type(`${TEXT} -- more`);
+      expect(offered(view)).toBe("Attach Query 1, lines 2 to 3");
+    });
+
+    test("another tab with the same text is offered", async () => {
+      const view = await studio();
+      await view.press("Attach Query 1");
+      act(() => (tabBar.onAddTab as () => void)());
+      type(TEXT);
+      expect(offered(view)).toBe("Attach Query 2");
+    });
+
+    test("the error of the same query does not hide it", async () => {
+      const view = await studio("SELECT nme");
+      run({ runError: "boom", failedRun: { statement: "SELECT nme", text: "SELECT nme", message: "no such column" } });
+      fireEvent.change(view.box, { target: { value: "Why?" } });
+      await call(bottomPanel.onFixWithAgent);
+      expect(view.attached()).toEqual(["the error in Query 1, line 1"]);
+      expect(offered(view)).toBe("Attach Query 1");
+    });
+  });
+
   test("a failed query is sent with its error, and a plan's query with the wish", async () => {
     const { box } = await studio();
     expect([bottomPanel.onFixWithAgent, bottomPanel.onMakeFaster]).toEqual([undefined, undefined]);

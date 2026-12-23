@@ -17,9 +17,20 @@ const COMPOSING_KEY_CODE = 229;
 const TOUCH_KEYBOARD = "(hover: none) and (pointer: coarse)";
 const onTouchKeyboard = (): boolean => window.matchMedia(TOUCH_KEYBOARD).matches;
 
-/** Attaches the text of the open tab, or the part of it that is selected, and names it as it is now. */
-function AttachButton({ editor, onPress }: { readonly editor: EditorDesk; readonly onPress: () => void }) {
-  const place = useSyncExternalStore(editor.subscribe, editor.offered);
+/**
+ * Attaches the text of the open tab, or the part of it that is selected, and names it as it is now. It is not there while
+ * the question carries that very text.
+ */
+function AttachButton({
+  editor,
+  attached,
+  onPress,
+}: {
+  readonly editor: EditorDesk;
+  readonly attached: Draft["attachments"];
+  readonly onPress: () => void;
+}) {
+  const place = useSyncExternalStore(editor.subscribe, () => editor.offered(attached));
   if (place === null) return null;
   return (
     <button
@@ -130,7 +141,9 @@ export function Composer({
             })}
           </ul>
         )}
-        {editor !== undefined && onAttach !== undefined && <AttachButton editor={editor} onPress={onAttach} />}
+        {editor !== undefined && onAttach !== undefined && (
+          <AttachButton editor={editor} attached={attachments} onPress={onAttach} />
+        )}
       </div>
       <Textarea
         ref={box}

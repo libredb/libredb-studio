@@ -5,7 +5,14 @@
  * It is no React state, because it changes with every keystroke and every move of the caret: only the button that says
  * something else then is drawn again.
  */
-import { attachEditorText, type Attaching, editorTextPlace, type SelectedText, type TabText } from "@/lib/agent/attach";
+import {
+  attachEditorText,
+  type Attaching,
+  editorTextPlace,
+  isAttached,
+  type SelectedText,
+  type TabText,
+} from "@/lib/agent/attach";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import { type AnswerLanguage, type Replacement, replacementOf } from "@/lib/agent/replacement";
 import { tabTextHash } from "@/lib/agent/text-hash";
@@ -76,10 +83,12 @@ export class EditorDesk {
     for (const listener of this.listeners) listener();
   };
 
-  /** The place of what `attach` would attach, null where there is nothing to attach. */
-  readonly offered = (): string | null => {
+  /** The place of what `attach` would add to `attached`, null where there is nothing to attach or it is there already. */
+  readonly offered = (attached: readonly AgentAttachment[]): string | null => {
     const { front } = this.now;
-    return front === null ? null : editorTextPlace(front, this.hands.selection());
+    if (front === null) return null;
+    const selection = this.hands.selection();
+    return isAttached(front, selection, attached) ? null : editorTextPlace(front, selection);
   };
 
   readonly attach = (): Attaching => {
