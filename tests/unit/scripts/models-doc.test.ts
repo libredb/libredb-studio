@@ -170,7 +170,7 @@ describe("the generated model roster", () => {
     expect(text).not.toContain(SECOND_HEADING);
     expect(text).not.toContain(FIRST_HEADING);
     expect(text).toContain(
-      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\n",
+      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\nEach model below passed all six surfaces.\n",
     );
     expect(text).toContain(
       "\nNo model has been measured with protocol 2 yet: five tasks, five passes in a row for each.\n\n| Model |",
@@ -185,7 +185,7 @@ describe("the generated model roster", () => {
     });
     const [second, first] = text.split(`${FIRST_HEADING}\n`);
     expect(text).toContain(
-      "\n4 models were measured: 1 with protocol 2, the current one, and 3 with protocol 1, the one before it.\nThe two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not better than one that missed a task of protocol 2.\nOnly the model of protocol 2 was asked with a known context window.\n",
+      "\n4 models were measured: 1 with protocol 2, the current one, and 3 with protocol 1, the one before it.\nThe two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not shown to be better than one that missed a task of protocol 2.\nOnly the model of protocol 2 was asked with a known context window.\n",
     );
     expect(text).not.toContain("supported");
     expect(text).not.toContain("No model has been measured");

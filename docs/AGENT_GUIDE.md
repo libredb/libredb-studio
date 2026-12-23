@@ -157,7 +157,7 @@ What was read stays under the sentence that says why the answer is missing, and 
 | *This question and its data did not fit the model's context window.* | Ask for fewer rows or columns, or have the model served with a larger window. |
 | *... cannot read the database by itself. It can write queries.* | The model cannot call tools. The button changes the permission to **Only suggests queries**. |
 | *The model server did not answer.* | **Ask again**. An administrator sees what the server said under **Details**. |
-| *The model provider refused Studio's key.* or *No model is set up on this server.* | An administrator finds the model and its address under **Details**. Anyone else is sent to an administrator. |
+| *The model provider refused Studio's key.* or *No model is set up on this server.* | An administrator finds under **Details** the model and its address, or what is missing in the setup. Anyone else is sent to an administrator. |
 | A sentence about the login of the connection | The login has more rights than the agent may use, or lacks one it needs. A provider package's own words are quoted beside it. |
 
 An answer you stopped says that it was stopped and that nothing was changed.

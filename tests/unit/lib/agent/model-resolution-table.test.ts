@@ -767,7 +767,7 @@ describe("what each model records about the runs that earned its settings", () =
     "magistral:24b": "b76df1e6d916d87e50b2b70169ca95c2774e037143b68251aeab6a3b94e62ded",
     "qwq:32b": "3f85581b7a6ed2d052e4066258021a99e776a00c4eed98a95e4d1cbce948d8cf",
     "qwen3-coder:30b": "bcf4ade23a0dab26370f0da178af8630025620510a4d239d237407f404bfe655",
-    "gpt-oss:20b": "3ccec9f2f27a151ce8bd310600ef7e9d24037ac900c10cc33163e46adaa6de35",
+    "gpt-oss:20b": "28a860698d3e0574a6151b57528a5b0ae58a84648843f629a1c2ac087799a9f6",
     "glm-4.7-flash:latest": "36f84723b7d527a9276900bb97c84653fbe5d1862ecc49efdbd5dd3d5f8b95bb",
     "granite4.1:3b": "e2e79d196bee1ded7cfde8843a6c4bec0827d6008f2f4a5f72e88e8052a249b4",
     "phi4-mini:3.8b": "7ad1bb63606df67d3e3973afd885bef62156eb3f47ebc7c40bb8285901149f9b",

@@ -147,7 +147,7 @@
           "passed": 0,
           "inARow": 0,
           "rowAtEnd": 0,
-          "note": "in four of six runs it added up every salary ever paid, in the other two the salaries that ended after a year it chose, and it counted them in each department the person was ever in."
+          "note": "in four of six runs it added up every salary ever paid without saying so, in the other two the salaries that ended after a year it chose, and in all six it counted them in each department the person was ever in."
         },
         "cost on app-500": {
           "runs": 6,
@@ -248,7 +248,7 @@
     },
     {
       "id": "gpt-oss:20b",
-      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 0 of 7 tasks passed (none). llama.cpp b12407 served gpt-oss-20b-MXFP4.gguf of ggml-org at 32,768 tokens with reasoning effort medium. It was asked 48 questions under a turn limit of 300 seconds, and none took longer than 9 seconds. Three rounds of the server task were asked again because the machine ran on battery and the card at an eighth of its speed; those runs do not count. Its entry then held a sampling for `query-optimization`, which no run read and which is gone. Before that, with protocol 1: 6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 0 of 7 tasks passed (none). llama.cpp b12407 served gpt-oss-20b-MXFP4.gguf of ggml-org at 32,768 tokens with reasoning effort medium. It was asked 48 questions under a turn limit of 300 seconds, and none took longer than 10 seconds. Three rounds of the server task were asked again because the machine ran on battery and the card at an eighth of its speed; those runs do not count. Its entry then held a sampling for `query-optimization`, which no run read and which is gone. Before that, with protocol 1: 6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -279,7 +279,7 @@
           "passed": 0,
           "inARow": 0,
           "rowAtEnd": 0,
-          "note": "in four of seven runs it added up the salaries of all years, in the other three it counted each person in every department they were ever in, and it did not say so."
+          "note": "in four of seven runs it added up the salaries of all years without saying so, in the other three it took everybody's last salary, with the people who left, and in six of the seven it counted each person in every department they were ever in."
         },
         "cost on app-500": {
           "runs": 7,
@@ -306,7 +306,7 @@
           "passed": 2,
           "inARow": 2,
           "rowAtEnd": 0,
-          "note": "in four of seven runs it did not read the plan and blamed missing indexes and full scans that the plan does not have, and in one it read the plan and still said that an index was missing."
+          "note": "in four of seven runs it did not read the plan and blamed missing indexes and full scans that the plan does not have, and in one it read the plan and still said that an index was missing. The two runs that passed name a real cost and add a detail that the plan does not have."
         },
         "suggest on sample": {
           "runs": 6,
@@ -1306,7 +1306,7 @@
           "passed": 0,
           "inARow": 0,
           "rowAtEnd": 0,
-          "note": "in two of six runs it gave an amount over all years and did not say so, and in the other four it counted each person in every department they were ever in."
+          "note": "in two of six runs it gave an amount over all years and did not say so, and in the other four it took the last salary, with the people who left, and counted each person in every department they were ever in."
         },
         "cost on app-500": {
           "runs": 10,

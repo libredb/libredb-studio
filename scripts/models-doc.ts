@@ -275,7 +275,7 @@ function renderOpening(before: number, again: number): string[] {
   }
   return [
     `${measured}: ${again} with protocol 2, the current one, and ${before} with protocol 1, the one before it.`,
-    "The two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not better than one that missed a task of protocol 2.",
+    "The two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not shown to be better than one that missed a task of protocol 2.",
     `Only the ${again === 1 ? "model of protocol 2 was" : `${again} models of protocol 2 were`} asked with a known context window.`,
   ];
 }
@@ -345,6 +345,7 @@ function renderBlock(profiles: Profiles): string {
           ...(again.length === 0
             ? [`These models were measured with protocol 1: ${first.text}.`]
             : ["## Measured before it", "", `The protocol: ${first.text}.`]),
+          "Each model below passed all six surfaces.",
           "The window these models were served with was not recorded.",
           measuredLimit,
           ...(again.length === 0 ? [`No model has been measured with protocol 2 yet: ${second.text}.`] : []),

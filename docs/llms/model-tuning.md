@@ -77,12 +77,12 @@ What you do not state resolves to the default in the last column, with one excep
 | `perWorkflow` | the same object, per workflow id | sampling for the named workflows only | none |
 | `unreportedCallCeiling` | integer 1-100 | how many calls it may make without reporting before the run is narrowed to the tools that would finish it | `12` |
 | `reportReminderLimit` | integer 0-5 | how many times a turn with no call and no report is answered with the report reminder | `1` |
-| `planStatementRetries` | integer 0-5 | extra turns a plan run gets when its prose named neither a statement nor a refusal | `1` when not stated, see below |
+| `planStatementRetries` | integer 0-5 | extra turns a plan run gets when its prose named neither a statement nor a refusal | `1` |
 | `presentReminderLimit` | integer 0-5 | how many times a report may be held to ask for the answer that belongs beside it | `1` |
 | `verdictHoldLimit` | integer 0-5 | how many times a report whose own verdict would reject it may be held and told why; a run about to pass never reaches this hold | `2` |
 | `compareHoldLimit` | integer 0-5 | how many times a report resting on plans the run never compared may be held and told which two to compare; a run about to pass never reaches this hold | `1` |
 | `retryEmptyTurn` | boolean | whether a turn that came back empty is asked once more before the run is ended | `false` |
-| `retryUnreadStop` | boolean | whether a run that stopped having called nothing is told once to read the database itself instead of being ended; it subsumes `retryEmptyTurn` | `true` when not stated, see below |
+| `retryUnreadStop` | boolean | whether a run that stopped having called nothing is told once to read the database itself instead of being ended; it subsumes `retryEmptyTurn` | `true` |
 | `unreadStopAsks` | integer 0-5 | how many times that sentence is said, where `retryUnreadStop` answers at all; `0` means the stop is never answered | `1` |
 | `suppressPlanReasoning` | boolean | whether this model's plan turn asks the endpoint for no reasoning; it reaches the OpenAI-compatible adapter only (`openai`, `ollama`, `custom`), so it does nothing on `gemini`, and on `openai` an operator's `LLM_MODEL_EFFORT` wins over it | `false` |
 | `suppressAgentReasoning` | boolean | the same for this model's agent turns, for a model that either answers at once or thinks until the turn limit; same adapters and the same precedence of `LLM_MODEL_EFFORT` | `false` |
@@ -94,10 +94,6 @@ A question opens two of them: `investigation` with **Can read data** and with **
 The other three are accepted and reach no question.
 `perWorkflow` merges onto the entry's `sampling`, or onto `{temperature: 0, topP: 1}` when the entry states none.
 For an endpoint that refuses `topP`, state `sampling: { temperature: ... }` at the entry level so `topP` is not inherited.
-
-`planStatementRetries` and `retryUnreadStop` resolve to `1` and `true` when they are not stated, whether the model has no entry or its entry leaves them out.
-Each buys one extra turn, only on a run that has already fallen short, so such a model is offered both: one plan ask (`planStatementAsksFor`) and one answer to a stop that read nothing (`answersUnreadStop`), in [`src/lib/agent/models/index.ts`](../../src/lib/agent/models/index.ts).
-A stated value still wins: a `0` or a `false` you write is a measurement, and Studio does not overrule it.
 
 Five settings are accepted and reach no question either: `planStatementRetries`, `presentReminderLimit`, `compareHoldLimit`, `retryUnreadStop` and `unreadStopAsks`.
 They, and the three workflow ids above, still count for a run that an earlier release started and that is resumed after an upgrade.
