@@ -154,6 +154,7 @@ export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<s
   "src/lib/api/object-download.ts": {
     OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES: "a number, the most bytes a download holds where the operator sets no limit",
     DOWNLOADS_PER_ACCOUNT: "a number, how many downloads one account runs at once",
+    STALLED_DOWNLOAD_MS: "a number, how long a download nobody reads may stand",
     downloadMaxBytes: "reads the operator's limit from the environment",
     requireDownloadsOn: "refuses a download by the limit it is handed",
     takeDownloadSlot: "counts an account's running downloads in this process",

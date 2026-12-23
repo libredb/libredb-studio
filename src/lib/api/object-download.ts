@@ -17,12 +17,17 @@ import { QueryCancelledError } from "@/lib/db/errors";
  * - a third download of one account at once is refused (`takeDownloadSlot`), since a download's ranges run on the
  *   session the person's own browsing runs on. The count is this process's, as the rate limiter's is (./rate-limit);
  * - the body reads one range each time the browser takes one, so a slow browser holds one range
- *   (`CONTENT_CHUNK_MAX_BYTES`) in memory and never the file.
+ *   (`CONTENT_CHUNK_MAX_BYTES`) in memory and never the file. The download runs until the last range was taken too, and
+ *   one whose browser takes nothing for `STALLED_DOWNLOAD_MS` is stopped, so none keeps its place and its session, and
+ *   goes unrecorded, for as long as somebody holds a connection open. The connection itself closes only once the
+ *   browser took the range it was handed, or left, so that one range stays in memory until then.
  *
  * WHAT IT PROMISES. A file is one revision's bytes, whole, or it is not a file. The first range is read before the
  * response is answered, so a refusal the engine makes only when the bytes are asked for is an error the page can show.
  * After that the status is sent, and the one honest way left to say that a file is not whole is to break the response
- * off: a failure, and an object that was replaced half way, end the body in an error and never in a normal end.
+ * off: a failure, and an object that was replaced half way, end the body in an error and never in a normal end. That
+ * error is the same sentence whatever happened: the framework writes it to the server's log as it is, with its cause,
+ * and what a package said reaches a log only through Studio's scrub, which `ended` leads to.
  *
  * WHAT THE READER CHECKS. Over HTTP/1.1 and HTTP/2 a broken body is an error for whoever reads it. Over HTTP/1.0, which
  * nginx speaks to an upstream unless told otherwise, a body has no end mark but the closed connection, so a broken one
@@ -42,6 +47,9 @@ export const DOWNLOADS_PER_ACCOUNT = 2;
 /** The most UTF-8 bytes of a file name: what the common file systems hold, and a header every proxy passes on. */
 const FILE_NAME_MAX_BYTES = 255;
 
+/** How long the browser may leave a download standing, one range handed over and none asked for, before it is stopped. */
+export const STALLED_DOWNLOAD_MS = 5 * 60 * 1000;
+
 /** The name of a file whose object states none that a file could take. */
 const UNNAMED_FILE = "download";
 
@@ -49,6 +57,10 @@ const DOWNLOADS_OFF = "Downloads are turned off on this server: its administrato
 
 const OBJECT_REPLACED =
   "The object was replaced or deleted while it was being read, so Studio stopped: the rest would come from another version. Download it again.";
+
+const STALLED = "The download was stopped: the browser took nothing of it for 5 minutes.";
+
+const BROKEN_OFF = "The download broke off before its end.";
 
 /**
  * The most bytes one download holds, `OBJECT_DOWNLOAD_MAX_BYTES` as a whole number of bytes; 0 where downloads are off.
@@ -160,8 +172,8 @@ export function attachmentDisposition(name: string): string {
 export interface ObjectDownload {
   readonly response: Response;
   /**
-   * Resolves once the last byte was handed to the response; rejects with what ended it before: the failure the body was
-   * broken off with, or `QueryCancelledError` once the browser left.
+   * Resolves once the browser took the last range; rejects with what ended it before: the failure the body was broken
+   * off for, or `QueryCancelledError` once the browser left or took nothing for `STALLED_DOWNLOAD_MS`.
    */
   readonly ended: Promise<void>;
 }
@@ -203,22 +215,36 @@ export async function startDownload(
 
   let offset = 0;
   let held = first;
+  let stall: ReturnType<typeof setTimeout> | undefined;
+  const standsFrom = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
+    if (left.aborted) return;
+    stall = setTimeout(() => {
+      ended.reject(new QueryCancelledError(STALLED));
+      controller.error(new Error(BROKEN_OFF));
+    }, STALLED_DOWNLOAD_MS);
+  };
+  const moves = (): void => clearTimeout(stall);
+  ended.promise.then(moves, moves);
   const body = new ReadableStream<Uint8Array>(
     {
+      start: standsFrom,
       async pull(controller) {
+        moves();
         try {
-          if (offset < size) {
-            const bytes = held ?? (await rangeAt(content, stated, offset, left));
-            held = undefined;
-            offset += bytes.byteLength;
-            controller.enqueue(bytes);
+          if (offset === size) {
+            // Asked for more than the last range, the browser has taken that one.
+            controller.close();
+            ended.resolve();
+            return;
           }
-          if (offset < size) return;
-          controller.close();
-          ended.resolve();
+          const bytes = held ?? (await rangeAt(content, stated, offset, left));
+          held = undefined;
+          offset += bytes.byteLength;
+          controller.enqueue(bytes);
+          standsFrom(controller);
         } catch (error) {
           ended.reject(error);
-          controller.error(error);
+          controller.error(new Error(BROKEN_OFF));
         }
       },
       cancel(reason) {

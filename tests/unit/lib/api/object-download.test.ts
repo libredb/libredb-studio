@@ -4,9 +4,9 @@
  * off: no way a download ends early ends its body normally.
  *
  * `ObjectContent` is planted here, so a case drives the ranges itself; the route's own test runs the same module over the
- * real facade and host core (tests/api/db/objects-content-package-engine.test.ts). No assertion follows a timer.
+ * real facade and host core (tests/api/db/objects-content-package-engine.test.ts). The one timer is driven by hand.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { ContentReadAnswer, ContentStated } from "@libredb/provider-sdk/calls";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import type { ObjectContent } from "@/lib/api/object-content";
@@ -17,6 +17,7 @@ import {
   downloadMaxBytes,
   OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES,
   requireDownloadsOn,
+  STALLED_DOWNLOAD_MS,
   startDownload,
   takeDownloadSlot,
 } from "@/lib/api/object-download";
@@ -130,7 +131,9 @@ describe("the name of a file", () => {
   test("reaches out of no folder and shows no other ending than its own", () => {
     expect(downloadFileName("../../etc/passwd")).toBe(".._.._etc_passwd");
     expect(downloadFileName("a\\b.txt")).toBe("a_b.txt");
-    expect(downloadFileName("invoice\u202egpj.exe")).toBe("invoicegpj.exe");
+    for (const mark of "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069") {
+      expect(downloadFileName(`invoice${mark}gpj.exe`)).toBe("invoicegpj.exe");
+    }
     expect(downloadFileName("a\r\nSet-Cookie: x\u0000\u2028.txt")).toBe("aSet-Cookie: x.txt");
     expect(downloadFileName("\ud800.txt")).toBe("\ufffd.txt");
   });
@@ -173,9 +176,88 @@ describe("the body of a file", () => {
     expect(await reader.read()).toEqual({ done: false, value: TEN.slice(4, 8) });
     expect(fx.offsets()).toEqual([0, 4]);
     expect(await reader.read()).toEqual({ done: false, value: TEN.slice(8) });
+    // The last range was handed over and nobody has taken it yet, so the file has not ended.
+    let over = false;
+    void ended.then(() => (over = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(over).toBe(false);
     expect((await reader.read()).done).toBe(true);
     await ended;
     expect(fx.offsets()).toEqual([0, 4, 8]);
+  });
+
+  test("ends as cancelled when the browser leaves with the last range not taken, a file of one range among them", async () => {
+    const { response, ended } = await startDownload(contentOf(TEN, 10).content, statedOf(10), LIMIT, waiting());
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect((await reader.read()).value).toEqual(TEN);
+    const why = failure(() => ended);
+    await reader.cancel();
+    expect(await why).toBeInstanceOf(QueryCancelledError);
+  });
+
+  test("is stopped as cancelled once the browser took nothing for a while, counted from the range before", async () => {
+    jest.useFakeTimers();
+    try {
+      const { response, ended } = await startDownload(contentOf(TEN, 4).content, statedOf(10), LIMIT, waiting());
+      const why = failure(() => ended);
+      let over = false;
+      void why.then(() => (over = true));
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      jest.advanceTimersByTime(STALLED_DOWNLOAD_MS - 1);
+      await reader.read();
+      jest.advanceTimersByTime(STALLED_DOWNLOAD_MS - 1);
+      await reader.read();
+      expect(over).toBe(false);
+      jest.advanceTimersByTime(STALLED_DOWNLOAD_MS);
+      expect(await why).toMatchObject({
+        name: "QueryCancelledError",
+        message: "The download was stopped: the browser took nothing of it for 5 minutes.",
+      });
+      expect(await failure(() => reader.read())).toEqual(new Error("The download broke off before its end."));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("is stopped too where the browser never took the first range", async () => {
+    jest.useFakeTimers();
+    try {
+      const { ended } = await startDownload(contentOf(TEN, 4).content, statedOf(10), LIMIT, waiting());
+      const why = failure(() => ended);
+      jest.advanceTimersByTime(STALLED_DOWNLOAD_MS);
+      expect(await why).toBeInstanceOf(QueryCancelledError);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("leaves no timer behind, whichever way it ended", async () => {
+    jest.useFakeTimers();
+    try {
+      const whole = await startDownload(contentOf(TEN, 4).content, statedOf(10), LIMIT, waiting());
+      await whole.response.arrayBuffer();
+      await whole.ended;
+      const caller = new AbortController();
+      const left = await startDownload(contentOf(TEN, 4).content, statedOf(10), LIMIT, caller.signal);
+      const why = failure(() => left.ended);
+      caller.abort();
+      await why;
+      // A range that answered all the same after the browser left starts none either.
+      const late = new AbortController();
+      const answered = contentOf(TEN, 4, async (offset) => {
+        if (offset > 0) late.abort();
+        return { bytes: TEN.slice(offset, offset + 4) };
+      });
+      const gone = await startDownload(answered.content, statedOf(10), LIMIT, late.signal);
+      const reader = (gone.response.body as ReadableStream<Uint8Array>).getReader();
+      const reason = failure(() => gone.ended);
+      await reader.read();
+      await reader.read();
+      await reason;
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("states its size, a plain type and an attachment, never the object's own type", async () => {
@@ -235,7 +317,7 @@ describe("the body of a file", () => {
     ).toMatchObject({ status: 409, code: ApiErrorCode.OBJECT_CHANGED });
   });
 
-  test("whose later range fails or finds the object replaced is broken off with that error, never ended", async () => {
+  test("whose later range fails or finds the object replaced is broken off, never ended, and only Studio is told why", async () => {
     const thrown = new QueryError("reset");
     const failed = await startDownload(
       contentOf(TEN, 4, (offset) => (offset === 0 ? undefined : Promise.reject(thrown))).content,
@@ -244,7 +326,9 @@ describe("the body of a file", () => {
       waiting(),
     );
     const [body, end] = await Promise.all([failure(() => failed.response.arrayBuffer()), failure(() => failed.ended)]);
-    expect(body).toBe(thrown);
+    // The framework logs what the body ended with, past core's scrub, so it holds nothing the package said.
+    expect(body).toEqual(new Error("The download broke off before its end."));
+    expect((body as Error).cause).toBeUndefined();
     expect(end).toBe(thrown);
 
     const replaced = await startDownload(
@@ -257,8 +341,8 @@ describe("the body of a file", () => {
       failure(() => replaced.response.arrayBuffer()),
       failure(() => replaced.ended),
     ]);
-    expect(cut).toMatchObject({ status: 409, code: ApiErrorCode.OBJECT_CHANGED });
-    expect(why).toBe(cut);
+    expect(cut).toEqual(body);
+    expect(why).toMatchObject({ status: 409, code: ApiErrorCode.OBJECT_CHANGED });
   });
 
   test("ends as cancelled when the browser leaves, by the request or the response, and the running range is told", async () => {
@@ -279,7 +363,7 @@ describe("the body of a file", () => {
     caller.abort();
     expect(signal.aborted).toBe(true);
     expect(await end).toBeInstanceOf(QueryCancelledError);
-    expect(await reading).toBeInstanceOf(QueryCancelledError);
+    expect(await reading).toBeInstanceOf(Error);
 
     // The response, between two ranges, when no call runs that would tell.
     const idle = contentOf(TEN, 4);

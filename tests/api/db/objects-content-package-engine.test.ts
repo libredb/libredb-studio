@@ -28,13 +28,17 @@ import { removeScratch, scratchDirectory } from "../../helpers/provider-artifact
 
 const realAuth = await import("@/lib/auth");
 let username: string | undefined = "admin";
+/** What an identity provider signed the person in as, beside the username. */
+let identity: { readonly idpSubject?: string; readonly idpIssuer?: string } = {};
 mock.module("@/lib/auth", () => ({
   ...realAuth,
-  getSession: mock(async () => (username === undefined ? null : { role: "admin", username, iat: 1_700_000_000 })),
+  getSession: mock(async () =>
+    username === undefined ? null : { role: "admin", username, ...identity, iat: 1_700_000_000 },
+  ),
   readSession: mock(async () =>
     username === undefined
       ? { kind: "anonymous" }
-      : { kind: "authenticated", session: { role: "admin", username, iat: 1_700_000_000 } },
+      : { kind: "authenticated", session: { role: "admin", username, ...identity, iat: 1_700_000_000 } },
   ),
 }));
 
@@ -117,6 +121,7 @@ afterAll(async () => {
 const LIMIT = "OBJECT_DOWNLOAD_MAX_BYTES";
 beforeEach(() => {
   username = "admin";
+  identity = {};
   events.length = 0;
   recorded = Promise.withResolvers<void>();
   delete process.env[LIMIT];
@@ -289,7 +294,7 @@ describe("a download", () => {
   });
 
   test("breaks the response off when the object is replaced or a range fails after the first byte, and records why", async () => {
-    const secret = randomUUID();
+    const connection = connectionOf(FILES);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
@@ -297,9 +302,10 @@ describe("a download", () => {
         [() => ({ changed: true }), "OBJECT_CHANGED"],
         [
           () => {
-            throw new Error(`lost ${secret}`);
+            throw new Error(`login with ${String(connection.password)} failed`);
           },
-          undefined,
+          // Studio's code of an error whose text it withheld.
+          "INTERNAL_ERROR",
         ],
         // A range one byte short would make a short file: the core refuses it, and the file breaks off.
         [() => ({ bytes: twoChunks.subarray(0, 6) }), undefined],
@@ -310,13 +316,22 @@ describe("a download", () => {
         hooksFor(FILES, (request, ctx) =>
           request.action === "read" && request.offset > 0 ? second() : holding(twoChunks)(request, ctx),
         );
-        const response = await download(connectionOf(FILES));
+        const response = await download(connection);
         expect(response.status).toBe(200);
         // What fetch does in the browser: the body rejects, so no file is kept.
-        expect(await failure(() => response.arrayBuffer())).toBeInstanceOf(Error);
+        expect(await failure(() => response.arrayBuffer())).toEqual(
+          new Error("The download broke off before its end."),
+        );
         await recorded.promise;
         expect(events).toEqual([expect.objectContaining({ source: "object-content", status: "error" })]);
         expect(events[0]?.errorCode).toBe(code);
+        // The connection's own password, which the package put into its error, is in no event and no log line.
+        const told = JSON.stringify([
+          events.map(({ errorMessage }) => errorMessage),
+          warn.mock.calls,
+          error.mock.calls,
+        ]);
+        expect(told).not.toContain(String(connection.password));
       }
       // Each is logged once, and the package's own words reach no log line but through core's scrub.
       expect(warn.mock.calls.filter(([message]) => message === "A response broke off")).toHaveLength(1);
@@ -357,6 +372,35 @@ describe("a download", () => {
     }
   });
 
+  test("ends the call that runs when the browser leaves before the response, the stat's and the first range's", async () => {
+    for (const waits of ["stat", "read"] as const) {
+      recorded = Promise.withResolvers<void>();
+      events.length = 0;
+      const reached = Promise.withResolvers<AbortSignal>();
+      hooksFor(FILES, (request, ctx) => {
+        if (request.action !== waits) return holding(twoChunks)(request, ctx);
+        reached.resolve(ctx.signal);
+        return new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)));
+      });
+      const caller = new AbortController();
+      const answer = download(connectionOf(FILES), {}, caller.signal);
+      const running = await reached.promise;
+      caller.abort();
+      expect(running.aborted).toBe(true);
+      expect((await answer).ok).toBe(false);
+      await recorded.promise;
+      expect(events).toEqual([expect.objectContaining({ status: "cancelled", errorCode: "QUERY_CANCELLED" })]);
+      await untilSlotsAreFree();
+    }
+  });
+
+  test("names the version it reads in its event", async () => {
+    hooksFor(FILES, holding(Buffer.from("x")));
+    await (await download(connectionOf(FILES), { kind: "kept", version: 'v"1' })).arrayBuffer();
+    await recorded.promise;
+    expect(events.map(({ statement }) => statement)).toEqual(['"s1"."report" version "v\\"1"']);
+  });
+
   test("keeps its session from the idle sweep between two ranges, and lets it go once it ended", async () => {
     const info = spyOn(logger, "info").mockImplementation(() => undefined);
     try {
@@ -367,6 +411,8 @@ describe("a download", () => {
       await reader.read();
       expect(await factory.evictIdleProviders(0)).toBe(0);
       await reader.read();
+      expect(await factory.evictIdleProviders(0)).toBe(0);
+      expect((await reader.read()).done).toBe(true);
       await recorded.promise;
       await untilSlotsAreFree();
       expect(await factory.evictIdleProviders(0)).toBe(1);
@@ -389,12 +435,20 @@ describe("a download", () => {
     });
     expect(calls.map(({ name }) => name)).toEqual(["open"]);
     expect(events).toEqual([]);
+    // The refused one holds no session: the idle sweep takes its own and leaves the two that run.
+    expect(await factory.evictIdleProviders(0)).toBe(1);
 
     username = "somebody";
     const theirs = await download(connectionOf(FILES));
     expect(theirs.status).toBe(200);
     await theirs.body?.cancel();
     username = "admin";
+    // One display name, another person: an account is its principal, not the name it shows.
+    identity = { idpSubject: "sub-2", idpIssuer: "https://idp.example" };
+    const namesake = await download(connectionOf(FILES));
+    expect(namesake.status).toBe(200);
+    await namesake.body?.cancel();
+    identity = {};
 
     await open[0]?.body?.cancel();
     await untilSlotsAreFree(1);
