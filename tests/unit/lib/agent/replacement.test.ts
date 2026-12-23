@@ -184,6 +184,28 @@ describe("what follows the replaced text stays code", () => {
     expect(replaced(text, part, block)).toBeNull();
   });
 
+  test.each([["d"], ["a_much_longer_name + 1"], ["'x' /* y */"]])(
+    "literals, quoted names and comments on both sides of the place stay as they were: %j",
+    (block) => {
+      const before = `SELECT 'a;', "b -- b", /* c; */ `;
+      const after = ` /* e; */, "f -- f", 'g;' -- h;\nFROM t`;
+      expect(replaced(`${before}place${after}`, "place", block)).toBe(`${before}${block}${after}`);
+    },
+  );
+
+  test.each([
+    // The letter opens the literal only where it does not end a word.
+    ["oracle", "SELECT a ||q'[it's]' FROM t", "|| b", "|| 1 ||"],
+    ["spark", "SELECT a ||r'\\d' FROM t", "|| b", "|| 1 ||"],
+  ])(
+    "no button where the end of the block changes the literal behind the place, %s: %j",
+    (engine, text, block, fits) => {
+      const language = languageOf(engine);
+      expect(replaced(text, "||", block, language)).toBeNull();
+      expect(replaced(text, "||", fits, language)).toBe(text.replace("||", fits));
+    },
+  );
+
   test("a comment that a backslash carries over the line's end is not let near what follows", () => {
     const carries = { ...SQL, grammar: { ...GRAMMAR, lineCommentBackslashContinues: true } };
     expect(replaced("SELECT a FROM t", "SELECT a", "SELECT b -- c:\\")).toBe("SELECT b -- c:\\\n FROM t");
