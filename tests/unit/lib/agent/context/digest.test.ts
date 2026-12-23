@@ -4,8 +4,8 @@ import { contextBudget } from "@/lib/agent/context/budget";
 import {
   columnCalled,
   type DigestOptions,
-  jsonDigest,
   firstRowsTable,
+  jsonDigest,
   rangesLine,
   resultColumns,
   rowsDigest,

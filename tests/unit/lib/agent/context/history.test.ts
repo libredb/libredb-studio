@@ -170,7 +170,9 @@ describe("an earlier question of a run with tools", () => {
     const row = Object.fromEntries(columnNames.map((name, at) => [name, at]));
     const rows = Array.from({ length: 90 }, () => row);
     const record = run([...read(1, { ...SHAPE, rowCount: 90, columnNames }), closing("Ninety.")]);
-    const [, title, header] = digestIn(record, calls({ rowsOf: () => ({ rows, fields: columnNames }) })).inside.split("\n");
+    const [, title, header] = digestIn(record, calls({ rowsOf: () => ({ rows, fields: columnNames }) })).inside.split(
+      "\n",
+    );
     expect(title).toMatch(/^Its first [2-5] rows:$/);
     expect(header?.split("\t")).toEqual(columnNames.slice(0, 12));
   });
