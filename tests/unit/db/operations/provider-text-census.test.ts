@@ -487,7 +487,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
   // What the model wrote, which can repeat a secret a provider text held: a turn's text, and its words to a tool.
   [agent("answer-text.ts"), "release", "scrubProviderText"],
-  [agent("model-words.ts"), "scrubModelWords", "scrubProviderText"],
+  [agent("model-words.ts"), "words", "scrubProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
   // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
