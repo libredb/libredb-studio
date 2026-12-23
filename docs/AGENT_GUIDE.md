@@ -41,14 +41,16 @@ Stop ends the model's answer at once and keeps what is there.
 ### Asking about what is on the screen
 
 - The editor's toolbar and its context menu have **Ask about selection**, or **Ask about this query** when nothing is selected.
+- On a window under 768 pixels there is no editor toolbar: the context menu stays, and the header at the top has **Ask about this query**.
 - A failed query has **Fix with agent**, and a query plan has **Make it faster**.
 - The bar of a result has **Ask about this result**, which attaches the query and never the rows.
 - The menu of a table has **Ask about this table**, in your engine's own word for it.
 - The button above the box attaches the open tab, or the part of it you have selected.
 
 What you attach stands above the box with its place, such as `Query 1, lines 4 to 9`, and you can remove it before you send.
-A label that begins with "Ask" sends nothing.
-**Fix with agent** and **Make it faster** send at once, unless there is something in the box or an answer is being written: then they only attach.
+A label that begins with "Ask about" sends nothing.
+**Fix with agent** and **Make it faster** send at once when the agent is ready for a question.
+They only attach when there is something in the box, while a question is on its way or an answer is being written, while a conversation is opening, and when the model's context window is too small.
 
 ## What the agent may do
 
@@ -117,6 +119,8 @@ It never replaces text you wrote.
 When the answer holds one query, **Replace selection** or **Replace my query** writes it over what you asked about.
 It runs nothing, and one Undo brings the old text back.
 The button is there only while the tab still holds the text you asked about.
+It is not there when you attached two texts of the editor, because nothing says which of them the answer is for.
+It is also not there when the query would not fit: when you selected a part of a quoted text or of a comment, or when the answer leaves a comment or a quoted text open.
 
 ## Conversations
 
