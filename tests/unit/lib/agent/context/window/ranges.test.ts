@@ -79,7 +79,9 @@ describe("how to fix it", () => {
     expect(windowFix(served(4_096), { ...admin, server: "ollama" })).toBe(
       "Set OLLAMA_CONTEXT_LENGTH=32768 on the Ollama server and restart it.",
     );
-    expect(windowFix(served(4_096), { ...admin, server: "llama.cpp" })).toBe("Start llama.cpp with -c 32768.");
+    expect(windowFix(served(4_096), { ...admin, server: "llama.cpp" })).toBe(
+      "Start llama.cpp with -c 32768, or with 32768 for each slot where you set -np.",
+    );
     expect(windowFix(served(4_096), admin)).toBe(
       "Start the model server with a context window of at least 32,768 tokens.",
     );

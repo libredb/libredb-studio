@@ -53,7 +53,7 @@ export interface WindowFixAudience {
 
 const SERVER_FIXES: Readonly<Record<ModelServerProduct, string>> = {
   ollama: `Set OLLAMA_CONTEXT_LENGTH=${AGENT_TESTED_WINDOW} on the Ollama server and restart it.`,
-  "llama.cpp": `Start llama.cpp with -c ${AGENT_TESTED_WINDOW}.`,
+  "llama.cpp": `Start llama.cpp with -c ${AGENT_TESTED_WINDOW}, or with ${AGENT_TESTED_WINDOW} for each slot where you set -np.`,
 };
 
 /** What to change so that the window reaches the tested size; undefined where it does already. */

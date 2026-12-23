@@ -137,9 +137,9 @@ async function ollamaReading(
   if (options.loadTimeoutMs === undefined) {
     if (entry === undefined) return source.reading("silent", "not-loaded", "ollama");
   } else {
-    // A model and no prompt loads it and generates nothing.
-    const loaded = await source.post("/api/generate", { model }, options.loadTimeoutMs);
-    if (loaded === undefined) return source.reading("silent", "not-stated", "ollama");
+    // A model and no prompt loads it and generates nothing. The list is read after it whatever it answered: a gateway
+    // can refuse the load, and the window the list then states is still better than one that is assumed.
+    await source.post("/api/generate", { model }, options.loadTimeoutMs);
     entry = inMemoryEntry(recordsIn(await source.get(OLLAMA_MODELS_IN_MEMORY), "models") ?? [], model);
   }
   const tokens = tokenCount(entry?.context_length);

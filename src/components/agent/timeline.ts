@@ -644,12 +644,7 @@ function windowEndingOf(
   if (event.reason !== "context-overflow") return null;
 
   const requested: unknown = event.modelWindow?.requestedTokens;
-  const read: unknown = event.modelWindow?.readTokens;
-  if (!isTokenCount(requested)) return null;
-  if (isTokenCount(read)) {
-    return `The model server read ${tokenFigure(read)} of about ${tokenFigure(requested)} tokens and dropped the rest without an error. Its window is smaller than it states.`;
-  }
-  if (!isTokenCount(limit)) return null;
+  if (!isTokenCount(requested) || !isTokenCount(limit)) return null;
   return `${OVERFLOW_FACT} (${tokenFigure(requested)} of ${tokenFigure(limit)} tokens). ${OVERFLOW_REPAIR}`;
 }
 

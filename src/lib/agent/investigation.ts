@@ -78,7 +78,6 @@ import {
 import type { ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
-import { isSilentCut } from "./context/window/silent-cut";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
@@ -115,8 +114,7 @@ import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
-import { estimateSentTokens } from "./sent-tokens";
-import { ModelWindowTooSmallError, SilentContextCutError } from "./window-errors";
+import { ModelWindowTooSmallError } from "./window-errors";
 import {
   AGENT_MODEL_TURN_TIMEOUT_MS,
   AGENT_MODEL_OUTPUT_LIMIT_ASKS,
@@ -2424,8 +2422,6 @@ interface ModelTurn {
     no value to read and none is invented.
   */
   readonly finishReason: FinishReason | null;
-  /** The size of the request as the model server reported it. Absent where it reported none. */
-  readonly inputTokens?: number;
   readonly assistantMessages: readonly ModelMessage[];
 }
 
@@ -2709,7 +2705,6 @@ async function takeTurn(
     nothing and cannot be wrong if that stops being true.
   */
   let finishReason: FinishReason | null = null;
-  let inputTokens: number | undefined;
   const toolCalls: { toolCallId: string; toolName: string; input: unknown }[] = [];
 
   try {
@@ -2721,7 +2716,6 @@ async function takeTurn(
         // Required by the type, guarded anyway: an adapter that left the field out would otherwise
         // overwrite a reason an earlier part had already stated with nothing.
         if (part.finishReason !== undefined) finishReason = part.finishReason;
-        if (part.type === "finish") inputTokens = part.totalUsage.inputTokens;
       } else if (part.type === "error") failure ??= part.error;
       else if (part.type === "abort") aborted = true;
     }
@@ -2749,7 +2743,6 @@ async function takeTurn(
     toolCalls,
     aborted: false,
     finishReason,
-    inputTokens,
     assistantMessages: neutraliseAssistantMessages(
       response.messages.filter((message): message is AssistantModelMessage => message.role === "assistant"),
     ),
@@ -2829,8 +2822,7 @@ type CallResult =
  * @throws LLMError when the model could not be reached or refused the request. The
  *         run is left RUNNING in that case, on purpose: it is resumable, and the
  *         failure is the environment's rather than the run's.
- * @throws ModelWindowTooSmallError when the model is served with fewer tokens than the agent starts with, and
- *         SilentContextCutError when the model server dropped a part of a request without an error (#3884).
+ * @throws ModelWindowTooSmallError when the model is served with fewer tokens than the agent starts with (#3884).
  * @throws DatabaseError (the environment classes `ConnectionError`,
  *         `PoolExhaustedError`, `DatabaseConfigError`) when a tool call — including
  *         the drive's own context capture, which happens before the model is asked
@@ -3930,19 +3922,17 @@ export async function runInvestigation(
       // Built after the context, because in planning mode the rules depend on whether
       // there WAS one: a run told to plan against an inventory it was not given is the
       // same defect as a run given one and never told to use it (#350).
-      // The engine is the fence tag a plan run is told to write, so the prompt reads
-      // it from the connection this drive was given rather than from the record: the
-      // resources are what a statement would actually be run against.
-      const instructions = systemPrompt(record, grounding, engine);
-      // Narrowed once the run has been told to finish; see each variant's `narrowedExtras`.
-      const offered = narrowed && !prompted ? narrowedTools(ledger, narrowedAtEvent) : tools;
       let turn: ModelTurn;
       try {
         turn = await takeTurn(
           model,
-          instructions,
+          // The engine is the fence tag a plan run is told to write, so the prompt reads
+          // it from the connection this drive was given rather than from the record: the
+          // resources are what a statement would actually be run against.
+          systemPrompt(record, grounding, engine),
           messages,
-          offered,
+          // Narrowed once the run has been told to finish; see each variant's `narrowedExtras`.
+          narrowed && !prompted ? narrowedTools(ledger, narrowedAtEvent) : tools,
           turnBudgetMs,
           // Constraint measured and REVERTED; see the commit that removes it. Left unset here
           // rather than deleted from `takeTurn`, because the seam is correct and the cost was in
@@ -4007,12 +3997,6 @@ export async function runInvestigation(
           modelId: model.modelId,
         });
         return null;
-      }
-      // Before anything of the reply is kept or run: a server that drops what does not fit answers with success, and an
-      // answer to a part of the question reads like an answer to all of it.
-      if (window?.overflow === "silent") {
-        const sentTokens = await estimateSentTokens({ instructions, tools: offered, messages });
-        if (isSilentCut(sentTokens, turn.inputTokens)) throw new SilentContextCutError(sentTokens, turn.inputTokens);
       }
       text = turn.text;
       if (turn.aborted) {

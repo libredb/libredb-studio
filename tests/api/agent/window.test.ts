@@ -134,7 +134,9 @@ describe("how to fix a window under 32,768", () => {
   });
 
   test("a llama.cpp is told its own switch", async () => {
-    expect(await fixOf({ states: "llama.cpp" })).toBe("Start llama.cpp with -c 32768.");
+    expect(await fixOf({ states: "llama.cpp" })).toBe(
+      "Start llama.cpp with -c 32768, or with 32768 for each slot where you set -np.",
+    );
   });
 
   test("any other server is told the size", async () => {

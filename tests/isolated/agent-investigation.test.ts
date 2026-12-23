@@ -16,12 +16,12 @@ import {
   runInvestigation,
 } from "@/lib/agent/investigation";
 import { type AgentModel, createAgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
-import { windowForQuestion } from "@/lib/agent/model-window";
+import { modelWindowAnswer, windowForQuestion } from "@/lib/agent/model-window";
 import * as providerRegistry from "@/lib/agent/provider-registry";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
-import { ModelWindowTooSmallError, SilentContextCutError } from "@/lib/agent/window-errors";
+import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
@@ -51,11 +51,7 @@ import {
 } from "../helpers/committed-package-catalog";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
-import {
-  type StandInModelServer,
-  type StandInRequest,
-  startStandInModelServer,
-} from "../helpers/stand-in-model-server";
+import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
 import {
   type Turn,
@@ -3471,7 +3467,7 @@ describe("the window is read before the first turn", () => {
   });
 });
 
-describe("the window decides whether a run starts, and whether a reply is believed", () => {
+describe("the window decides whether a run starts", () => {
   let server: StandInModelServer;
 
   afterEach(async () => {
@@ -3536,73 +3532,53 @@ describe("the window decides whether a run starts, and whether a reply is believ
     }
   });
 
+  test("a window under the minimum that LLM_CONTEXT_WINDOW decided does not start either", async () => {
+    server = await startStandInModelServer({ window: 32_768, script: [{ text: "never" }] });
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+
+    await expect(drive(b, run.runId, { total: 16_383, basis: "setting" })).rejects.toMatchObject({
+      name: "ModelWindowTooSmallError",
+      windowTokens: 16_383,
+    });
+    expect(server.requests).toEqual([]);
+  });
+
+  test("a llama.cpp router that loads the model with too little refuses the first turn once, and then states its window", async () => {
+    server = await startStandInModelServer({ states: "llama.cpp", window: 1_024, loaded: false });
+    configureAgentModel();
+    try {
+      process.env.LLM_PROVIDER = "custom";
+      process.env.LLM_MODEL = server.model;
+      process.env.LLM_API_URL = server.baseUrl;
+      const b = boot(freshDataDir());
+      const run = await startRun(b);
+
+      const drove = runInvestigation(run.runId, {
+        service: b.service,
+        model: await createAgentModel(),
+        resources: b.resources,
+        readWindow: windowForQuestion,
+      });
+
+      await expect(drove).rejects.toThrow(LLMContextLengthError);
+      await expect(drove).rejects.toMatchObject({ limit: 1_024, requested: server.turns[0].sentTokens });
+      expect(server.turns).toHaveLength(1);
+      expect((await eventsOf(b.store, run.runId)).find((event) => event.kind === "driver-resolved")).toMatchObject({
+        window: { total: 32_768, basis: "assumed" },
+      });
+      expect(await modelWindowAnswer()).toMatchObject({ window: { total: 1_024, basis: "served" } });
+    } finally {
+      restoreAgentModel();
+    }
+  });
+
   test("16,384 tokens start", async () => {
     server = await startStandInModelServer({ window: 16_384, script: () => ({ text: "There is one order." }) });
     const b = boot(freshDataDir());
     const run = await startRun(b);
 
     expect((await drive(b, run.runId)).text).toBe("There is one order.");
-  });
-
-  test("a server that cut the request without a word: the reply is thrown away with both numbers", async () => {
-    server = await startStandInModelServer({
-      states: "ollama",
-      window: 32_768,
-      capacity: 500,
-      script: [reading, { text: "I cannot see a question." }],
-    });
-    const b = boot(freshDataDir());
-    const run = await startRun(b);
-
-    const failure: unknown = await drive(b, run.runId).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-
-    expect(failure).toBeInstanceOf(SilentContextCutError);
-    const { sentTokens, readTokens } = failure as SilentContextCutError;
-    expect(readTokens).toBe(server.turns[0].readTokens);
-    expect(sentTokens).toBeGreaterThan(readTokens * 2.5);
-    // The first reply already came from a cut request, so its statement was not run and nothing was asked again.
-    expect(server.turns).toHaveLength(1);
-    expect(b.queryReadOnly.mock.calls.flat()).not.toContain("SELECT id FROM orders");
-    expect(kindsOf(await eventsOf(b.store, run.runId))).not.toContain("closing-statement");
-  });
-
-  /** Answers every turn with prose and reports this share of what Studio estimates it sent. */
-  const reportingShare = (share: number) => (request: StandInRequest) => ({
-    text: "Done.",
-    reportedInput: Math.round(request.sentTokens * share),
-  });
-
-  test("41% of the estimate is accepted and 39% is not", async () => {
-    const b = boot(freshDataDir());
-    server = await startStandInModelServer({ states: "ollama", script: reportingShare(0.41) });
-    const accepted = await startRun(b);
-    expect((await drive(b, accepted.runId)).text).toBe("Done.");
-
-    server.play(reportingShare(0.39));
-    const refused = await startRun(b);
-    await expect(drive(b, refused.runId)).rejects.toThrow(SilentContextCutError);
-  });
-
-  test("a reply without a reported size is not judged", async () => {
-    const b = boot(freshDataDir());
-    server = await startStandInModelServer({
-      states: "ollama",
-      script: () => ({ text: "Done.", reportedInput: "none" }),
-    });
-    const run = await startRun(b);
-
-    expect((await drive(b, run.runId)).text).toBe("Done.");
-  });
-
-  test("a server that refuses what does not fit is never judged, whatever it reports", async () => {
-    const b = boot(freshDataDir());
-    server = await startStandInModelServer({ script: () => ({ text: "Done.", reportedInput: 1 }) });
-    const run = await startRun(b);
-
-    expect((await drive(b, run.runId, { overflow: "error" })).text).toBe("Done.");
   });
 });
 

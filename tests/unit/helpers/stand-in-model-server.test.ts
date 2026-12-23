@@ -153,6 +153,14 @@ describe("the window the stand-in states", () => {
     expect((await windowForQuestion(1_000)).basis).toBe("assumed");
   });
 
+  test("as a llama.cpp router, only once a completion loaded the model", async () => {
+    await start({ states: "llama.cpp", window: 4_096, loaded: false, script: [{ text: "Done." }] });
+    expect((await windowForQuestion(1_000)).basis).toBe("assumed");
+
+    await turn("Hello.");
+    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "error" });
+  });
+
   test("as an Ollama, only once the model was asked for", async () => {
     await start({ states: "ollama", window: 4_096, loaded: false });
 

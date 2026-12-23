@@ -76,12 +76,9 @@ What Studio does depends on the size of the window (`src/lib/agent/context/windo
 No setting moves the two numbers.
 A model that was not in memory shows its window only when a run loads it, so the drive refuses a small one too, before the first turn: the run ends as failed with the reason `context-window-too-small`, and `run-finished.modelWindow.limitTokens` holds the window.
 The request that classifies a question and the capability probe are sent before that, and are short.
-How to raise a window on each server is in [llms/setup.md](./llms/setup.md#the-context-window).
+How to raise a window on Ollama and llama.cpp is in [llms/setup.md](./llms/setup.md#the-context-window).
 
-Ollama also cuts a longer request without an error, which the run's record marks as `silent`.
-On such a server each reply's reported input is compared with an estimate of what was sent: the instructions, the tool definitions and all messages.
-Under 40% of the estimate the reply is thrown away and the run ends with `context-overflow`; `run-finished.modelWindow` then holds the estimate as `requestedTokens` and the reported number as `readTokens`.
-A reply that reports no size is not judged.
+Ollama drops what does not fit without an error, which the run's record marks as `silent`; Studio cannot see it, and therefore it asks for the window before each question and refuses a small one.
 
 Under 32,768 tokens the answer of `GET /api/agent/window` has a field `fix`, the sentence that says how to raise the window.
 An administrator's answer also names the address and the paths that were asked.

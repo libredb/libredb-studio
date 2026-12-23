@@ -347,6 +347,24 @@ describe("Ollama", () => {
     expect(reading.overflow).toBe("silent");
   });
 
+  // A gateway in front of Ollama can pass the list on and refuse the load. Without the listed number the drive would
+  // count on the assumed window, on a server that drops what does not fit without an error.
+  test.each([
+    ["is refused", () => Response.json({ error: "forbidden" }, { status: 403 })],
+    ["takes too long", () => Bun.sleep(300).then(() => Response.json(answers.OLLAMA_LOAD_DONE))],
+  ])("a load that %s leaves the window the server lists", async (_name, load) => {
+    const { origin, asked } = serving({
+      "GET /api/ps": answers.ollamaLoaded("qwen3:0.6b", 4_096),
+      "POST /api/generate": load,
+    });
+
+    const reading = await readOllamaWindow(endpoint(origin, "qwen3:0.6b"), { loadTimeoutMs: 50 });
+
+    expect(reading.outcome).toEqual({ tokens: 4_096, basis: "served" });
+    expect(reading.overflow).toBe("silent");
+    expect(paths(asked)).toEqual(["GET /api/ps", "POST /api/generate", "GET /api/ps"]);
+  });
+
   test("a load is bounded by the time it is given and not by the 3 seconds of the other requests", async () => {
     let loaded = false;
     const slow = serving({
@@ -495,7 +513,8 @@ describe("the rules of every request", () => {
 
     await readCompatibleWindow(endpoint(origin, "m", { Authorization: authorization }), { loadTimeoutMs: 1_000 });
 
-    expect(asked.map((entry) => entry.authorization)).toEqual([authorization, authorization, authorization]);
+    expect(paths(asked)).toEqual(["GET /v1/models", "GET /api/ps", "POST /api/generate", "GET /api/ps"]);
+    expect(new Set(asked.map((entry) => entry.authorization))).toEqual(new Set([authorization]));
   });
 
   test("a redirect is not followed, on the same origin or to another", async () => {

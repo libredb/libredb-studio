@@ -1593,6 +1593,12 @@ export const AgentRail = React.memo(function AgentRail({
     if (active === null || active === document.body) objectiveEdit.current?.focus();
   }, [objectiveEditable]);
 
+  /** Gives the question the focus that a control left nowhere as it went away. Focus on a real control is not moved. */
+  const focusQuestion = useCallback(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) (objectiveBox.current ?? objectiveEdit.current)?.focus();
+  }, []);
+
   /*
     Carrying out what the RUN decided (§2.1, §2.3).
 
@@ -2206,7 +2212,7 @@ export const AgentRail = React.memo(function AgentRail({
         refusedHere={refusedHere}
       />
 
-      <ModelWindowLine view={modelWindow} />
+      <ModelWindowLine view={modelWindow} onRoomRestored={focusQuestion} />
 
       <div className="p-3 border-b border-hairline shrink-0">
         {/*

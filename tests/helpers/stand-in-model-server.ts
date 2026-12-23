@@ -90,7 +90,10 @@ export interface StandInOptions {
   readonly capacity?: number;
   /** `cut` for `ollama` and llama.cpp's refusal for the others, unless this says otherwise. */
   readonly overflow?: StandInOverflow;
-  /** Whether an `ollama` has the model in memory. False: it states no window until it is asked for the model. */
+  /**
+   * Whether an `ollama` or a `llama.cpp` has the model in memory. False: it states no window until it is asked for the
+   * model, which an Ollama and a llama.cpp router do.
+   */
   readonly loaded?: boolean;
   readonly script?: StandInScript;
 }
@@ -184,9 +187,10 @@ export class StandInModelServer {
 
   /** The model's entry in `GET /v1/models`, with the window where this server puts it. */
   private listing(): Fields {
-    const entry = { id: this.model, object: "model", created: 1, owned_by: this.states };
+    const owner = this.states === "llama.cpp" ? "llamacpp" : this.states;
+    const entry = { id: this.model, object: "model", created: 1, owned_by: owner };
     if (this.states === "vllm") return { ...entry, max_model_len: this.window };
-    if (this.states === "llama.cpp") return { ...entry, meta: { n_ctx: this.window } };
+    if (this.states === "llama.cpp" && this.loaded) return { ...entry, meta: { n_ctx: this.window } };
     return entry;
   }
 

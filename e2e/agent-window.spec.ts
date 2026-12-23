@@ -64,6 +64,8 @@ test("16,383 tokens cannot send, and 32,768 can, on the same page", async ({ pag
 
   model.window = 32_768;
   await checkUntilTheNoticeIsGone(page);
+  // The button that was pressed is gone, and the focus is on the question it was in the way of.
+  await expect(page.getByTestId("agent-objective")).toBeFocused();
   await expect(page.getByTestId("agent-objective")).toHaveValue("What is in this database?");
   await page.getByTestId("agent-mode-planning").click();
   await page.getByTestId("agent-start").click();

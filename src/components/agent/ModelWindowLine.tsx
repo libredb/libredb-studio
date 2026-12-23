@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { WINDOW_NOT_LOADED_SENTENCE, windowSentence } from "@/lib/agent/context/window/model-window";
 import { windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import type { ModelWindowView, WindowAnswer } from "./use-model-window";
 
 const UNREADABLE = "The context window could not be read.";
+const CHECKING = "Reading the window again.";
 
 /** The sentence about a window that is too small, for the control it disables to name as its reason. */
 export const WINDOW_NOTICE_ID = "agent-window-notice";
@@ -11,10 +12,53 @@ export const WINDOW_NOTICE_ID = "agent-window-notice";
 /**
  * Which model answers, how many tokens it is served with and who said so (#3883), and, under the size the agent is tested
  * with, a standing line with the repair (#3884).
+ *
+ * What a press of "Check again" found is announced from a region of its own, which stays mounted and is empty until
+ * then. `onRoomRestored` is called when that press found a window the agent starts in: the button is gone by then, and
+ * the focus with it.
  */
-export function ModelWindowLine({ view }: { readonly view: ModelWindowView }) {
-  const { answer } = view;
-  if (answer === null) return null;
+export function ModelWindowLine({
+  view,
+  onRoomRestored,
+}: {
+  readonly view: ModelWindowView;
+  readonly onRoomRestored: () => void;
+}) {
+  const { answer, tooSmall, checking } = view;
+  const [asked, setAsked] = useState(false);
+  /** A press whose result has not arrived yet. */
+  const awaited = useRef(false);
+
+  useEffect(() => {
+    if (!awaited.current || checking) return;
+    awaited.current = false;
+    if (!tooSmall) onRoomRestored();
+  }, [checking, tooSmall, onRoomRestored]);
+
+  const checkAgain = (): void => {
+    if (checking) return;
+    awaited.current = true;
+    setAsked(true);
+    view.checkAgain();
+  };
+
+  return (
+    <>
+      {answer !== null && <WindowAnswerLine answer={answer} view={view} onCheckAgain={checkAgain} />}
+      <p role="status" className="sr-only">
+        {asked && answer !== null && (checking ? CHECKING : (noticeOf(answer) ?? sentenceOf(answer)))}
+      </p>
+    </>
+  );
+}
+
+interface AnswerProps<Answer> {
+  readonly answer: Answer;
+  readonly view: ModelWindowView;
+  readonly onCheckAgain: () => void;
+}
+
+function WindowAnswerLine({ answer, view, onCheckAgain }: AnswerProps<WindowAnswer | "unreadable">) {
   return (
     <div className="px-3 py-1.5 border-b border-hairline shrink-0 text-[0.625rem] text-fg-muted">
       {answer !== "unreadable" && (
@@ -23,7 +67,7 @@ export function ModelWindowLine({ view }: { readonly view: ModelWindowView }) {
         </p>
       )}
       <p data-testid="agent-model-window">{sentenceOf(answer)}</p>
-      {answer !== "unreadable" && <WindowNotice answer={answer} view={view} />}
+      {answer !== "unreadable" && <WindowNotice answer={answer} view={view} onCheckAgain={onCheckAgain} />}
     </div>
   );
 }
@@ -33,8 +77,13 @@ function sentenceOf(answer: WindowAnswer | "unreadable"): string {
   return "window" in answer ? windowSentence(answer.window) : WINDOW_NOT_LOADED_SENTENCE;
 }
 
-function WindowNotice({ answer, view }: { readonly answer: WindowAnswer; readonly view: ModelWindowView }) {
-  const sentence = "window" in answer ? windowRangeSentence(answer.window) : null;
+/** The sentence of a window under the tested size; null for every other answer. */
+function noticeOf(answer: WindowAnswer | "unreadable"): string | null {
+  return answer !== "unreadable" && "window" in answer ? windowRangeSentence(answer.window) : null;
+}
+
+function WindowNotice({ answer, view, onCheckAgain }: AnswerProps<WindowAnswer>) {
+  const sentence = noticeOf(answer);
   if (sentence === null) return null;
   return (
     <div data-testid="agent-window-notice" className="mt-1.5 text-xs text-warning-bright">
@@ -48,9 +97,10 @@ function WindowNotice({ answer, view }: { readonly answer: WindowAnswer; readonl
           <button
             type="button"
             data-testid="agent-window-check"
-            disabled={view.checking}
-            onClick={view.checkAgain}
-            className="shrink-0 px-1.5 py-0.5 rounded text-brand-bright hover:bg-fill transition-colors disabled:opacity-40"
+            // Not `disabled`, which would drop the focus of the person who pressed it.
+            aria-disabled={view.checking}
+            onClick={onCheckAgain}
+            className="shrink-0 px-1.5 py-0.5 rounded text-brand-bright hover:bg-fill transition-colors aria-disabled:opacity-40"
           >
             Check again
           </button>

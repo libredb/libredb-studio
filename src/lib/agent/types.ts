@@ -386,10 +386,8 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 export interface AgentModelWindow {
   /** The window: as the provider's refusal states it, or as Studio read it before a run it did not start. */
   readonly limitTokens?: number;
-  /** The size of the request: as the provider that refused it counted it, or Studio's estimate beside `readTokens`. */
+  /** The size of the refused request, as the provider counted it. */
   readonly requestedTokens?: number;
-  /** What the server reported that it read of a request it cut without an error (#3884). Present for that ending alone. */
-  readonly readTokens?: number;
 }
 
 /**
@@ -422,8 +420,6 @@ export type AgentRunFailureReason =
   /**
    * The provider answered that the request holds more tokens than the model's context window. The question, or the way
    * the model is served, has to change. `run-finished.modelWindow` holds the numbers the provider stated.
-   *
-   * Also a request the server cut without an error, which `modelWindow.readTokens` tells apart.
    */
   | "context-overflow"
   /**

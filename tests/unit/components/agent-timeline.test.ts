@@ -335,37 +335,24 @@ describe("foldLedgerEntries", () => {
     expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
   });
 
-  test("a request the server cut without an error is described with what it read of what was sent", () => {
-    const view = overflowed({ requestedTokens: 6_400, readTokens: 60 });
-    const sentence =
-      "The model server read 60 of about 6,400 tokens and dropped the rest without an error. Its window is smaller than it states.";
-
-    expect(view.items.at(-1)?.detail).toBe(sentence);
-    expect(describeRunFailure(view)).toBe(sentence);
-  });
-
-  test("a cut recorded without the size of what was sent is described without numbers", () => {
-    expect(describeRunFailure(overflowed({ readTokens: 60 }))).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
-    expect(describeRunFailure(overflowed({ requestedTokens: 6_400, readTokens: 0 }))).toBe(
-      FAILURE_SENTENCE_OF["context-overflow"],
-    );
-  });
-
   describe("a window the agent does not start in", () => {
-    const refused = (window: unknown, modelWindow: unknown = { limitTokens: 4_096 }) =>
+    const resolved = (window: unknown) =>
+      event({
+        kind: "event",
+        event: {
+          kind: "driver-resolved",
+          atMs: 8,
+          modelId: "m",
+          provider: "custom",
+          tuning: { origin: "bundled" },
+          window,
+        } as never,
+      });
+    const refused = (window: unknown, modelWindow: unknown = { limitTokens: 4_096 }, earlier: unknown[] = []) =>
       foldLedgerEntries([
         OPENED,
-        event({
-          kind: "event",
-          event: {
-            kind: "driver-resolved",
-            atMs: 8,
-            modelId: "m",
-            provider: "custom",
-            tuning: { origin: "bundled" },
-            window,
-          } as never,
-        }),
+        ...earlier.map(resolved),
+        resolved(window),
         event({
           kind: "event",
           event: {
@@ -396,6 +383,17 @@ describe("foldLedgerEntries", () => {
 
     test.each([undefined, null, "setting"])("claims no setting when the drive recorded %p", (window) => {
       expect(describeRunFailure(refused(window))).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
+    });
+
+    // The last drive is the one that refused. An earlier one started, so its window is not what ended the run.
+    test("names what decided the window of the last drive, not of the one before it", () => {
+      const setting = { total: 4_096, basis: "setting", overflow: "error" };
+      const served = { total: 4_096, basis: "served", overflow: "silent" };
+      const ofTwo = (first: unknown, last: unknown) =>
+        describeRunFailure(refused(last, { limitTokens: 4_096 }, [first]));
+
+      expect(ofTwo(served, setting)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
+      expect(ofTwo(setting, served)).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
     });
 
     test("without its size is described without a number of its own", () => {

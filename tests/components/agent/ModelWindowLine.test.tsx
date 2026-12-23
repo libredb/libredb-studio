@@ -10,12 +10,15 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 /** The panel's model line (#3883): the model, and under it one sentence about its window. */
 
+/** How often the line told the panel that the window became large enough after a press. */
+let roomRestored = 0;
+
 /** The line as the panel draws it, over the hook that reads the route. */
 function Line({ readAgainOn }: { readonly readAgainOn: AgentRunStatus }) {
   const view = useModelWindow(readAgainOn);
   return (
     <>
-      <ModelWindowLine view={view} />
+      <ModelWindowLine view={view} onRoomRestored={() => (roomRestored += 1)} />
       <span data-testid="too-small">{String(view.tooSmall)}</span>
     </>
   );
@@ -25,6 +28,7 @@ const SERVED: ModelWindow = { total: 32_768, basis: "served", overflow: "error" 
 
 afterEach(() => {
   cleanup();
+  roomRestored = 0;
   restoreGlobalFetch();
 });
 
@@ -163,18 +167,45 @@ describe("a window under the size the agent is tested with", () => {
     );
     expect(view.getByTestId("too-small").textContent).toBe("true");
 
-    // Still too small: the sentence stays, and the person can ask once more.
-    fireEvent.click(view.getByTestId("agent-window-check"));
-    expect((view.getByTestId("agent-window-check") as HTMLButtonElement).disabled).toBe(true);
-    await waitFor(() => {
-      expect((view.getByTestId("agent-window-check") as HTMLButtonElement).disabled).toBe(false);
-    });
+    // Nothing is announced before a person asks: the line is on the page like any other text.
+    const status = view.getByRole("status");
+    expect(status.textContent).toBe("");
+
+    // Still too small: the button keeps the focus, a second press meanwhile asks nothing, and the result is announced.
+    const check = view.getByTestId("agent-window-check") as HTMLButtonElement;
+    check.focus();
+    fireEvent.click(check);
+    expect(check.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(check);
+    expect(status.textContent).toBe("Reading the window again.");
+    fireEvent.click(check);
+    await waitFor(() => expect(check.getAttribute("aria-disabled")).toBe("false"));
+    expect(document.activeElement).toBe(check);
+    expect(status.textContent).toBe(view.getByTestId("agent-window-notice").querySelector("p")!.textContent);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(roomRestored).toBe(0);
 
     body = served(32_768);
     fireEvent.click(view.getByTestId("agent-window-check"));
     await waitFor(() => expect(view.queryByTestId("agent-window-notice")).toBeNull());
     expect(view.getByTestId("too-small").textContent).toBe("false");
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(view.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Context window: 32,768 tokens, read from the model server.");
+    expect(roomRestored).toBe(1);
+  });
+
+  test("a window that became large enough without a press moves nothing and announces nothing", async () => {
+    let body: unknown = served(16_383, FIX);
+    mockGlobalFetch({ "/api/agent/window": () => ({ json: body }) });
+    const view = render(<Line readAgainOn="queued" />);
+    await view.findByTestId("agent-window-check");
+
+    body = served(32_768);
+    view.rerender(<Line readAgainOn="running" />);
+    await waitFor(() => expect(view.queryByTestId("agent-window-notice")).toBeNull());
+    expect(view.getByRole("status").textContent).toBe("");
+    expect(roomRestored).toBe(0);
   });
 
   test.each([

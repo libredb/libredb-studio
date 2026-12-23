@@ -2,7 +2,7 @@ import "../../setup-dom";
 import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
-import React from "react";
+import React, { useState } from "react";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
@@ -23,11 +23,15 @@ let windowReadOn = "";
 mock.module("@/components/agent/use-model-window", () => ({
   useModelWindow: (readAgainOn: string) => {
     windowReadOn = readAgainOn;
+    const [, redraw] = useState(0);
     return {
       answer: { model: "m", window: { total: servedWindow, basis: "served", overflow: "error" }, fix: "Raise it." },
       tooSmall: servedWindow < 16_384,
       checking: false,
-      checkAgain: () => {},
+      checkAgain: () => {
+        servedWindow = 32_768;
+        redraw((count) => count + 1);
+      },
     };
   },
 }));
@@ -509,6 +513,25 @@ describe("AgentRail", () => {
       servedWindow = 32_768;
     }
   });
+
+  test.each([false, true])(
+    "once the window is large enough the question box takes the focus the button lost, moved elsewhere meanwhile: %p",
+    (movedAway) => {
+      servedWindow = 16_383;
+      try {
+        const { getByTestId, queryByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
+        const check = getByTestId("agent-window-check");
+        const elsewhere = getByTestId("agent-mode-agent");
+        (movedAway ? elsewhere : check).focus();
+        fireEvent.click(check);
+
+        expect(queryByTestId("agent-window-check")).toBeNull();
+        expect(document.activeElement).toBe(movedAway ? elsewhere : getByTestId("agent-objective"));
+      } finally {
+        servedWindow = 32_768;
+      }
+    },
+  );
 
   test("switching to agent mode and back is free", () => {
     const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
