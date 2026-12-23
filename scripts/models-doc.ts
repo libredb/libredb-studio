@@ -11,7 +11,8 @@
  * the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
  * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
- * the served window and the model server, and each larger window of an entry is one more row below it. With no entry of
+ * the served window and the model server, and each larger window of an entry is one more row below it. A second table
+ * has the same rows with how many runs of each task passed, and under it the notes on the tasks. With no entry of
  * protocol 2 its heading says so, and with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
  * defaults record none and the leaf is not `false`, which is what an absent switch means. A recorded default that an
  * object the entry states leaves out differs too, rendered as `path: not sent`, because such an object is a complete
@@ -27,7 +28,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parseTuning } from "../src/lib/agent/model-tuning/schema";
+import { parseTuning, PROTOCOL_2_PASSES_IN_A_ROW, PROTOCOL_2_TASKS } from "../src/lib/agent/model-tuning/schema";
 
 /** The README that carries the generated roster, repository-relative. */
 export const MODELS_DOC = "docs/llms/README.md";
@@ -75,10 +76,31 @@ export function realIo(root: string): Io {
   };
 }
 
-/** Where a measurement of protocol 2 ran. */
+type ProtocolTask = (typeof PROTOCOL_2_TASKS)[number];
+
+/** The head of each task's column. */
+const TASK_HEADS: Readonly<Record<ProtocolTask, string>> = {
+  "cost on sample": "Question on the sample",
+  "cost on app-500": "Question on 500 tables",
+  "large on sample": "Follow-up on the sample",
+  "large on app-500": "Follow-up on 500 tables",
+  "slow on sample": "Slow query",
+  "suggest on sample": "Query without running it",
+  "server on app-500": "State of the server",
+};
+
+interface TaskResult {
+  readonly runs: number;
+  readonly passed: number;
+  readonly inARow: number;
+  readonly note?: string;
+}
+
+/** Where a measurement of protocol 2 ran, and how it went. */
 interface ServedAt {
   readonly contextWindow: number;
   readonly server: { readonly name: string; readonly version: string };
+  readonly tasks: Readonly<Record<ProtocolTask, TaskResult>>;
 }
 
 interface Entry {
@@ -138,6 +160,38 @@ function differing(
   });
 }
 
+/** Whether the task passed as the protocol asks, and how many of its runs did: four of five must not look like none. */
+function taskCell({ runs, passed, inARow }: TaskResult): string {
+  if (runs === 0) return "not asked";
+  return `${inARow >= PROTOCOL_2_PASSES_IN_A_ROW ? "yes" : "no"}, ${passed} of ${runs}`;
+}
+
+/** The table of the tasks with the notes under it, one row for each window a model was measured at. */
+function renderTasks(measured: readonly (ServedAt & { readonly id: string })[]): string[] {
+  const window = ({ contextWindow }: ServedAt): string => contextWindow.toLocaleString("en-US");
+  const notes = measured.flatMap((row) =>
+    PROTOCOL_2_TASKS.flatMap((task) => {
+      const { note } = row.tasks[task];
+      const head = TASK_HEADS[task];
+      return note === undefined
+        ? []
+        : [`- \`${row.id}\` at ${window(row)} tokens, ${head[0].toLowerCase()}${head.slice(1)}: ${note}`];
+    }),
+  );
+  return [
+    "",
+    `The next table says for each task whether ${PROTOCOL_2_PASSES_IN_A_ROW} runs in a row passed, and how many of all its runs did.`,
+    "",
+    `| Model | Served window, tokens | ${PROTOCOL_2_TASKS.map((task) => TASK_HEADS[task]).join(" | ")} |`,
+    `| ${["", "", ...PROTOCOL_2_TASKS].map(() => "---").join(" | ")} |`,
+    ...measured.map(
+      (row) =>
+        `| \`${row.id}\` | ${window(row)} | ${PROTOCOL_2_TASKS.map((task) => taskCell(row.tasks[task])).join(" | ")} |`,
+    ),
+    ...(notes.length === 0 ? [] : ["", ...notes]),
+  ];
+}
+
 /** The block, marker lines included. */
 function renderBlock(profiles: Profiles): string {
   const { turnTimeoutMs, defaults } = profiles.measuredAgainst;
@@ -148,6 +202,11 @@ function renderBlock(profiles: Profiles): string {
   const changed = ({ settings }: Entry): string => differing(settings, defaultsByPath).join(", ") || "none";
   const before = models.filter((model) => model.protocol !== 2);
   const again = models.filter((model) => model.protocol === 2);
+  const measured = again.flatMap((model) =>
+    [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
+      ({ contextWindow, server, tasks }) => ({ id: model.id, settings: changed(model), contextWindow, server, tasks }),
+    ),
+  );
   const limit = `The turn limit was ${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
   return [
     BLOCK_START,
@@ -167,12 +226,11 @@ function renderBlock(profiles: Profiles): string {
           "",
           "| Model | Served window, tokens | Model server | Settings that differ from the defaults |",
           "| --- | --- | --- | --- |",
-          ...again.flatMap((model) =>
-            [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
-              ({ contextWindow, server }) =>
-                `| \`${model.id}\` | ${contextWindow.toLocaleString("en-US")} | ${server.name} ${server.version} | ${changed(model)} |`,
-            ),
+          ...measured.map(
+            ({ id, contextWindow, server, settings }) =>
+              `| \`${id}\` | ${contextWindow.toLocaleString("en-US")} | ${server.name} ${server.version} | ${settings} |`,
           ),
+          ...renderTasks(measured),
         ]),
     ...(before.length === 0
       ? []

@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { PROTOCOL_2_MOST_RUNS, PROTOCOL_2_PASSES_IN_A_ROW, PROTOCOL_2_TASKS } from "@/lib/agent/model-tuning/schema";
 import { companySql } from "../../../fixtures/agent/model-protocol/app-500";
 import key from "../../../fixtures/agent/model-protocol/key.json";
 
@@ -60,6 +61,12 @@ describe("the key of protocol 2", () => {
       ["suggest", ["sample"]],
       ["server", ["app-500"]],
     ]);
+  });
+
+  test("asks what a profile of the protocol states, in the same order", () => {
+    const asked = key.tasks.flatMap(({ id, databases }) => Object.keys(databases).map((name) => `${id} on ${name}`));
+    expect(asked).toEqual([...PROTOCOL_2_TASKS]);
+    expect([PROTOCOL_2_PASSES_IN_A_ROW, PROTOCOL_2_MOST_RUNS]).toEqual([5, 10]);
   });
 
   test.each(readings)("%s on %s, %s: the rows are what the statement reads", (_task, database, _name, reading) => {

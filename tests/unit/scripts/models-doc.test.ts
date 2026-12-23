@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
+import { PROTOCOL_2_TASKS } from "@/lib/agent/model-tuning/schema";
 import { BLOCK_END, BLOCK_START, type Io, main, MODELS_DOC, PROFILES, realIo } from "../../../scripts/models-doc";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -50,7 +51,14 @@ function entry(id: string, changes: Record<string, unknown> = {}): Record<string
 }
 
 /** What an entry of the second protocol states beside its settings. */
-const SECOND = { protocol: 2, contextWindow: 32768, server: { name: "llama.cpp", version: "b9100" } };
+const TASKS = Object.fromEntries(PROTOCOL_2_TASKS.map((task) => [task, { runs: 5, passed: 5, inARow: 5 }]));
+const SECOND = {
+  protocol: 2,
+  contextWindow: 32768,
+  server: { name: "llama.cpp", version: "b9100" },
+  tasks: TASKS as Record<string, unknown>,
+};
+const ALL_PASSED = `${" yes, 5 of 5 |".repeat(7)}`;
 
 /** A profiles document holding `models`. */
 function profiles(models: readonly Record<string, unknown>[]): string {
@@ -173,7 +181,10 @@ describe("the generated model roster", () => {
     const [second, first] = text.split(`${FIRST_HEADING}\n`);
     expect(text).toContain("**4 models are supported.**");
     expect(second).not.toContain("No model has been measured");
-    expect(rows(second)).toEqual(["| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |"]);
+    expect(rows(second)).toEqual([
+      "| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |",
+      `| \`beta:9b\` | 32,768 |${ALL_PASSED}`,
+    ]);
     expect(rows(first)).toHaveLength(3);
   });
 
@@ -182,6 +193,7 @@ describe("the generated model roster", () => {
       contextWindow,
       server: { name: "vLLM", version: "0.9" },
       measured: "m",
+      tasks: TASKS,
     });
     const text = generated({
       [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, largerWindows: [larger(262144), larger(131072)] }]),
@@ -192,9 +204,32 @@ describe("the generated model roster", () => {
       "| `beta:9b` | 32,768 | llama.cpp b9100 | none |",
       "| `beta:9b` | 131,072 | vLLM 0.9 | none |",
       "| `beta:9b` | 262,144 | vLLM 0.9 | none |",
+      `| \`beta:9b\` | 32,768 |${ALL_PASSED}`,
+      `| \`beta:9b\` | 131,072 |${ALL_PASSED}`,
+      `| \`beta:9b\` | 262,144 |${ALL_PASSED}`,
     ]);
     // Every model was measured again, so the second heading has nothing left to say.
     expect(text).not.toContain(FIRST_HEADING);
+  });
+
+  test("says how many runs of a task passed, so four of five in a row does not look like none", () => {
+    const tasks = {
+      ...TASKS,
+      "cost on sample": { runs: 10, passed: 7, inARow: 4, note: "names the right department with a wrong amount." },
+      "large on sample": { runs: 7, passed: 7, inARow: 7 },
+      "slow on sample": { runs: 10, passed: 0, inARow: 0 },
+      "server on app-500": { runs: 0, passed: 0, inARow: 0 },
+    };
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks }]),
+      [MODELS_DOC]: README,
+    });
+    expect(rows(text)[1]).toBe(
+      "| `beta:9b` | 32,768 | no, 7 of 10 | yes, 5 of 5 | yes, 7 of 7 | yes, 5 of 5 | no, 0 of 10 | yes, 5 of 5 | not asked |",
+    );
+    expect(text).toContain(
+      "- `beta:9b` at 32,768 tokens, question on the sample: names the right department with a wrong amount.\n",
+    );
   });
 
   test("a write over a current README writes nothing", () => {

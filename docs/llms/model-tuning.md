@@ -62,7 +62,7 @@ A copy of Studio's own document is read too: it states its protocols in a top-le
 
 Each entry in `models` needs an `id` and a `measured` sentence, and states only the settings it measured.
 `rationale` is prose arguing for a setting, under that setting's own name.
-Studio's own entries can also hold `protocol`, `contextWindow`, `server` and `largerWindows`, the record of how they were measured.
+Studio's own entries can also hold `protocol`, `contextWindow`, `server`, `tasks` and `largerWindows`, the record of how they were measured.
 In your document they set nothing, and `ignoredKeys` lists them: the window is `LLM_CONTEXT_WINDOW` and what the model server serves.
 `id` is matched case-insensitively, but tags are not stripped: a bare `qwen3.8` does not find `qwen3.8:latest`.
 

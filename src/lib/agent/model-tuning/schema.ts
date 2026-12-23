@@ -151,11 +151,49 @@ const PROTOCOL_2_WINDOW = 32_768;
 /** The model server a measurement ran on: the same weights can pass on one version of it and fail on another. */
 const serverSchema = z.strictObject({ name: z.string().min(1), version: z.string().min(1) });
 
+/**
+ * What protocol 2 asks, as "<task> on <database>" of its key, `tests/fixtures/agent/model-protocol/key.json`, in the
+ * key's order.
+ */
+export const PROTOCOL_2_TASKS = [
+  "cost on sample",
+  "cost on app-500",
+  "large on sample",
+  "large on app-500",
+  "slow on sample",
+  "suggest on sample",
+  "server on app-500",
+] as const;
+
+/** A task is asked until this many runs in a row pass, or this many were made. */
+export const PROTOCOL_2_PASSES_IN_A_ROW = 5;
+export const PROTOCOL_2_MOST_RUNS = 10;
+
+/** How the runs of one task ended. A run that did not count is in none of the numbers. */
+const taskResultSchema = z
+  .strictObject({
+    runs: z.int().min(0).max(PROTOCOL_2_MOST_RUNS),
+    passed: z.int().min(0),
+    /** The longest row of passes, which decides. */
+    inARow: z.int().min(0),
+    /** What a person has to know about the runs that failed. */
+    note: z.string().min(1).optional(),
+  })
+  .superRefine(({ runs, passed, inARow }, context) => {
+    const refuse = (message: string) => context.addIssue({ code: "custom", message });
+    if (passed > runs || inARow > passed || (passed === runs && inARow !== runs)) {
+      refuse(`${passed} passes of ${runs} runs with ${inARow} in a row cannot be`);
+    }
+  });
+
+const tasksSchema = z.record(z.enum(PROTOCOL_2_TASKS), taskResultSchema);
+
 /** The same model measured once more at a larger window, with the settings of its entry. */
 const largerWindowSchema = z.strictObject({
   contextWindow: z.int().gt(PROTOCOL_2_WINDOW),
   server: serverSchema,
   measured: z.string().min(1),
+  tasks: tasksSchema,
 });
 
 /*
@@ -168,6 +206,7 @@ const measurementShape = {
   /** The served window, as it was read back from the model server. */
   contextWindow: z.literal(PROTOCOL_2_WINDOW).optional(),
   server: serverSchema.optional(),
+  tasks: tasksSchema.optional(),
   /** One more row of this model for each, and never an entry of its own: the settings go by the model's id. */
   largerWindows: z.array(largerWindowSchema).optional(),
 } as const;
@@ -186,7 +225,7 @@ const modelSchema = z
       context.addIssue({ code: "custom", path, message });
     if (entry.protocol !== 2) {
       // Protocol 1 recorded neither, so an entry that states one was measured with protocol 2 and does not say so.
-      for (const key of ["contextWindow", "server", "largerWindows"] as const) {
+      for (const key of ["contextWindow", "server", "tasks", "largerWindows"] as const) {
         if (entry[key] !== undefined) refuseAt([key], "only an entry of protocol 2 states it");
       }
       return;
@@ -195,6 +234,7 @@ const modelSchema = z
       refuseAt(["contextWindow"], `an entry of protocol 2 states the served window, ${PROTOCOL_2_WINDOW}`);
     }
     if (entry.server === undefined) refuseAt(["server"], "an entry of protocol 2 states the model server");
+    if (entry.tasks === undefined) refuseAt(["tasks"], "an entry of protocol 2 states how its tasks went");
     const windows = (entry.largerWindows ?? []).map((row) => row.contextWindow);
     windows.forEach((window, index) => {
       if (windows.indexOf(window) !== index) refuseAt(["largerWindows", index, "contextWindow"], "appears twice");
