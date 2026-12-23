@@ -221,7 +221,8 @@ export class StandInModelServer {
         `${messages[index].text}${message.tool_calls === undefined ? "" : JSON.stringify(message.tool_calls)}`,
       ),
     );
-    const definitions = tools.length === 0 ? 0 : estimateTokens(JSON.stringify(tools));
+    // Each definition without the JSON around it, as Studio counts the request it sends.
+    const definitions = sum(tools.map((tool) => estimateTokens(JSON.stringify(tool.function))));
     const sentTokens = definitions + sum(costs);
     const capacity = this.capacity ?? this.window;
     const request = { purpose: purposeOf(messages, names), messages, tools: names, sentTokens, body };

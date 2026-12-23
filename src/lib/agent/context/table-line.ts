@@ -31,6 +31,9 @@ const LARGEST_LINE_DIVISOR = 4;
 /** A type longer than this, such as an enumeration of many values or a nested record, is cut in a line without indexes. */
 const TYPE_MAX_CHARACTERS = 80;
 
+/** What a reading gives for the column where `REFERENCES parent` names none, which means the parent's primary key. */
+const IMPLICIT_PRIMARY_KEY = "(primary key)";
+
 /** Long type names of the SQL standard and the short form of each. Any other type keeps its own spelling. */
 const SHORT_TYPES: readonly (readonly [string, string])[] = [
   ["character varying", "varchar"],
@@ -99,7 +102,7 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
       .map((key) => {
         const target = names.target(table, key);
         const shown = target === undefined ? nameForPrompt(key.referencedTable) : names.shown(target);
-        return ` > ${shown}.${nameForPrompt(key.referencedColumn)}`;
+        return ` > ${shown}.${key.referencedColumn === IMPLICIT_PRIMARY_KEY ? key.referencedColumn : nameForPrompt(key.referencedColumn)}`;
       });
     return [name, type === "" ? "" : ` ${oneLineForPrompt(type)}`, column.isPrimary ? " pk" : "", ...targets].join("");
   };

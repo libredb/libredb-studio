@@ -26,6 +26,8 @@ export interface TableNames {
   shown(table: AgentInventoryObject): string;
   /** The table a spelling means: the written name first, then every spelling the shared address rule accepts. */
   resolve(spelling: string, from?: AgentInventoryObject): InventoryAddressResolution;
+  /** What the target of a foreign key of `table` means, read from the container of `table` as the engine reads it. */
+  reference(table: AgentInventoryObject, key: ForeignKeySchema): InventoryAddressResolution;
   /** The table a foreign key of `table` points to, where the inventory holds it. */
   target(table: AgentInventoryObject, key: ForeignKeySchema): AgentInventoryObject | undefined;
 }
@@ -48,7 +50,11 @@ function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
   else held.push(value);
 }
 
-export function tableNames(inventory: AgentInventory): TableNames {
+/**
+ * @param among The tables a spelling may mean, where that is fewer than the inventory holds. They are called as the
+ *   whole inventory calls them, so a name the model copied is found among them too.
+ */
+export function tableNames(inventory: AgentInventory, among = inventory.objects): TableNames {
   const home = homeContainer(inventory);
   // A name that is not the dotted path is the engine's own spelling (`addressInventory`), quoted by its own rule.
   const spelledByEngine = (table: AgentInventoryObject) =>
@@ -64,9 +70,10 @@ export function tableNames(inventory: AgentInventory): TableNames {
   };
 
   const written = new Map<string, AgentInventoryObject[]>();
-  const address = inventoryAddressResolver(inventory.objects);
-  for (const table of inventory.objects) {
-    for (const name of new Set([shown(table), table.name])) pushTo(written, name, table);
+  const address = inventoryAddressResolver(among);
+  for (const table of among) {
+    // The third is how a refusal writes the whole name, which a model copies as well.
+    for (const name of new Set([shown(table), table.name, nameForPrompt(table.name)])) pushTo(written, name, table);
   }
 
   const resolve = (spelling: string, from?: AgentInventoryObject): InventoryAddressResolution => {
@@ -75,13 +82,21 @@ export function tableNames(inventory: AgentInventory): TableNames {
     if (from === undefined && exact !== undefined) return exact;
     const container = from === undefined ? inventory.defaultContainer : addressContainer(from);
     const found = address(spelling, container);
+    if (from === undefined && sameName.length > 1) {
+      // One table named so and another only written so, with quotes: a guess would read a table nobody named.
+      const only = found.kind === "resolved" ? found.object : undefined;
+      const writtenSo = sameName.filter((table) => table !== only && table.name !== spelling);
+      if (only === undefined || writtenSo.length > 0) return { kind: "ambiguous", candidates: sameName };
+    }
     return found.kind === "absent" ? (exact ?? found) : found;
   };
+  const reference = (table: AgentInventoryObject, key: ForeignKeySchema): InventoryAddressResolution =>
+    resolve(key.referencedPath === undefined ? key.referencedTable : dotted(key.referencedPath), table);
   const target = (table: AgentInventoryObject, key: ForeignKeySchema): AgentInventoryObject | undefined => {
-    const found = resolve(key.referencedPath === undefined ? key.referencedTable : dotted(key.referencedPath), table);
+    const found = reference(table, key);
     return found.kind === "resolved" ? found.object : undefined;
   };
 
   const homeIsNamed = home !== undefined && home !== "" && inventory.objects.some(inHome);
-  return { ...(homeIsNamed ? { home } : {}), prefix, shown, resolve, target };
+  return { ...(homeIsNamed ? { home } : {}), prefix, shown, resolve, reference, target };
 }

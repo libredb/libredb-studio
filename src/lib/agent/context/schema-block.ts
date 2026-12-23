@@ -24,6 +24,9 @@ import { tableNames, type TableNames } from "./tables";
 /** A family is folded to its count only when it is larger than this: a smaller one saves next to nothing. */
 const SMALLEST_FAMILY_KEPT = 3;
 
+/** Notes about a reading that failed in many places must leave room for what it did read. */
+const NOTES_DIVISOR = 3;
+
 export interface SchemaBlockOptions {
   readonly budget: Pick<ContextBudget, "schema" | "names">;
   /** The provider that relayed the inventory, for the fence. */
@@ -35,6 +38,8 @@ export interface SchemaBlockOptions {
   readonly preface?: string;
   /** What the reading could not read and what its rows mean, one line each, before the first name. */
   readonly notes?: readonly string[];
+  /** What the run's language says about the tables that are not described, after the closing sentence. */
+  readonly advice?: string;
   /** Tables that earlier statements of the conversation used. */
   readonly forced?: readonly string[];
 }
@@ -204,6 +209,25 @@ function namesList(inventory: AgentInventory, names: TableNames, noun: AgentInve
   return `${heading}\n${counts}`;
 }
 
+/**
+ * The notes that fit `weight`, and how many do not. A note is kept or left out whole, because half of a sentence about
+ * what was not read can say the opposite.
+ */
+function notesWithin(notes: readonly string[], weight: number): readonly string[] {
+  const costOf = (note: string): number => tokenWeight(neutraliseUntrustedMarkers(note)) + LINE_END_WEIGHT;
+  if (notes.reduce((sum, note) => sum + costOf(note), 0) <= weight) return notes;
+  const leftOut = (count: number): string =>
+    `${formatCount(count)} more ${count === 1 ? "note" : "notes"} about this reading ${count === 1 ? "is" : "are"} left out here, so do not read an absence below as an absence in the database.`;
+  let left = weight - costOf(leftOut(notes.length));
+  const kept = notes.filter((note) => {
+    const cost = costOf(note);
+    if (cost > left) return false;
+    left -= cost;
+    return true;
+  });
+  return [...kept, leftOut(notes.length - kept.length)];
+}
+
 /** The schema as the model reads it, for one question. The same input gives the same text. */
 export function schemaBlock(
   snapshot: AgentContextSnapshot,
@@ -230,7 +254,7 @@ export function schemaBlock(
   const lead = [
     // The time is said because an inventory can be used again hours after it was read.
     `Schema of this database, fingerprint ${snapshot.fingerprint}, read at epoch ${snapshot.capturedAtMs}ms and not read again since.`,
-    ...(options.notes ?? []),
+    ...notesWithin(options.notes ?? [], share / NOTES_DIVISOR),
     ...(names.home === undefined ? [] : [`A name written without a prefix is in ${oneLineForPrompt(names.home)}.`]),
   ];
   if (snapshot.objects.length === 0) return { text: compose(lead, ""), described: [] };
@@ -247,7 +271,7 @@ export function schemaBlock(
   const closing = (described: number): string =>
     `${count}. ${formatCount(described)} ${described === 1 ? "is" : "are"} described above. ${
       tools ? "For the others use search_schema or describe_tables." : "The others are listed by name only."
-    }`;
+    }${options.advice === undefined ? "" : ` ${options.advice}`}`;
   // With tables of earlier statements first, the ones below are not only the most referred to.
   const unmatched =
     ranked.matched.size > 0 || (options.forced ?? []).length > 0

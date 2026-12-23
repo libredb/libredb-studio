@@ -361,3 +361,49 @@ test("a forged fence marker in a name stays inside the fence, on one line", () =
     expect(budgetTokens(text)).toBeLessThanOrEqual(6_553);
   }
 });
+
+describe("the notes about a reading", () => {
+  const note = (index: number): string => `Note ${index}: ${"the reading failed there. ".repeat(8)}`;
+  const many = Array.from({ length: 60 }, (_, index) => note(index));
+
+  test("a few are all told, before the first name", () => {
+    const { inside } = partsOf(schemaBlock(GITLAB, QUESTION, options(32_768, { notes: many.slice(0, 2) })).text);
+    expect(inside.slice(1, 3)).toEqual([note(0), note(1)]);
+  });
+
+  test("past a third of the share the rest are counted, and tables are still described", () => {
+    const window = 32_768;
+    const block = schemaBlock(GITLAB, QUESTION, options(window, { notes: many }));
+    const kept = partsOf(block.text).inside.filter((line) => line.startsWith("Note "));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept).toEqual(many.slice(0, kept.length));
+    expect(block.text).toContain(
+      `\n${60 - kept.length} more notes about this reading are left out here, so do not read an absence below as an absence in the database.\n`,
+    );
+    expect(budgetTokens(kept.join("\n"))).toBeLessThanOrEqual(contextBudget(window).schema / 3);
+    expect(budgetTokens(block.text)).toBeLessThanOrEqual(contextBudget(window).schema);
+    expect(block.described.length).toBeGreaterThan(0);
+  });
+
+  test("one long note that does not fit is counted as one, and a later short one is still told", () => {
+    const { inside } = partsOf(
+      schemaBlock(GITLAB, QUESTION, options(32_768, { notes: ["word ".repeat(20_000), "A short note."] })).text,
+    );
+    expect(inside.slice(1, 3)).toEqual([
+      "A short note.",
+      "1 more note about this reading is left out here, so do not read an absence below as an absence in the database.",
+    ]);
+  });
+});
+
+describe("the advice of a language", () => {
+  test("follows the closing sentence where tables are left undescribed, and is not said where none is", () => {
+    const advice = "Read a sample before you draft.";
+    const large = schemaBlock(GITLAB, QUESTION, options(32_768, { advice }));
+    expect(large.text).toEndWith(`For the others use search_schema or describe_tables. ${advice}`);
+    expect(budgetTokens(large.text)).toBeLessThanOrEqual(contextBudget(32_768).schema);
+    expect(schemaBlock(smallSchema("users; id bigint pk"), QUESTION, options(32_768, { advice })).text).not.toContain(
+      advice,
+    );
+  });
+});
