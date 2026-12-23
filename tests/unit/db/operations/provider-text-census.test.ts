@@ -656,6 +656,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${providerHost("package-functions.ts")}: logFailure: logger.error(named)`]:
     "Studio's own names of a package function's failure, its request reader's among them: its engine, its slot and Studio's word for how it failed",
   [`${agent("model-tuning", "index.ts")}: readOperatorDocument: error.message`]: "an operator document's parse error",
+  [`${agent("tools.ts")}: resultText: result.warnings`]:
+    "a stored result's warnings, which runAuditedAgentCall scrubbed (withScrubbedWarnings) before the store took them",
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kinds[0].unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kind.unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("inventory-objects.ts")}: inventoryGaps: kind.unavailable`]: SNAPSHOT_SENTENCE,

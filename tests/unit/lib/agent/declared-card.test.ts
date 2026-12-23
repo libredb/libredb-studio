@@ -120,7 +120,7 @@ const RESIZE = { space: "w1", ownerKind: "Deployment", current: { limits: { low:
 const recommends =
   (members: Record<string, unknown>, cited?: string): ScriptedTurn =>
   (turn: Turn): Response => {
-    const stored = cited ?? [...turn.transcript.matchAll(/Stored as artifact ([0-9a-f-]{36})/g)].at(-1)?.[1];
+    const stored = cited ?? [...turn.transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].at(-1)?.[1];
     if (stored === undefined) throw new Error("the run was handed no artifact to cite");
     const call = {
       change: "resize",

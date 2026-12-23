@@ -32,8 +32,9 @@ import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
  */
 
 /**
- * The agent tools that name no operation. The first four record or compare what the run already read, and the last two
- * answer from the schema inventory the run captured before its first turn. None of them reads a database.
+ * The agent tools that name no operation. The first four record or compare what the run already read, the next two
+ * answer from the schema inventory the run captured before its first turn, and the last one from the results its
+ * conversation holds. None of them reads a database.
  */
 const NO_DATABASE_TOOLS: ReadonlySet<AgentToolName> = new Set([
   "compare_plans",
@@ -42,6 +43,7 @@ const NO_DATABASE_TOOLS: ReadonlySet<AgentToolName> = new Set([
   "compose_report",
   "search_schema",
   "describe_tables",
+  "read_result",
 ]);
 
 const READ_ACCESS = new Set(["metadata-read", "data-read"]);

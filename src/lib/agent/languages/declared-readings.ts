@@ -147,22 +147,27 @@ function inputValues(
  * event in its `priorProgress`, filled with the input values; and a spelling `language` no longer states in Studio's
  * own sentence naming it, as a plain name or quoted (`nameForPrompt`), and its artifact where one is stored.
  *
+ * @param name What the model calls the artifact (`resultNameOf`).
  * @throws {Error} The errors of `servedDeclaredReadings`.
  */
-export function declaredPriorProgress(language: string | undefined, event: DeclaredEvidenceEvent): string {
+export function declaredPriorProgress(
+  language: string | undefined,
+  event: DeclaredEvidenceEvent,
+  name = event.artifact?.correlationId,
+): string {
   for (const declared of servedDeclaredReadings()) {
     if (declared.language !== language) continue;
     const values = inputValues(declared.reading, event.values);
     if (event.artifact !== undefined && declared.evidence === event.event) {
       return fillAgentText(declared.reading.evidence.priorProgress, {
         ...values,
-        artifact: event.artifact.correlationId,
+        artifact: name ?? event.artifact.correlationId,
       });
     }
     const refused = event.artifact === undefined ? declared.refusalEvents.get(event.event) : undefined;
     if (refused !== undefined) return fillAgentText(refused.priorProgress, values);
   }
-  const artifact = event.artifact === undefined ? "" : `, artifact ${event.artifact.correlationId}`;
+  const artifact = event.artifact === undefined ? "" : `, artifact ${name}`;
   return `A reading this run took is recorded as ${nameForPrompt(event.event)}${artifact}, and its provider package no longer declares it; it is recorded, so do not take it again.`;
 }
 

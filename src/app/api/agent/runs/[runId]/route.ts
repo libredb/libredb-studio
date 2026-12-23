@@ -29,7 +29,7 @@ export async function GET(req: Request, { params }: RunParams) {
 /**
  * Asks the run to stop. What this does NOT do is stop it here: cancellation is
  * enforced by the run's own loop at its next checkpoint, which is the only place a
- * run's budget and artifacts can be released with nothing in flight. A queued run
+ * run's budget can be released with nothing in flight. A queued run
  * that no loop has picked up ends immediately, because it has no checkpoint to
  * reach.
  */

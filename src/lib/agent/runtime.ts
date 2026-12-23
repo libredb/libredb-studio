@@ -21,7 +21,7 @@
  *    is given the run's own persisted role, so a run resumed by anything at all still
  *    resolves exactly the connections its opener was allowed to see.
  *  - **Budget accounting and artifacts are process-wide and paired.** They are keyed
- *    by run id and released together when a run ends (`releaseExecutionRun`), so they
+ *    by run id, and results outlive their run by up to an hour (`releaseExecutionRun`), so they
  *    have to outlive the request that started the run and be the SAME pair the next
  *    drive of that run sees.
  */
@@ -77,7 +77,8 @@ import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentModelWindow, type AgentRunFa
 import { ModelWindowTooSmallError } from "./window-errors";
 
 /**
- * How long a run's results stay readable. Sized against the run deadline rather than
+ * How long a run's results stay readable: one hour, from the moment each was stored and once more from the end of the
+ * run (#3886). Sized against the run deadline rather than
  * independently: an artifact that expired while its own run was still allowed to cite
  * it would turn a verified claim into a dead reference, so the TTL is a comfortable
  * multiple of the longest a run may live.
@@ -106,7 +107,8 @@ const AGENT_ARTIFACT_TTL_MS =
  * drive cited. One ceiling is still per drive — the repair ledger is rebuilt by
  * each drive (backlog B6) — so repair attempts do start over on resume.
  *
- * The behaviour at the cap is worth knowing rather than guessing at. The cap is
+ * The behaviour at the cap is worth knowing rather than guessing at. The results of
+ * ended runs count too, and they go first, oldest first. After them the cap is
  * spent run-fairly (`ExecutionArtifactStore.put`): a store at the cap evicts the
  * OLDEST ARTIFACT OF THE RUN THAT IS STORING, so a busy run cannot make "Show
  * result" fail on a quieter one. The artifact allowance a resumed drive receives
@@ -117,6 +119,9 @@ const AGENT_ARTIFACT_TTL_MS =
  * so a statement budget lower than 45 leaves the cap correct and merely slack.
  */
 export const AGENT_MAX_ARTIFACTS = 180;
+
+/** How often results whose time is over are dropped from memory, where no new result does it first. */
+const AGENT_ARTIFACT_SWEEP_MS = 60_000;
 
 const RESOURCES_KEY = Symbol.for("libredb-studio.agent-process-resources");
 
@@ -134,21 +139,25 @@ type ProcessResourcesHolder = { [RESOURCES_KEY]?: ProcessResources };
  */
 function runResources(): ProcessResources {
   const holder = globalThis as ProcessResourcesHolder;
-  holder[RESOURCES_KEY] ??= {
-    tracker: new ExecutionBudgetTracker(),
-    artifacts: new ExecutionArtifactStore<QueryResult>({
-      ttlMs: AGENT_ARTIFACT_TTL_MS,
-      maxArtifacts: AGENT_MAX_ARTIFACTS,
-    }),
-  };
-  return holder[RESOURCES_KEY];
+  const existing = holder[RESOURCES_KEY];
+  if (existing !== undefined) return existing;
+  const artifacts = new ExecutionArtifactStore<QueryResult>({
+    ttlMs: AGENT_ARTIFACT_TTL_MS,
+    maxArtifacts: AGENT_MAX_ARTIFACTS,
+  });
+  // The store reclaims on a write, and after the last run of a day no write follows: without this, rows that are never
+  // served again would stay in memory until the next run. It keeps no process alive.
+  setInterval(() => artifacts.sweep(Date.now()), AGENT_ARTIFACT_SWEEP_MS).unref();
+  const resources = { tracker: new ExecutionBudgetTracker(), artifacts };
+  holder[RESOURCES_KEY] = resources;
+  return resources;
 }
 
 /**
  * One result this process still holds, or undefined (#329 T11).
  *
- * Undefined covers three states that are one answer to a caller: released with its
- * run, expired by the TTL, or produced by a process that is not this one. All three
+ * Undefined covers three states that are one answer to a caller: dropped to make room,
+ * expired by the TTL, or produced by a process that is not this one. All three
  * mean the same thing — the rows are not here — and none of them is an error, which
  * is why the route that surfaces this reports it as its own outcome rather than as a
  * failure. `runId` is on the returned artifact so the caller can check the result it

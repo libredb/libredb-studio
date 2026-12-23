@@ -613,8 +613,8 @@ export interface AgentResultSummary {
 
 /**
  * A pointer to a result the run produced. The rows themselves stay in the
- * run-scoped artifact store (`src/lib/db/operations/artifacts.ts`, process
- * memory, released with the run); `correlationId` is the same audit join key the
+ * artifact store (`src/lib/db/operations/artifacts.ts`, process memory, for up to
+ * an hour after the run); `correlationId` is the same audit join key the
  * execution layer minted, so a reference is also how an operator finds the audit
  * line for the statement that produced it.
  */
@@ -1474,6 +1474,17 @@ export type AgentRunEvent =
       readonly stepId: string;
       readonly artifact: AgentArtifactReference;
       readonly readsSpent?: AgentRunReadsSpent;
+      /**
+       * What the model calls this result, `r7` (#3886). Absent in a ledger written before the field, where the name
+       * follows from the order of the events (`result-ids.ts`).
+       */
+      readonly resultId?: string;
+      /**
+       * How many of the stored rows the model was shown whole by this step's own answer. What it read later with
+       * `read_result` is not counted here. Absent where the rows are not what the model was shown, as for a profile,
+       * and in a ledger written before the field.
+       */
+      readonly rowsShown?: number;
     })
   | (AgentRunEventBase & {
       readonly kind: "tool-refused";

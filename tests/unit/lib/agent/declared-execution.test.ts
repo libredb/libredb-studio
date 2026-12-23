@@ -340,7 +340,7 @@ async function drive(turns: readonly ScriptedTurn[], prior: readonly AgentRunEve
 const reportOnStored =
   (claim: string): ScriptedTurn =>
   (turn: Turn): Response => {
-    const stored = [...turn.transcript.matchAll(/Stored as artifact ([0-9a-f-]{36})/g)].at(-1)?.[1];
+    const stored = [...turn.transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].at(-1)?.[1];
     if (stored === undefined) throw new Error("the run was handed no artifact to cite");
     const evidence = [{ source: "artifact", correlationId: stored }];
     return chatToolCallStream("compose_report", JSON.stringify({ claims: [{ claim, evidence }] }), "call_report");
@@ -610,7 +610,7 @@ describe("a package engine's declared curated reading", () => {
       ...Array.from({ length: 14 }, (_, index) => read(index)),
       answersProse("Still nothing to report."),
     ]);
-    expect(offeredIn(turns[11])).toEqual(["run_read_query", "sample_widgets", "compose_report"]);
+    expect(offeredIn(turns[11])).toEqual(["run_read_query", "sample_widgets", "compose_report", "read_result"]);
     // Narrowed: the reading's tool is kept beside the report until three readings since the narrowing.
     expect(offeredIn(turns[12]).sort()).toEqual(["compose_report", "sample_widgets"]);
     expect(offeredIn(turns[13]).sort()).toEqual(["compose_report", "sample_widgets"]);
@@ -625,7 +625,7 @@ describe("a package engine's declared curated reading", () => {
     expect(declaredShortfallNotice(LANGUAGE, "no-plan-comparison")).toBeUndefined();
   });
 
-  test("a reading called again with the same values is answered as already made and read once, and one outside its schema records no declared event", async () => {
+  test("a reading called again with the same values is answered with the same rows and read once, and one outside its schema records no declared event", async () => {
     const seen = hooksOf(ENGINE, () => rowsAnswer(2));
     const { events, turns } = await drive([
       callsTool("sample_widgets", { space: "w1" }),
@@ -640,8 +640,26 @@ describe("a package engine's declared curated reading", () => {
       const last = ((turn.body.messages ?? []) as unknown[]).at(-1) as { role?: string; content?: string } | undefined;
       return last?.role === "tool" ? (last.content ?? "") : "";
     });
-    expect(told[2]).toStartWith("This exact call was already made in this run. Step ");
+    expect(told[1]).toStartWith("r1: 2 rows.\n");
+    expect(told[2]).toBe(told[1]?.replace(/CONTENT: .*?, 2 row/, "CONTENT: stored result, 2 row") as string);
     expect(told[3]).toStartWith("The arguments did not match the shape this tool declares, so nothing was done.");
+  });
+
+  test("a refused reading called again with the same values is answered from the ledger and sends nothing", async () => {
+    const seen = hooksOf(ENGINE, () => ({ kind: "refused", code: "SAMPLER_OFFLINE" }));
+    const { events, turns } = await drive([
+      callsTool("sample_widgets", { space: "w2" }),
+      callsTool("sample_widgets", { space: "w2" }, "call_2"),
+      answersProse("Nothing more."),
+    ]);
+
+    expect(seen.readings).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "tool-refused")).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "declared-evidence")).toHaveLength(1);
+    const last = ((turns[2]?.body.messages ?? []) as { role?: string; content?: string }[]).at(-1);
+    expect(last?.role).toBe("tool");
+    expect(last?.content).toStartWith("This exact call was already made in this run. Step ");
+    expect(last?.content).toContain("SAMPLER_OFFLINE");
   });
 
   test("a resumed run is told each declared event its ledger holds in the reading's own words", async () => {

@@ -60,7 +60,7 @@ const FIRST = "SELECT department, count(*) FROM employees GROUP BY department";
 const SECOND = "SELECT department, count(*) FROM staff GROUP BY department";
 
 describe("a drive that dies mid-run leaves a run another process can finish", () => {
-  test("the resumed drive replays the settled step instead of executing it again", async () => {
+  test("the resumed drive reads the statement again, once, because its rows died with the process", async () => {
     const run = await open();
 
     // The script runs out after one turn, which IS the process death: the driving
@@ -88,9 +88,12 @@ describe("a drive that dies mid-run leaves a run another process can finish", ()
 
     expect(resumed.status).toBe("succeeded");
     expect(resumed.verdict.outcome).toBe("answered");
-    // The resumed drive reached the database for NOTHING: not for the settled step,
-    // and not for a catalog it already had in its ledger.
-    expect(resumed.statements).toEqual([]);
+    // The rows of the settled step were in the memory of the process that died, so the statement is sent once more, as
+    // a new step with a name of its own (#3886). Nothing else is: the catalog is in the ledger.
+    expect(resumed.statements).toEqual([FIRST]);
+    const completed = resumed.events.flatMap((event) => (event.kind === "tool-completed" ? [event] : []));
+    expect(completed.map((event) => event.resultId)).toEqual(["r1", "r2"]);
+    expect(new Set(completed.map((event) => event.stepId)).size).toBe(2);
   });
 
   test("each stretch of a resumed run records what drove IT, not what drove the first", async () => {
@@ -125,7 +128,7 @@ describe("a drive that dies mid-run leaves a run another process can finish", ()
 
     const firstTurn = resumed.transcripts[0] ?? "";
     expect(firstTurn).toContain("This run was interrupted and has been resumed");
-    expect(firstTurn).toContain("The rows themselves are not delivered again");
+    expect(firstTurn).toContain('Its rows are not repeated here. Read them with read_result({ result: \\"r1\\" })');
   });
 });
 

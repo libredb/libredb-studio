@@ -217,8 +217,7 @@ const SHARED_ENTRIES = new Set(
  *   `DEFAULT_STATEMENT_LANGUAGE`), and a curated call, which is no statement in any language (R5c
  *   `CURATED_CALL_LANGUAGE`);
  * - persisted ids: the `sql-catalog` and `sql-composers` requirements, whose engines are derived from the served
- *   packages' dialects, and the operation ids of the SQL arm runtime, which stays in the core. The one in `describePriorProgress` is
- *   temporary: it marks B127, and the B127 fix removes it;
+ *   packages' dialects, and the operation ids of the SQL arm runtime, which stays in the core;
  * - the execution gate, whose review record is each engine record's `agentExecution` grant
  *   (`src/lib/db/claim-grants.ts`), outside the agent core, so it holds no entry here;
  * - `postgres` as the `@workflow` durable world, which is no engine of Studio's but is spelled as PostgreSQL's id;
@@ -260,7 +259,6 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/tools.ts#inspectPlanTool: R5e "sql.explain.estimate"`]: 1,
   [`${AGENT}/tools.ts#outcome: R5e "sql.table.profile"`]: 1,
   [`${AGENT}/tools.ts#profileTableTool: R5e "sql.table.profile"`]: 2,
-  [`${AGENT}/investigation.ts#describePriorProgress: R5e "sql.table.profile"`]: 1,
   [`${AGENT}/config.ts#AgentDurableBackend: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#SANCTIONED_WORLD_TARGETS: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#resolveAgentAvailability: R8a "postgres"`]: 1,

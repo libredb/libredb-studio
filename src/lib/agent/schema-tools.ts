@@ -1,7 +1,8 @@
 /**
- * The tools with which a run finds a table in the schema it was given (#3885).
+ * The tools Studio offers beside a workflow's own list: the two with which a run finds a table in the schema it was
+ * given (#3885), and the one that reads another part of a stored result (#3886).
  *
- * They answer from the inventory the run captured (`context/context-tools.ts`), so they send no statement, need no
+ * The first two answer from the inventory the run captured (`context/context-tools.ts`), so they send no statement, need no
  * approval and cost no database budget. Which runs hold them is decided by `offeredTools` in `tools.ts`.
  */
 import { z } from "zod";
@@ -12,7 +13,7 @@ import type { AgentToolDefinition } from "./tools";
  * The names Studio offers beside a workflow's own list, which a provider package may not take for a tool of its own.
  *
  * To be compared with the SDK's `AGENT_RESERVED_TOOL_NAMES` once Studio takes the SDK that exports it
- * (libredb/libredb-studio-plugins#200). `read_result` is reserved there and is not offered yet.
+ * (libredb/libredb-studio-plugins#200).
  */
 export const STUDIO_OFFERED_TOOL_NAMES = Object.freeze(["search_schema", "describe_tables", "read_result"] as const);
 
@@ -45,6 +46,22 @@ export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
     inputSchema: describeTablesInput,
   }),
 } satisfies Record<AgentSchemaToolName, AgentToolDefinition>);
+
+export const readResultInput = z.strictObject({
+  result: z.string().trim().min(1),
+  from: z.number().int().min(1).optional(),
+  rows: z.number().int().min(1).optional(),
+  columns: z.array(z.string().min(1)).min(1).optional(),
+});
+
+export type ReadResultRequest = z.infer<typeof readResultInput>;
+
+export const READ_RESULT_DEFINITION = Object.freeze({
+  name: "read_result",
+  description:
+    "Read another part of a result this conversation already holds, for example r7. from is the first row to show, counted from 1, rows is how many, and columns names the columns to show. The answer is one part, and it says which rows it shows. It sends nothing to the database. To count, sum or rank rows, run a query instead.",
+  inputSchema: readResultInput,
+} satisfies AgentToolDefinition);
 
 /** Said to a run that holds both tools, and to no other: a run is never told to call what it does not have. */
 export const SCHEMA_TOOLS_RULE = [

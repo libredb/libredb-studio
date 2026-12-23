@@ -454,6 +454,7 @@ describe("what the removed panels did that these runs do not", () => {
       // type in `tests/unit/lib/agent/tools.test.ts`.
       "present_answer",
       "profile_table",
+      "read_result",
       "recommend_change",
       "run_read_query",
       "search_schema",

@@ -259,11 +259,8 @@ describe("a report citing only empty results, from a run that read rows elsewher
       reportOnAll("All five rows in the legal table carry a name, so none is missing one."),
     ]);
 
-    const [, counted] = drive.events.flatMap((event) =>
-      event.kind === "tool-completed" ? [event.artifact.correlationId] : [],
-    );
     expect(drive.transcripts[3]).toContain("Every result your report cites came back with NO rows");
-    expect(drive.transcripts[3]).toContain(counted as string);
+    expect(drive.transcripts[3]).toContain('\\"r2\\"');
     expect(drive.verdict.unmet).toEqual([]);
   });
 });

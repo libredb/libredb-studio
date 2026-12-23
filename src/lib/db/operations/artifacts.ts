@@ -1,5 +1,5 @@
 /**
- * Run-scoped execution artifacts (#328).
+ * Execution artifacts, each held for the run that produced it (#328).
  *
  * An allowed agent execution produces a result that a later turn may want to
  * reference without re-running the statement. Those results live here, in
@@ -12,16 +12,21 @@
  * Three bounds keep the map from growing without limit, in decreasing order of
  * determinism:
  *
- * 1. `releaseRun` — the normal path, called with the budget tracker's `endRun`
- *    when a run finishes. Everything that run produced is gone at that moment.
- * 2. TTL — the backstop for a run that never ends (an agent process dies, a
- *    caller forgets to release). An expired artifact is never served, whether
- *    or not anything has swept it yet, and `put` sweeps before it stores.
- * 3. `maxArtifacts` — a memory bound, and it is spent run-fairly: a store at the
- *    cap evicts the OLDEST ARTIFACT OF THE RUN THAT IS STORING, not the oldest
- *    in the map. The store is process-wide, so oldest-in-the-map made a run that
- *    executed a lot pay with a quieter run's evidence, and the rail's "Show
- *    result" 404s mid-run on a run that had done nothing. A run that is storing
+ * 1. `releaseRun`: called with the budget tracker's own `endRun` when a run finishes.
+ *    What the caller does not keep is gone at that moment. What it keeps stays
+ *    readable, for the person and for the next question, until its time is over
+ *    (#3886).
+ * 2. TTL: counted from the moment a result was stored, and once more from the end
+ *    of its run. An expired artifact is never served, whether or not anything has
+ *    swept it yet, `put` sweeps before it stores, and the owner of the store sweeps
+ *    on a timer, so rows do not outlive their time in memory either.
+ * 3. `maxArtifacts`: a memory bound. A store at the cap first evicts what a run
+ *    that ENDED left, oldest first, so a run that works never loses a result to one
+ *    that ended. After that the bound is spent run-fairly: it evicts the OLDEST
+ *    ARTIFACT OF THE RUN THAT IS STORING, not the oldest in the map. The store is
+ *    process-wide, so oldest-in-the-map made a run that executed a lot pay with a
+ *    quieter run's evidence, and the rail's "Show result" 404s mid-run on a run
+ *    that had done nothing. A run that is storing
  *    its first artifact into a full store has nothing of its own to give up, and
  *    then — and only then — the store's oldest goes, because the entry count is
  *    the bound that must hold. It is explicitly NOT a security control: dropping
@@ -76,8 +81,21 @@ function assertIdentifier(value: string, label: string): string {
   return value;
 }
 
+/** What outlives a run, and the moment the run ended. */
+export interface KeptArtifacts {
+  readonly correlationIds: ReadonlySet<string>;
+  readonly nowMs: number;
+}
+
+/** One stored artifact, the moment its time counts from, and whether its run ended. */
+interface HeldArtifact<T> {
+  readonly artifact: ExecutionArtifact<T>;
+  readonly heldFromMs: number;
+  readonly runEnded: boolean;
+}
+
 export class ExecutionArtifactStore<T = unknown> {
-  private readonly artifacts = new Map<string, ExecutionArtifact<T>>();
+  private readonly artifacts = new Map<string, HeldArtifact<T>>();
   private readonly ttlMs: number;
   private readonly maxArtifacts: number;
   /** Per-run entry allowances, set by the drive from the run's own ceiling. */
@@ -104,10 +122,10 @@ export class ExecutionArtifactStore<T = unknown> {
     // nothing. One eviction is always enough: `put` is the only way the map
     // grows and it enforces this every time, so the size never exceeds the cap.
     if (this.artifacts.size >= this.maxArtifacts) {
-      this.evictOldestOf(artifact.runId);
+      this.makeRoomFor(artifact.runId);
     }
     this.enforceRunAllowance(artifact.runId);
-    this.artifacts.set(artifact.correlationId, artifact);
+    this.artifacts.set(artifact.correlationId, { artifact, heldFromMs: artifact.createdAtMs, runEnded: false });
   }
 
   /**
@@ -124,17 +142,26 @@ export class ExecutionArtifactStore<T = unknown> {
 
   /** Pure read: an expired artifact is invisible here and reclaimed by `sweep`. */
   get(correlationId: string, nowMs: number): ExecutionArtifact<T> | undefined {
-    const artifact = this.artifacts.get(correlationId);
-    if (!artifact) return undefined;
-    return this.hasExpired(artifact, nowMs) ? undefined : artifact;
+    const held = this.artifacts.get(correlationId);
+    if (!held) return undefined;
+    return this.hasExpired(held, nowMs) ? undefined : held.artifact;
   }
 
-  /** Deterministic cleanup: everything one run produced, released together. */
-  releaseRun(runId: string): number {
+  /**
+   * A run ended: what it produced is released, except the artifacts `kept` names. Those are held for the whole TTL
+   * again, counted from the end of the run, and they are the first to go at the cap. An artifact whose time was already
+   * over is released with the rest, because an expired result never comes back.
+   *
+   * @returns How many were released.
+   */
+  releaseRun(runId: string, kept?: KeptArtifacts): number {
     const id = assertIdentifier(runId, "runId");
     let released = 0;
-    for (const [correlationId, artifact] of this.artifacts) {
-      if (artifact.runId === id) {
+    for (const [correlationId, held] of this.artifacts) {
+      if (held.artifact.runId !== id) continue;
+      if (kept?.correlationIds.has(correlationId) === true && !this.hasExpired(held, kept.nowMs)) {
+        this.artifacts.set(correlationId, { ...held, heldFromMs: kept.nowMs, runEnded: true });
+      } else {
         this.artifacts.delete(correlationId);
         released += 1;
       }
@@ -150,8 +177,8 @@ export class ExecutionArtifactStore<T = unknown> {
 
   sweep(nowMs: number): number {
     let swept = 0;
-    for (const [correlationId, artifact] of this.artifacts) {
-      if (this.hasExpired(artifact, nowMs)) {
+    for (const [correlationId, held] of this.artifacts) {
+      if (this.hasExpired(held, nowMs)) {
         this.artifacts.delete(correlationId);
         swept += 1;
       }
@@ -188,7 +215,7 @@ export class ExecutionArtifactStore<T = unknown> {
     const allowance = this.runAllowances.get(runId);
     if (allowance === undefined) return;
     let held = 0;
-    for (const artifact of this.artifacts.values()) {
+    for (const { artifact } of this.artifacts.values()) {
       if (artifact.runId === runId) held += 1;
     }
     if (held >= allowance) {
@@ -196,9 +223,20 @@ export class ExecutionArtifactStore<T = unknown> {
     }
   }
 
+  /** Room for one entry at the cap: the oldest result of a run that ended, and without one an entry of a live run. */
+  private makeRoomFor(runId: string): void {
+    for (const [correlationId, held] of this.artifacts) {
+      if (held.runEnded) {
+        this.artifacts.delete(correlationId);
+        return;
+      }
+    }
+    this.evictOldestOf(runId);
+  }
+
   private evictOldestOf(runId: string): void {
     for (const [correlationId, held] of this.artifacts) {
-      if (held.runId === runId) {
+      if (held.artifact.runId === runId) {
         this.artifacts.delete(correlationId);
         return;
       }
@@ -207,7 +245,7 @@ export class ExecutionArtifactStore<T = unknown> {
     if (oldest !== undefined) this.artifacts.delete(oldest);
   }
 
-  private hasExpired(artifact: ExecutionArtifact<T>, nowMs: number): boolean {
-    return nowMs - artifact.createdAtMs >= this.ttlMs;
+  private hasExpired(held: HeldArtifact<T>, nowMs: number): boolean {
+    return nowMs - held.heldFromMs >= this.ttlMs;
   }
 }

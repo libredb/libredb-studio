@@ -3274,33 +3274,33 @@ describe("AgentRail", () => {
 
     /*
       The bound is real and is stated where a user reads the citations rather than
-      only when a click fails: results live in process memory and are released when
-      the run ends, so a report read after its run finished
-      cites rows the server no longer holds.
+      only when a click fails: results live in process memory for up to an hour after
+      the run ends, so a report read later cites rows the server no longer holds.
     */
-    test("the report says that stored rows outlive nothing, next to the controls that ask for them", async () => {
+    test("the report says how long stored rows are kept, next to the controls that ask for them", async () => {
       mockAgentFetch([OPENED_LINE, STARTED_LINE, COMPLETED_LINE, REPORT_LINE, FINISHED_LINE]);
       const { findByTestId } = await runWith({ onShowArtifact: mock(() => {}) });
 
       const note = await findByTestId("agent-report-retention");
-      expect(note.textContent).toContain("released when the run ends");
+      expect(note.textContent).toContain("kept in memory for up to an hour after the run ends");
     });
 
     /*
-      The milestone's own rule (T10b): a control the service cannot honour is not
-      rendered. A finished run's results are released with it, so every "Show result"
-      on it would answer 410 — the affordance goes away when the capability does, and
-      the note is what says why. Applying a statement is unaffected: the ledger holds
-      it, so it works for as long as the timeline does.
+      A finished run's results stay readable for up to an hour (#3886), and only the
+      server knows which of them it still holds, so the control stays and a result that
+      is gone is answered in the server's own sentence.
     */
-    test("a finished run offers no result to show, because its rows were released with it", async () => {
+    test("a finished run still offers its results, because its rows outlive it", async () => {
       mockAgentFetch([OPENED_LINE, STARTED_LINE, DRAFTED_LINE, COMPLETED_LINE, REPORT_LINE, FINISHED_LINE]);
       const onShowArtifact = mock(() => {});
       const onApplyStatement = mock(() => {});
       const { findAllByTestId, queryAllByTestId } = await runWith({ onShowArtifact, onApplyStatement });
 
       await findAllByTestId("agent-answer-evidence-citation");
-      expect(queryAllByTestId("agent-show-result")).toHaveLength(0);
+      const [show, ...others] = queryAllByTestId("agent-show-result");
+      expect(others).toHaveLength(0);
+      fireEvent.click(show);
+      expect(onShowArtifact).toHaveBeenCalledWith({ runId: "arun_1", correlationId: "corr_9" });
       expect(queryAllByTestId("agent-apply-statement")).toHaveLength(1);
     });
 
@@ -3316,19 +3316,18 @@ describe("AgentRail", () => {
     /*
       The note used to live inside the report section, which meant it appeared only
       for runs that composed one — and the runs that most need it compose nothing.
-      Observed on 2026-08-12: a cancelled run showed six "Result stored" entries, no
-      "Show result" control on any of them, and no sentence anywhere saying why. A
-      user who watched the controls disappear was left to guess.
+      Observed on 2026-08-12: a cancelled run showed six "Result stored" entries whose
+      rows were gone, and no sentence anywhere saying why.
 
       The bound is a property of the RUN's stored rows, not of its report, so the note
       belongs wherever those rows are listed.
     */
-    test("a run that ended without a report still says why its results cannot be shown", async () => {
+    test("a run that ended without a report still says how long its results are kept", async () => {
       mockAgentFetch([OPENED_LINE, STARTED_LINE, COMPLETED_LINE, CANCELLED_LINE, FINISHED_LINE]);
       const { findByTestId, queryByTestId } = await runWith({ onShowArtifact: mock(() => {}) });
 
       const note = await findByTestId("agent-report-retention");
-      expect(note.textContent).toContain("released when the run ends");
+      expect(note.textContent).toContain("kept in memory for up to an hour after the run ends");
       // No report was composed, which is exactly the case that had no explanation.
       expect(queryByTestId("agent-answer-report")).toBeNull();
     });

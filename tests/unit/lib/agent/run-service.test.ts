@@ -360,7 +360,7 @@ describe("AgentRunService — what drove the run", () => {
 });
 
 describe("AgentRunService — finishing a run", () => {
-  test("a finished run is terminal and releases its budget and its artifacts together", async () => {
+  test("a finished run is terminal and releases its budget, and an artifact no step recorded as its result", async () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
     await h.service.markRunning(runId);
@@ -660,7 +660,7 @@ describe("AgentRunService — cancellation", () => {
     expect(report.cancellationRequested).toBe(true);
   });
 
-  test("the run loop honours the request at its next step, and releases budget and artifacts together", async () => {
+  test("the run loop honours the request at its next step, and releases its budget and what no step recorded", async () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
     await h.service.markRunning(runId);

@@ -139,7 +139,7 @@ function answersEverything(engine: string): void {
 const reportOn =
   (which: "first" | "last"): ((turn: Turn) => Response) =>
   (turn) => {
-    const stored = [...turn.transcript.matchAll(/Stored as artifact ([0-9a-f-]{36})/g)].map((match) => match[1]);
+    const stored = [...turn.transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].map((match) => match[1]);
     const cited = which === "first" ? stored[0] : stored.at(-1);
     if (cited === undefined) throw new Error("the run was handed no artifact to cite");
     const claims = [{ claim: "The widgets were read.", evidence: [{ source: "artifact", correlationId: cited }] }];

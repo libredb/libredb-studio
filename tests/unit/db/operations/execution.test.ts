@@ -469,6 +469,19 @@ describe("control 3.5: releaseExecutionRun", () => {
     expect(artifacts.size).toBe(0);
     expect(tracker.usage("run-1")).toEqual({ activeExecutions: 0, executedStatements: 0, totalElapsedMs: 0 });
   });
+
+  test("keeps the artifacts the caller names, and drops the accounting all the same", async () => {
+    const tracker = new ExecutionBudgetTracker();
+    const artifacts = new ExecutionArtifactStore({ ttlMs: 60_000, maxArtifacts: 8 });
+    const context = { runId: "run-1", tracker, artifacts, clock: stubClock(0, 1) };
+    const outcome = await executeAuditedOperation(baseParams(), context, async () => ({ rows: [] }));
+
+    releaseExecutionRun(context, { correlationIds: new Set([outcome.correlationId]), nowMs: 50_000 });
+
+    expect(artifacts.get(outcome.correlationId, 109_999)?.runId).toBe("run-1");
+    expect(artifacts.get(outcome.correlationId, 110_000)).toBeUndefined();
+    expect(tracker.usage("run-1")).toEqual({ activeExecutions: 0, executedStatements: 0, totalElapsedMs: 0 });
+  });
 });
 
 describe("control 3.5: refuseAuditedInput", () => {

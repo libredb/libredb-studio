@@ -1343,7 +1343,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     const told = transcriptOf(run.turns);
     // The row text a legacy provider's Buffer of the same bytes is written as, never the value codec's tag.
-    expect(told).toContain(String.raw`{"blob":"\\xdeadbeef"}`);
+    expect(told).toContain(String.raw`\xdeadbeef (4 bytes)`);
     expect(told).not.toContain("3q2+7w==");
     expect(told).not.toContain('"$":"bytes"');
   });
@@ -1364,7 +1364,7 @@ describe("an agent run's drive on a provider package's engine", () => {
           pageApplied: false,
         }),
     });
-    // The run's artifacts are released with the run, so what it held is read as the run's store is handed it.
+    // What the run held is read as the run's store is handed it.
     const put = spyOn(ExecutionArtifactStore.prototype, "put");
     let run: Driven;
     let stored: unknown[][];

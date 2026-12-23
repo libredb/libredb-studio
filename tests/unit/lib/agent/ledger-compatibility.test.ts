@@ -3,8 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { fingerprintInventory, reusableSnapshot } from "@/lib/agent/context-snapshot";
+import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
-import type { AgentInventory } from "@/lib/agent/types";
+import type { AgentInventory, AgentRunEvent } from "@/lib/agent/types";
+import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
+import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { selectAgentTools } from "@/lib/agent/tools";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -45,6 +48,15 @@ const PRE_LANGUAGE = path.resolve(import.meta.dir, "../../../fixtures/agent/pre-
 
 /** Replays a raw ledger into a real backend and folds it, exactly as a server would. */
 async function foldFixture(file = FIXTURE): Promise<Awaited<ReturnType<AgentRunStore["read"]>>> {
+  const { store, runId } = await replayed(file);
+  return store.read(runId);
+}
+
+/** The ledger in a store, each of its lines through `rewrite` first. */
+async function replayed(
+  file = FIXTURE,
+  rewrite: (line: string) => string = (line) => line,
+): Promise<{ readonly store: AgentRunStore; readonly runId: string }> {
   const dataDir = ledgerFolder("agent-ledger-compat-");
   const world = localWorldAt(dataDir);
   const lines = fs
@@ -52,8 +64,8 @@ async function foldFixture(file = FIXTURE): Promise<Awaited<ReturnType<AgentRunS
     .split("\n")
     .filter((line) => line.trim().length > 0);
   const runId = String((JSON.parse(lines[0] ?? "{}") as { runId?: unknown }).runId);
-  for (const line of lines) await world.streams.write(runId, ledgerStreamName(runId), `${line}\n`);
-  return new AgentRunStore({ world }).read(runId);
+  for (const line of lines) await world.streams.write(runId, ledgerStreamName(runId), `${rewrite(line)}\n`);
+  return { store: new AgentRunStore({ world }), runId };
 }
 
 describe("a ledger written before workflowType existed", () => {
@@ -183,6 +195,54 @@ describe("a ledger written before statementLanguage existed", () => {
     expect(record.statementLanguage).toBeUndefined();
     expect(verifyRunGoal(record, BUNDLED_CLIENT_PACKS).verifier).toBe("agent-query-optimization.3");
     expect(selectAgentTools(record).map((tool) => tool.name)).toContain("inspect_plan");
+  });
+});
+
+describe("a ledger written before a stored result had a name", () => {
+  const service = (store: AgentRunStore) =>
+    new AgentRunService({
+      store,
+      resources: {
+        tracker: new ExecutionBudgetTracker(),
+        artifacts: new ExecutionArtifactStore({ ttlMs: 1_000, maxArtifacts: 1 }),
+      },
+    });
+  const completed = (events: readonly AgentRunEvent[] = []) =>
+    events.flatMap((event) => (event.kind === "tool-completed" ? [event] : []));
+
+  test("folds without one, and is read with the numbers of its events' order", async () => {
+    const { store, runId } = await replayed();
+    const events = (await store.read(runId))?.record.events;
+    expect(completed(events).map(({ resultId, rowsShown }) => [resultId, rowsShown])).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+
+    const read = (await service(store).status(runId))?.record.events;
+    expect(completed(read).map(({ resultId }) => resultId)).toEqual(["r1", "r2", "r3"]);
+    // Nothing else of it is another.
+    const unnamed = read?.map((event) => (event.kind === "tool-completed" ? { ...event, resultId: undefined } : event));
+    expect<unknown>(unnamed).toEqual(events);
+  });
+
+  test("a ledger that has the names folds to the same timeline as one that does not", async () => {
+    // An older release reads such a ledger through a fold that knows neither field, as this one knows no `later`.
+    const { store, runId } = await replayed(FIXTURE, (line) =>
+      line.replace('"kind":"tool-completed"', '"kind":"tool-completed","resultId":"r1","rowsShown":2,"later":true'),
+    );
+    const plain = await foldFixture();
+    const view = await store.read(runId);
+    expect(view?.record.status).toBe("failed");
+    expect(view?.settledSteps.size).toBe(3);
+    expect(view?.unsettledStepIds).toEqual([]);
+    expect(view?.record.events.map((event) => event.kind)).toEqual(
+      plain?.record.events.map((event) => event.kind) as [],
+    );
+    expect(completed(view?.record.events)).toHaveLength(3);
+    for (const event of completed(view?.record.events)) {
+      expect(event).toMatchObject({ resultId: "r1", rowsShown: 2, later: true });
+    }
   });
 });
 

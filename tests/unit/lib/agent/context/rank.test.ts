@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { weightWithin } from "@/lib/agent/context/estimate";
 import { questionWords, rankTables, splitWords, type RankedQuestion } from "@/lib/agent/context/rank";
 import { tableLines } from "@/lib/agent/context/table-line";
 import { tableNames } from "@/lib/agent/context/tables";
 import type { AgentContextSnapshot } from "@/lib/agent/types";
+import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
 import { rankingQuestions, rankingSchema, smallSchema } from "../../../../helpers/schema-ranking";
+
+// Ranking 1,173 tables takes up to a second here for one test, and CI's runner needs four times that.
+setDefaultTimeout(platformTimeoutMs(40_000));
 
 const LINE_FORM = { types: true, indexes: false };
 
