@@ -19,7 +19,7 @@ import type { ContextBudget } from "./budget";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, type RankedQuestion } from "./rank";
 import { LINE_END_WEIGHT, tableLines } from "./table-line";
-import { tableNames, type TableNames } from "./tables";
+import { byName, tableNames, type TableNames } from "./tables";
 
 /** A family is folded to its count only when it is larger than this: a smaller one saves next to nothing. */
 const SMALLEST_FAMILY_KEPT = 3;
@@ -111,7 +111,9 @@ export function tableFamilies(
     const families = new Map<string, AgentInventoryObject[]>();
     const sorted = objects
       .map((table) => ({ table, shown: names.shown(table) }))
-      .toSorted((left, right) => (left.shown < right.shown ? -1 : 1));
+      .toSorted((left, right) =>
+        left.shown === right.shown ? byName(left.table, right.table) : left.shown < right.shown ? -1 : 1,
+      );
     for (const { table } of sorted) {
       const container = names.prefix(table);
       const word = FIRST_WORD.exec(addressSegments(table).at(-1)!)![0];
@@ -280,11 +282,14 @@ export function schemaBlock(
     ranked.matched.size > 0 || (options.forced ?? []).length > 0
       ? []
       : [
-          `No ${noun.singular} name matches the words of the question. The ${noun.plural} below are the ones most other ${noun.plural} refer to.${
-            tools ? " Search with the words the schema uses." : ""
-          }`,
+          `No ${noun.singular} name matches the words of the question. The ${noun.plural} below are ${
+            ranked.anyReference ? `the ones most other ${noun.plural} refer to` : "in the order of their names"
+          }.${tools ? " Search with the words the schema uses." : ""}`,
         ];
-  const heading = [...unmatched, `With their columns, the closest to the question first:`];
+  const heading = [
+    ...unmatched,
+    unmatched.length > 0 ? "With their columns:" : "With their columns, the closest to the question first:",
+  ];
   // The frame is measured with the widest count, so the counts written at the end never pass the share.
   const frame = tokenWeight(compose([...lead, "", ...heading, ""], closing(snapshot.objects.length)));
   const list = namesList(snapshot, names, noun, Math.min(weightWithin(options.budget.names), share - frame));

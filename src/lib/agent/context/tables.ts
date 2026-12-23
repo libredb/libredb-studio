@@ -32,6 +32,19 @@ export interface TableNames {
   target(table: AgentInventoryObject, key: ForeignKeySchema): AgentInventoryObject | undefined;
 }
 
+/**
+ * Two objects by name, then by kind, then by address. A table and a function can have one name, and so can a table with
+ * a dot in its name and a table of the container before that dot, so the name alone leaves their order to the reading.
+ */
+export function byName(left: AgentInventoryObject, right: AgentInventoryObject): number {
+  const compare = (one: string, other: string): number => (one === other ? 0 : one < other ? -1 : 1);
+  return (
+    compare(left.name, right.name) ||
+    compare(left.kind ?? "", right.kind ?? "") ||
+    compare(JSON.stringify(addressSegments(left)), JSON.stringify(addressSegments(right)))
+  );
+}
+
 const dotted = (segments: readonly string[]): string => segments.join(".");
 
 /**

@@ -2790,6 +2790,11 @@ function describeIssue(issue: z.core.$ZodIssue, where: string, input: unknown): 
       example does it, the citable-id list does it — and a closed set is its cheapest case:
       the permitted values are in the schema, already in hand at the point of refusal.
     */
+  // The bare code, "too big", names no size that would have worked.
+  if (issue.code === "too_big") {
+    const unit = issue.origin === "array" ? " entries" : issue.origin === "string" ? " characters" : "";
+    return `${where}: at most ${issue.maximum}${unit}`;
+  }
   if (issue.code === "invalid_value") return `${where}: expected one of ${issue.values.join(", ")}`;
   /*
       A custom issue carries its sentence, because a declared field's rule is written as one: a curated reading's or a

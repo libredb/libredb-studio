@@ -76,6 +76,7 @@ import {
   scrubSnapshotSentences,
 } from "./context-snapshot";
 import { type ContextBudget, contextBudget } from "./context/budget";
+import type { RankedQuestion } from "./context/rank";
 import { schemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
@@ -1795,6 +1796,15 @@ const snapshotHandoverText = (fingerprint: string): string =>
   `Cite that inventory in a claim as ${citeSnapshot(fingerprint)}.`;
 
 /**
+ * What the tables are ranked by: the objective, and the question before it, because a follow-up often leaves out what
+ * that one named. A conversation that was not continued has no steps.
+ */
+function questionOf(record: AgentRunRecord): RankedQuestion {
+  const previous = record.thread.steps.at(-1)?.objective;
+  return { text: record.objective, ...(previous === undefined ? {} : { previous }) };
+}
+
+/**
  * The schema as a run reads it (`schemaBlock`), with everything it has to be told about the reading (#3885).
  *
  * `preface` is the server's own sentence, so it stands before the fence. A run without tools is told that the tables
@@ -1802,7 +1812,7 @@ const snapshotHandoverText = (fingerprint: string): string =>
  */
 function schemaMessage(
   snapshot: AgentContextSnapshot,
-  objective: string,
+  question: RankedQuestion,
   options: {
     readonly budget: ContextBudget;
     readonly relayedBy: string;
@@ -1815,30 +1825,26 @@ function schemaMessage(
 ): string {
   const { budget, relayedBy, noun, mode, preface, grounding, capabilities } = options;
   const agent = mode === "agent";
-  return schemaBlock(
-    snapshot,
-    { text: objective },
-    {
-      budget,
-      relayedBy,
-      noun,
-      tools: agent,
-      preface,
-      notes: [
-        ...schemaNotes(snapshot, {
-          noun,
-          sampledFields: grounding.sampledFields === true,
-          // A Plan run is told about relations on every engine, because its rules ask for joins and it can look up none.
-          relations: agent && !grounding.relations ? null : { engineDeclares: capabilities.declaresForeignKeys },
-        }),
-        // A run with tools reads them with describe_tables. This one cannot, and a line without them reads as none.
-        ...(agent || snapshot.objects.length === 0
-          ? []
-          : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
-      ],
-      ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
-    },
-  ).text;
+  return schemaBlock(snapshot, question, {
+    budget,
+    relayedBy,
+    noun,
+    tools: agent,
+    preface,
+    notes: [
+      ...schemaNotes(snapshot, {
+        noun,
+        sampledFields: grounding.sampledFields === true,
+        // A Plan run is told about relations on every engine, because its rules ask for joins and it can look up none.
+        relations: agent && !grounding.relations ? null : { engineDeclares: capabilities.declaresForeignKeys },
+      }),
+      // A run with tools reads them with describe_tables. This one cannot, and a line without them reads as none.
+      ...(agent || snapshot.objects.length === 0
+        ? []
+        : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
+    ],
+    ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
+  }).text;
 }
 
 /**
@@ -3334,7 +3340,7 @@ export async function runInvestigation(
       } else {
         messages.push({
           role: "user",
-          content: schemaMessage(packed, record.objective, {
+          content: schemaMessage(packed, questionOf(record), {
             budget,
             relayedBy: runAuthor(context),
             noun: engine.noun,
@@ -3446,7 +3452,7 @@ export async function runInvestigation(
         }
         messages.push({
           role: "user",
-          content: schemaMessage(snapshot, record.objective, {
+          content: schemaMessage(snapshot, questionOf(record), {
             budget,
             relayedBy: runAuthor(context),
             noun: engine.noun,

@@ -32,6 +32,7 @@ import type {
   AgentRunMode,
   AgentRunRecord,
   AgentRunWorkflowType,
+  AgentThreadContext,
 } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
@@ -7717,11 +7718,20 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       readonly earlier?: readonly AgentRunEvent[];
       readonly snapshot?: AgentContextSnapshot;
       readonly password?: string;
+      readonly objective?: string;
+      readonly thread?: AgentThreadContext;
     } = {},
   ) {
     const dataDir = freshDataDir();
     const first = boot(dataDir);
-    const run = await startRun(first, options.mode, undefined, undefined, options.protocol);
+    const run = await first.service.start({
+      mode: options.mode ?? "agent",
+      actor: ACTOR,
+      connectionId: "conn_1",
+      objective: options.objective ?? OBJECTIVE,
+      ...(options.protocol === undefined ? {} : { toolProtocol: options.protocol }),
+      ...(options.thread === undefined ? {} : { thread: options.thread }),
+    });
     await first.service.markRunning(run.runId);
     const { snapshot = SNAPSHOT } = options;
     const captured: AgentRunEvent = {
@@ -7856,6 +7866,39 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(block).toContain("Indexes are not shown here. Do not say that a table has none.");
     const { script: withTools } = await (await recordedRun())(...done);
     expect(blockOf(withTools.turns[0])).not.toContain("Indexes are not shown here");
+  });
+
+  test("a follow-up is ranked with the question before it, and one whose conversation was declined is not", async () => {
+    const objective = "And who owns them?";
+    const steps = ["Which projects are archived?", "Which personal access tokens expire this month?"].map(
+      (text, at) => ({ runId: `arun_${at}`, objective: text }),
+    );
+    for (const mode of ["agent", "planning"] as const) {
+      const described = async (thread: AgentThreadContext): Promise<boolean> => {
+        const { script } = await (await recordedRun({ mode, objective, thread }))(...done);
+        return blockOf(script.turns[0]).includes("\npersonal_access_tokens(id int8 pk");
+      };
+      // oxlint-disable no-await-in-loop -- one run at a time.
+      expect(await described({ threadId: "arun_0", steps, text: "Step 1" }), mode).toBe(true);
+      expect(await described({ threadId: "arun_0", steps: [], text: "", declined: "repointed" }), mode).toBe(false);
+      // oxlint-enable no-await-in-loop
+    }
+  });
+
+  test("a call over the maximum is declined with the maximum", async () => {
+    const many = Array.from({ length: 31 }, (_, at) => `name_${at}`);
+    const { script } = await (
+      await recordedRun()
+    )(
+      callsTool("describe_tables", { tables: many }),
+      callsTool("search_schema", { words: many }),
+      callsTool("search_schema", { words: ["x".repeat(501)], limit: 21 }),
+      ...done,
+    );
+
+    expect(script.turns[1]?.transcript).toContain("tables: at most 20 entries");
+    expect(script.turns[2]?.transcript).toContain("words: at most 30 entries");
+    expect(script.turns[3]?.transcript).toContain("words.0: at most 500 characters; limit: at most 20)");
   });
 
   test("an answer of a tool takes the share of one result, not that of the schema", async () => {

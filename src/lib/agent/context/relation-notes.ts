@@ -59,16 +59,16 @@ export function relationNotes(
     ...(absent === 0
       ? []
       : [
-          `${keys(absent)} below ${absent === 1 ? "refers" : "refer"} to a ${noun.singular} that is not in this inventory.`,
+          `${keys(absent)} in this inventory ${absent === 1 ? "refers" : "refer"} to a ${noun.singular} that it does not hold.`,
         ]),
     ...(ambiguous === 0
       ? []
       : [
-          `${keys(ambiguous)} below ${ambiguous === 1 ? "refers" : "refer"} to a name that more than one ${noun.singular} has, and this run cannot say which one is meant.`,
+          `${keys(ambiguous)} in this inventory ${ambiguous === 1 ? "refers" : "refer"} to a name that more than one ${noun.singular} has, and this run cannot say which one is meant.`,
         ]),
     ...(unpaired
       ? [
-          `Where one column below refers to several columns of the same ${noun.singular}, the key has several columns and this inventory cannot pair them: do not state which column joins which.`,
+          `Where one column refers to several columns of the same ${noun.singular}, the key has several columns and this inventory cannot pair them: do not state which column joins which.`,
         ]
       : []),
   ];

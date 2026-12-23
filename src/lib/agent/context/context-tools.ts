@@ -7,15 +7,18 @@
 import { fenceUntrustedContent, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import { addressSegments } from "../inventory-address";
 import type { AgentInventoryNoun } from "../inventory-noun";
+import { inventoryGaps } from "../inventory-objects";
 import type { AgentContextSnapshot, AgentInventoryObject } from "../types";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, splitWords } from "./rank";
 import { countOf, tableFamilies } from "./schema-block";
 import { LINE_END_WEIGHT, tableLines } from "./table-line";
-import { tableNames, type TableNames } from "./tables";
+import { byName, tableNames, type TableNames } from "./tables";
 
-/** The most tables one search lists, and the most one call describes. */
+/** The most tables one search lists, and the most names one call describes. */
 export const SCHEMA_TOOL_MAX_TABLES = 20;
+/** The most words of one search: the longest question of the two schemas this was measured on has 29. */
+export const SCHEMA_SEARCH_MAX_WORDS = 30;
 /** How many near names an unknown one gets. */
 const NEAR_NAMES = 3;
 /** How many near names and how many families a search without a match names. */
@@ -66,19 +69,39 @@ function pairsOf(text: string): ReadonlySet<string> {
   return new Set(characters.slice(1).map((character, at) => characters[at] + character));
 }
 
-/** The tables whose names share the most pairs of letters with `name`, the nearest first. Empty where none shares one. */
-function nearestTables(snapshot: AgentContextSnapshot, name: string, count: number): readonly AgentInventoryObject[] {
-  const wanted = pairsOf(joined(name.split(".").at(-1)!));
-  return snapshot.objects
-    .map((table) => {
-      const own = pairsOf(joined(ownName(table)));
-      const shared = [...wanted].filter((pair) => own.has(pair)).length;
-      return { table, likeness: (2 * shared) / (wanted.size + own.size) };
-    })
-    .filter(({ likeness }) => likeness > 0)
-    .toSorted((left, right) => right.likeness - left.likeness || (left.table.name < right.table.name ? -1 : 1))
-    .slice(0, count)
-    .map(({ table }) => table);
+/**
+ * Whether the reading left something out that would be an object of this inventory. Then no absence here is one in the
+ * database, and no count here is the database's. Unread keys or indexes leave no object out.
+ */
+function isComplete(snapshot: AgentContextSnapshot): boolean {
+  const { unreadCatalogParts: _parts, ...objects } = snapshot;
+  const { named, notNamed } = inventoryGaps(objects);
+  return (
+    snapshot.truncated === undefined && snapshot.unreadContainers === undefined && named.length === 0 && notNamed === 0
+  );
+}
+
+/**
+ * Finds the tables whose names share the most pairs of letters with a name, the nearest first. None where none shares
+ * one. The names of the inventory are taken apart once, because one call can ask for many unknown names.
+ */
+function nearestTables(snapshot: AgentContextSnapshot): (name: string, count: number) => AgentInventoryObject[] {
+  let held: readonly { readonly table: AgentInventoryObject; readonly own: ReadonlySet<string> }[] | undefined;
+  return (name, count) => {
+    held ??= snapshot.objects.map((table) => ({ table, own: pairsOf(joined(ownName(table))) }));
+    const wanted = pairsOf(joined(name.split(".").at(-1)!));
+    return held
+      .map(({ table, own }) => {
+        const [few, many] = own.size < wanted.size ? [own, wanted] : [wanted, own];
+        let shared = 0;
+        for (const pair of few) if (many.has(pair)) shared += 1;
+        return { table, likeness: (2 * shared) / (wanted.size + own.size) };
+      })
+      .filter(({ likeness }) => likeness > 0)
+      .toSorted((left, right) => right.likeness - left.likeness || byName(left.table, right.table))
+      .slice(0, count)
+      .map(({ table }) => table);
+  };
 }
 
 /** Tables whose whole name is one of the words, or all of them together, however its parts are separated. */
@@ -89,14 +112,20 @@ function tablesCalled(snapshot: AgentContextSnapshot, words: readonly string[]):
 
 /** As many of `items` as fit `weight` in one sentence, with the number of those left out. */
 function listWithin(start: string, items: readonly string[], weight: number): string {
-  const sentence = (shown: number): string => {
-    const left = items.length - shown;
-    const more = left === 0 ? "" : shown === 0 ? `${left} names` : ` and ${left} more`;
-    return `${start}${items.slice(0, shown).join(", ")}${more}.`;
-  };
-  let shown = items.length;
-  while (shown > 0 && tokenWeight(sentence(shown)) > weight) shown -= 1;
-  return sentence(shown);
+  const separator = tokenWeight(", ");
+  const costs = items.map((item) => tokenWeight(item) + separator);
+  const sentence = tokenWeight(`${start}.`) - separator;
+  if (sentence + costs.reduce((sum, cost) => sum + cost, 0) <= weight) return `${start}${items.join(", ")}.`;
+  // The widest count is kept free, so the one written at the end never passes the weight.
+  let left = weight - sentence - tokenWeight(` and ${items.length} more`);
+  let shown = 0;
+  while (shown < items.length && costs[shown] <= left) {
+    left -= costs[shown];
+    shown += 1;
+  }
+  return shown === 0
+    ? `${start}${items.length} names.`
+    : `${start}${items.slice(0, shown).join(", ")} and ${items.length - shown} more.`;
 }
 
 function nothingFound(
@@ -106,20 +135,34 @@ function nothingFound(
   noun: AgentInventoryNoun,
   weight: number,
 ): readonly string[] {
-  const near = nearestTables(snapshot, words.join(" "), NEAR_NAMES_OF_SEARCH);
-  const tables = near.length > 0 ? near : rankTables(snapshot, { text: "" }).tables.slice(0, NEAR_NAMES_OF_SEARCH);
+  const near = nearestTables(snapshot)(words.join(" "), NEAR_NAMES_OF_SEARCH);
+  const all = rankTables(snapshot, { text: "" });
+  const tables = near.length > 0 ? near : all.tables.slice(0, NEAR_NAMES_OF_SEARCH);
   const families = tableFamilies(snapshot, names, noun)
     .flatMap((kind) => kind.families)
     .filter((family) => family.tables.length > 1)
     .toSorted((left, right) => right.tables.length - left.tables.length || (left.text < right.text ? -1 : 1))
     .slice(0, LARGEST_FAMILIES);
-  const start = `No ${noun.singular} name and no column name matches these words. This database holds ${countOf(snapshot, snapshot.objects, noun)}.`;
+  const held = countOf(snapshot, snapshot.objects, noun);
+  const start = `No ${noun.singular} name and no column name matches these words. ${
+    isComplete(snapshot)
+      ? `This database holds ${held}.`
+      : `This inventory holds ${held}. It is not complete, so a ${noun.singular} that is not in it may still exist.`
+  }`;
   const end = "Search again with the words the schema uses.";
   // Half of the room for each list, so long names in one of them never push the other out.
   const room = (weight - tokenWeight(start) - tokenWeight(end) - 4 * LINE_END_WEIGHT) / 2;
   return [
     start,
-    listWithin(near.length > 0 ? "The nearest names: " : "Most others refer to: ", tables.map(names.shown), room),
+    listWithin(
+      near.length > 0
+        ? "The nearest names: "
+        : all.anyReference
+          ? "Most others refer to: "
+          : "The first names in order: ",
+      tables.map(names.shown),
+      room,
+    ),
     ...(families.length === 0
       ? []
       : [
@@ -165,51 +208,89 @@ export function searchSchema(
   return answer.compose([heading(filled.lines.length), ...filled.lines]);
 }
 
+/** Behind the count of the columns a line leaves out. With the name of its table a search lists that table first. */
+const FOUND_BY_SEARCH = ", which search_schema finds by the name of the table and words of the column";
+
 /** The whole lines of up to 20 tables, with their indexes. Every name asked for is answered or named as left out. */
 export function describeTables(
   snapshot: AgentContextSnapshot,
   request: { readonly tables: readonly string[] },
   options: SchemaToolOptions,
 ): string {
+  const { noun } = options;
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names);
+  const nearest = nearestTables(snapshot);
+  const complete = isComplete(snapshot);
   const answer = answerOf("describe_tables", snapshot, options);
   const form = { types: true, indexes: true };
+  const costOf = (line: string): number => tokenWeight(line) + LINE_END_WEIGHT;
   const requested = [...new Set(request.tables)];
-  const leftOutStart = `Not answered here, because one answer holds at most ${SCHEMA_TOOL_MAX_TABLES} ${options.noun.plural} and ${options.share.toLocaleString("en-US")} tokens. Ask again for: `;
+  const leftOutStart = `Not answered here, because one answer holds at most ${SCHEMA_TOOL_MAX_TABLES} ${noun.plural} and ${options.share.toLocaleString("en-US")} tokens. Ask again for: `;
   // Kept free for the names that are left out, but never more than a quarter, so the descriptions keep the rest.
   const reserved = Math.min(tokenWeight(`${leftOutStart}${requested.map(repeated).join(", ")}.`), answer.weight / 4);
   const space = answer.weight - reserved - LINE_END_WEIGHT;
   const shown: string[] = [];
   const leftOut: string[] = [];
   let left = space;
+  let places = SCHEMA_TOOL_MAX_TABLES;
 
-  for (const [at, name] of requested.entries()) {
-    const found = names.resolve(name);
-    let line: string;
-    if (found.kind === "resolved") {
-      line = lines.whole(found.object, form);
-      // A table that no answer could hold whole is described in part, or it could never be described at all.
-      if (tokenWeight(line) + LINE_END_WEIGHT > space) {
-        line = lines.shortened(found.object, form, new Set(), Math.max(left, space / 4) - LINE_END_WEIGHT);
-      }
-    } else if (found.kind === "ambiguous") {
-      line = `${repeated(name)} is the name of ${found.candidates.length} ${options.noun.plural}: ${found.candidates.slice(0, SCHEMA_TOOL_MAX_TABLES).map(names.shown).join(", ")}.`;
-    } else {
-      const near = nearestTables(snapshot, name, NEAR_NAMES).map(names.shown);
-      line = `There is no ${options.noun.singular} called ${repeated(name)}. ${
-        near.length === 0
-          ? "No name is like it. Find one with search_schema."
-          : `The nearest names: ${near.join(", ")}.`
-      }`;
+  interface Answered {
+    readonly lines: readonly string[];
+    readonly places: number;
+  }
+
+  /** The whole line where it weighs at most `whole`, and otherwise as much of it as weighs `part`. */
+  const lineOf = (table: AgentInventoryObject, whole: number, part: number): string => {
+    const line = lines.whole(table, form);
+    return costOf(line) <= whole
+      ? line
+      : lines.shortened(table, form, new Set(), part - LINE_END_WEIGHT, FOUND_BY_SEARCH);
+  };
+  /** Every table of a name that several have, because no spelling need tell them apart: a table and a function can. */
+  const linesOfAll = (name: string, tables: readonly AgentInventoryObject[]): Answered => {
+    const heading = `${repeated(name)} is the name of ${countOf(snapshot, tables, noun)}:`;
+    const rest = (count: number): string =>
+      `${count} more have this name. Ask for one with the container before its name.`;
+    let room = space - costOf(heading) - costOf(rest(tables.length));
+    const share = room / Math.min(tables.length, SCHEMA_TOOL_MAX_TABLES);
+    const described: string[] = [];
+    for (const table of tables.slice(0, SCHEMA_TOOL_MAX_TABLES)) {
+      const line = lineOf(table, share, share);
+      room -= costOf(line);
+      if (room < 0) break;
+      described.push(line);
     }
-    const cost = tokenWeight(line) + LINE_END_WEIGHT;
-    if (at >= SCHEMA_TOOL_MAX_TABLES || cost > left) {
+    const more = tables.length - described.length;
+    return { lines: [heading, ...described, ...(more === 0 ? [] : [rest(more)])], places: described.length };
+  };
+  const answerFor = (name: string): Answered => {
+    const found = names.resolve(name);
+    // A table that no answer could hold whole is described in part, or it could never be described at all.
+    if (found.kind === "resolved") {
+      return { lines: [lineOf(found.object, space, Math.max(left, space / 4))], places: 1 };
+    }
+    if (found.kind === "ambiguous") return linesOfAll(name, found.candidates);
+    const near = nearest(name, NEAR_NAMES).map(names.shown);
+    const absence = complete
+      ? `There is no ${noun.singular} called ${repeated(name)}.`
+      : `No ${noun.singular} called ${repeated(name)} is in this inventory, which is not complete, so it may still exist.`;
+    const next =
+      near.length === 0 ? "No name is like it. Find one with search_schema." : `The nearest names: ${near.join(", ")}.`;
+    return { lines: [`${absence} ${next}`], places: 1 };
+  };
+
+  for (const name of requested) {
+    // Before any work, so a long list costs no more than the names that are answered.
+    const answered = places === 0 ? undefined : answerFor(name);
+    const cost = (answered?.lines ?? []).reduce((sum, line) => sum + costOf(line), 0);
+    if (answered === undefined || answered.places > places || cost > left) {
       leftOut.push(repeated(name));
       continue;
     }
     left -= cost;
-    shown.push(line);
+    places -= answered.places;
+    shown.push(...answered.lines);
   }
   if (leftOut.length > 0) shown.push(listWithin(leftOutStart, leftOut, reserved + left));
   return answer.compose(shown);

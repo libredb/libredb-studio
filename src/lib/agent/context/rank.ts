@@ -10,7 +10,7 @@
  */
 import type { AgentInventory, AgentInventoryObject } from "../types";
 import { addressSegments } from "../inventory-address";
-import { tableNames, type TableNames } from "./tables";
+import { byName, tableNames, type TableNames } from "./tables";
 
 const SATURATION = 1.2;
 const NAME_WEIGHT = 3;
@@ -37,13 +37,15 @@ const WORDS = new RegExp(
 );
 
 /**
- * An English plural and its singular as one word. Both may lose a letter ("releases" and "release" are "releas"): the
- * result is compared and never shown.
+ * An English plural and its singular as one word. Both may lose or change a letter ("releases" and "release" are
+ * "releas", "movies" and "movie" are "movy"): the result is compared and never shown.
  */
 function fold(word: string): string {
+  if (word === "ids") return "id";
   let folded = word;
   if (folded.endsWith("ies") && folded.length > 4) folded = `${folded.slice(0, -3)}y`;
   else if (folded.endsWith("s") && !/(?:ss|us)$/.test(folded) && folded.length > 3) folded = folded.slice(0, -1);
+  if (folded.endsWith("ie") && folded.length > 3) return `${folded.slice(0, -2)}y`;
   return /(?:[sxz]|ch|sh)e$/.test(folded) ? folded.slice(0, -1) : folded;
 }
 
@@ -126,11 +128,19 @@ interface Entry {
   references: number;
 }
 
-/** How many foreign keys a table has to one other: a key of several columns is listed once for each of them. */
-function keysTo(columns: readonly string[]): number {
+/**
+ * How many foreign keys a table has to one other, from the columns of the other that each of its own columns refers to.
+ *
+ * A key of several columns is listed once for each of them, and some readings pair each of its columns with every one it
+ * refers to (#463). So a column counts for each of its targets by the part that target has in them, and the target that
+ * most keys refer to has the number of keys.
+ */
+function keysTo(pairs: ReadonlyMap<string, ReadonlySet<string>>): number {
   const counts = new Map<string, number>();
-  for (const column of columns) counts.set(column, (counts.get(column) ?? 0) + 1);
-  return Math.max(...counts.values());
+  for (const targets of pairs.values()) {
+    for (const target of targets) counts.set(target, (counts.get(target) ?? 0) + 1 / targets.size);
+  }
+  return Math.round(Math.max(...counts.values()));
 }
 
 function entriesOf(inventory: AgentInventory, names: TableNames): readonly Entry[] {
@@ -143,17 +153,21 @@ function entriesOf(inventory: AgentInventory, names: TableNames): readonly Entry
   }));
   const byTable = new Map<AgentInventoryObject, Entry>(entries.map((entry) => [entry.table, entry]));
   for (const entry of entries) {
-    const referenced = new Map<Entry, string[]>();
+    const referenced = new Map<Entry, Map<string, Set<string>>>();
     for (const key of entry.table.foreignKeys ?? []) {
       const table = names.target(entry.table, key);
       if (table === undefined || table === entry.table) continue;
       const target = byTable.get(table)!;
-      referenced.set(target, [...(referenced.get(target) ?? []), key.referencedColumn]);
+      const pairs = referenced.get(target) ?? new Map<string, Set<string>>();
+      referenced.set(
+        target,
+        pairs.set(key.columnName, (pairs.get(key.columnName) ?? new Set()).add(key.referencedColumn)),
+      );
     }
-    for (const [target, columns] of referenced) {
+    for (const [target, pairs] of referenced) {
       entry.neighbours.add(target);
       target.neighbours.add(entry);
-      target.references += keysTo(columns);
+      target.references += keysTo(pairs);
     }
   }
   return entries;
@@ -191,9 +205,7 @@ function wordScores(entries: readonly Entry[], words: ReadonlyMap<string, number
 const byScore =
   (scores: ReadonlyMap<Entry, number>) =>
   (left: Entry, right: Entry): number =>
-    scores.get(right)! - scores.get(left)! ||
-    right.references - left.references ||
-    (left.table.name < right.table.name ? -1 : 1);
+    scores.get(right)! - scores.get(left)! || right.references - left.references || byName(left.table, right.table);
 
 /** The scores with what the foreign keys add: from the best tables to their neighbours, and to a table for being referred to. */
 function linkedScores(entries: readonly Entry[], own: ReadonlyMap<Entry, number>): Map<Entry, number> {
@@ -231,6 +243,8 @@ export interface RankedTables {
   readonly tables: readonly AgentInventoryObject[];
   /** The tables a word of the question matches by a word of their name or of a column. Empty where none does. */
   readonly matched: ReadonlySet<AgentInventoryObject>;
+  /** Whether a foreign key points from one table to another. Where none does, tables without a match are in the order of their names. */
+  readonly anyReference: boolean;
 }
 
 /**
@@ -262,5 +276,6 @@ export function rankTables(
   return {
     tables: entries.toSorted((left, right) => first(right) - first(left) || compare(left, right)).map((e) => e.table),
     matched: new Set(entries.filter((entry) => own.get(entry)! > 0).map((entry) => entry.table)),
+    anyReference: entries.some((entry) => entry.references > 0),
   };
 }

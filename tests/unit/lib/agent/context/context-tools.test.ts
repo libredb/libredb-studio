@@ -131,12 +131,6 @@ describe("search_schema", () => {
     }
   });
 
-  test("the columns of a very wide table that match come before its other columns", () => {
-    const [, line] = search(["application", "settings", "akismet"], 1, 1_638);
-    expect(line).toStartWith("application_settings(");
-    for (const column of ["akismet_enabled", "encrypted_akismet_api_key"]) expect(line).toContain(column);
-  });
-
   test("a schema of very long names still gets an answer inside its share", () => {
     const names = Array.from({ length: 400 }, (_, at) => `f${at % 40}_${"long_".repeat(24)}${at}; id int`);
     const lines = search(["zzz"], undefined, 819, smallSchema(...names));
@@ -267,7 +261,7 @@ describe("describe_tables", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^readings\(value_0 real, value_1 real, /);
     expect(lines[0]).toMatch(
-      /, value_999 real pk, and \d+ more columns, which search_schema finds by words of their names\); 1 index not shown$/,
+      /, value_999 real pk, and \d+ more columns, which search_schema finds by the name of the table and words of the column\); 1 index not shown$/,
     );
   });
 
@@ -288,13 +282,17 @@ describe("describe_tables", () => {
 
   test("a table of 619 columns is cut, and the search the line names finds a column that was cut", () => {
     const [line] = describeAll(["application_settings"]);
-    expect(line).toMatch(/, and \d+ more columns, which search_schema finds by words of their names\)/);
+    expect(line).toMatch(
+      /, and \d+ more columns, which search_schema finds by the name of the table and words of the column\)/,
+    );
     const { columns } = GITLAB.objects.find(({ name }) => name === "public.application_settings")!;
     expect(columns).toHaveLength(619);
     const cut = columns.filter(({ name }) => !new RegExp(`[(,] ?${name} `).test(line));
     expect(cut.length).toBeGreaterThan(300);
-    for (const { name } of [cut[0], cut[Math.floor(cut.length / 2)], cut.at(-1)!]) {
-      const found = search([name]).find((entry) => entry.startsWith("application_settings("));
+    for (const { name } of cut.filter((_, at) => at % 25 === 0)) {
+      // As the hint says: the name of the table, which lists it first, and the words of the column.
+      const [, found] = search(["application_settings", ...name.split("_")]);
+      expect(found).toStartWith("application_settings(");
       expect(found, name).toMatch(new RegExp(`[(,] ?${name}[,)]`));
     }
   });

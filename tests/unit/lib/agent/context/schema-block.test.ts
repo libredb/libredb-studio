@@ -249,6 +249,18 @@ describe("a question no name matches", () => {
     );
   });
 
+  test("does not say that tables refer to one another where none does", () => {
+    const loose = snapshotOf(
+      Array.from({ length: 900 }, (_, at) => ({ ...smallSchema(`t_${at + 100}; id int; note text`).objects[0] })),
+    );
+    const block = schemaBlock(loose, { text: "depo" }, options(16_384));
+    expect(sentence(block.text)).toBe(
+      "No table name matches the words of the question. The tables below are in the order of their names. Search with the words the schema uses.",
+    );
+    expect(block.text).not.toContain("the closest to the question first");
+    expect(block.described[0].name).toBe("public.t_100");
+  });
+
   test("is not said where tables of earlier statements come first", () => {
     const block = schemaBlock(GITLAB, { text: "depo" }, options(32_768, { forced: ["shards"] }));
     expect(sentence(block.text)).toBeUndefined();

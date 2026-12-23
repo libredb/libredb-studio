@@ -61,10 +61,16 @@ export interface TableLines {
   /** The whole line of a table. */
   whole(table: AgentInventoryObject, form: LineForm): string;
   /**
-   * A line of at most `weight`: the keys, then the columns that match a word, then the leading ones, in the order the
-   * table has them, and at its end how many columns are left out.
+   * A line of at most `weight`: the keys, then the columns that match most words, then the leading ones, in the order the
+   * table has them, and at its end how many columns are left out, with `elsewhere` behind that count.
    */
-  shortened(table: AgentInventoryObject, form: LineForm, words: ReadonlySet<string>, weight: number): string;
+  shortened(
+    table: AgentInventoryObject,
+    form: LineForm,
+    words: ReadonlySet<string>,
+    weight: number,
+    elsewhere?: string,
+  ): string;
   /**
    * The lines of `tables`, in their order, that fit `weight` together. A line larger than a quarter of it is shortened,
    * and one that does not fit is skipped, so a wide table never ends the list.
@@ -116,13 +122,15 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
     return shown.length === 0 ? "; no indexes" : `; indexes: ${shown.join(", ")}`;
   };
 
+  const isRelation = (table: AgentInventoryObject): boolean =>
+    table.kind === undefined || kindLabels.get(table.kind)?.role === "relation";
+
   const readMark = (table: AgentInventoryObject): string => (table.partlyReadable === true ? " (partly readable)" : "");
 
   const whole = (table: AgentInventoryObject, form: LineForm): string => {
-    const isRelation = table.kind === undefined || kindLabels.get(table.kind)?.role === "relation";
-    const indexes = form.indexes && isRelation ? indexText(table) : "";
+    const indexes = form.indexes && isRelation(table) ? indexText(table) : "";
     if (table.columns.length === 0) {
-      const nothing = isRelation ? ": no columns derivable from the stored definition" : "";
+      const nothing = isRelation(table) ? ": no columns derivable from the stored definition" : "";
       return `${head(table)}${readMark(table)}${nothing}${indexes}`;
     }
     const columns = table.columns.map((column) => columnText(table, column, form)).join(", ");
@@ -134,24 +142,36 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
     form: LineForm,
     words: ReadonlySet<string>,
     weight: number,
+    elsewhere = "",
   ): string => {
     const total = table.columns.length;
     const close = (left: number): string => {
+      const held = Array.isArray(table.indexes) ? table.indexes.length : 0;
       const indexes =
-        form.indexes && Array.isArray(table.indexes)
-          ? `; ${table.indexes.length} ${table.indexes.length === 1 ? "index" : "indexes"} not shown`
-          : "";
-      const more = left === 0 ? "" : `and ${left.toLocaleString("en-US")} more ${left === 1 ? "column" : "columns"}`;
+        !form.indexes || !isRelation(table)
+          ? ""
+          : held === 0
+            ? indexText(table)
+            : `; ${held} ${held === 1 ? "index" : "indexes"} not shown`;
+      const more =
+        left === 0 ? "" : `and ${left.toLocaleString("en-US")} more ${left === 1 ? "column" : "columns"}${elsewhere}`;
       return `${more})${readMark(table)}${indexes}`;
     };
     const keyed = new Set((table.foreignKeys ?? []).map((key) => key.columnName));
-    const order = (column: ColumnSchema): number => {
-      if (column.isPrimary || keyed.has(column.name)) return 0;
-      return splitWords(column.name).some((word) => words.has(word)) ? 1 : 2;
-    };
+    const places = new Map(
+      table.columns.map((column) => [
+        column,
+        column.isPrimary || keyed.has(column.name)
+          ? Number.NEGATIVE_INFINITY
+          : -new Set(splitWords(column.name).filter((word) => words.has(word))).size,
+      ]),
+    );
+    // Two keys have the same infinite place, whose difference is no number.
+    const order = (one: ColumnSchema, other: ColumnSchema): number =>
+      places.get(one) === places.get(other) ? 0 : places.get(one)! - places.get(other)!;
     const kept = new Map<ColumnSchema, string>();
     let left = weight - tokenWeight(`${head(table)}(${close(total)}`);
-    for (const column of table.columns.toSorted((one, other) => order(one) - order(other))) {
+    for (const column of table.columns.toSorted(order)) {
       const text = `${columnText(table, column, form)}, `;
       const cost = tokenWeight(text);
       if (cost > left) continue;

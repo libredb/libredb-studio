@@ -5,7 +5,7 @@
  * approval and cost no database budget. Which runs hold them is decided by `offeredTools` in `tools.ts`.
  */
 import { z } from "zod";
-import { SCHEMA_TOOL_MAX_TABLES } from "./context/context-tools";
+import { SCHEMA_SEARCH_MAX_WORDS, SCHEMA_TOOL_MAX_TABLES } from "./context/context-tools";
 import type { AgentToolDefinition } from "./tools";
 
 /**
@@ -21,12 +21,17 @@ export type StudioOfferedToolName = (typeof STUDIO_OFFERED_TOOL_NAMES)[number];
 /** The two that read the captured inventory. */
 export type AgentSchemaToolName = Exclude<StudioOfferedToolName, "read_result">;
 
+/** Every character of a call is worked on for every table, and a name of several quoted parts stays far below this. */
+const MAX_CHARACTERS = 500;
+
 export const searchSchemaInput = z.strictObject({
-  words: z.array(z.string().min(1)).min(1),
+  words: z.array(z.string().min(1).max(MAX_CHARACTERS)).min(1).max(SCHEMA_SEARCH_MAX_WORDS),
   limit: z.number().int().min(1).max(SCHEMA_TOOL_MAX_TABLES).optional(),
 });
 
-export const describeTablesInput = z.strictObject({ tables: z.array(z.string().min(1)).min(1) });
+export const describeTablesInput = z.strictObject({
+  tables: z.array(z.string().min(1).max(MAX_CHARACTERS)).min(1).max(SCHEMA_TOOL_MAX_TABLES),
+});
 
 export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
   search_schema: Object.freeze({
@@ -36,7 +41,7 @@ export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
   }),
   describe_tables: Object.freeze({
     name: "describe_tables",
-    description: `Describe tables by name: every column with its type, the primary key, the columns that refer to other tables, and the indexes. Pass up to ${SCHEMA_TOOL_MAX_TABLES} names as the schema inventory or search_schema writes them. It reads the schema inventory of this run and sends nothing to the database.`,
+    description: `Describe tables by name: the columns with their types, the primary key, the columns that refer to other tables, and the indexes. A table too wide for one answer is cut, and its line says how many columns are left out. Pass up to ${SCHEMA_TOOL_MAX_TABLES} names as the schema inventory or search_schema writes them. It reads the schema inventory of this run and sends nothing to the database.`,
     inputSchema: describeTablesInput,
   }),
 } satisfies Record<AgentSchemaToolName, AgentToolDefinition>);
