@@ -3677,7 +3677,15 @@ export async function runInvestigation(
 
       const recorded = reusableSnapshot(record.events, record.connectionId);
       if (recorded !== null) {
-        await readValues();
+        // Nothing keeps the values, so they are read again, and only where the capture says that the model had them:
+        // the steps under the answer come from it.
+        const capture = record.events.findLast((event) => event.kind === "context-captured");
+        if (capture?.columnValues !== undefined && "columns" in capture.columnValues) {
+          const again = await readValues();
+          if (again?.kind === "unread") {
+            await service.recordNote(runId, { kind: "column-values-unread", reason: again.reason });
+          }
+        }
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.

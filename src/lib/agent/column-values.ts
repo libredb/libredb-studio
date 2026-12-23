@@ -8,6 +8,7 @@
 import { AgentComposedSqlError, type AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { DEFAULT_MASKING_CONFIG, namesToMatch } from "@/lib/data-masking";
 import { DatabaseError, ExecutionProfileError } from "@/lib/db/errors";
+import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { AgentContextCharge } from "./context-snapshot";
 import type { AgentColumnValuesReading } from "./languages/pack";
@@ -53,6 +54,12 @@ function shownValues(values: AgentColumnValues, masked: ReadonlySet<string>): Ag
   return shown;
 }
 
+/** Says in the log why nothing was read: the kind of the error and no text of it, which can quote what was read. */
+function unread(context: AgentToolContext, reason: AgentColumnValuesUnread, cause: string): AgentColumnValuesUnread {
+  logger.warn(`agent run ${context.runId}: the values of columns could not be read`, { reason, cause });
+  return reason;
+}
+
 async function readValues(
   context: AgentToolContext,
   reading: AgentColumnValuesReading,
@@ -63,18 +70,21 @@ async function readValues(
       { sql: reading.compose(COLUMN_VALUES_MOST), label: "column values" },
       "catalog",
     );
-    if (outcome.kind !== "completed") return "READ_REFUSED";
+    if (outcome.kind !== "completed") return unread(context, "READ_REFUSED", outcome.kind);
     const { correlationId } = outcome.artifact;
     const artifact = context.artifacts.get(correlationId, context.clock?.() ?? Date.now());
-    if (artifact === undefined) return "RESULT_UNAVAILABLE";
+    if (artifact === undefined) return unread(context, "RESULT_UNAVAILABLE", "no result is held");
     // Nothing cites this read, so its rows do not stay for as long as the run does.
     context.artifacts.release(correlationId);
     return reading.build(artifact.value.rows, COLUMN_VALUES_MOST);
   } catch (error) {
-    if (error instanceof PackageFunctionError || error instanceof AgentComposedSqlError)
-      return "PACKAGE_ANSWER_REFUSED";
+    if (error instanceof PackageFunctionError || error instanceof AgentComposedSqlError) {
+      return unread(context, "PACKAGE_ANSWER_REFUSED", error.name);
+    }
     // The connection or its read-only profile failed before the statement left. Any other failure is Studio's own.
-    if (error instanceof DatabaseError || error instanceof ExecutionProfileError) return "READ_REFUSED";
+    if (error instanceof DatabaseError || error instanceof ExecutionProfileError) {
+      return unread(context, "READ_REFUSED", error.name);
+    }
     throw error;
   }
 }

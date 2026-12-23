@@ -86,6 +86,9 @@ function takeNote(found: Gathered, note: AgentRunNote): void {
     case "request-shortened":
       steps.working = { kind: "shortening" };
       break;
+    case "column-values-unread":
+      steps.list.push({ kind: "column-values-unread" });
+      break;
   }
 }
 

@@ -180,7 +180,7 @@ export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string 
     case "schema-unread":
       return "The schema could not be read";
     case "column-values-unread":
-      return "The values of columns could not be read, so the model did not get them";
+      return "The values of columns could not be read, so the model worked without them";
     case "schema-part-unread":
       return `Could not read ${step.part}`;
     case "read":

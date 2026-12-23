@@ -498,6 +498,7 @@ const TEXT_STREAM_KINDS: ReadonlySet<unknown> = new Set(
     "schema-looked-up": true,
     "text-before-call": true,
     "request-shortened": true,
+    "column-values-unread": true,
   } satisfies Record<AgentTextStreamLine["kind"], true>),
 );
 

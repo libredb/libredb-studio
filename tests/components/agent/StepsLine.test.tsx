@@ -105,7 +105,7 @@ describe("the line under an answer", () => {
     expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
       "Read the names of 120 tables",
       "The schema could not be read",
-      "The values of columns could not be read, so the model did not get them",
+      "The values of columns could not be read, so the model worked without them",
     ]);
   });
 

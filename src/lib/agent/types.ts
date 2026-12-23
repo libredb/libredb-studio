@@ -1304,6 +1304,8 @@ export type AgentRunNote = AgentRunEventBase &
         readonly results: number;
         readonly steps: number;
       }
+    /** A drive that went on could not read the values of columns again, so the model worked without them from here. */
+    | { readonly kind: "column-values-unread"; readonly reason: AgentColumnValuesUnread }
   );
 
 /**

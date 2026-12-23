@@ -171,7 +171,7 @@ Where the connection allows it, a question asked with **Can read data** also sho
 Studio reads them from the engine's statistics with one more statement and scans no table for them, so a new or a rare value can be missing, and the text says so.
 A column that a masking rule names shows none ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md#what-a-run-sends) has the rules).
 If every table fits only without the values, none are shown.
-Where the tables are chosen by the question, their lines show the values, so a few tables fewer can be described; every name stays in the list.
+Where the tables are chosen by the question, their lines show the values, so up to about a fifth fewer tables can be described; every name stays in the list, and `describe_tables` answers any of them.
 When the values cannot be read, the question goes on without them and the steps under the answer say so.
 
 With **Can read data** the model can look up the rest, wherever the schema holds at least one object:
@@ -555,7 +555,7 @@ Where the end holds an escape or a control character, which can hide a part of a
 A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 
-The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`) and that older messages are sent short from here on (`request-shortened`).
+The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`), that older messages are sent short from here on (`request-shortened`) and that a run that went on could not read the values of columns again (`column-values-unread`).
 They are no ledger events, because an older release refuses a ledger with a kind it does not know, and none of them reaches the model or counts as evidence.
 A note stands after a step that ended at that very time (`tool-completed`, `tool-refused`), and before every other entry of that time and every entry of a later one.
 

@@ -68,8 +68,14 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 let quiet: ReturnType<typeof spyOn>[] = [];
+let warned: ReturnType<typeof spyOn>;
 beforeEach(() => {
-  quiet = [spyOn(console, "log").mockImplementation(() => {}), spyOn(console, "error").mockImplementation(() => {})];
+  warned = spyOn(console, "warn").mockImplementation(() => {});
+  quiet = [
+    warned,
+    spyOn(console, "log").mockImplementation(() => {}),
+    spyOn(console, "error").mockImplementation(() => {}),
+  ];
 });
 afterEach(() => quiet.forEach((spy) => spy.mockRestore()));
 
@@ -138,6 +144,17 @@ describe("reading the values of columns", () => {
       kind: "unread",
       reason: "PACKAGE_ANSWER_REFUSED",
     });
+  });
+
+  test("a reading that fails is logged with its reason and the kind of the error, and with no value", async () => {
+    const value = "paid-7f3a";
+    const long = Array.from({ length: COLUMN_VALUES_MOST + 1 }, (_, at) => `${value}-${at}`);
+    await readingOf({ orders: { status: long } });
+    const lines = warned.mock.calls.map((call: readonly unknown[]) => call.join(" ")).join("\n");
+    expect(lines).toContain("the values of columns could not be read");
+    expect(lines).toContain("PACKAGE_ANSWER_REFUSED");
+    expect(lines).toContain("PackageFunctionError");
+    expect(lines).not.toContain(value);
   });
 });
 

@@ -115,6 +115,30 @@ describe("the values of columns", () => {
     expect(drive.statements).toHaveLength(1);
     expect(drive.transcripts[0]).toContain(VALUE);
     expect(captured(drive.events)).toHaveLength(1);
+    expect(storedText(run)).not.toContain("column-values-unread");
+  });
+
+  test("a drive that goes on and cannot read them again works without them and says so", async () => {
+    let answer = listed({ name: [VALUE] });
+    const run = await open({ catalogAnswer: (sql) => (isValuesRead(sql) ? answer : null) });
+    await expect(run.drive([DESCRIBE])).rejects.toThrow(/died before turn/);
+    forgetHeldSnapshots();
+    answer = listed({ name: [] });
+    const drive = await run.drive(Array(2).fill(answersProse("Done.")));
+    expect(drive.status).toBe("succeeded");
+    expect(drive.transcripts.join("\n")).not.toContain(VALUE);
+    expect(storedText(run)).toContain('"kind":"column-values-unread","reason":"PACKAGE_ANSWER_REFUSED"');
+  });
+
+  test("a drive that goes on does not read them where the first one could not", async () => {
+    let answer = listed({ name: [] });
+    const run = await open({ catalogAnswer: (sql) => (isValuesRead(sql) ? answer : null) });
+    await expect(run.drive([DESCRIBE])).rejects.toThrow(/died before turn/);
+    forgetHeldSnapshots();
+    answer = listed({ name: [VALUE] });
+    const drive = await run.drive(Array(2).fill(answersProse("Done.")));
+    expect(drive.statements).toEqual([]);
+    expect(drive.transcripts.join("\n")).not.toContain(VALUE);
   });
 
   test.each<[string, Parameters<typeof openEvalRun>[0]]>([

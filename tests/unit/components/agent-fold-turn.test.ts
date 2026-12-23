@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { describeFailure } from "@/components/agent/failure-copy";
 import { foldTurn, type TurnReading } from "@/components/agent/fold-turn";
 import { parseLedgerLine } from "@/components/agent/timeline";
-import { servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
+import { isNoteLine, servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import { INTERRUPTED_ANSWER } from "@/lib/agent/run-state";
@@ -412,6 +412,16 @@ describe("what the server knows and the text does not say", () => {
       { kind: "column-values-unread" },
     ]);
     expect(captured({ columns: 45 })).toEqual([{ kind: "schema", objectCount: 8 }]);
+  });
+
+  test("values a drive that goes on could not read again are a step where it went on", () => {
+    const unread = note({ kind: "column-values-unread", reason: "READ_REFUSED" });
+    expect(isNoteLine({ kind: "column-values-unread", atMs: 1, reason: "READ_REFUSED" })).toBe(true);
+    expect(fold([driver, captured, ...query("a", "select 1", 1), unread]).steps.map(({ kind }) => kind)).toEqual([
+      "schema",
+      "read",
+      "column-values-unread",
+    ]);
   });
 
   test("a schema that lists nothing until the connection is set up says why, not that it is empty", () => {
