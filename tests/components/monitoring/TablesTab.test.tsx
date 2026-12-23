@@ -1192,6 +1192,46 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
   });
+
+  test("vacuum card shows N/A without OK when rows carry no bloatRatio, and keeps the count if any row has one", () => {
+    const vacuumCaps = makeCapabilities({ maintenanceOperations: ["vacuum"] });
+
+    // Engine with vacuum and rows without any bloatRatio -> N/A, no OK note.
+    const unmeasured = panel({ data: withoutBloat(), capabilities: vacuumCaps });
+    expect(unmeasured.getByTestId("tables-stat-bloat").textContent).toBe("N/A");
+    expect(unmeasured.queryByText("OK")).toBeNull();
+    cleanup();
+
+    // At least one row has a bloatRatio -> keeps the measured count.
+    const base = makeData();
+    const partial: MonitoringData = {
+      ...base,
+      tables: base.tables?.map((t, i) => (i === 0 ? { ...t, bloatRatio: 25 } : { ...t, bloatRatio: undefined })),
+    };
+    const partialView = panel({ data: partial, capabilities: vacuumCaps });
+    expect(partialView.getByTestId("tables-stat-bloat").textContent).toBe("1");
+    expect(partialView.queryByText("Need")).not.toBeNull();
+    cleanup();
+  });
+
+  test("no card states a figure while nothing has been read", () => {
+    // `null` is what the dashboard hands the tab while the connection's declaration loads or after it failed.
+    const { tables: _tables, ...notRequested } = makeData();
+    for (const data of [null, notRequested as MonitoringData]) {
+      for (const capabilities of [undefined, makeCapabilities()]) {
+        const unread = panel({ data, capabilities, isAdmin: true });
+        for (const card of ["count", "size", "bloat"]) {
+          expect(unread.getByTestId(`tables-stat-${card}`).textContent).toBe("N/A");
+        }
+        for (const note of ["OK", "Need", "Total", "0 rows", "No tables found."]) {
+          expect(unread.queryByText(note)).toBeNull();
+        }
+        // The note says what the database published, which nobody has asked it yet.
+        expect(unread.queryByTestId("tables-maintenance-unattachable")).toBeNull();
+        cleanup();
+      }
+    }
+  });
 });
 
 describe("declared per-row operations, the typed target and the preview (spec 3.11)", () => {
