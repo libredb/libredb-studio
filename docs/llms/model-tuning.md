@@ -90,6 +90,8 @@ What you do not state resolves to the default in the last column, with one excep
 | `turnTimeoutMs` | integer 1000-179999 | how long one turn of this model may take | the product's limit |
 
 Workflow ids for `perWorkflow`: `investigation`, `query-optimization`, `database-assessment`, `operations`, `data-analysis`.
+A question opens two of them: `investigation` with **Can read data** and with **Only suggests queries**, and `operations` with **Reads server activity**.
+The other three are accepted and reach no question.
 `perWorkflow` merges onto the entry's `sampling`, or onto `{temperature: 0, topP: 1}` when the entry states none.
 For an endpoint that refuses `topP`, state `sampling: { temperature: ... }` at the entry level so `topP` is not inherited.
 
@@ -97,10 +99,14 @@ For an endpoint that refuses `topP`, state `sampling: { temperature: ... }` at t
 Each buys one extra turn, only on a run that has already fallen short, so such a model is offered both: one plan ask (`planStatementAsksFor`) and one answer to a stop that read nothing (`answersUnreadStop`), in [`src/lib/agent/models/index.ts`](../../src/lib/agent/models/index.ts).
 A stated value still wins: a `0` or a `false` you write is a measurement, and Studio does not overrule it.
 
+Five settings are accepted and reach no question either: `planStatementRetries`, `presentReminderLimit`, `compareHoldLimit`, `retryUnreadStop` and `unreadStopAsks`.
+They, and the three workflow ids above, still count for a run that an earlier release started and that is resumed after an upgrade.
+Studio's own entries state none of them.
+
 ## The rules
 
 An entry replaces the shipped entry for that model whole.
-Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values, and drops `planStatementRetries` and `retryUnreadStop` to `1` and `true`.
+Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values.
 
 A key this Studio does not implement is applied around and listed in `ignoredKeys`, so a document written for a newer Studio keeps working on an older one.
 `threadContextMaxChars` is such a key now: how much of a conversation a model is sent follows from its context window ([The shares of the window](../AGENT.md#the-shares-of-the-window)).

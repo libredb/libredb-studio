@@ -17,7 +17,7 @@ Studio finds an entry by this id, so serve a file under it, and `ollama list` sh
 52 models were measured: 4 with protocol 2, the current one, and 48 with protocol 1, the one before it.
 The two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not better than one that missed a task of protocol 2.
 Only the 4 models of protocol 2 were asked with a known context window.
-Each row names the settings that differ from the defaults the measurement recorded: `sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`, `reportReminderLimit: 1`, `planStatementRetries: 0`, `presentReminderLimit: 1`, `verdictHoldLimit: 2`, `compareHoldLimit: 1`, `retryEmptyTurn: false`, `retryUnreadStop: false`, `suppressPlanReasoning: false`, `refusalExamples: false`.
+Each row names the settings that differ from the defaults the measurement recorded: `sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`, `reportReminderLimit: 1`, `verdictHoldLimit: 2`, `retryEmptyTurn: false`, `suppressPlanReasoning: false`, `refusalExamples: false`.
 What each model was measured at, and why each setting is there, is its entry's `measured` and `rationale` text in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json).
 
 ## Measured with protocol 2, at 32K
@@ -34,9 +34,9 @@ Studio's turn limit is 90 seconds unless a row sets `turnTimeoutMs`.
 | Model | Served window, tokens | Model server | Settings that differ from the defaults |
 | --- | --- | --- | --- |
 | `gemma4:26b` | 32,768 | llama.cpp b12407 | `unreportedCallCeiling: 10`, `retryEmptyTurn: true` |
-| `gpt-oss:20b` | 32,768 | llama.cpp b12407 | `perWorkflow.query-optimization.temperature: 0.8`, `perWorkflow.query-optimization.topP: 0.9`, `retryUnreadStop: true`, `suppressAgentReasoning: true` |
-| `nemotron-3.5-bolt:74b` | 32,768 | llama.cpp b12407 | `planStatementRetries: 1`, `retryUnreadStop: true` |
-| `qwen3.6:35b` | 32,768 | llama.cpp b12407 | `retryUnreadStop: true`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
+| `gpt-oss:20b` | 32,768 | llama.cpp b12407 | `suppressAgentReasoning: true` |
+| `nemotron-3.5-bolt:74b` | 32,768 | llama.cpp b12407 | none |
+| `qwen3.6:35b` | 32,768 | llama.cpp b12407 | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
 
 The tasks are a question about salaries, a follow-up to it, a slow query, a query to write and the state of the server ([Protocol 2](#protocol-2)).
 On the sample the question needs the model to leave out past salaries and past departments by itself, or say that it counted all years: none of these models did.
@@ -76,54 +76,54 @@ The turn limit was 90 seconds unless a row sets `turnTimeoutMs`.
 
 | Model | Settings that differ from the defaults |
 | --- | --- |
-| `bonsai-2:2b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5`, `compareHoldLimit: 5` |
-| `bonsai-2:4b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5`, `compareHoldLimit: 5` |
+| `bonsai-2:2b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5` |
+| `bonsai-2:4b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5` |
 | `bonsai-2:9b` | `refusalExamples: true`, `suppressAgentReasoning: true` |
 | `cogito:14b` | none |
-| `cogito:32b` | `planStatementRetries: 1` |
+| `cogito:32b` | none |
 | `gemini-3.5-flash-lite` | `retryEmptyTurn: true` |
 | `gemma4:12b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
 | `gemma4:31b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
 | `gemma4:e4b` | none |
-| `glm-4.7-flash:latest` | `reportReminderLimit: 2`, `retryUnreadStop: true`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
+| `glm-4.7-flash:latest` | `reportReminderLimit: 2`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
 | `granite4.1:30b` | none |
 | `granite4.1:3b` | none |
 | `granite4.1:8b` | `retryEmptyTurn: true`, `refusalExamples: true` |
 | `granite4.2:3b` | none |
 | `granite4.2:8b` | none |
-| `laguna-xs-2.1:latest` | `sampling.temperature: 0.3`, `verdictHoldLimit: 5`, `compareHoldLimit: 5`, `refusalExamples: true` |
+| `laguna-xs-2.1:latest` | `sampling.temperature: 0.3`, `verdictHoldLimit: 5`, `refusalExamples: true` |
 | `lfm3:1.7b` | none |
-| `magistral:24b` | `reportReminderLimit: 2`, `retryUnreadStop: true` |
+| `magistral:24b` | `reportReminderLimit: 2` |
 | `ministral-3:14b` | none |
 | `ministral-3:3b` | none |
 | `ministral-3:8b` | none |
 | `muse-glimmer:latest` | `reportReminderLimit: 2`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
 | `nemotron-3-nano:30b` | `turnTimeoutMs: 150000` |
 | `nemotron-3.5-lightning:30b` | `turnTimeoutMs: 150000` |
-| `nemotron3:33b` | `retryUnreadStop: true`, `refusalExamples: true` |
+| `nemotron3:33b` | `refusalExamples: true` |
 | `ornith-1.5:35b` | none |
 | `ornith-1.5:9b` | `suppressPlanReasoning: true` |
-| `ornith:35b` | `planStatementRetries: 1`, `suppressPlanReasoning: true`, `suppressAgentReasoning: true` |
-| `ornith:9b` | `planStatementRetries: 1` |
+| `ornith:35b` | `suppressPlanReasoning: true`, `suppressAgentReasoning: true` |
+| `ornith:9b` | none |
 | `phi4-mini:3.8b` | none |
-| `qwen2.5-coder:14b` | `planStatementRetries: 1` |
+| `qwen2.5-coder:14b` | none |
 | `qwen2.5:14b` | none |
-| `qwen2.5:32b` | `planStatementRetries: 1` |
-| `qwen2.5:7b` | `planStatementRetries: 1` |
-| `qwen3-coder:30b` | `retryUnreadStop: true` |
-| `qwen3.5:27b` | `retryUnreadStop: true` |
+| `qwen2.5:32b` | none |
+| `qwen2.5:7b` | none |
+| `qwen3-coder:30b` | none |
+| `qwen3.5:27b` | none |
 | `qwen3.5:35b` | `suppressPlanReasoning: true` |
 | `qwen3.5:4b` | `suppressPlanReasoning: true` |
 | `qwen3.5:9b` | `retryEmptyTurn: true`, `turnTimeoutMs: 150000` |
 | `qwen3.6:27b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
 | `qwen3.8:27b` | `sampling.temperature: 0.3` |
 | `qwen3.8:latest` | none |
-| `qwen3:14b` | `planStatementRetries: 1` |
+| `qwen3:14b` | none |
 | `qwen3:30b` | none |
 | `qwen3:32b` | none |
 | `qwen3:4b` | none |
-| `qwen3:8b` | `perWorkflow.query-optimization.temperature: 0.8`, `perWorkflow.query-optimization.topP: 0.9` |
-| `qwq:32b` | `retryUnreadStop: true` |
+| `qwen3:8b` | none |
+| `qwq:32b` | none |
 <!-- models-end -->
 
 ## How it was measured
@@ -180,6 +180,8 @@ Treat them as a lower bound and the pass or fail as the part that transfers.
 The serving engine is part of the measurement: the same model file can pass on one Ollama version and fail on another, so check your version before concluding anything about a model.
 The measurements record Ollama 0.32.13 and 0.33.0, except `bonsai-2` on 0.40.6 and `lfm3:1.7b` on 0.40.13.
 `lfm3:1.7b` cannot be pulled below Ollama 0.40.12.
+
+An entry's `measured` text can name a setting that the entry no longer holds: a setting that no question reads any more was taken out.
 
 Protocol 1 did not record the window a model was served with, and did not check whether the SQL a run wrote was the right SQL.
 
