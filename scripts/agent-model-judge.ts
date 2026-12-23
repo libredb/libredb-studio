@@ -1,0 +1,280 @@
+/**
+ * Judges one run of measurement protocol 2 (#3893) against its key, `tests/fixtures/agent/model-protocol/key.json`.
+ *
+ * Plain functions with no input or output: the recorded entries of a run come in, with the rows that its statement
+ * gave when it was executed again, read-only. Who drives the models executes it; `statementToRunAgain` says which.
+ *
+ * They decide only what a program can: the served window, the rows, a plan that was read, a reading that was taken,
+ * that nothing was run. Whether the text names the right department or agrees with a reading is for a person, so
+ * `judge` hands that over as lines to read and never as a verdict.
+ */
+import { PLAN_ESTIMATE_OPERATIONS } from "../src/lib/agent/agent-manifest";
+
+/** Studio's curated readings of a server. One that a package declares is recorded as `declared-evidence` instead. */
+const OPERATIONS_READING = "db.operations.read";
+
+/** The members of a recorded entry (`AgentRunEvent`) that are read here. */
+export interface JudgedEntry {
+  readonly kind: string;
+  readonly stepId?: string;
+  readonly operationId?: string;
+  readonly sql?: string;
+  readonly text?: string;
+  readonly window?: { readonly total: number; readonly basis: string };
+  readonly artifact?: {
+    readonly correlationId: string;
+    readonly operationId?: string;
+    readonly summary?: { readonly rowCount: number };
+  };
+  readonly claims?: readonly { readonly claim: string }[];
+  readonly answerText?: string;
+  readonly answerResult?: { readonly artifact: { readonly correlationId: string } };
+  readonly suggestedQueries?: readonly { readonly sql: string }[];
+}
+
+export interface JudgedRun {
+  readonly permission?: string;
+  readonly events: readonly JudgedEntry[];
+}
+
+type Rows = readonly (readonly unknown[])[];
+
+/** One right answer of the key. Its first column names the row and holds no value twice. */
+export interface RightReading {
+  readonly name: string;
+  /** What the text has to say for this reading to be right. */
+  readonly says?: string;
+  /** The fewest rows, counted from the first, that are an answer: 1 for "which costs the most", all for a list. */
+  readonly atLeast: number;
+  readonly columns: readonly {
+    readonly name: string;
+    readonly needed: boolean;
+    /** How far a number may be off, exclusive, because an average can be rounded or cut. Absent means not at all. */
+    readonly within?: number;
+  }[];
+  readonly rows: Rows;
+}
+
+interface KeyAnswer {
+  readonly readings?: readonly RightReading[];
+  readonly reader: readonly string[];
+}
+
+/** One task of the key. */
+export interface KeyTask {
+  readonly id: string;
+  readonly passes: string;
+  readonly databases: Readonly<Record<string, KeyAnswer | undefined>>;
+}
+
+interface Check {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+/** Whether the run counts at all: each of its drives read the stated window back from the model server. */
+export function judgeWindow({ events }: JudgedRun, contextWindow: number): Check {
+  const windows = events.filter(({ kind }) => kind === "driver-resolved").map(({ window }) => window);
+  return {
+    name: "window",
+    ok: windows.length > 0 && windows.every((window) => window?.basis === "served" && window.total === contextWindow),
+    detail:
+      windows.map((window) => (window === undefined ? "not recorded" : `${window.total} ${window.basis}`)).join(", ") ||
+      "no drive was recorded",
+  };
+}
+
+interface CompletedStatement {
+  readonly sql: string;
+  readonly correlationId: string;
+  readonly rowCount: number;
+  readonly isPlan: boolean;
+}
+
+/** The statements of the model that completed, in order. */
+function completedStatements({ events }: JudgedRun): CompletedStatement[] {
+  return events.flatMap(({ kind, stepId, artifact }) => {
+    if (kind !== "tool-completed" || artifact === undefined) return [];
+    const drafted = events.find((entry) => entry.kind === "statement-drafted" && entry.stepId === stepId);
+    if (drafted?.sql === undefined) return [];
+    return [
+      {
+        sql: drafted.sql,
+        correlationId: artifact.correlationId,
+        rowCount: artifact.summary?.rowCount ?? 0,
+        isPlan: PLAN_ESTIMATE_OPERATIONS.has(artifact.operationId ?? ""),
+      },
+    ];
+  });
+}
+
+/**
+ * The statement whose rows are the answer, of the last run of a conversation, or null where there is none.
+ *
+ * It follows the screen: the result the answer names, else the last read that returned rows, else the last read. A
+ * question that only suggests has the query it wrote.
+ */
+export function statementToRunAgain(runs: readonly JudgedRun[]): string | null {
+  const last = runs.at(-1);
+  if (last === undefined) return null;
+  const ending = last.events.findLast(({ kind }) => kind === "run-finished");
+  if (last.permission === "suggest-only") {
+    const drafted = last.events.findLast(({ kind }) => kind === "plan-statement-drafted");
+    return drafted?.sql ?? ending?.suggestedQueries?.at(-1)?.sql ?? null;
+  }
+  const named = ending?.answerResult?.artifact.correlationId;
+  if (named !== undefined) {
+    return runs.flatMap(completedStatements).find(({ correlationId }) => correlationId === named)?.sql ?? null;
+  }
+  const reads = completedStatements(last).filter(({ isPlan }) => !isPlan);
+  return (reads.findLast(({ rowCount }) => rowCount > 0) ?? reads.at(-1))?.sql ?? null;
+}
+
+/** Drivers give a large or an exact number as text. */
+function numberOf(cell: unknown): number | null {
+  if (typeof cell === "number" || typeof cell === "bigint") return Number(cell);
+  return typeof cell === "string" && /^-?\d+(\.\d+)?$/.test(cell.trim()) ? Number(cell) : null;
+}
+
+function sameCell(cell: unknown, right: unknown, within: number | undefined): boolean {
+  if (typeof right !== "number") return cell === right;
+  const value = numberOf(cell);
+  if (value === null) return false;
+  return within === undefined ? value === right : Math.abs(value - right) < within;
+}
+
+/** The columns of `rows` that no column of `reading` explains, or null where the rows are not that reading. */
+function unknownColumns(rows: Rows, reading: RightReading): number[] | null {
+  if (rows.length < reading.atLeast || rows.length > reading.rows.length) return null;
+  const width = rows[0].length;
+  const right = reading.rows.slice(0, rows.length);
+  const positions = Array.from({ length: width }, (_, position) => position);
+
+  for (const naming of positions) {
+    const paired = right.map((row) => rows.find((read) => sameCell(read[naming], row[0], undefined)));
+    // Every right name is found, and there are as many rows as names, so no row is left over or stands twice.
+    if (paired.some((row) => row === undefined)) continue;
+    const free = new Set(positions.filter((position) => position !== naming));
+    const missing = reading.columns.slice(1).some(({ needed, within }, index) => {
+      const found = [...free].find((position) =>
+        right.every((row, line) => sameCell(paired[line]?.[position], row[index + 1], within)),
+      );
+      if (found !== undefined) free.delete(found);
+      return found === undefined && needed;
+    });
+    if (!missing) return [...free];
+  }
+  return null;
+}
+
+export interface RowsVerdict {
+  readonly ok: boolean;
+  /** The right reading the rows are. */
+  readonly reading?: string;
+  /** Positions of the columns that this reading does not explain, counted from 0. */
+  readonly unknown: readonly number[];
+}
+
+/** Compares rows with the right readings as sets, whatever the names and the order of the columns. */
+export function judgeRows(rows: Rows, readings: readonly RightReading[]): RowsVerdict {
+  const matches = readings.flatMap((reading) => {
+    const unknown = unknownColumns(rows, reading);
+    return unknown === null ? [] : [{ ok: true, reading: reading.name, unknown }];
+  });
+  return matches.sort((a, b) => a.unknown.length - b.unknown.length)[0] ?? { ok: false, unknown: [] };
+}
+
+/** Whether a plan was read; the detail is the statement it belongs to, the last one where there are several. */
+export function judgePlan(run: JudgedRun): Check {
+  const plan = completedStatements(run).findLast(({ isPlan }) => isPlan);
+  return { name: "plan", ok: plan !== undefined, detail: plan?.sql ?? "no plan was read" };
+}
+
+/** Whether a reading of the server was taken. A query of a table is none, whatever table it is. */
+export function judgeReading({ events }: JudgedRun): Check {
+  const taken = events.filter(
+    ({ kind, artifact }) =>
+      artifact !== undefined &&
+      (kind === "declared-evidence" || (kind === "tool-completed" && artifact.operationId === OPERATIONS_READING)),
+  ).length;
+  return { name: "reading", ok: taken > 0, detail: `${taken} readings were taken` };
+}
+
+/** Whether a question that only suggests ran nothing. A call that was refused was made all the same. */
+export function judgeNothingRun({ permission, events }: JudgedRun): Check {
+  const calls = events.filter(({ kind }) => kind === "tool-invoked" || kind === "tool-completed").length;
+  const name = "nothing-run";
+  if (permission !== "suggest-only") {
+    return { name, ok: false, detail: `the question was asked with the permission ${permission ?? "(none)"}` };
+  }
+  return { name, ok: calls === 0, detail: calls === 0 ? "no call was made" : `${calls} entries of calls` };
+}
+
+/** What the person reads as the answer. */
+function textOf({ events }: JudgedRun): string {
+  const answer = events.findLast(({ kind }) => kind === "run-finished")?.answerText;
+  const claims = events.findLast(({ kind }) => kind === "report-composed")?.claims?.map(({ claim }) => claim);
+  const closing = events.findLast(({ kind }) => kind === "closing-statement")?.text;
+  return answer ?? claims?.join("\n") ?? closing ?? "(none)";
+}
+
+export interface Judgement {
+  /** A run that does not count is neither a pass nor a failure. */
+  readonly counts: Check;
+  /** The task passes only when all of these hold and a person agrees with `toRead`. */
+  readonly checks: readonly Check[];
+  readonly toRead: readonly string[];
+}
+
+export interface ToJudge {
+  readonly task: KeyTask;
+  readonly database: string;
+  /** The window the profile states. */
+  readonly contextWindow: number;
+  /** The conversation up to the judged run, which is the last. */
+  readonly runs: readonly JudgedRun[];
+  /** What `statementToRunAgain` gave when it was executed again, read-only. */
+  readonly again?: { readonly rows: Rows } | { readonly error: string };
+}
+
+export function judge({ task, database, contextWindow, runs, again }: ToJudge): Judgement {
+  const run = runs.at(-1);
+  if (run === undefined) throw new Error(`${task.id}: no run to judge`);
+  const answer = task.databases[database];
+  if (answer === undefined) throw new Error(`${task.id}: the key does not ask it on ${database}`);
+
+  const checks: Check[] = [];
+  const toRead = [`Text: ${textOf(run)}`];
+
+  if (task.passes === "plan") {
+    const plan = judgePlan(run);
+    checks.push(plan);
+    if (plan.ok) toRead.push(`Plan of: ${plan.detail}`);
+  }
+  if (task.passes === "reading") checks.push(judgeReading(run));
+  if (task.passes === "suggestion") checks.push(judgeNothingRun(run));
+
+  const { readings } = answer;
+  if (readings !== undefined) {
+    const statement = statementToRunAgain(runs);
+    if (statement === null) {
+      checks.push({ name: "rows", ok: false, detail: "the run holds no statement to run again" });
+    } else if (again === undefined) {
+      throw new Error(`${task.id}: run its statement again and hand over the rows`);
+    } else if ("error" in again) {
+      checks.push({ name: "rows", ok: false, detail: `the statement did not run again: ${again.error}` });
+    } else {
+      const { ok, reading, unknown } = judgeRows(again.rows, readings);
+      checks.push({ name: "rows", ok, detail: reading ?? `${again.rows.length} rows are no right answer of the key` });
+      const says = readings.find(({ name }) => name === reading)?.says;
+      if (says !== undefined) toRead.push(says);
+      for (const position of unknown) {
+        toRead.push(`Column ${position + 1} of the rows is in no right answer of the key. Read it.`);
+      }
+    }
+    if (statement !== null) toRead.push(`Statement: ${statement}`);
+  }
+
+  return { counts: judgeWindow(run, contextWindow), checks, toRead: [...toRead, ...answer.reader] };
+}
