@@ -14,10 +14,11 @@
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
  * has the same rows with how many runs of each task passed, and under it the notes on the tasks. An entry of protocol 2
  * of which a task did not pass stands under "Known limits" instead, in the same two tables, and is not in the count.
- * With no entry of protocol 2 its heading says so, and with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
- * defaults record none and the leaf is not `false`, which is what an absent switch means. A recorded default that an
- * object the entry states leaves out differs too, rendered as `path: not sent`, because such an object is a complete
- * statement. Nothing else is read from an entry: its `measured` and `rationale` text stay in the document, which the
+ * With no entry of protocol 2 the block says so in one sentence over the one table, without a heading for a protocol, and
+ * with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the
+ * two are not equal, or when the defaults record none and the leaf is not `false`, which is what an absent switch means. A
+ * recorded default that an object the entry states leaves out differs too, rendered as `path: not sent`, because such an
+ * object is a complete statement. Nothing else is read from an entry: its `measured` and `rationale` text stay in the document, which the
  * block links.
  *
  * The command line is `--write`, which writes the README when its text differs, or `--check`, which writes nothing and
@@ -258,15 +259,17 @@ function renderBlock(profiles: Profiles): string {
     `**${supported} ${supported === 1 ? "model is" : "models are"} supported.**`,
     `Each row names the settings that differ from the defaults the measurement recorded: ${recorded.map(leaf).join(", ")}.`,
     `What each model was measured at, and why each setting is there, is its entry's \`measured\` and \`rationale\` text in [\`measured-profiles.json\`](${PROFILES_LINK}).`,
-    "",
-    "## Measured with protocol 2, at 32K",
-    "",
-    `The protocol: ${second.text}.`,
     ...(again.length === 0
-      ? ["No model has been measured with it yet."]
-      : passed.length === 0
-        ? ["No model has passed every task yet."]
-        : [limit, ...renderMeasured(rowsOf(passed))]),
+      ? []
+      : [
+          "",
+          "## Measured with protocol 2, at 32K",
+          "",
+          `The protocol: ${second.text}.`,
+          ...(passed.length === 0
+            ? ["No model has passed every task yet."]
+            : [limit, ...renderMeasured(rowsOf(passed))]),
+        ]),
     ...(limited.length === 0
       ? []
       : [
@@ -281,11 +284,13 @@ function renderBlock(profiles: Profiles): string {
       ? []
       : [
           "",
-          "## Measured before it",
-          "",
-          `The protocol: ${first.text}.`,
+          // One protocol needs no heading of its own.
+          ...(again.length === 0
+            ? [`These models were measured with protocol 1: ${first.text}.`]
+            : ["## Measured before it", "", `The protocol: ${first.text}.`]),
           "The window these models were served with was not recorded.",
           limit,
+          ...(again.length === 0 ? [`No model has been measured with protocol 2 yet: ${second.text}.`] : []),
           "",
           "| Model | Settings that differ from the defaults |",
           "| --- | --- |",

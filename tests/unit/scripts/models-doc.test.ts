@@ -165,14 +165,17 @@ describe("the generated model roster", () => {
     expect(text).toContain("90 seconds");
   });
 
-  test("says in one sentence that no model was measured with protocol 2, and keeps every model under the other heading", () => {
+  test("has one table and no heading for a protocol while no model was measured with protocol 2, and says so", () => {
     const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
-    const [second, first] = text.split(`${FIRST_HEADING}\n`);
-    expect(second).toContain(
-      `${SECOND_HEADING}\n\nThe protocol: five tasks, five passes in a row for each.\nNo model has been measured with it yet.\n`,
+    expect(text).not.toContain(SECOND_HEADING);
+    expect(text).not.toContain(FIRST_HEADING);
+    expect(text).toContain(
+      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\n",
     );
-    expect(rows(second)).toEqual([]);
-    expect(rows(first)).toHaveLength(3);
+    expect(text).toContain(
+      "\nNo model has been measured with protocol 2 yet: five tasks, five passes in a row for each.\n\n| Model |",
+    );
+    expect(rows(text)).toHaveLength(3);
   });
 
   test("lists a model of protocol 2 under its own heading, with its window and its server, and no longer under the other", () => {
@@ -182,7 +185,7 @@ describe("the generated model roster", () => {
     });
     const [second, first] = text.split(`${FIRST_HEADING}\n`);
     expect(text).toContain("**4 models are supported.**");
-    expect(second).not.toContain("No model has been measured");
+    expect(text).not.toContain("No model has been measured");
     expect(rows(second)).toEqual([
       "| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |",
       `| \`beta:9b\` | 32,768 |${ALL_PASSED}`,

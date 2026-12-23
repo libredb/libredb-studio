@@ -17,16 +17,10 @@ Every roster id is an Ollama tag except `gemini-3.5-flash-lite`, which is the Ge
 Each row names the settings that differ from the defaults the measurement recorded: `sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`, `reportReminderLimit: 1`, `planStatementRetries: 0`, `presentReminderLimit: 1`, `verdictHoldLimit: 2`, `compareHoldLimit: 1`, `retryEmptyTurn: false`, `retryUnreadStop: false`, `suppressPlanReasoning: false`, `refusalExamples: false`.
 What each model was measured at, and why each setting is there, is its entry's `measured` and `rationale` text in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json).
 
-## Measured with protocol 2, at 32K
-
-The protocol: five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server.
-No model has been measured with it yet.
-
-## Measured before it
-
-The protocol: six surfaces, five consecutive passing runs each.
+These models were measured with protocol 1: six surfaces, five consecutive passing runs each.
 The window these models were served with was not recorded.
 The turn limit was 90 seconds unless a row sets `turnTimeoutMs`.
+No model has been measured with protocol 2 yet: five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server.
 
 | Model | Settings that differ from the defaults |
 | --- | --- |
@@ -85,7 +79,7 @@ The turn limit was 90 seconds unless a row sets `turnTimeoutMs`.
 
 ## How it was measured
 
-This section describes the first protocol, which the models under "Measured before it" passed.
+This section describes protocol 1. [`setup.md`](setup.md#checking-a-model-the-roster-does-not-list) says how a model is measured with protocol 2.
 
 Each model was asked one question per surface, the same wording for every model, against the embedded sample database:
 
