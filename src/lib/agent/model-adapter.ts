@@ -13,7 +13,8 @@
  * fallbacks stay unread, is the registry's concern and is documented there.
  */
 
-import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError } from "ai";
+import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError, type TypeValidationError } from "ai";
+import { readContextOverflow } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -21,6 +22,7 @@ import {
   LLMAuthError,
   LLM_MODEL_EFFORTS,
   LLMConfigError,
+  LLMContextLengthError,
   LLMError,
   LLMRateLimitError,
   LLMStreamError,
@@ -344,6 +346,24 @@ function withTransportCause(error: APICallError): string {
 }
 
 /**
+ * The overflow an SDK failure states, or null.
+ *
+ * The body is read and not only the message: the SDK keeps a refusal's sentence only where the body has the shape its
+ * schema expects, and never the fields beside it. Where the body is depends on how it arrived: `responseBody` for an
+ * answer, `data` for an error frame inside a stream, and `value` for a frame the schema refused, as LM Studio's is,
+ * whose `error` is a text. The SDK exports no one class that has them all, so each is read by name.
+ */
+function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
+  if (!(error instanceof Error)) return null;
+  const { statusCode, responseBody, data, value } = error as Partial<
+    Pick<APICallError, "statusCode" | "responseBody" | "data"> & Pick<TypeValidationError, "value">
+  >;
+  const body = responseBody ?? data ?? value;
+  const overflow = readContextOverflow({ status: statusCode, message: error.message, body });
+  return overflow === null ? null : new LLMContextLengthError(overflow.sentence, provider, overflow);
+}
+
+/**
  * Translate an SDK failure into this repository's error vocabulary, so the agent
  * run loop catches the same classes every other LLM caller does. Errors already
  * in that vocabulary pass through unchanged.
@@ -358,8 +378,12 @@ export function mapAgentModelError(error: unknown, provider: LLMProviderType): L
   if (APICallError.isInstance(error)) {
     if (error.statusCode === 401 || error.statusCode === 403) return new LLMAuthError(error.message, provider);
     if (error.statusCode === 429) return new LLMRateLimitError(error.message, provider);
-    return new LLMStreamError(withTransportCause(error), provider);
   }
+
+  const overflow = overflowOf(error, provider);
+  if (overflow !== null) return overflow;
+
+  if (APICallError.isInstance(error)) return new LLMStreamError(withTransportCause(error), provider);
 
   return new LLMStreamError(error instanceof Error ? error.message : String(error), provider);
 }

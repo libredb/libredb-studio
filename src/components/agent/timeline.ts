@@ -412,6 +412,8 @@ export interface AgentRunTimeline {
    * sentence of Studio's.
    */
   readonly packageRefusal: string | null;
+  /** The numbers of a run that ended `context-overflow`, where the provider stated both; null on every other run. */
+  readonly overflow: AgentOverflowTokens | null;
   /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
@@ -510,6 +512,9 @@ const TERMINAL_TONES = {
   cancelled: "refused",
 } as const satisfies Record<string, AgentTimelineTone>;
 
+const OVERFLOW_FACT = "This question and its data did not fit the model's context window";
+const OVERFLOW_REPAIR = "Ask for fewer rows or columns, or serve the model with a larger window.";
+
 /**
  * The app's own words for each reason the server may record.
  *
@@ -527,6 +532,8 @@ const FAILURE_SENTENCES = {
   // opening the settings: the provider answered, and asked for less traffic.
   "model-rate-limited": "The model provider is limiting this key's requests. Waiting a minute usually clears it.",
   "model-unauthorized": "The model provider rejected the configured credentials.",
+  // Where the provider stated both numbers, `overflowSentence` puts them in.
+  "context-overflow": `${OVERFLOW_FACT}. ${OVERFLOW_REPAIR}`,
   "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
   // Names the credential, because that is the only thing to fix and the engine is
   // not at fault: this refusal reaches SQL engines too (B47).
@@ -608,12 +615,43 @@ function packageSentenceOf(event: Extract<AgentRunEvent, { kind: "run-finished" 
   return event.reason !== undefined && isPackageRefusalReason(event.reason) ? sentence : null;
 }
 
+/** The size of a request that did not fit and the window it was sent to, in tokens, as the model provider stated both. */
+export interface AgentOverflowTokens {
+  readonly requested: number;
+  readonly limit: number;
+}
+
+const isTokenCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+
+/**
+ * The two numbers a `context-overflow` ending carries, or null.
+ *
+ * Both or neither: "40,012 of" an unknown window says nothing to a reader. A wire value, narrowed like the package's
+ * sentence above.
+ */
+function overflowTokensOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): AgentOverflowTokens | null {
+  if (event.reason !== "context-overflow") return null;
+  const requested: unknown = event.modelWindow?.requestedTokens;
+  const limit: unknown = event.modelWindow?.limitTokens;
+  return isTokenCount(requested) && isTokenCount(limit) ? { requested, limit } : null;
+}
+
+const overflowSentence = ({ requested, limit }: AgentOverflowTokens): string => {
+  const numbers = `${requested.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} tokens`;
+  return `${OVERFLOW_FACT} (${numbers}). ${OVERFLOW_REPAIR}`;
+};
+
 /**
  * The sentence a failure reason is described with: the reason's heading where the provider package's own sentence is
- * shown beside it, the full sentence otherwise. The one reader of both maps, so the card, the status line, the strip
- * and the timeline entry cannot drift.
+ * shown beside it, the sentence with the numbers where an overflow stated them, the full sentence otherwise. The one
+ * reader of both maps, so the card, the status line, the strip and the timeline entry cannot drift.
  */
-function failureSentence(reason: AgentRunFailureReason, packageSpoke: boolean): string {
+function failureSentence(
+  reason: AgentRunFailureReason,
+  packageSpoke: boolean,
+  overflow: AgentOverflowTokens | null,
+): string {
+  if (overflow !== null) return overflowSentence(overflow);
   return packageSpoke && isPackageRefusalReason(reason) ? PACKAGE_REFUSAL_HEADINGS[reason] : FAILURE_SENTENCES[reason];
 }
 
@@ -993,13 +1031,14 @@ const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, s
 function endingSentence(
   reason: AgentRunFailureReason | undefined,
   packageSpoke: boolean,
+  overflow: AgentOverflowTokens | null,
   stopReason: AgentRunStopReason | undefined,
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
-  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke) };
+  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke, overflow) };
   // No rule judged the run, because its provider package no longer states the one its header names: said in the
   // verdict's place, since a reader would otherwise find no verdict and no reason for its absence.
   if (withdrawn !== undefined) {
@@ -1057,8 +1096,18 @@ function describeEnding(
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
   packageSentence: string | null,
+  overflow: AgentOverflowTokens | null,
 ): { detail?: string; quoted?: string } {
-  const ending = endingSentence(reason, packageSentence !== null, stopReason, verdict, mode, withdrawn, words);
+  const ending = endingSentence(
+    reason,
+    packageSentence !== null,
+    overflow,
+    stopReason,
+    verdict,
+    mode,
+    withdrawn,
+    words,
+  );
   let detail = ending.detail;
   if (stopUnhonoured) detail = detail === undefined ? STOP_ARRIVED_LATE : `${detail} ${STOP_ARRIVED_LATE}`;
   // The package's sentence is quoted under Studio's label, the label last, so the reader sees where Studio stopped
@@ -1181,8 +1230,8 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
  * Read through `describeRunFailure` below, so the rail's status line, the answer card and
  * the timeline entry cannot drift into two wordings of the same failure.
  */
-function describeFailureReason(reason: AgentRunFailureReason, packageRefusal: string | null): string {
-  return failureSentence(reason, packageRefusal !== null);
+function describeFailureReason(reason: AgentRunFailureReason, timeline: AgentRunTimeline): string {
+  return failureSentence(reason, timeline.packageRefusal !== null, timeline.overflow);
 }
 
 /**
@@ -1201,9 +1250,7 @@ const CONNECTION_REFUSALS: ReadonlySet<AgentRunFailureReason> = new Set<AgentRun
 /** The sentence a run that failed for its connection was refused with, or null for every other run. */
 export function connectionRefusalSentence(timeline: AgentRunTimeline): string | null {
   const reason = timeline.failureReason;
-  return reason !== null && CONNECTION_REFUSALS.has(reason)
-    ? describeFailureReason(reason, timeline.packageRefusal)
-    : null;
+  return reason !== null && CONNECTION_REFUSALS.has(reason) ? describeFailureReason(reason, timeline) : null;
 }
 
 /**
@@ -1219,7 +1266,7 @@ export function connectionRefusalSentence(timeline: AgentRunTimeline): string | 
  * sentence here, because the surfaces that read this are failure lines.
  */
 export function describeRunFailure(timeline: AgentRunTimeline): string | null {
-  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason, timeline.packageRefusal);
+  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason, timeline);
   if (timeline.status !== "failed" || timeline.stopReason === null) return null;
   return (
     OFF_TIMELINE_STOP_SENTENCES[timeline.stopReason] ?? STOP_SENTENCES[timeline.mode]?.[timeline.stopReason] ?? null
@@ -1695,6 +1742,7 @@ function describeEvent(
           event.goalRuleWithdrawn,
           words,
           packageSentenceOf(event),
+          overflowTokensOf(event),
         ),
       };
   }
@@ -1903,6 +1951,7 @@ export function foldLedgerEntries(
   let stopRequested = false;
   let failureReason: AgentRunFailureReason | null = null;
   let packageRefusal: string | null = null;
+  let overflow: AgentOverflowTokens | null = null;
   let stopReason: AgentRunStopReason | null = null;
   let statements = 0;
   let databaseMs = 0;
@@ -2043,6 +2092,7 @@ export function foldLedgerEntries(
         status = event.status;
         failureReason = event.reason ?? null;
         packageRefusal = packageSentenceOf(event);
+        overflow = overflowTokensOf(event);
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -2152,6 +2202,7 @@ export function foldLedgerEntries(
     mode,
     failureReason,
     packageRefusal,
+    overflow,
     stopReason,
     workflowType,
     workflowSource,

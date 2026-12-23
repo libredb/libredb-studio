@@ -59,6 +59,7 @@ import type { AgentLedgerEntry, AgentRunLedgerView, AgentRunStore, AgentSettledS
 import type { AgentOperationId, AgentToolName } from "./tools";
 import type {
   AgentArtifactReference,
+  AgentModelWindow,
   AgentThreadHeader,
   AgentRunActor,
   AgentRunEvent,
@@ -79,11 +80,13 @@ import type {
  * x)` is exactly the call site that eventually passes one in the other's place.
  * `packageSentence` goes only beside `reason`: the provider package's own sentence for the profile refusal it names,
  * already scrubbed by the caller (the `run-finished` member of the same name says when one is written).
+ * `modelWindow` goes only beside the reason `context-overflow`: the token counts the model provider stated.
  */
 export interface AgentRunEnding {
   readonly reason?: AgentRunFailureReason;
   readonly stopReason?: AgentRunStopReason;
   readonly packageSentence?: string;
+  readonly modelWindow?: AgentModelWindow;
 }
 
 /**
@@ -751,7 +754,7 @@ export class AgentRunService {
     status: AgentRunTerminalStatus,
     ending: AgentRunEnding,
   ): Promise<AgentRunLedgerView> {
-    const { reason, stopReason, packageSentence } = ending;
+    const { reason, stopReason, packageSentence, modelWindow } = ending;
     await this.resources.tracker.whenIdle(runId);
     const live = this.resources.tracker.usage(runId).activeExecutions;
     if (live > 0) {
@@ -800,6 +803,7 @@ export class AgentRunService {
       status,
       ...(reason === undefined ? {} : { reason }),
       ...(packageSentence === undefined ? {} : { packageSentence }),
+      ...(modelWindow === undefined ? {} : { modelWindow }),
       ...(stopReason === undefined ? {} : { stopReason }),
       ...(withheld === null ? {} : { goalRuleWithdrawn: withheld }),
       ...(verdict === null

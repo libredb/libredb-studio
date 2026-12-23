@@ -171,7 +171,7 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Asked to …`, `Told …` and similar | The server guided the model on a turn, for example `Told this is its last turn`. |
 | `Stopped after saying` | The model ended without filing a report; the entry quotes what it said last. |
 | `Paused` / `Resumed` / `Stop requested` | Your controls. After a stop the run takes no further database step, but work already in hand, such as a report, still finishes. |
-| `Run answered` / `Run did not answer` | The run's ending; see [What "answered" means](#what-answered-means). |
+| `Run answered` / `Run did not answer` | The run's ending; see [What "answered" means](#what-answered-means). A run that failed says why. |
 
 Headlines and details are the application's own words.
 Anything that came from the model, the engine or you is shown as a quoted block, because database content is untrusted.
@@ -259,6 +259,7 @@ A model that cannot be driven either way is refused, and the rail shows *"This m
   If the endpoint was seen answering without streaming, Plan mode is not offered, because it reads the same stream.
 
 A bad key, a rate limit or an unavailable provider is not a refusal of the model: the run starts and fails with its own sentence.
+So does a question whose data did not fit the model's context window: ask for fewer rows or columns, or have the model served with a larger window.
 To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the models measured to work are listed in [llms/README.md](./llms/README.md).
 
 ## History

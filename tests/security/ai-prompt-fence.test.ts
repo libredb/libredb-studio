@@ -63,6 +63,7 @@ class MockLLMStreamError extends MockLLMError {
     this.name = "LLMStreamError";
   }
 }
+class MockLLMContextLengthError extends MockLLMStreamError {}
 
 const mockStream = mock(async () => createMockStream());
 const mockProvider = { stream: mockStream };
@@ -83,6 +84,7 @@ mock.module("@/lib/llm/types", () => ({
   LLMRateLimitError: MockLLMRateLimitError,
   LLMSafetyError: MockLLMSafetyError,
   LLMStreamError: MockLLMStreamError,
+  LLMContextLengthError: MockLLMContextLengthError,
   isContextLengthError: () => false,
   MAX_SCHEMA_CONTEXT_CHARS: 30_000,
 }));

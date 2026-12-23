@@ -53,6 +53,7 @@ class MockLLMStreamError extends MockLLMError {
     this.name = "LLMStreamError";
   }
 }
+class MockLLMContextLengthError extends MockLLMStreamError {}
 
 // ─── Mock @/lib/llm BEFORE importing the route ─────────────────────────────
 
@@ -76,6 +77,7 @@ mock.module("@/lib/llm/types", () => ({
   LLMRateLimitError: MockLLMRateLimitError,
   LLMSafetyError: MockLLMSafetyError,
   LLMStreamError: MockLLMStreamError,
+  LLMContextLengthError: MockLLMContextLengthError,
   /*
     Same whole-module mock requirement: `errors.ts` imports `isContextLengthError`
     and route handlers import `MAX_SCHEMA_CONTEXT_CHARS`.
