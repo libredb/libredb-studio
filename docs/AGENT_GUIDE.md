@@ -11,8 +11,7 @@ On a wide window it is a panel to the right of the editor, about 400 pixels wide
 On a window under 768 pixels it is a sheet, opened by **Agent** in the bottom navigation.
 A change of the window's width loses nothing: the conversation and the text you typed are the same in both.
 
-**Ask the agent about this query** in the command palette, and **Ask about this query** in the mobile header, open the panel with the text of your editor tab attached to the next question.
-They send nothing.
+**Ask the agent** in the command palette moves the cursor to the box.
 
 If there is no agent at all, the server has it turned off or has no model.
 An operator finds the reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
@@ -38,6 +37,18 @@ While the agent works, the button is **Stop** and you can already type the next 
 Stop ends the model's answer at once and keeps what is there.
 
 **Correct this answer** under the last answer puts the cursor in the box, for example for *"only this year"*.
+
+### Asking about what is on the screen
+
+- The editor's toolbar and its context menu have **Ask about selection**, or **Ask about this query** when nothing is selected.
+- A failed query has **Fix with agent**, and a query plan has **Make it faster**.
+- The bar of a result has **Ask about this result**, which attaches the query and never the rows.
+- The menu of a table has **Ask about this table**, in your engine's own word for it.
+- The button above the box attaches the open tab, or the part of it you have selected.
+
+What you attach stands above the box with its place, such as `Query 1, lines 4 to 9`, and you can remove it before you send.
+A label that begins with "Ask" sends nothing.
+**Fix with agent** and **Make it faster** send at once, unless there is something in the box or an answer is being written: then they only attach.
 
 ## What the agent may do
 
@@ -100,6 +111,12 @@ None of this says that the query is right or that your login may run it.
 
 **Open in new tab** puts the query into a new editor tab and runs nothing.
 It never replaces text you wrote.
+
+### Replacing what you asked about
+
+When the answer holds one query, **Replace selection** or **Replace my query** writes it over what you asked about.
+It runs nothing, and one Undo brings the old text back.
+The button is there only while the tab still holds the text you asked about.
 
 ## Conversations
 
