@@ -1,5 +1,6 @@
 /** The check of the `attachments` a request carries (#3890). What does not fit is refused with the number, never cut. */
 import { z } from "zod";
+import { isKindWord } from "@/lib/db/object-kinds";
 import { AGENT_MAX_ATTACHED_CHARACTERS, AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "./attachments";
 
 /** The most of one name: of a tab, or of one step of an object's address. */
@@ -43,10 +44,7 @@ const attachment = z.discriminatedUnion("kind", [
     kind: z.literal("object"),
     address: z.array(name).min(1).max(MAX_ADDRESS),
     // It stands in Studio's own sentence, so it holds nothing but words.
-    objectKind: z
-      .string()
-      .max(100)
-      .regex(/^[\p{L}\p{N}]+(?:[ _-][\p{L}\p{N}]+)*$/u, "must be a word"),
+    objectKind: z.string().refine(isKindWord, "must be a word"),
   }),
   z.strictObject({ kind: z.literal("result"), tab, statement: text }),
 ]);

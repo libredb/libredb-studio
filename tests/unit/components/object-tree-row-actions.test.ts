@@ -234,6 +234,19 @@ describe("asking the agent about a row (#3892)", () => {
     expect(actionsOf("view", { onAskAgent }).map(({ label }) => label)).toEqual(["Ask about this view"]);
   });
 
+  test("is not offered under a word that the server would refuse in Studio's sentence", () => {
+    const labelled = (label: string) =>
+      rowActions({
+        row: objectRow("table"),
+        object: orders,
+        capabilities: capabilitiesOf({ objectKinds: [{ ...table, label }] }),
+        dialect: null,
+        handlers: { onAskAgent },
+      }).map((action) => action.label);
+    expect(labelled("External Table")).toEqual(["Ask about this external table"]);
+    expect(labelled("Table/View")).toEqual([]);
+  });
+
   test("is not offered for what holds no rows, and not by a shell without an agent", () => {
     expect(actionsOf("function", { onAskAgent })).toEqual([]);
     expect(actionsOf("table", allHandlers()).some(({ id }) => id === "ask-agent")).toBe(false);

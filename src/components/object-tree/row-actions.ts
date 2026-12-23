@@ -76,6 +76,7 @@ import {
 } from "lucide-react";
 import {
   findKind,
+  isKindWord,
   kindAcceptsRowWrites,
   kindHasSource,
   offersTestDataGeneration,
@@ -396,9 +397,9 @@ function objectActions(
     }
   }
 
-  // The agent answers about what holds rows. Under all the others, so no existing row's menu is reordered.
+  // The agent answers about what holds rows, and names it in the engine's word, which the server takes as a word only. Under all the others, so no existing row's menu is reordered.
   const askAgent = handlers.onAskAgent;
-  if (isRelation && askAgent !== undefined) {
+  if (isRelation && askAgent !== undefined && isKindWord(kind.label)) {
     const noun = kind.label.toLowerCase();
     actions.push({ id: "ask-agent", label: `Ask about this ${noun}`, icon: Bot, run: () => askAgent(object, noun) });
   }

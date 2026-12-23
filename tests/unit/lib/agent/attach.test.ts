@@ -59,6 +59,11 @@ describe("text of the editor", () => {
     const long = `${"-- a line\n".repeat(2_000)}SELECT 1`;
     const attachment = attached(attachEditorText(tab(long), select("SELECT 1", long)));
     expect(attachment).not.toHaveProperty("surrounding");
+    const atTheBound = `${"x".repeat(15_992)}SELECT 1`;
+    expect(attached(attachEditorText(tab(atTheBound), select("SELECT 1", atTheBound)))).toHaveProperty(
+      "surrounding",
+      atTheBound,
+    );
     expect(attachment).toHaveProperty("tab.textHash", tabTextHash(long));
   });
 
