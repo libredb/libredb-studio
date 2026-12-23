@@ -180,6 +180,7 @@ A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections)
 ### Column values for the agent
 
 With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
+A value that repeats is sent whatever it is, a person's name among them.
 Without it no values are sent with the schema.
 It has an effect only on an engine whose provider package declares how to read those values; there AI access in the connection dialog says whether it is on.
 Columns a masking rule names are left out.
