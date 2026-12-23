@@ -294,9 +294,7 @@ export function TablesTab({
   const vacuumSupported =
     capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
   const bloatKnown =
-    data !== undefined &&
-    !statsAbsent &&
-    (tables.length === 0 || tables.some((t) => t.bloatRatio !== undefined));
+    data !== undefined && !statsAbsent && (tables.length === 0 || tables.some((t) => t.bloatRatio !== undefined));
   const bloatCard =
     capabilities === undefined || vacuumSupported
       ? { title: "Vacuum", overNote: "Need" }
