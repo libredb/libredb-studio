@@ -61,7 +61,7 @@ next time an engine or a channel lands:
 |---|---|---|
 | `[E]` engines | the `databaseEngines` prop, which the page's server component counts from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) | every served engine whose location is external, so not the embedded `libredb` |
 | `[C]` channels | `LIVE_CHANNELS.length` (`src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml`) | the channels currently live |
-| `[M]` modes | the length of the list `agentModes` answers (`src/components/login/hero-proof.tsx`) | plan mode and agent mode |
+| `[M]` permissions | the length of the list `agentPermissions` answers (`src/components/login/hero-proof.tsx`) | "Only suggests queries" and "Can read data", as the permission menu names them |
 
 The panel carries three tiers of weight - thesis, evidence, proof - rather than six blocks at
 one weight. That is the whole shape of the redesign, and it is load-bearing rather than
@@ -200,7 +200,7 @@ The login page follows the app's premium dark aesthetic:
 | `tests/components/LoginPasskey.test.tsx` | Component tests for the passkey button's visibility rule and outcomes |
 | `e2e/passkey.spec.ts` | Browser tests with a CDP virtual authenticator |
 | `src/components/login/database-showcase.tsx` | Supported-engine list, both surfaces, from the showcase the page's server component composes |
-| `src/components/login/hero-proof.tsx` | Proof row: engine, channel and agent-mode counts, both surfaces |
+| `src/components/login/hero-proof.tsx` | Proof row: engine, channel and agent permission counts, both surfaces |
 | `src/components/login/connection-signature.tsx` | Connection-URI line, both surfaces, from the showcase entries' connection string schemes and default ports |
 | `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from each served engine's declared relatives, which the page's server component reads (`loginCatalogFacts`) |
 | `distribution/showcase-order.json` | Showcase order: every shipped engine id once, recognisability first |
@@ -247,7 +247,7 @@ both read from a single source:
 | Block | Component | Source of truth |
 |---|---|---|
 | Supported Databases | `src/components/login/database-showcase.tsx` | The showcase the page's server component composes from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`, `loginShowcaseOf` in `src/lib/catalog/login-showcase.ts`): each engine's declared display name, and its icon and accent colour from `presentationOf` in `src/lib/engine-presentation.ts`, the icon and colour its provider package's presentation declares, else the neutral icon or colour |
-| Proof row (engine / channel / agent-mode counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; the engine count and the agent-mode engine count from the page's server props, counted from the served records' location and `agentExecution` grant (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) |
+| Proof row (engine / channel / agent permission counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; the engine count and the count of engines the agent reads from the page's server props, counted from the served records' location and `agentExecution` grant (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) |
 | Connection signature | `src/components/login/connection-signature.tsx` | Each showcase entry's connection string scheme, paired with its connection form's default port (`signatureUris`): an engine that states no scheme or no default port never appears there |
 | Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | Each served engine's relatives its package's manifest declares (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`), read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier and a relative's notes stay in the connection dialog and the docs table, not on this line |
 

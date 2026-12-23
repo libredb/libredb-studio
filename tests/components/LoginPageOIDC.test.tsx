@@ -225,13 +225,13 @@ describe("LoginPage (OIDC mode)", () => {
     expect(container.textContent).not.toContain("7+");
   });
 
-  test("states both agent modes on the SSO surface too", () => {
+  test("states both permissions of the agent on the SSO surface too", () => {
     const { getAllByTestId } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     const claims = getAllByTestId("agent-claim");
     expect(claims.length).toBeGreaterThanOrEqual(2);
     for (const claim of claims) {
-      expect(claim.textContent).toMatch(/plan mode/i);
-      expect(claim.textContent).toMatch(/agent mode/i);
+      expect(claim.textContent).toContain("Only suggests queries");
+      expect(claim.textContent).toContain("Can read data");
     }
   });
 

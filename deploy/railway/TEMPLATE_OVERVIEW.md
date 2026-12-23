@@ -10,8 +10,8 @@ Hosting LibreDB Studio means running a single stateless Next.js container that s
 
 - Give a team a browser-based SQL console for cloud databases, with no desktop client to install or update.
 - Spin up an admin/query UI right next to a Railway PostgreSQL or MySQL database in the same project.
-- Ask the read-only agent a question and get an answer whose every claim cites the result it came from. It executes statements only on the engines whose provider grants it, under the read-only boundary documented for each engine, and on every other connection it drafts a statement for you to run yourself.
-- Draft a statement before anything runs: plan mode executes nothing it drafts, on every engine; its one reach into the database is the schema capture that grounds it, metadata only and no data rows, and the only statement that lands in your editor and runs there is the hand-over you consent to when the run opens.
+- Ask the read-only agent a question and get an answer with the queries it ran and their rows beside it. It executes statements only on the engines whose provider grants it, under the read-only boundary documented for each engine, and on every other connection it drafts a statement for you to run yourself.
+- Draft a statement before anything runs: with "Only suggests queries" the agent executes nothing it drafts, on every engine; its one reach into the database is the schema capture that grounds it, metadata only and no data rows. A query reaches your editor only when you put it there, and never runs by itself.
 - Explain an unfamiliar query in plain English, with the connected schema as context and the engine's own `EXPLAIN` plan as the source, offered on the engines that return a plan.
 
 ## Dependencies for libredb-studio Hosting

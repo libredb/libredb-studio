@@ -1,28 +1,30 @@
+import { PERMISSIONS } from "@/components/agent/permission-labels";
 import type { LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
 
 /**
- * The two agent modes, in the order a user meets them, for `agentExecutionEngines` engines agent mode executes on.
+ * The two permissions a person gives the agent, under the names of its permission menu, for `agentExecutionEngines`
+ * engines it reads.
  *
- * The descriptions are pinned to `docs/AGENT.md` and the split is load-bearing: plan mode
- * executes nothing on any engine, agent mode executes read-only and only on an engine whose
+ * The descriptions are pinned to `docs/AGENT.md` and the split is load-bearing: an agent that only suggests
+ * executes nothing on any engine, one that reads executes read-only and only on an engine whose
  * record Studio grants agent execution. The engine count in the second line is the login page's
  * prop, counted on the server from the served records (`loginCatalogFacts` in
  * src/lib/catalog/served-client-catalog.ts), so an engine granted agent execution updates this
- * claim without a copy edit - and the mode count below is this array's length, never a typed "2".
+ * claim without a copy edit - and the count of permissions below is this array's length, never a typed "2".
  *
  * A count rather than the engine names: the names used to be listed here, and each engine
- * that joined agent mode added a word until the hero no longer fit a 1280x800 screen
+ * the agent came to read added a word until the hero no longer fit a 1280x800 screen
  * without scrolling. The names stay in the posture popover.
  *
  * `tests/components/LoginPage.test.tsx` pins the claim rather than the wording: dropping a
- * mode, or naming an engine agent mode cannot execute on, fails CI.
+ * permission, or naming an engine the agent cannot read, fails CI.
  */
-function agentModes(agentExecutionEngines: number): readonly { key: string; label: string; detail: string }[] {
+function agentPermissions(agentExecutionEngines: number): readonly { label: string; detail: string }[] {
   return [
-    { key: "plan", label: "plan mode", detail: "drafts one statement, runs nothing" },
-    { key: "agent", label: "agent mode", detail: `runs read-only on ${agentExecutionEngines} engines` },
+    { label: PERMISSIONS["suggest-only"].name, detail: "drafts one statement, runs nothing" },
+    { label: PERMISSIONS["read-data"].name, detail: `runs read-only on ${agentExecutionEngines} engines` },
   ];
 }
 
@@ -46,7 +48,7 @@ function agentModes(agentExecutionEngines: number): readonly { key: string; labe
 export function heroClaims(
   catalog: LoginCatalogFacts,
 ): readonly { key: string; value: number; unit: string; detail: string }[] {
-  const modes = agentModes(catalog.agentExecutionEngines);
+  const permissions = agentPermissions(catalog.agentExecutionEngines);
   return [
     {
       key: "engines",
@@ -69,9 +71,9 @@ export function heroClaims(
     },
     {
       key: "agent",
-      value: modes.length,
-      unit: "agent modes",
-      detail: modes.map((mode) => `${mode.label} ${mode.detail}`).join(" · "),
+      value: permissions.length,
+      unit: "agent permissions",
+      detail: permissions.map(({ label, detail }) => `${label}: ${detail}`).join(" · "),
     },
   ];
 }
@@ -97,8 +99,8 @@ export function HeroProof({ catalog }: HeroProofProps) {
   const claims = heroClaims(catalog);
 
   return (
-    // `space-y-1`, and no wider: the agent claim's detail states the count of engines agent
-    // mode executes on, from the page's props, and at 1280x800 the login page fits without
+    // `space-y-1`, and no wider: the agent claim's detail states the count of engines the
+    // agent reads, from the page's props, and at 1280x800 the login page fits without
     // scrolling (#541) with a few pixels to spare, so a wider gap here, or one more wrapped
     // line in the detail, scrolls it. Why the claim should stop growing with the engine list is backlog U139.
     <div className="space-y-1">

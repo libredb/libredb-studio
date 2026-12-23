@@ -162,7 +162,9 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // RE-COUNTED 2026-12-23, when the agent's reads, Stop and the statements it runs again moved here
   // from the ai bucket (#3890): three more direct call sites, and five files through accessAgentRun.
   //
-  // FIFTY-FIVE route files today, and there are four ways in, which is why one grep under-counts.
+  // RE-COUNTED 2026-12-23, when the agent's hand-over route was removed (#3891): one direct call site less.
+  //
+  // FIFTY-FOUR route files today, and there are four ways in, which is why one grep under-counts.
   // Directly, thirty-seven route files that pass bucket: "query" to guardRoute themselves, with one
   // call site in each but auth/passkey and auth/totp, which have one per method, two
   // each, so thirty-nine call sites: admin/accounts, admin/accounts/[email], admin/discovery,

@@ -92,10 +92,10 @@ describe("no listing says the database itself refuses the agent's writes", () =>
 describe("no listing claims the agent never runs what it recommends", () => {
   for (const [name, path] of Object.entries(LISTINGS)) {
     test(`${name} keeps the drafts/recommends distinction`, () => {
-      // `handover/route.ts` runs `answer.sql` - the recommended statement itself - once
-      // the user consents. `posture.ts` states the true form: plan mode "executes
-      // nothing it DRAFTS", and the hand-over is "reads only, and one statement in your
-      // editor". "never writes" / "read-only" stay accurate and are enough.
+      // A run that may read data can run the rewrite it recommends, as a read, before it
+      // recommends it (`recommendedQuery` in `turn-queries.ts`). The true form is that an agent
+      // which only suggests "executes nothing it DRAFTS". "never writes" / "read-only" stay
+      // accurate and are enough.
       expect(submittedCopy(path)).not.toMatch(/\bwhat it recommends\b|\bnothing it recommends\b/i);
     });
   }
@@ -147,6 +147,13 @@ describe("the Rancher overlay names no storage default the chart does not set", 
   });
 });
 
+describe("no listing promises that a run hands a statement to the editor", () => {
+  test.each(Object.entries(LISTINGS))("%s", (_, path) => {
+    // The hand-over went with the panel that offered it (#3891): a query reaches the editor by the person's own press.
+    expect(readFileSync(join(REPO_ROOT, path), "utf8")).not.toMatch(/hand-?over/i);
+  });
+});
+
 describe("the Rancher file's own accuracy gate audits against the corrected claims", () => {
   /**
    * The editorial blockquote, which is the half of the file that is NOT submitted, with its
@@ -164,7 +171,7 @@ describe("the Rancher file's own accuracy gate audits against the corrected clai
   });
 
   test("it records why 'executes nothing it recommends' is an overclaim", () => {
-    expect(gate).toContain("handover/route.ts");
+    expect(gate).toContain("turn-queries.ts");
     expect(gate).toContain("posture.ts");
     expect(gate).toMatch(/drafts/);
   });

@@ -24,7 +24,6 @@ Three settings hold the agent off whatever else is set, because a run cannot yet
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
 In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question.
-A browser that has stored a last run also reads that run's report and stream when the page loads.
 The ledger, the run service, the tools and the model adapter are server-only, and the panel imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
@@ -138,7 +137,8 @@ If that is refused too, or nothing smaller can be sent, the run fails with `cont
 Studio knows such a refusal by its error code or by the sentences of the common model servers (`src/lib/llm/context-overflow.ts`).
 
 The server log has one line for each request with the size of each part, and none of its text.
-The run's details in the rail say how much the last request took, such as "Used 21,400 of 32,768 tokens.", from `run-finished.contextUse`.
+The steps under an answer name the model and how much of the window the last request took, "Model: qwen3:8b, used 21,400 of 32,768 tokens", from `run-finished.contextUse`.
+The window is named only where the server or the setting stated it, or a refusal did.
 
 ### What the model sees of a schema
 
@@ -395,7 +395,7 @@ Of an attachment such a question keeps its line, "Attached by the person: Query 
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
 The run records how many questions were not sent in full (`run-finished.contextUse.earlierShortened`), a turn of the conversation route says it, and the panel says "Earlier messages were shortened for the model. You still see all."
 
-The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
+The browser sends only the id of the conversation, and the server checks that it is the same person's, on the same connection and database, and that no question of it is still being answered.
 A run whose ledger this Studio cannot read is left out.
 A run is told to count or filter an earlier result with a new query.
 The earlier answers are text whatever tool recorded them, so a run that files a report is told right before the question to file this one too.

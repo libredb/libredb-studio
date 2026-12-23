@@ -6,7 +6,7 @@ import { cleanup, createEvent, fireEvent, render } from "@testing-library/react"
 import { Composer } from "@/components/agent/Composer";
 import type { AgentPermission } from "@/lib/agent/types";
 import { type Draft, EMPTY_DRAFT } from "@/components/agent/conversation-memory";
-import { PERMISSIONS } from "@/components/agent/copy";
+import { PERMISSIONS } from "@/components/agent/permission-labels";
 import { wholeTab } from "@/components/agent/turn-attachments";
 
 const realMatchMedia = window.matchMedia;

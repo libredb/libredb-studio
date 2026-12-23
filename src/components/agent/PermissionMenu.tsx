@@ -9,7 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { AgentPermission } from "@/lib/agent/types";
-import { NAMES, permissionLocked, PERMISSIONS } from "./copy";
+import { NAMES, permissionLocked } from "./copy";
+import { PERMISSIONS } from "./permission-labels";
 import type { PermissionChoice } from "./permissions";
 
 /** What the agent may do with the next question, each choice beside the sentence that says what it reads. */

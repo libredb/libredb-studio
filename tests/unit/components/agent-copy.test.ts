@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as copy from "@/components/agent/copy";
 import * as failures from "@/components/agent/failure-copy";
+import { PERMISSIONS as LABELS } from "@/components/agent/permission-labels";
 import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/components/agent/turn";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
@@ -101,7 +102,7 @@ describe("the box, the suggestions and the notices", () => {
 
 describe("permissions", () => {
   test("every permission says what it reads and what it does not", () => {
-    expect(copy.PERMISSIONS).toEqual({
+    expect(LABELS).toEqual({
       "read-data": {
         name: "Can read data",
         body: "Runs read-only queries to answer. It cannot change anything.",

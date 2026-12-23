@@ -9,6 +9,7 @@ import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import type { AgentPermission } from "@/lib/agent/types";
+import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {
   AgentQueryEffect,
@@ -86,21 +87,6 @@ export const SUGGESTIONS = Object.freeze({
   newest: (table: string): string => `Show the newest rows in ${table}`,
   health: "Is anything wrong with this server?",
 });
-
-export const PERMISSIONS: Readonly<Record<AgentPermission, { readonly name: string; readonly body: string }>> = {
-  "read-data": {
-    name: "Can read data",
-    body: "Runs read-only queries to answer. It cannot change anything.",
-  },
-  "suggest-only": {
-    name: "Only suggests queries",
-    body: "Reads table and column names from the database. Does not read your rows and does not run the query it writes.",
-  },
-  "server-activity": {
-    name: "Reads server activity",
-    body: "Reads server activity. It reads what the server reports about itself and runs no query.",
-  },
-};
 
 /** The name of the menu while a question is answered: that one keeps what it was asked with. */
 export const permissionLocked = (permission: AgentPermission): string =>

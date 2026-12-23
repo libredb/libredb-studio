@@ -3,7 +3,8 @@ import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import { railLanguageOf } from "@/lib/agent/posture";
 import type { AgentPermission } from "@/lib/agent/types";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { PERMISSIONS, readsUnavailable, WRITES_AND_YOU_RUN } from "./copy";
+import { readsUnavailable, WRITES_AND_YOU_RUN } from "./copy";
+import { PERMISSIONS } from "./permission-labels";
 
 export interface PermissionChoice {
   readonly permission: AgentPermission;

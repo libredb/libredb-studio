@@ -598,10 +598,10 @@ describe("LoginPage showcase (issue #425)", () => {
     expect(container.textContent).not.toContain("deploy anywhere with Docker in seconds");
   });
 
-  test("pins the agent claim: two modes, and auto-execution only where agent mode runs", () => {
+  test("pins the agent claim: two permissions, and reads only where the agent may read", () => {
     // This pins the CLAIM, not the wording, so a future copy edit is free to rewrite the
-    // sentence but not free to overclaim. docs/AGENT.md: plan mode executes nothing on any
-    // engine, and agent mode executes only where the provider implements `queryReadOnly`.
+    // sentence but not free to overclaim. docs/AGENT.md: with "Only suggests queries" the agent
+    // executes nothing on any engine, and with "Can read data" only where the provider implements `queryReadOnly`.
     // The engines are the published catalog's records Studio grants agent execution: the legacy register rows stood
     // here before LibreDB, the last legacy engine, moved into its provider package (#3182).
     withPublishedCatalog(() => {
@@ -616,19 +616,19 @@ describe("LoginPage showcase (issue #425)", () => {
       for (const claim of claims) {
         const sentences = (claim.textContent ?? "").split(/(?<=\.)\s+/);
 
-        const planSentence = sentences.find((sentence) => /plan mode/i.test(sentence));
-        expect(planSentence).toBeDefined();
-        expect(/(executes|runs) nothing/i.test(planSentence!)).toBe(true);
+        const suggestSentence = sentences.find((sentence) => sentence.includes("Only suggests queries"));
+        expect(suggestSentence).toBeDefined();
+        expect(/(executes|runs) nothing/i.test(suggestSentence!)).toBe(true);
 
-        const agentSentence = sentences.find((sentence) => /agent mode/i.test(sentence));
-        expect(agentSentence).toBeDefined();
+        const readSentence = sentences.find((sentence) => sentence.includes("Can read data"));
+        expect(readSentence).toBeDefined();
         for (const db of loginCatalogFacts().showcase) {
           if (allowed.has(db.label)) continue;
-          expect(agentSentence).not.toContain(db.label);
+          expect(readSentence).not.toContain(db.label);
         }
-        // A count, not the names: every engine that joins agent mode would otherwise add a word
+        // A count, not the names: every engine the agent comes to read would otherwise add a word
         // to the hero, and the hero must fit a 1280x800 screen without scrolling.
-        expect(agentSentence).toContain(`runs read-only on ${granted.length} engines`);
+        expect(readSentence).toContain(`runs read-only on ${granted.length} engines`);
       }
     });
   });

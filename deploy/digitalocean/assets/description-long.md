@@ -7,7 +7,7 @@ LibreDB Studio gives you a full-featured database workspace in your browser: con
 ## Features
 
 - **Many engines, one interface**: PostgreSQL, MySQL, Oracle, SQL Server, MongoDB, Redis, ClickHouse and many more; every engine is listed at https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md
-- **Read-only AI agent**: state a question and the agent investigates it, and every claim in its report cites the result it came from; it runs statements only on the engines whose provider grants it, under the read-only boundary documented for each engine. On every other engine it drafts the statement and you run it, and nothing reaches your editor unless you consent to the hand-over when the run opens
+- **Read-only AI agent**: state a question and the agent investigates it, and shows the queries it ran and their rows beside its answer; it runs statements only on the engines whose provider grants it, under the read-only boundary documented for each engine. On every other engine it drafts the statement and you run it. A query reaches your editor only when you put it there, and never runs by itself
 - **AI query explanation**: one click turns an unfamiliar query into plain English, with your own schema as context: the write-up is derived from the engine's own `EXPLAIN` plan, so it is offered where an engine returns one (bring your own key: Gemini, OpenAI, Ollama or any OpenAI-compatible endpoint; off unless configured)
 - **Modern editor** — autocomplete, syntax highlighting, query history
 - **Zero-config start** — this 1-Click App boots fully configured; credentials are generated uniquely for your Droplet on first boot
