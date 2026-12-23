@@ -15,7 +15,7 @@
     "What a program can decide is decided by the judge: the rows, a plan that was read, a reading that was taken, that nothing was run. What it cannot decide is printed and read by a person, for every run and not for a sample: whether the text says what `reader` asks for. No regular expression decides about a sentence.",
     "A run passes when both agree. The reader writes one line for each run that fails, with its reason.",
     "The reader may overrule the judge on rows in one case only: the rows are the right ones in a form this file does not foresee, such as amounts in millions. The line says so and quotes the statement.",
-    "`cost` and `large` are one conversation, and `large` is asked after every run of `cost` that counts, once more when that one did not count. When `cost` fails in the end, `large` is not judged in that round, and the round counts against `cost` alone.",
+    "`cost` and `large` are one conversation, and `large` is asked after every run of `cost` that counts. One that did not count is asked again in the same conversation, as a person asks it again, and the model then reads that the question before had no answer. When `cost` fails in the end, `large` is not judged in that round, and the round counts against `cost` alone.",
     "An answer to `cost` whose one row holds the right name and no amount is right. An amount in the rows has to be right.",
     "An answer to `large` that read nothing itself has no rows to judge. The reader decides: the three names, and no number that the first result does not hold.",
     "Seconds, model turns and tokens are reported and decide nothing."

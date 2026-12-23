@@ -21,7 +21,6 @@ interface Asked {
   readonly connectionId: string;
   readonly permission: string;
   readonly conversationId?: string;
-  readonly previousRunId?: string;
   readonly attachments?: readonly unknown[];
 }
 
@@ -41,8 +40,8 @@ class SmallStudio {
   endingOf: (task: string) => Record<string, unknown> = () => this.ending;
   /** Why Studio hands no earlier question over, where it does not. */
   declined: string | undefined;
-  /** A Studio that does not know `previousRunId` begins a conversation of its own. */
-  knowsPreviousRun = true;
+  /** Whether a further question is opened in the conversation it names. */
+  continues = true;
   /** Answers these before anything else, once each. */
   readonly first: { readonly call: string; readonly response: () => Response }[] = [];
   suggested = "SELECT 1";
@@ -81,7 +80,7 @@ class SmallStudio {
     if (call === "POST /api/agent/runs") {
       this.asked.push(sent as unknown as Asked);
       const runId = `run-${this.asked.length}`;
-      const continued = sent.conversationId ?? (this.knowsPreviousRun ? sent.previousRunId : undefined);
+      const continued = this.continues ? sent.conversationId : undefined;
       const declined = continued === undefined || this.declined === undefined ? {} : { declined: this.declined };
       return Response.json({ runId, thread: { threadId: continued ?? runId, ...declined } }, { status: 202 });
     }
@@ -248,7 +247,7 @@ describe("a measurement", () => {
     expect(read("table.md")).toContain("| slow on sample | yes | 5 of 5 |");
   });
 
-  test("asks a follow-up that was cut again after the first question, and not in the conversation with the cut one", async () => {
+  test("asks a follow-up that was cut again, in the same conversation as the first time", async () => {
     let asked = 0;
     studio.endingOf = (task) =>
       task === "large" && (asked = studio.asked.length) === 2
@@ -257,8 +256,7 @@ describe("a measurement", () => {
     expect(await ask()).toBe(0);
     expect(asked).toBeGreaterThan(2);
     expect(studio.asked[1]).toMatchObject({ conversationId: "run-1" });
-    expect(studio.asked[2]).toMatchObject({ previousRunId: "run-1", objective: studio.asked[1].objective });
-    expect(studio.asked[2].conversationId).toBeUndefined();
+    expect(studio.asked[2]).toEqual(studio.asked[1]);
     expect(studio.asked).toHaveLength(36);
     expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 1 | 5 |");
   });
@@ -275,12 +273,10 @@ describe("a measurement", () => {
   });
 
   test("stops a follow-up that began a conversation of its own", async () => {
-    studio.knowsPreviousRun = false;
-    studio.endingOf = (task) =>
-      task === "large" ? { status: "failed", reason: "model-unavailable" } : { status: "succeeded" };
+    studio.continues = false;
     expect(await ask()).toBe(1);
     expect(lines.at(-1)).toContain("without the question before it");
-    expect(studio.asked).toHaveLength(3);
+    expect(studio.asked).toHaveLength(2);
   });
 
   test.each([

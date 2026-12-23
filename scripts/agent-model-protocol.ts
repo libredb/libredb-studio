@@ -350,17 +350,17 @@ function addReadings({ folder, key }: Asking, served: Served, runs: readonly Kep
  * Opens the run of `next` and answers its id. A further question that Studio opened without the one before it says
  * nothing about the model, so it is stopped and thrown.
  *
- * The first time it is asked in the conversation, as the screen asks it. The conversation then ends with that run, so
- * one that is asked again names the question it continues, and the model reads nothing of the run that was cut.
+ * It is asked in the conversation, as a person asks it, also when it is asked again: the model then reads that the run
+ * that was cut had no answer.
  */
 async function openRun({ studio, key, connections }: Asking, next: NextQuestion): Promise<string> {
-  const { base, isAgain, database } = next;
+  const { base, database } = next;
   const task = taskOf(key, next.task);
   const opened = await studio.read("POST", "/api/agent/runs", {
     objective: task.question,
     connectionId: connections[database],
     permission: task.permission,
-    ...(base === undefined ? {} : { [isAgain ? "previousRunId" : "conversationId"]: base.runId }),
+    ...(base === undefined ? {} : { conversationId: base.runId }),
     ...(task.attachment === undefined ? {} : { attachments: [tabOf(task.attachment)] }),
   });
   const runId = String(opened.runId);

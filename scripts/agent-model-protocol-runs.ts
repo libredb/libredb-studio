@@ -148,8 +148,6 @@ export interface NextQuestion {
   readonly round: number;
   /** The run this one continues. */
   readonly base?: KeptRun;
-  /** Another run continued `base` and did not count. The model must not read that one before this question. */
-  readonly isAgain?: true;
 }
 
 type Tallies = Readonly<Record<(typeof PROTOCOL_2_TASKS)[number], Tally>>;
@@ -158,7 +156,7 @@ type Tallies = Readonly<Record<(typeof PROTOCOL_2_TASKS)[number], Tally>>;
 interface Standing {
   readonly tallies: Tallies;
   /** The run that its follow-up would continue now: the newest question, also where its follow-up did not count. */
-  readonly waiting?: { readonly base: KeptRun; readonly isAgain: boolean };
+  readonly waiting?: KeptRun;
 }
 
 function standingOf(key: ProtocolKey, runs: readonly KeptRun[], outcomes: ReadonlyMap<number, Outcome>): Standing {
@@ -169,15 +167,15 @@ function standingOf(key: ProtocolKey, runs: readonly KeptRun[], outcomes: Readon
   if (newest === undefined) return { tallies };
   const isCounted = outcomes.get(newest.number) !== "not counted";
   const base = baseOf(key, runs, newest);
-  if (base === undefined) return isCounted ? { tallies, waiting: { base: newest, isAgain: false } } : { tallies };
+  if (base === undefined) return isCounted ? { tallies, waiting: newest } : { tallies };
   const isOwed = !isCounted && outcomes.get(base.number) === "passed";
-  return isOwed ? { tallies, waiting: { base, isAgain: true } } : { tallies };
+  return isOwed ? { tallies, waiting: base } : { tallies };
 }
 
 /** Whether the task passed, did not, or is still open. */
 function resultOf(pair: (typeof PROTOCOL_2_TASKS)[number], { tallies, waiting }: Standing): "yes" | "no" | "open" {
   const question = PROTOCOL_2_QUESTION_OF[pair];
-  return protocol2Result(pair, tallies, waiting !== undefined && question === pairOf(waiting.base));
+  return protocol2Result(pair, tallies, waiting !== undefined && question === pairOf(waiting));
 }
 
 /**
@@ -202,15 +200,13 @@ export function nextQuestion(
     const last = runs.findLast((run) => pairOf(run) === pair);
     const further = PROTOCOL_2_TASKS.find((each) => PROTOCOL_2_QUESTION_OF[each] === pair);
     const furtherOpen = further !== undefined && resultOf(further, standing) === "open";
-    if (furtherOpen && waiting !== undefined && pairOf(waiting.base) === pair) {
-      const { base, isAgain } = waiting;
+    if (furtherOpen && waiting !== undefined && pairOf(waiting) === pair) {
       return {
         number,
         task: further.split(" on ")[0],
         database,
-        round: base.round,
-        base,
-        ...(isAgain ? { isAgain } : {}),
+        round: waiting.round,
+        base: waiting,
       };
     }
     if (resultOf(pair, standing) !== "open" && !furtherOpen) continue;

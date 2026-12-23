@@ -176,7 +176,6 @@ describe("which question comes next", () => {
       database: "sample",
       round: 1,
       base: first,
-      isAgain: true,
     });
     // Not where its question failed, and not where a person says that the fault was the model's.
     expect(next([kept(1, "cost on sample", 1, "fail"), cut])).toMatchObject({ task: "cost", round: 2 });
