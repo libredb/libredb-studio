@@ -280,7 +280,7 @@ A request without a permission is refused, and so is one the engine cannot give.
 
 ### What a person attaches to a question
 
-A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was sent:
+A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was attached:
 
 | Kind | What it holds |
 | --- | --- |
@@ -371,7 +371,7 @@ On an engine that bills every read, a run may spend at most 10,000 billed reads 
 The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
 When it stops at one, the run is told so in the same words the object browser uses: "inventory limit reached" or "container and kind pair limit reached".
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
-A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a Plan run says that every table was read and that part was not.
+A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a question that only suggests queries says that every table was read and that part was not.
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
 
