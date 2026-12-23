@@ -57,13 +57,7 @@ import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { QueryResult } from "@/lib/types";
 import { holdsUnnumbered, lastResultNumber, numberedEvents, resultId } from "./result-ids";
 import { AgentRunStoreError } from "./run-store";
-import type {
-  AgentLedgerEntry,
-  AgentRunLedgerView,
-  AgentRunStore,
-  AgentRunStoreReason,
-  AgentSettledStepEvent,
-} from "./run-store";
+import type { AgentRunLedgerView, AgentRunStore, AgentRunStoreReason, AgentSettledStepEvent } from "./run-store";
 import { isSameDatabase } from "./thread-context";
 import { AnswerTextWriter } from "./answer-text";
 import {
@@ -756,12 +750,6 @@ export class AgentRunService {
       if (highest !== null) return highest;
     }
     return 0;
-  }
-
-  /** The run's timeline, replayed and then followed live. */
-  async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
-    await this.readOrThrow(runId);
-    return this.store.stream(runId, options);
   }
 
   /** The run's timeline and the text of its answers, replayed and then followed live. */

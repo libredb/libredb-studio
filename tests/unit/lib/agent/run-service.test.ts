@@ -591,7 +591,7 @@ describe("AgentRunService — finishing a run", () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
     await h.service.markRunning(runId);
-    const reader = (await h.service.stream(runId)).getReader();
+    const reader = (await h.service.follow(runId)).getReader();
 
     await h.service.finish(runId, "succeeded");
 
@@ -613,7 +613,7 @@ describe("AgentRunService — finishing a run", () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
     await h.service.markRunning(runId);
-    const reader = (await h.service.stream(runId)).getReader();
+    const reader = (await h.service.follow(runId)).getReader();
     const boom = new Error("accounting is corrupt");
     spyOn(h.tracker, "endRun").mockImplementation(() => {
       throw boom;
@@ -1068,7 +1068,7 @@ describe("AgentRunService — streaming a run's timeline", () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
 
-    const stream = await h.service.stream(runId);
+    const stream = await h.service.follow(runId);
     const reader = stream.getReader();
     try {
       expect((await reader.read()).value).toMatchObject({ kind: "run-opened", mode: "agent" });
@@ -1081,7 +1081,7 @@ describe("AgentRunService — streaming a run's timeline", () => {
 
   test("refuses to stream a run that does not exist", async () => {
     const h = harness();
-    expect((await captureServiceError(() => h.service.stream("arun_ff"))).reasonCode).toBe("RUN_NOT_FOUND");
+    expect((await captureServiceError(() => h.service.follow("arun_ff"))).reasonCode).toBe("RUN_NOT_FOUND");
   });
 });
 

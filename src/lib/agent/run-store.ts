@@ -57,7 +57,7 @@
  *    retired, is refused by name (`AgentRunUnavailableError`), and the ledger is
  *    left as it was for a Studio that has the id. `stream` does not check the
  *    header: it relies on its caller having read the run first, as
- *    `AgentRunService.stream` does.
+ *    `AgentRunService.follow` does.
  */
 
 import { randomUUID } from "node:crypto";
@@ -805,7 +805,7 @@ export class AgentRunStore {
    * when the run is closed. Cancelling the returned stream releases the
    * backend's watcher, so a disconnected reader costs nothing. The header's ids
    * are not checked here: a caller reads the run first (`read`), which refuses a
-   * header this build cannot resolve, as `AgentRunService.stream` does.
+   * header this build cannot resolve, as `AgentRunService.follow` does.
    */
   async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
     const id = assertRunId(runId);
