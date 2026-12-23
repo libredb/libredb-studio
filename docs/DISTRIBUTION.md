@@ -448,6 +448,9 @@ Such an exception comes from work outside a request's own handling, such as a ti
 Studio logs one line and exits with code 70, so whatever started the server can start a fresh process instead of one that goes on in an unknown state.
 Next.js prints the error as thrown, with its stack, before that line, and requests in flight on that process end without an answer.
 
+A client that closes its connection before its request is answered is no such exception: that request ends, and nothing else does ([`src/lib/cut-request.ts`](../src/lib/cut-request.ts)).
+Studio reads the same experimental channel for it as for the shutdown ([Stopping the server](#stopping-the-server)), and [`tests/unit/lib/cut-request-runtimes.test.ts`](../tests/unit/lib/cut-request-runtimes.test.ts) holds it on Node 24 and the images' Node in CI, and on the Bun that runs the tests.
+
 The line names the exit code, the error's class with its `code` when that is a string, its message with those of an `AggregateError`'s inner errors, with credentials redacted, and last the provider packages its stack runs through, or that none is in it:
 
 ```text

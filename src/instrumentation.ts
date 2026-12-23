@@ -2,7 +2,8 @@
  * Next.js boot hook. register() runs once per server worker, ONLY when this app
  * boots its own Next.js server (never when @libredb/studio is imported as a
  * library). On standalone boot, first install the uncaught-exception
- * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts), then the shutdown
+ * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts) and the listener for
+ * requests whose client left (src/lib/cut-request.ts), then the shutdown
  * handler (docs/DISTRIBUTION.md#stopping-the-server), then take Studio's
  * storage location (src/lib/data-dir.ts) and its providers directory
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
@@ -30,6 +31,10 @@ export async function register(): Promise<void> {
   // instead of leaving it running in an unknown state (docs/DISTRIBUTION.md#uncaught-errors-and-restarts).
   const { installUncaughtExceptionExit } = await import("@/lib/uncaught-exception");
   installUncaughtExceptionExit(process);
+
+  // Beside it, before any request: a client that left is no exception.
+  const { guardCutRequests } = await import("@/lib/cut-request");
+  guardCutRequests();
 
   // Second, so that a signal at any later point of the boot or of the life of the process runs the shutdown hooks
   // (docs/DISTRIBUTION.md#stopping-the-server). NEXT_MANUAL_SIG_HANDLE decides who ends the process on SIGTERM and

@@ -7,6 +7,7 @@ import { register } from "@/instrumentation";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { forgetEgressDecision } from "@/lib/db/egress-decision";
 import { forgetTrustMaterial } from "@/lib/db/trust-material";
+import * as cutRequest from "@/lib/cut-request";
 import * as dataDir from "@/lib/data-dir";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
@@ -344,7 +345,7 @@ describe("control 0.6: instrumentation register()", () => {
     ["", "nextjs"],
     [undefined, "nextjs"],
   ] as const)(
-    "with NEXT_MANUAL_SIG_HANDLE=%p register() installs the uncaught-exception exit, then the shutdown handler for owner %s on the process, then bootstraps auth",
+    "with NEXT_MANUAL_SIG_HANDLE=%p register() installs the uncaught-exception exit, then the guard of cut requests, then the shutdown handler for owner %s on the process, then bootstraps auth",
     async (value, owner) => {
       process.env.NEXT_RUNTIME = "nodejs";
       process.env.AUTH_BOOTSTRAP = "off";
@@ -360,6 +361,9 @@ describe("control 0.6: instrumentation register()", () => {
         spyOn(uncaughtException, "installUncaughtExceptionExit").mockImplementation(() => {
           order.push("uncaught-exception exit");
         }),
+        spyOn(cutRequest, "guardCutRequests").mockImplementation(() => {
+          order.push("cut-request guard");
+        }),
         spyOn(shutdownHandler, "installShutdownHandler").mockImplementation(() => {
           order.push("shutdown handler");
         }),
@@ -370,7 +374,7 @@ describe("control 0.6: instrumentation register()", () => {
       try {
         await register();
 
-        expect(order).toEqual(["uncaught-exception exit", "shutdown handler", "auth bootstrap"]);
+        expect(order).toEqual(["uncaught-exception exit", "cut-request guard", "shutdown handler", "auth bootstrap"]);
         expect(shutdownHandler.installShutdownHandler).toHaveBeenCalledWith(process, owner);
       } finally {
         for (const spy of spies) spy.mockRestore();
