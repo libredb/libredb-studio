@@ -94,6 +94,15 @@ const mockToast = mock((_params?: unknown) => {});
 // Named rather than inline in the module mock below, because one test turns masking ON
 // for the length of that test: an inline `mock(() => false)` has no handle to do it.
 const mockShouldMask = mock(() => false);
+const NO_MASKING = {
+  enabled: false,
+  patterns: [] as MaskingPattern[],
+  roles: {
+    admin: { canToggleMasking: true, canRevealValues: true },
+    user: { canToggleMasking: false, canRevealValues: false },
+  },
+};
+const mockLoadMaskingConfig = mock(() => NO_MASKING);
 const mockApplyMaskingToRows = mock((rows: unknown, _fields?: unknown, _masked?: unknown) => rows);
 const mockDetectSensitiveColumns = mock(() => new Map<string, unknown>());
 // Storage
@@ -290,6 +299,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isServerMode: false,
     isSyncing: false,
     isReady: true,
+    hasServerRows: true,
     lastSyncedAt: null,
     syncError: null,
     hold: null,
@@ -320,14 +330,8 @@ mock.module("@/lib/storage", () => ({
 }));
 
 mock.module("@/lib/data-masking", () => ({
-  loadMaskingConfig: mock(() => ({
-    enabled: false,
-    patterns: [],
-    roles: {
-      admin: { canToggleMasking: true, canRevealValues: true },
-      user: { canToggleMasking: false, canRevealValues: false },
-    },
-  })),
+  DEFAULT_MASKING_CONFIG: NO_MASKING,
+  loadMaskingConfig: mockLoadMaskingConfig,
   saveMaskingConfig: mockSaveMaskingConfig,
   shouldMask: mockShouldMask,
   canToggleMasking: mock(() => true),
@@ -557,6 +561,7 @@ const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
   await import("../helpers/package-engine-capabilities");
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { ConversationStore } from "@/components/agent/conversation-store";
+import type { MaskingPattern } from "@/lib/data-masking";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
@@ -687,6 +692,7 @@ describe("Studio", () => {
     // Set rather than restored: one test turns masking on, and `mockRestore` in bun
     // drops the implementation entirely instead of returning it to this default.
     mockShouldMask.mockImplementation(() => false);
+    mockLoadMaskingConfig.mockImplementation(() => NO_MASKING);
     mockApplyMaskingToRows.mockImplementation((rows: unknown) => rows);
     mockDetectSensitiveColumns.mockImplementation(() => new Map());
     mockCreateObjectURL.mockClear();
@@ -3906,12 +3912,22 @@ describe("Studio", () => {
     expect(agentRefusals()).toHaveLength(1);
   });
 
+  // The person's rule `nickname`, with masking switched on or off.
   test.each([
-    ["the masking rules this browser has", {}, { except: [] }],
-    ["no values while they were not read from the server", { hold: { reason: "unread", legacyKeys: [] } }, undefined],
-    ["no values before the browser copy is open", { isReady: false }, undefined],
-  ])("a question on a connection that sends column values goes with %s", async (_, sync, columnValues) => {
+    ["the name of the person's rule", true, {}, { except: ["nickname"] }],
+    ["the name of the person's rule, also with masking switched off", false, {}, { except: ["nickname"] }],
+    ["no values while the copy is held", true, { hold: { reason: "unread", legacyKeys: [] } }, undefined],
+    ["no values before the browser copy is open", true, { isReady: false }, undefined],
+    ["no values after a pull that failed", true, { hasServerRows: false }, undefined],
+  ])("a question on a connection that sends column values goes with %s", async (_, enabled, sync, columnValues) => {
     const fetchMock = mockAgentConfig(true);
+    const rule = { id: "custom-1", name: "Nick", columnPatterns: ["nickname"], enabled: true, isBuiltin: false };
+    mockShouldMask.mockImplementation(() => enabled);
+    mockLoadMaskingConfig.mockImplementation(() => ({
+      ...NO_MASKING,
+      enabled,
+      patterns: [{ ...rule, maskType: "full" }],
+    }));
     storageSyncOverride = sync;
     const sending = { ...managedConn, agentColumnValues: true };
     connMgrOverride = { activeConnection: sending, connections: [sending] };

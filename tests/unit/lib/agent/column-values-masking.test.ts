@@ -72,8 +72,10 @@ describe("columnValuesOf", () => {
     expect(columnValuesOf(withRules(...off))).toEqual({ request: { except: [] } });
   });
 
-  test("where masking is not in force nothing is left out, whatever the rules say", () => {
-    expect(columnValuesOf("off")).toEqual({ request: { except: [] } });
+  test("the rules hold also while masking is switched off", () => {
+    const off = (...rules: MaskingPattern[]) => ({ ...withRules(...rules), enabled: false });
+    expect(columnValuesOf(off(rule("Places", ["city"])))).toEqual({ request: { except: ["city"] } });
+    expect(columnValuesOf(off(rule("Names", [".*name"])))).toEqual(pattern("Names"));
   });
 
   test("rules that were not read ask for no values", () => {
