@@ -313,7 +313,7 @@ Notes on Elasticsearch:
 | :--- | :--- |
 | Type id | `etcd` |
 | Package | [`@libredb/provider-etcd`](https://www.npmjs.com/package/@libredb/provider-etcd) |
-| Document | [`providers/etcd/docs/etcd.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-etcd@0.1.8/providers/etcd/docs/etcd.md) |
+| Document | [`providers/etcd/docs/etcd.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-etcd@0.2.0/providers/etcd/docs/etcd.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -1158,7 +1158,7 @@ Notes on Garnet:
 | :--- | :--- |
 | Type id | `s3` |
 | Package | [`@libredb/provider-s3`](https://www.npmjs.com/package/@libredb/provider-s3) |
-| Document | [`providers/s3/docs/s3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-s3@0.3.0/providers/s3/docs/s3.md) |
+| Document | [`providers/s3/docs/s3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-s3@0.4.0/providers/s3/docs/s3.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth`, `sharingLinks`, `writes` |
 | Default host | none |

@@ -13,7 +13,7 @@
         "@libredb/provider-druid": "0.1.8",
         "@libredb/provider-duckdb": "0.2.6",
         "@libredb/provider-elasticsearch": "0.1.7",
-        "@libredb/provider-etcd": "0.1.8",
+        "@libredb/provider-etcd": "0.2.0",
         "@libredb/provider-firebird": "0.2.6",
         "@libredb/provider-firestore": "0.1.7",
         "@libredb/provider-influxdb": "0.1.7",
@@ -38,7 +38,7 @@
         "@libredb/provider-qdrant": "0.1.8",
         "@libredb/provider-rabbitmq": "0.3.0",
         "@libredb/provider-redis": "0.1.8",
-        "@libredb/provider-s3": "0.3.0",
+        "@libredb/provider-s3": "0.4.0",
         "@libredb/provider-snmp": "0.1.8",
         "@libredb/provider-snowflake": "0.2.6",
         "@libredb/provider-spark": "0.1.7",
@@ -84,7 +84,7 @@
 
     "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@0.1.7", "", {}, "sha512-qE5FJvSW3NawrqZMzqU6TI7iq2+mX73MuQMlEU/NImdX2pVaJnamWqbhBqINNbZIDlRDVnsc6jdMz74Vb3cDTg=="],
 
-    "@libredb/provider-etcd": ["@libredb/provider-etcd@0.1.8", "", {}, "sha512-EkTmqqLWmRHWpS80lUSBL4YvQFjPNEtEoDy+l53NNND8iyIJRGa72/g58kVJi6TuRl5iVGLtPhBFH5CZygFx6Q=="],
+    "@libredb/provider-etcd": ["@libredb/provider-etcd@0.2.0", "", {}, "sha512-O3n4KJqjZdb8RJbgpEfTo6QoWgNoSnWYXwCOu+XFmTYiFwXMzvyVOxlqcvvFe6+KEZuIFB60r4DiCm1kXTLF3Q=="],
 
     "@libredb/provider-firebird": ["@libredb/provider-firebird@0.2.6", "", {}, "sha512-i5vTKueF55X20ZKhZMLf22qGmSmWyVrr9g8ynxGZyVRoyXMb4/pn7pFnSYe35MKpvTrvtDKzt0W98EUqlBOfdw=="],
 
@@ -134,7 +134,7 @@
 
     "@libredb/provider-redis": ["@libredb/provider-redis@0.1.8", "", {}, "sha512-nUFxGb6WPUB6dFloawCa1p0bFp7gWrHJfXj7RuUdwbOR02QhgGp0lH1THB8zJUjLtHzZfAnw4m7f7w9E4Visbg=="],
 
-    "@libredb/provider-s3": ["@libredb/provider-s3@0.3.0", "", {}, "sha512-00pcUpOvUJXF96gATmilsXuF1pbuTc4DZxaL1fTZIW2K5k+vfqsBfMzYddJRFkUe0iF+BIsNMDiNvFCawPywbA=="],
+    "@libredb/provider-s3": ["@libredb/provider-s3@0.4.0", "", {}, "sha512-3ZlF5yG8Eef6R4SPUpYBwLLrueUTaD7FbHEfgjZ98sZIr3tf7xAgKAB9DdIBvNped6X3GfxGHWcx15D3AaF6jA=="],
 
     "@libredb/provider-snmp": ["@libredb/provider-snmp@0.1.8", "", {}, "sha512-9Ud2g6Phn0h6kCxTB1DfJR2UOW2yNc8J4qyQDknKTplKPjs8v2Tw7oVuyYAyxUGJNKclqhy7BvGxOZfs8dTwgQ=="],
 
