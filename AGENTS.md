@@ -89,7 +89,7 @@ Change these only through their generator, then commit the output; a check or te
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the map, [docs/API_DOCS.md](docs/API_DOCS.md) the route reference and [docs/PROVIDER_HOST.md](docs/PROVIDER_HOST.md) Studio's side of a provider package.
 - [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) explains the formatter, linters, type checks, packaging and coverage; read it before changing any of their config.
 - [docs/STORAGE.md](docs/STORAGE.md), [docs/OIDC.md](docs/OIDC.md), [docs/OPENSHIFT.md](docs/OPENSHIFT.md), [docs/HELM_CHART.md](docs/HELM_CHART.md) and [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md) own their topics.
-- The provider contract and author's guide are the SDK's: [CONTRACT.md](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.9.0/sdk/CONTRACT.md) and [README.md](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.9.0/sdk/README.md).
+- The provider contract and author's guide are the SDK's: [CONTRACT.md](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.10.0/sdk/CONTRACT.md) and [README.md](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.10.0/sdk/README.md).
 
 ## Pull requests and releases
 
