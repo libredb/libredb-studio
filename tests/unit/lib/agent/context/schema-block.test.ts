@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import { schemaBlock, type SchemaBlockOptions } from "@/lib/agent/context/schema-block";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
+import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
 import { rankingQuestions, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
+
+// Ranking 1,173 tables takes up to a second here for one test, and CI's runner needs four times that.
+setDefaultTimeout(platformTimeoutMs(40_000));
 
 const GITLAB = rankingSchema("gitlab");
 const QUESTION = { text: "Which projects have the most open issues, and who are their owners?" };

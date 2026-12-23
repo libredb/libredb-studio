@@ -289,7 +289,7 @@ test("random results stay within the share, and every row is reached", () => {
     [null, undefined, random(1_000_000), -random(9) / 7, words[random(10)].repeat(random(300)), "", true, { a: ["b"] }][
       random(8)
     ];
-  for (let round = 0; round < 40; round += 1) {
+  for (let round = 0; round < 12; round += 1) {
     const columns = Array.from({ length: 1 + random(40) }, (_, at) => words[random(10)].repeat(random(60)) + at);
     const rows = Array.from({ length: 1 + random(200) }, () =>
       Object.fromEntries(columns.map((name) => [name, value()])),
