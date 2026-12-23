@@ -166,6 +166,16 @@ describe("the window the panel asks for", () => {
     expect(WINDOW_ANSWER_TTL_MS).toBe(5_000);
   });
 
+  test("a question that read the window ends the kept answer, so a model it loaded is not called unloaded", async () => {
+    configure("ollama", "qwen3:0.6b");
+    routes["GET /api/ps"] = () => answers.OLLAMA_NOTHING_LOADED;
+    expect(await modelWindowAnswer()).toMatchObject({ notLoaded: true });
+
+    routes["GET /api/ps"] = () => answers.ollamaLoaded("qwen3:0.6b", 4_096);
+    await windowForQuestion(1_000);
+    expect(await modelWindowAnswer()).toMatchObject({ window: { total: 4_096 } });
+  });
+
   test("a changed configuration is not answered from the kept one", async () => {
     routes["GET /v1/models"] = list({ max_model_len: 32_768 });
     await modelWindowAnswer();
