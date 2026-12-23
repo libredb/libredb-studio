@@ -316,6 +316,22 @@ describe("the permission", () => {
     expect(server.questions).toMatchObject([{ objective: "Who?", permission: "suggest-only" }]);
   });
 
+  test("a conversation opened before it is known who asks sends nothing, and can send as soon as it is", async () => {
+    server.keep("Who called?", [DRIVER, ended({ status: "failed" })]);
+    const view = await panel({}, SHOP, null);
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByRole("article", { name: "Who called?" });
+    fireEvent.change(view.box(), { target: { value: "And since?" } });
+    const early = { question: "And since?", permission: "read-data", attachments: [] } as const;
+    expect(await act(() => view.store.send(early))).toBe(false);
+    expect(server.questions).toEqual([]);
+    const sendIsOff = () => view.getByTestId("agent-send").getAttribute("aria-disabled");
+    expect(sendIsOff()).toBe("true");
+    await view.known();
+    expect([sendIsOff(), view.box().value]).toEqual(["false", "And since?"]);
+  });
+
   test("where it could not be read who is signed in, the panel says so and offers nothing that would send", async () => {
     server.keep("Who called?", [DRIVER, ended({ status: "failed" })]);
     server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW - 1, { fix: "Set it larger." }));
