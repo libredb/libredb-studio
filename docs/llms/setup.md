@@ -59,12 +59,21 @@ Leave the variable unset for the model's default; set with any other provider it
 
 ## The context window
 
-The agent is tested with models served with a context window of at least 32,768 tokens (32K).
-What counts is the window your server gives the model, not the one it was trained for: Ollama, for example, serves 4,096 tokens by default on a card with less than 24 GB, so set `OLLAMA_CONTEXT_LENGTH=32768` before you start it; for llama.cpp start the server with `-c 32768`.
-Where you set `-np`, llama.cpp divides that number among its slots, so give each slot 32,768: `-np 4` needs `-c 131072`.
-Studio reads the served window and shows it.
-Between 16,384 and 32,767 the agent works, but we do not test it, and long conversations are shortened sooner.
+Serve the model with a context window of at least 32,768 tokens (32K): the agent is tested from there.
+Between 16,384 and 32,767 it works, but we do not test it, and long conversations are shortened sooner.
 Under 16,384 it does not start and tells you what to change.
+
+What counts is the window your server gives the model, not the one it was trained for.
+Studio reads it from the server and shows it under the model's name.
+
+| Server | How to set the window | Where Studio reads it |
+| --- | --- | --- |
+| Ollama | `OLLAMA_CONTEXT_LENGTH=32768` before `ollama serve` | `/api/ps`, `context_length` |
+| llama.cpp | `-c 32768` | `/v1/models`, `meta.n_ctx` |
+| vLLM | `--max-model-len 32768` | `/v1/models`, `max_model_len` |
+| SGLang | `--context-length 32768` | `/v1/models`, `max_model_len` |
+| LM Studio | the context length you load the model with | `/api/v1/models`, `loaded_instances` |
+
 If your server does not state its window, set `LLM_CONTEXT_WINDOW` to the number of tokens it serves.
 
 ```bash
@@ -73,8 +82,60 @@ LLM_CONTEXT_WINDOW=32768    # optional: a whole number of tokens above zero
 
 The variable does not change how the server loads the model.
 It lowers a window the server serves and never raises one ([AGENT.md](../AGENT.md#the-context-window)).
+Restart Studio after you change it.
 
-Restart the server after editing the file: the variables are read at startup.
+### Ollama
+
+Ollama serves 4,096 tokens by default on a card with less than 24 GB, so set `OLLAMA_CONTEXT_LENGTH`.
+It does not refuse a request that is too long: it drops the oldest messages, answers as if nothing happened, and says so only in its own log.
+That is why Studio reads the window again before each question.
+
+Ollama decides the size when it loads the model.
+Until then Studio shows no window, and the first question loads the model.
+An old Ollama does not state the window at all: v0.9.6 does not, v0.11.11 and later do.
+Update it, or set `LLM_CONTEXT_WINDOW`.
+
+### llama.cpp
+
+Where you set `-np`, llama.cpp divides the number of `-c` among its slots, so give each slot 32,768: `-np 4` needs `-c 131072`.
+Studio reads the window of one slot, which is what one request gets.
+
+Set `LLM_MODEL` to a name from the server's `/v1/models`.
+llama.cpp answers to any name, but Studio finds the window only under a name in that list.
+A router, which loads a model on its first request, states no window before that, and Studio works with 32,768 for that question.
+
+A request that is too long is refused with the size of the request and the window.
+
+### vLLM
+
+A request that is too long is refused with the window.
+vLLM 0.33.0 stops counting one token above it, so its "at least 32769 input tokens" is not the size of the request, and Studio does not show it as one.
+
+### SGLang
+
+SGLang can hold less than the window it states.
+Its memory for running requests, the KV pool, can be smaller than `--context-length`: because of `--max-total-tokens`, or because the card is full, which only a warning in its log says.
+`/v1/models` still states the whole window, so Studio cannot see it, and a request between the two sizes is refused.
+Studio then goes on with the size the refusal names.
+
+To check, compare `max_total_num_tokens` with the window:
+
+```bash
+curl -s http://localhost:30000/get_server_info | grep -o '"max_total_num_tokens": *[0-9]*'
+```
+
+If it is smaller, free memory on the card or serve a smaller window.
+
+### LM Studio
+
+Load the model before you ask, because only a loaded model has a window.
+If it is loaded more than once with different sizes, Studio works with the smallest.
+
+### A hosted provider
+
+A hosted provider's window is what its catalogue states, and there is nothing to set.
+Studio reads it from the provider's model list, and for OpenAI from a list of its own.
+A model that is not in OpenAI's list counts as 32,768 tokens, and `LLM_CONTEXT_WINDOW` changes that.
 
 ## Checking a model the roster does not list
 
