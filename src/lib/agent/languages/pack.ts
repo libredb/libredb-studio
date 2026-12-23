@@ -12,7 +12,11 @@ import type { AgentInventoryNoun } from "../inventory-noun";
 import type { PlanStatementIdentifiers } from "../plan-statement";
 import type { AgentStatisticsReading } from "../schema-stats";
 import type { AgentProfileComposition, AgentProfileDepth } from "../table-profile";
-import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import type {
+  AgentColumnValuesBuilder,
+  AgentColumnValuesComposer,
+  AgentPlanSummary,
+} from "@libredb/provider-sdk/agent";
 import type { ComposedAgentCuratedReading } from "@libredb/provider-sdk/manifest";
 import type { z } from "zod";
 import type {
@@ -518,11 +522,19 @@ export interface SqlServerDialect {
   readonly statistics: AgentStatisticsReading | Unsupported;
   /** The grounding capture's composed catalog read (`readInventory` in `context-snapshot.ts`). */
   readonly catalogCapture: AgentCatalogCapture | Unsupported;
+  /** The values of the text columns that hold few (`readColumnValues` in `column-values.ts`). */
+  readonly columnValues: AgentColumnValuesReading | Unsupported;
   /**
    * The reading of the engine's plan (`agentPlanReading` in `plan-summary.ts`), read only on a connection that states
    * the engine's declared explain format; `"unverified"` reads every such plan as `unknown`.
    */
   readonly planReading: AgentPlanReading | "unverified";
+}
+
+/** The two functions of a package's `agent.overlay.dialect.columnValues`, each called through Studio's one entry. */
+export interface AgentColumnValuesReading {
+  readonly compose: AgentColumnValuesComposer;
+  readonly build: AgentColumnValuesBuilder;
 }
 
 /**
