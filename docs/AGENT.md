@@ -324,7 +324,7 @@ A marker inside a fenced block or inline code, or straight after a letter as in 
 A number in the text is not checked against the rows.
 
 An empty turn is asked for the answer twice.
-A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
+A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON or a pair of brackets, such as `[2026-11-01]` where the name of a result belongs, are asked about once each, whatever else the run was asked.
 A query written for a question with text of the editor or a failed query attached is the answer, and is not asked about.
 A text that ends in a fenced block of nothing but the arguments of a tool its request offered announces a call too, unless the words before it end with a question.
 Each is the answer when it comes again, except a reply that is nothing but such arguments: that is a call no tool was named for, and the run ends as not answered.

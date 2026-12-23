@@ -403,6 +403,36 @@ describe("a turn that is no answer yet", () => {
     expect(noticesOf(shown.events)).toEqual([]);
   });
 
+  test("a reply that is only a pair of brackets is asked about once, and is the answer when it comes again", async () => {
+    // Measured: Qwen3.6 wrote a value of the result where its name belongs, and that was all the person saw.
+    for (const reply of ["[2026-11-01]", "[Ankara, Bursa]", "[There is no such customer.]"]) {
+      const run = await drive([reads(), answersProse(reply), answersProse("Engineering, 41.")]);
+      expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
+      expect(promptText(run.sent.at(-1) as Turn)).toContain("Your last turn holds only a text in brackets");
+      expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+      // Nobody but the model knows whether it was meant, so what it writes again is not taken from the person.
+      const again = await drive([reads(), answersProse(reply), answersProse(reply)]);
+      expect(again.verdict).toEqual(ANSWERED);
+      expect(endingOf(again.events).answerText).toBe(reply);
+      const last = await drive([reads(), answersProse(reply)], {}, { maxTurns: 2 });
+      expect(last.verdict).toEqual(ANSWERED);
+    }
+    // An empty turn does not use the ask up, and the ask uses none of an empty turn's.
+    const answer = answersProse("Engineering, 41.");
+    const later = await drive([reads(), answersProse(""), answersProse("[Ankara]"), answer]);
+    expect(noticesOf(later.events)).toEqual(["answer-due", "json-reply"]);
+    const silent = await drive([reads(), answersProse("[Ankara]"), answersProse(""), answersProse(""), answer]);
+    expect(noticesOf(silent.events)).toEqual(["json-reply", "answer-due", "answer-due"]);
+    expect(silent.verdict).toEqual(ANSWERED);
+    // Where the name of the result follows, the brackets do not stand in its place.
+    const named = await drive([reads(), answersProse("[Ankara]\n[r1]")]);
+    expect(noticesOf(named.events)).toEqual([]);
+    expect(endingOf(named.events)).toMatchObject({ answerText: "[Ankara]", answerResult: { resultId: "r1" } });
+    // One that names a tool announces a call.
+    const call = await drive([answersProse("[run_read_query]"), reads(), answersProse("Engineering, 41.")]);
+    expect(noticesOf(call.events)).toEqual(["announced-call"]);
+  });
+
   test("JSON that names a tool of the run is made as a call, and is never the answer", async () => {
     const call = { name: "run_read_query", arguments: { sql: "SELECT 2 FROM employees" } };
     for (const written of [call, [call]]) {

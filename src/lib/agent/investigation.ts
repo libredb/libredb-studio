@@ -148,6 +148,7 @@ import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
   JSON_AGAIN,
+  isOnlyBrackets,
   isOnlyJson,
   resultNameText,
   POINT_AT_RESULT,
@@ -4163,26 +4164,32 @@ export async function runInvestigation(
 
     /** The bare arguments the last call of a run that ends in text was made of, as the model wrote them; else null. */
     let lastMade: string | null = null;
-    type ReplyForm = "arguments" | "json" | "announced" | "text";
+    type ReplyForm = "arguments" | "json" | "announced" | "brackets" | "text";
     /**
      * What a reply without a call is, read from what the model wrote without its result markers. The arguments the last
-     * call was made of are JSON like any other when they come again: a person may have asked for just that.
+     * call was made of are JSON like any other when they come again: a person may have asked for just that. A pair of
+     * brackets stands where the name of a result belongs only if the reply names none.
      */
-    const formOf = (reply: string, requestTools: readonly AgentToolDefinition[]): ReplyForm => {
+    const formOf = (
+      reply: string,
+      named: readonly string[],
+      requestTools: readonly AgentToolDefinition[],
+    ): ReplyForm => {
       if (isOnlyArguments(reply, requestTools)) {
         return onlyObjectIn(reply) === lastMade ? "json" : "arguments";
       }
       if (isOnlyJson(reply)) return "json";
-      return announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools) ? "announced" : "text";
+      if (announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools)) return "announced";
+      return named.length === 0 && isOnlyBrackets(reply) ? "brackets" : "text";
     };
 
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once. Where text of the editor was attached, a written
-     * query is the answer: it can take the place of that text (#3892). A run in its last turns or that was narrowed is to
-     * call nothing more, so it is told to answer.
+     * JSON or a pair of brackets may be meant as they stand. So each is asked about once. Where text of the editor was
+     * attached, a written query is the answer: it can take the place of that text (#3892). A run in its last turns or
+     * that was narrowed is to call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
      */
@@ -4203,6 +4210,7 @@ export async function runInvestigation(
       if (form === "json") {
         return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
+      if (form === "brackets") return once("json-reply", now ?? TEXT_ANSWER_NOTICES.onlyBrackets);
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
       const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
@@ -4224,8 +4232,8 @@ export async function runInvestigation(
       requestTools: readonly AgentToolDefinition[],
     ): Promise<AgentInvestigationResult | null> => {
       const { record: sofar } = await service.resume(runId);
-      const reply = readAnswerText(written).text;
-      const form = formOf(reply, requestTools);
+      const { text: reply, named } = readAnswerText(written);
+      const form = formOf(reply, named, requestTools);
       const engineRecord = runEngine(context);
       const { catalog } = servedClientCatalog();
       const fenceTags = clientFenceTags(catalog);

@@ -96,7 +96,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   "answer-due": "Asked for its answer",
   "announced-call": "Announced a tool call; asked to make it",
   "query-not-run": "Wrote a query without running it; asked to run it",
-  "json-reply": "Replied with JSON only; asked for its answer",
+  "json-reply": "Replied with JSON or brackets only; asked for its answer",
   /*
     The three notices delivered INSTEAD of running a call. They reach a reader through the
     `call-held` entry that records the hold, which is where the panel shows them: one entry

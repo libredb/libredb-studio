@@ -1248,8 +1248,8 @@ export type AgentGuidanceNotice =
   | "answer-due"
   /**
    * The three replies of such a run that hold a text and are no answer yet: one that only announces a call, one that
-   * writes a read query out in a run that read nothing, and one that is only JSON. Each is asked about once per run,
-   * with a count of its own, so no other ask uses it up.
+   * writes a read query out in a run that read nothing, and one that is only JSON or a pair of brackets. Each is asked
+   * about once per run, with a count of its own, so no other ask uses it up.
    */
   | "announced-call"
   | "query-not-run"
