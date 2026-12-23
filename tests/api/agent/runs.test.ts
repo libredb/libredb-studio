@@ -1503,6 +1503,22 @@ describe("GET /api/agent/runs/[runId]", () => {
     expect(body.cancellationRequested).toBe(false);
   });
 
+  test("sends a capture as the stream does, with its objects counted and not listed", async () => {
+    const started = { kind: "run-started", atMs: 1, mode: "agent" };
+    const objects = [{ name: "orders", columns: [], indexes: [] }];
+    const snapshot = { connectionId: "seed:sales", fingerprint: "ctx_1", capturedAtMs: 2, objects };
+    const capture = { kind: "context-captured", atMs: 2, fingerprint: "ctx_1", tableCount: 1, snapshot };
+    runs.set("arun_1", fakeRun({ events: [started, capture] }));
+
+    const res = await GET(createMockRequest("/api/agent/runs/arun_1"), params("arun_1"));
+    const body = await parseResponseJSON<{ record: FakeRun; cancellationRequested: boolean }>(res);
+
+    expect(body).toEqual({
+      record: fakeRun({ events: [started, { ...capture, snapshot: { ...snapshot, objects: [], objectCount: 1 } }] }),
+      cancellationRequested: false,
+    });
+  });
+
   test("another session cannot read the run, and is not told it exists", async () => {
     mockGetSession.mockResolvedValue({ role: "user", username: "grace" });
 
