@@ -279,6 +279,7 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 const containersRoute = await import("@/app/api/db/objects/containers/route");
+const contentRoute = await import("@/app/api/db/objects/content/route");
 const countsRoute = await import("@/app/api/db/objects/counts/route");
 const listRoute = await import("@/app/api/db/objects/list/route");
 const describeRoute = await import("@/app/api/db/objects/describe/route");
@@ -305,6 +306,7 @@ const requestRoute = await import("@/app/api/db/objects/request/route");
  */
 const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> = {
   containers: containersRoute,
+  content: contentRoute,
   counts: countsRoute,
   list: listRoute,
   describe: describeRoute,
@@ -3923,6 +3925,9 @@ describe("the tree routes on the metadata session", () => {
     ["search", searchRoute, { term: "orders" }, "metadata"],
     ["inventory", inventoryRoute, {}, "metadata"],
     ["source", sourceRoute, { path: ["app", "f"], kind: "function" }, "editor"],
+    // This engine's package hands over no content, so its record refuses the read before any open
+    // (tests/api/db/objects-content-package-engine.test.ts holds an engine whose package does).
+    ["content", contentRoute, { path: ["app", "f"], kind: "function", action: "stat" }, "none"],
     ["edit-plan", editPlanRoute, { path: ["app", "f"], kind: "function", partId: "body", text: "SELECT 2" }, "editor"],
     ["edit-apply", editApplyRoute, {}, "editor"],
     // The request route reads the engine's record alone and opens neither session.
@@ -3934,7 +3939,7 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and the request route on neither", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and a content read its engine does not offer and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
     activeProvider = editableProvider();
@@ -3951,6 +3956,7 @@ describe("the tree routes on the metadata session", () => {
         expect([name, response.status, planned.built]).toEqual([name, 200, true]);
         sealed = { plan: planned.plan, planToken: planned.planToken };
       }
+      if (name === "content") expect([name, response.status]).toEqual([name, 400]);
       if (session === "none") {
         const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
         expect([name, opened]).toEqual([name, 0]);

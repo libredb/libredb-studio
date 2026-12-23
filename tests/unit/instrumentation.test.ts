@@ -532,6 +532,7 @@ describe("control 0.6: instrumentation register()", () => {
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
       "cancelCall",
+      "contentCall",
       "editCall",
       "endScopeCall",
       "executeCall",
