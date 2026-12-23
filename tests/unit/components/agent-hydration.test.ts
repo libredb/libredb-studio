@@ -243,6 +243,7 @@ describe("the agent rail's module boundary", () => {
     "use-agent-artifact.ts",
     "use-agent-prefill.ts",
     "use-agent-run.ts",
+    "use-model-window.ts",
   ];
   const FORBIDDEN = [
     "@/components/ResultsGrid",
