@@ -85,6 +85,16 @@
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -184,6 +194,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -269,6 +289,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -353,6 +383,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -450,6 +490,16 @@
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -531,6 +581,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -620,6 +680,16 @@
         "statementLanguage": "sql",
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -726,6 +796,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -811,6 +891,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     },
     "opensearch": {
@@ -891,6 +981,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -982,6 +1082,16 @@
         "statementLanguage": "etcdctl",
         "statementRead": true,
         "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "gated",
+          "objectEdit": "gated",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1178,6 +1288,16 @@
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1261,6 +1381,16 @@
         "statementLanguage": "fsquery",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1347,6 +1477,16 @@
         "statementLanguage": "influxql",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     },
     "influxdb3": {
@@ -1425,6 +1565,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1515,6 +1665,16 @@
         "statementLanguage": "kafkaread",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1610,6 +1770,16 @@
         "statementLanguage": "kubectl",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1697,6 +1867,16 @@
         "statementLanguage": "libredbkv",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -1790,6 +1970,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2031,6 +2221,16 @@
         "statementLanguage": "milvusrpc",
         "statementRead": true,
         "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "gated",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2121,6 +2321,16 @@
         "statementLanguage": "modbusread",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2225,6 +2435,16 @@
         "statementLanguage": "mongo",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2308,6 +2528,16 @@
         "statementLanguage": "mqttread",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2400,6 +2630,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2733,6 +2973,16 @@
         "statementLanguage": "mtconnectread",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2874,6 +3124,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -2962,6 +3222,16 @@
         "statementLanguage": "cypher",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3052,6 +3322,16 @@
         "statementLanguage": "netconfrpc",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3159,6 +3439,16 @@
         "statementLanguage": "opcuaread",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3249,6 +3539,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3337,6 +3637,16 @@
         "statementLanguage": "oxiacli",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3482,6 +3792,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -3569,6 +3889,16 @@
         "statementLanguage": "promql",
         "statementRead": false,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4039,6 +4369,16 @@
         "statementLanguage": "qdrantapi",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4136,6 +4476,16 @@
         "statementLanguage": "rabbitread",
         "statementRead": true,
         "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4319,6 +4669,16 @@
         "statementLanguage": "rediscli",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4427,6 +4787,16 @@
         "statementLanguage": "s3api",
         "statementRead": true,
         "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4509,6 +4879,16 @@
         "statementLanguage": "snmpget",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -4906,6 +5286,16 @@
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -5084,6 +5474,16 @@
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -5164,6 +5564,16 @@
         "statementLanguage": "sparkplugread",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -5254,6 +5664,16 @@
         "statementLanguage": "sql",
         "statementRead": true,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -5338,6 +5758,16 @@
         "statementLanguage": "sql",
         "statementRead": false,
         "writeReach": "open"
+      },
+      "writes": {
+        "paths": {
+          "editor": "open",
+          "maintenance": "open",
+          "objectEdit": "open",
+          "objectUpload": "absent",
+          "transaction": "open"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -5754,6 +6184,16 @@
         "statementLanguage": "weaviateapi",
         "statementRead": true,
         "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   }

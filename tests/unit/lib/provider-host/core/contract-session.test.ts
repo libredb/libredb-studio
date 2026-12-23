@@ -173,6 +173,10 @@ function implOf(
         log.push({ name: "content", self: this === impl.objects, args });
         return Promise.resolve({ unavailable: "none" });
       } as never,
+      upload: function (this: unknown, ...args: unknown[]) {
+        log.push({ name: "upload", self: this === impl.objects, args });
+        return Promise.resolve({ there: null });
+      } as never,
     },
     maintenance: {
       run: record("run", () => impl.maintenance as object) as never,
@@ -638,6 +642,31 @@ describe("a session opened on a provider package", () => {
     const ctx = callContext();
     await offering.content?.(request, ctx);
     expect(log.at(-1)).toEqual({ name: "content", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a session binds upload exactly where its calls offer objects.upload, and states its declaration's object model for it", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const none = callsOf();
+    const taking: ComposedCalls = { ...none, objects: { ...none.objects, upload: OFFERED } };
+    const offering = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      taking,
+    );
+    const withdrawn = await sessionOf(
+      implOf(async () => ({ handle, refine: { calls: { objects: { upload: NOT } } } }), log),
+      taking,
+    );
+
+    expect(offering.objectModel).toBe(MODEL);
+    expect(Object.hasOwn(offering, "upload")).toBe(true);
+    expect(Object.hasOwn(withdrawn, "upload")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "objectModel")).toBe(false);
+
+    const request = { action: "look", path: ["a"], kind: "item" } as const;
+    const ctx = callContext();
+    await offering.upload?.(request, ctx);
+    expect(log.at(-1)).toEqual({ name: "upload", self: true, args: [handle, request, ctx] });
   });
 
   test("a session binds edit exactly where its calls offer objects.edit", async () => {

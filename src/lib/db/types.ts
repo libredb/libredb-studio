@@ -917,7 +917,7 @@ export type AgentCredentialForm = "token" | "service-account-key" | "dedicated-u
  * - `maintenance`: `POST /api/db/maintenance`, through `supportsMaintenance` and `maintenanceOperations`; a session
  *   kill and any other operation that changes what the next user of the engine sees counts as a write.
  * - `transaction`: `POST /api/db/transaction`, which keys on the four transaction methods being present.
- * - `objectUpload`: a package's `objects.upload` call, which puts a file under an object's name. No route sends it yet.
+ * - `objectUpload`: a package's `objects.upload` call, which puts a file under an object's name. The upload route sends it.
  *
  * Schema Diff's migration DDL, plan mode, the agent and MCP, cancel and disconnect, and the object reads are not
  * write paths: none of them sends a write.

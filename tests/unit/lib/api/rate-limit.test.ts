@@ -92,6 +92,9 @@ describe("control 1.2: consumeRateLimit", () => {
     consumeRateLimit("ai", "u");
 
     expect(consumeRateLimit("query", "u").allowed).toBe(true);
+    // A file's parts spend none of the budget the person's browsing has, nor the other way round.
+    expect(consumeRateLimit("query", "u").allowed).toBe(false);
+    expect(consumeRateLimit("upload", "u").allowed).toBe(true);
   });
 
   test("keeps keys independent so one caller cannot exhaust another's budget", () => {

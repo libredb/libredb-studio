@@ -18,7 +18,7 @@ import {
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
-import { contentCall, editCall, keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { contentCall, editCall, keyScanCall, sourceCall, treeCall, uploadCall } from "@/lib/provider-host/core/objects";
 import { testConnectionCheckCall } from "@/lib/provider-host/core/test-connection";
 import { agentReadingCall } from "@/lib/provider-host/core/curated-reading";
 
@@ -76,7 +76,7 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit and content calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call and the agent reading call, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call and the agent reading call, frozen, and nothing else", () => {
     const core = createHostCore();
 
     expect(Object.keys(core).sort()).toEqual([
@@ -96,6 +96,7 @@ describe("the host core instance", () => {
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     expect(core.cancelCall).toBe(cancelCall);
     expect(core.treeCall).toBe(treeCall);
@@ -103,6 +104,7 @@ describe("the host core instance", () => {
     expect(core.keyScanCall).toBe(keyScanCall);
     expect(core.editCall).toBe(editCall);
     expect(core.contentCall).toBe(contentCall);
+    expect(core.uploadCall).toBe(uploadCall);
     expect(core.maintenanceRunCall).toBe(maintenanceRunCall);
     expect(core.maintenancePreviewCall).toBe(maintenancePreviewCall);
     expect(core.panelCall).toBe(panelCall);

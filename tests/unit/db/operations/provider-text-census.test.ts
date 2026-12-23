@@ -571,6 +571,8 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditRefusal"],
   [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditPlan"],
   [dbRoute("objects", "edit-apply"), "comparedApply", "withholdProviderError"],
+  // A provider package's upload whose outcome is not known: its error withheld for the log, Studio's sentence answered.
+  [dbRoute("objects", "upload"), "recordedWrite", "withholdProviderError"],
   [dbRoute("objects", "edit-apply"), "packageWords", "readObjectEditOutcome"],
   [dbRoute("objects", "edit-apply"), "grantedCode", "recordedProviderCode"],
   // A provider package's paste reading: its notices and cautions through core's scrub of the secret fields it read, for
@@ -695,6 +697,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("output.ts")}: recordOrRefuse: logger.error(redactError(error))`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: logger.error(auditError)`]: "the audit sink's own failure",
   [`${dbRoute("objects", "edit-apply")}: recordOutcome: logger.error(auditError)`]: "the audit sink's own failure",
+  [`${dbRoute("objects", "upload")}: emitOutcome: logger.error(auditError)`]: "the audit sink's own failure",
   [`${dbRoute("schema-migration")}: recordOutcome: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: createErrorResponse(new RateLimitError(decision.retryAfterSeconds))`]:
     "Studio's rate limit",

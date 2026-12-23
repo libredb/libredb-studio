@@ -546,6 +546,7 @@ describe("control 0.6: instrumentation register()", () => {
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     expect(core.cancelCall).toBe(cancelCall);
     expect(core.endScopeCall).toBe(endScopeCall);

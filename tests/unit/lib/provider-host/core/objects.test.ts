@@ -33,6 +33,9 @@ import {
   sourceBoundTruncationReason,
   type TreeAnswer,
   type TreeRequest,
+  UPLOAD_PART_BYTES,
+  type UploadAnswer,
+  type UploadRequest,
 } from "@libredb/provider-sdk/calls";
 import {
   type ComposedCalls,
@@ -50,6 +53,7 @@ import {
   type ObjectsSession,
   sourceCall,
   treeCall,
+  uploadCall,
 } from "@/lib/provider-host/core/objects";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
@@ -1530,6 +1534,212 @@ describe("contentCall", () => {
     const reason = new Error(marker());
 
     const running = contentCall(fx.session, readOf(), contextOf(controller), ports);
+    await fx.called;
+    controller.abort(reason);
+    const record = await running;
+    if (record.kind !== "stopped") throw new Error(`A stop was expected, not ${record.kind}.`);
+    expect(record.reason).toBe(reason);
+    const thrown = new Error(marker());
+    failing.reject(thrown);
+    await record.settled;
+    await firstLate;
+    expect(late).toEqual([thrown]);
+  });
+});
+
+describe("uploadCall", () => {
+  const ADDRESS = { path: ["app", "report"], kind: "document" } as const;
+  const ABSENT = { state: "absent" } as const;
+  const LOOK = { action: "look", ...ADDRESS } as const;
+  const wholeOf = (bytes: Uint8Array) =>
+    ({ action: "whole", ...ADDRESS, expected: ABSENT, mediaType: null, bytes }) as const;
+  const SIZE = UPLOAD_PART_BYTES + 5;
+  const BEGIN = { action: "begin", ...ADDRESS, expected: ABSENT, mediaType: "text/plain", size: SIZE } as const;
+  const partOf = (number: number, bytes: Uint8Array) =>
+    ({ action: "part", ...ADDRESS, upload: "u1", size: SIZE, number, bytes }) as const;
+  const FINISH = {
+    action: "finish",
+    ...ADDRESS,
+    upload: "u1",
+    expected: ABSENT,
+    size: SIZE,
+    receipts: ["a", "b"],
+  } as const;
+  const ABORT = { action: "abort", ...ADDRESS, upload: "u1" } as const;
+
+  /**
+   * A session that offers the upload unless told otherwise, whose model states the kinds `document`, which takes files,
+   * `note`, which takes files of one part, and `table`, which takes none, recording each call.
+   */
+  function uploadSessionOf(
+    answer: (request: UploadRequest, ctx: CallContext) => Promise<unknown>,
+    options: { readonly offered?: boolean; readonly model?: boolean; readonly bound?: boolean } = {},
+  ) {
+    const sent: { readonly request: UploadRequest; readonly ctx: CallContext }[] = [];
+    const called = Promise.withResolvers<void>();
+    const calls = callsOf(false);
+    const objectKinds: ObjectModel["objectKinds"] = [
+      kindOf("table"),
+      { ...kindOf("document"), takesUpload: { maxBytes: 4 * UPLOAD_PART_BYTES } },
+      { ...kindOf("note"), takesUpload: { maxBytes: UPLOAD_PART_BYTES } },
+    ];
+    const session: ObjectsSession = {
+      calls: {
+        ...calls,
+        objects: { ...calls.objects, upload: options.offered === false ? "not-offered" : "offered" },
+      },
+      ...(options.model === false ? {} : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds }) }),
+      ...(options.bound === false
+        ? {}
+        : {
+            upload: (request: UploadRequest, ctx: CallContext) => {
+              sent.push({ request, ctx });
+              called.resolve();
+              return answer(request, ctx) as Promise<UploadAnswer>;
+            },
+          }),
+    };
+    return { session, sent, called: called.promise };
+  }
+
+  test("an upload call is refused as a record before the provider is called: a passed deadline, an aborted signal, a facet not offered, and a request the model does not admit", async () => {
+    const fx = uploadSessionOf(async () => ({ there: null }));
+    const { ports } = portsOf();
+    const controller = new AbortController();
+    const reason = new Error(marker());
+    controller.abort(reason);
+    const unstated = marker();
+
+    expect(await uploadCall(fx.session, LOOK, contextOf(controller), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-signal-aborted", pointer: "/signal" }],
+      cause: reason,
+    });
+    expect(await uploadCall(fx.session, LOOK, contextOf(new AbortController(), Date.now() - 1), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+    });
+    const unoffered = uploadSessionOf(async () => ({ there: null }), { offered: false });
+    expect(await uploadCall(unoffered.session, LOOK, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/objects/upload", name: "objects.upload" }],
+    });
+    const refused: [UploadRequest, CallRefusal[]][] = [
+      [{ ...LOOK, kind: unstated }, [{ rule: "request-kind-not-stated", pointer: "/kind" }]],
+      [{ ...LOOK, kind: "table" }, [{ rule: "request-upload-not-stated", pointer: "/kind" }]],
+      [{ ...BEGIN, kind: "note" }, [{ rule: "request-upload-parts-not-stated", pointer: "/action", name: "action" }]],
+      [{ ...LOOK, path: ["a", "b", "c"] }, [{ rule: "request-path-not-admitted", pointer: "/path" }]],
+      // A part one byte short would make another file: its length follows from the size and the number.
+      [partOf(2, new Uint8Array(4)), [{ rule: "request-upload-value-refused", pointer: "/bytes", name: "bytes" }]],
+    ];
+    for (const [request, refusals] of refused) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await uploadCall(fx.session, request, contextOf(), ports);
+      expect(record).toEqual({ kind: "refused", called: false, refusals });
+      expect(JSON.stringify(record)).not.toContain(unstated);
+    }
+    expect(fx.sent).toEqual([]);
+    expect(unoffered.sent).toEqual([]);
+    expect(createHostCore().uploadCall).toBe(uploadCall);
+  });
+
+  test("a session that offers objects.upload and states no object model or holds no upload function is a host defect, named", async () => {
+    const { ports } = portsOf();
+    const answer = async () => ({ there: null });
+    const noModel = await failure(() =>
+      uploadCall(uploadSessionOf(answer, { model: false }).session, LOOK, contextOf(), ports),
+    );
+    const noFunction = await failure(() =>
+      uploadCall(uploadSessionOf(answer, { bound: false }).session, LOOK, contextOf(), ports),
+    );
+    expect((noModel as Error).message).toBe(
+      "The session offers objects.upload and states no object model, a defect of the host's session.",
+    );
+    expect((noFunction as Error).message).toBe(
+      "The session offers objects.upload and has no upload function, a defect of the host's session.",
+    );
+  });
+
+  test("an upload call answers the check's own copy of each form of its six actions, with the request and context frozen and the bytes handed over as they are", async () => {
+    const { ports, late } = portsOf();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const there = { size: 9, revision: "r1", replaced: "It is lost." };
+    const looked = { there };
+    const answers: [UploadRequest, unknown][] = [
+      [{ ...LOOK }, looked],
+      [{ ...LOOK }, { there: null }],
+      [{ ...LOOK }, { refused: "This connection allows no writes." }],
+      [{ ...wholeOf(bytes) }, { size: 3, notices: ["Version v1 is kept."] }],
+      [{ ...wholeOf(bytes) }, { changed: true }],
+      [{ ...wholeOf(bytes) }, { unconfirmed: "The server may have stored it." }],
+      [{ ...BEGIN }, { upload: "u1" }],
+      [{ ...BEGIN }, { changed: true }],
+      [{ ...partOf(2, new Uint8Array(5)) }, { receipt: "b" }],
+      [{ ...FINISH }, { size: SIZE, notices: [] }],
+      [{ ...FINISH }, { changed: true }],
+      [{ ...FINISH }, { unconfirmed: "The server may have stored it." }],
+      [{ ...ABORT }, { aborted: true }],
+    ];
+    for (const [request, answer] of answers) {
+      const ctx = contextOf();
+      const fx = uploadSessionOf(async () => answer);
+      const expected = structuredClone(answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await uploadCall(fx.session, request, ctx, ports);
+      expect(record).toEqual({ kind: "answered", answer: expected } as never);
+      expect(record.kind === "answered" && record.answer).not.toBe(answer as never);
+      expect(fx.sent).toEqual([{ request, ctx }]);
+      expect(fx.sent[0]?.request).toBe(request);
+      expect(Object.isFrozen(request)).toBe(true);
+      expect(Object.isFrozen(ctx)).toBe(true);
+    }
+    // What the package does with its answer afterwards reaches nothing Studio holds.
+    const held = await uploadCall(uploadSessionOf(async () => looked).session, { ...LOOK }, contextOf(), ports);
+    there.revision = marker();
+    expect(held).toEqual({
+      kind: "answered",
+      answer: { there: { size: 9, revision: "r1", replaced: "It is lost." } },
+    } as never);
+    expect(late).toEqual([]);
+  });
+
+  test("an upload answer that is not its request's is refused, called true, by the rule of its action, and the provider's error reaches the caller as the same object", async () => {
+    const { ports, late } = portsOf();
+    const refused: [UploadRequest, unknown, string, string][] = [
+      [{ ...LOOK }, { there: { size: 1, revision: "", replaced: "x" } }, "upload-answer-unreadable", "/there/revision"],
+      // The file has three bytes: another size stored is no success.
+      [{ ...wholeOf(new Uint8Array(3)) }, { size: 2, notices: [] }, "upload-write-answer-unreadable", "/size"],
+      [{ ...FINISH }, {}, "upload-write-answer-unreadable", "/size"],
+      [{ ...BEGIN }, { upload: "" }, "upload-begin-answer-unreadable", "/upload"],
+      [{ ...ABORT }, { aborted: false }, "upload-answer-unreadable", "/aborted"],
+    ];
+    for (const [request, answer, rule, pointer] of refused) {
+      const fx = uploadSessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await uploadCall(fx.session, request, contextOf(), ports);
+      if (record.kind !== "refused") throw new Error(`A refusal was expected, not ${record.kind}.`);
+      expect(record.called).toBe(true);
+      expect(record.refusals[0]).toMatchObject({ rule, pointer });
+    }
+    const thrown = new Error(marker());
+    const failing = uploadSessionOf(async () => {
+      throw thrown;
+    });
+    expect(await failure(() => uploadCall(failing.session, { ...LOOK }, contextOf(), ports))).toBe(thrown);
+    expect(late).toEqual([]);
+  });
+
+  test("an upload call the caller stops waiting for answers a stop at once, and its later failure reaches the late handler once", async () => {
+    const { ports, late, firstLate } = portsOf();
+    const failing = Promise.withResolvers<unknown>();
+    const fx = uploadSessionOf(() => failing.promise);
+    const controller = new AbortController();
+    const reason = new Error(marker());
+
+    const running = uploadCall(fx.session, wholeOf(new Uint8Array(3)), contextOf(controller), ports);
     await fx.called;
     controller.abort(reason);
     const record = await running;

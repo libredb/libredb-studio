@@ -278,6 +278,24 @@ export const ApiErrorCode = {
   /** The object, or what the connection's account may read of it, is why its bytes are not handed over (409). */
   OBJECT_CONTENT_UNAVAILABLE: "OBJECT_CONTENT_UNAVAILABLE",
 
+  /**
+   * This server takes no more of a file (`POST /api/db/objects/upload`): uploads are turned off or the connection is in
+   * read-only mode (403), the file is larger than `OBJECT_UPLOAD_MAX_BYTES` or than its kind takes (413, with `size` and
+   * `limit` beside it), or the account already runs as many uploads as Studio runs at once (429). The engine is not at
+   * fault, and only the last passes by itself.
+   */
+  OBJECT_UPLOAD_REFUSED: "OBJECT_UPLOAD_REFUSED",
+  /**
+   * A query event's code for an upload whose write was sent and whose outcome is not known (docs/GOVERNANCE.md, "Query
+   * events"): the object may be stored. The route answers it as `{ unconfirmed }`, never as an error.
+   */
+  OBJECT_UPLOAD_UNCONFIRMED: "OBJECT_UPLOAD_UNCONFIRMED",
+  /**
+   * An upload request's token does not verify (400): the page looks at the object again, or starts the upload again, as
+   * the sentence says.
+   */
+  UPLOAD_TOKEN_INVALID: "UPLOAD_TOKEN_INVALID",
+
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",
 

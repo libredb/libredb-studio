@@ -35,7 +35,7 @@ const AI_DISABLED_MESSAGE = "AI assistance is switched off on this server";
 export async function guardRoute(opts: {
   /** "POST /api/ai/explain" - recorded verbatim in the audit trail. */
   route: string;
-  bucket: "ai" | "query" | "import" | "paste";
+  bucket: "ai" | "query" | "upload" | "import" | "paste";
   /**
    * The route belongs to AI assistance although it starts no model work, so it is counted in another bucket than `ai`:
    * the control plane's switch refuses it as it refuses that bucket.

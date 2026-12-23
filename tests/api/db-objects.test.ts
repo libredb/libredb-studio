@@ -289,6 +289,7 @@ const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
 const requestRoute = await import("@/app/api/db/objects/request/route");
+const uploadRoute = await import("@/app/api/db/objects/upload/route");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -316,6 +317,7 @@ const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> 
   "edit-plan": editPlanRoute,
   "edit-apply": editApplyRoute,
   request: requestRoute,
+  upload: uploadRoute,
 };
 
 const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/objects");
@@ -3932,6 +3934,8 @@ describe("the tree routes on the metadata session", () => {
     ["edit-apply", editApplyRoute, {}, "editor"],
     // The request route reads the engine's record alone and opens neither session.
     ["request", requestRoute, { form: "table", path: ["app", "orders"] }, "none"],
+    // As with content: this engine's package takes no upload, so its record refuses the look before any open.
+    ["upload", uploadRoute, { path: ["app", "f"], kind: "function", action: "look" }, "none"],
   ];
 
   const post = (name: string, route: { POST: (req: never) => Promise<Response> }, body: Record<string, unknown>) =>
@@ -3939,7 +3943,7 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and a content read its engine does not offer and the request route on neither", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and a content read or an upload its engine does not offer and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
     activeProvider = editableProvider();
@@ -3956,7 +3960,7 @@ describe("the tree routes on the metadata session", () => {
         expect([name, response.status, planned.built]).toEqual([name, 200, true]);
         sealed = { plan: planned.plan, planToken: planned.planToken };
       }
-      if (name === "content") expect([name, response.status]).toEqual([name, 400]);
+      if (name === "content" || name === "upload") expect([name, response.status]).toEqual([name, 400]);
       if (session === "none") {
         const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
         expect([name, opened]).toEqual([name, 0]);

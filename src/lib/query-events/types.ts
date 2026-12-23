@@ -22,6 +22,7 @@ export type QueryEventSource =
   | "transaction"
   | "object-edit"
   | "object-content"
+  | "object-upload"
   | "maintenance"
   | "profile"
   | "key-scan"

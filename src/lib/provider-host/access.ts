@@ -185,13 +185,17 @@ const MODEL_REFUSAL_SENTENCES: Readonly<Partial<Record<CallRefusal["rule"], stri
     "The request names an object kind this connection's object model states no content for, so Studio did not call the provider.",
   "request-content-version-not-stated":
     "The request names a version of an object kind whose versions this connection's object model does not state, so Studio did not call the provider.",
+  "request-upload-not-stated":
+    "The request names an object kind this connection's object model states takes no file, so Studio did not call the provider.",
+  "request-upload-parts-not-stated":
+    "The request puts a file in parts under an object kind whose files fit one part, so Studio did not call the provider.",
   "request-path-not-admitted":
     "The request names an object path deeper than this connection's object model admits for its kind, so Studio did not call the provider.",
 });
 
 /**
- * The error of a tree, source or content request naming a level, a kind, a kind's source, content or versions, or a path
- * depth the session's object model does not state or admit, refused before the call and marked not-sent: one of Studio's sentences per such refusal, in order; undefined when the record holds none.
+ * The error of a tree, source, content or upload request naming a level, a kind, a kind's source, content or versions, a
+ * kind that takes no file or none in parts, or a path depth the session's object model does not state or admit, refused before the call and marked not-sent: one of Studio's sentences per such refusal, in order; undefined when the record holds none.
  * A record holding such a refusal beside any other rule is the host defect of every refusal it holds, so no rule is
  * dropped from the answer.
  */

@@ -2,12 +2,12 @@
  * The host core instance, part of the provider host core.
  *
  * `createHostCore` answers what a composition root installs once per process (src/lib/provider-host/instance.ts): the
- * core's console calls, its tree, source, key scan, edit and content calls, its maintenance calls, its monitoring calls, its
- * health call, its Test Connection check call and its agent reading call in a frozen object, and nothing else.
+ * core's console calls, its tree, source, key scan, edit, content and upload calls, its maintenance calls, its monitoring
+ * calls, its health call, its Test Connection check call and its agent reading call in a frozen object, and nothing else.
  * `executeCall` is bound to a page budget of `LARGE_PAGE_SLOTS` slots the core creates for itself
  * (src/lib/provider-host/core/page-budget.ts), so the process holds one page budget as it holds one core; `cancelCall`,
  * `endScopeCall` and `transactionCall` pump nothing and are the console's own functions, `treeCall`, `sourceCall`,
- * `keyScanCall`, `editCall` and `contentCall` are the object facets' own (src/lib/provider-host/core/objects.ts), `maintenanceRunCall`
+ * `keyScanCall`, `editCall`, `contentCall` and `uploadCall` are the object facets' own (src/lib/provider-host/core/objects.ts), `maintenanceRunCall`
  * and `maintenancePreviewCall` are the maintenance facets' own (src/lib/provider-host/core/maintenance.ts), and
  * `panelCall` and `poolStatsCall` are the monitoring facets' own and `healthCall` the mandatory health call's
  * (src/lib/provider-host/core/monitoring.ts), and `testConnectionCheckCall` is the Test Connection check's
@@ -26,13 +26,13 @@ import { type AgentCalls, agentReadingCall } from "./curated-reading";
 import { type ConsoleCalls, consoleCalls } from "./console";
 import { type MaintenanceCalls, maintenancePreviewCall, maintenanceRunCall } from "./maintenance";
 import { healthCall, type MonitoringCalls, panelCall, poolStatsCall } from "./monitoring";
-import { contentCall, editCall, keyScanCall, type ObjectsCalls, sourceCall, treeCall } from "./objects";
+import { contentCall, editCall, keyScanCall, type ObjectsCalls, sourceCall, treeCall, uploadCall } from "./objects";
 import { createPageBudget, LARGE_PAGE_SLOTS } from "./page-budget";
 import { type TestConnectionCalls, testConnectionCheckCall } from "./test-connection";
 
 /**
- * The host core one process holds: the core's console calls, on its page budget, its tree, source, key scan, edit and
- * content calls, its maintenance calls, its monitoring calls, its health call, its Test Connection check call and its agent
+ * The host core one process holds: the core's console calls, on its page budget, its tree, source, key scan, edit,
+ * content and upload calls, its maintenance calls, its monitoring calls, its health call, its Test Connection check call and its agent
  * reading call.
  */
 export type HostCore = ConsoleCalls &
@@ -51,6 +51,7 @@ export function createHostCore(): HostCore {
     keyScanCall,
     editCall,
     contentCall,
+    uploadCall,
     maintenanceRunCall,
     maintenancePreviewCall,
     panelCall,
