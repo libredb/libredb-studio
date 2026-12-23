@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { lastResultNumber, numberedEvents, resultNameOf, withCorrelationIds } from "@/lib/agent/result-ids";
 import { AgentRunService } from "@/lib/agent/run-service";
-import { AgentRunStore } from "@/lib/agent/run-store";
+import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -24,7 +24,8 @@ afterEach(async () => {
 function harness() {
   let now = 1_700_000_000_000;
   const clock = () => now;
-  const store = new AgentRunStore({ world: localWorldAt(ledgerFolder("agent-run-results-")), clock });
+  const world = localWorldAt(ledgerFolder("agent-run-results-"));
+  const store = new AgentRunStore({ world, clock });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: HOUR, maxArtifacts: 20 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts }, clock });
@@ -45,13 +46,19 @@ function harness() {
       now,
     );
   /** A run of the conversation the runs in `previous` make, as the route derives it. */
-  const open = async (previous: readonly string[] = [], actor = ACTOR, connectionId = "conn_1") => {
+  const open = async (
+    previous: readonly string[] = [],
+    actor = ACTOR,
+    connectionId = "conn_1",
+    connectionIdentity?: string,
+  ) => {
     const steps = previous.map((runId) => ({ runId, objective: "before" }));
     const { runId } = await service.start({
       mode: "agent",
       actor,
       connectionId,
       objective: "now",
+      ...(connectionIdentity === undefined ? {} : { connectionIdentity }),
       ...(steps.length === 0 ? {} : { thread: { threadId: previous[0] as string, steps, text: "before" } }),
     });
     await service.markRunning(runId);
@@ -92,7 +99,9 @@ function harness() {
   const pass = (ms: number) => {
     now += ms;
   };
-  return { service, store, artifacts, clock, open, read, readOfOlderRelease, recordOf, names, hold, pass };
+  /** Leaves a ledger no release can read. */
+  const spoil = (runId: string) => world.streams.write(runId, ledgerStreamName(runId), "{not json}\n");
+  return { spoil, service, store, artifacts, clock, open, read, readOfOlderRelease, recordOf, names, hold, pass };
 }
 
 describe("the name of a stored result", () => {
@@ -219,6 +228,95 @@ describe("finding a result of a conversation", () => {
       }
       expect(await h.service.findResult(mine, "r1")).toBeNull();
     }
+  });
+});
+
+describe("the runs a run continues", () => {
+  const ended = async (h: ReturnType<typeof harness>, ...given: Parameters<ReturnType<typeof harness>["open"]>) => {
+    const runId = await h.open(...given);
+    await h.read(runId, `corr_${runId}`, "SELECT 1");
+    await h.service.finish(runId, "succeeded");
+    return runId;
+  };
+  const earlier = async (h: ReturnType<typeof harness>, runId: string) =>
+    (await h.service.earlierRuns(await h.recordOf(runId))).map((run) => run.runId);
+
+  test("are its ended ones, oldest first, also those its own header no longer names", async () => {
+    const h = harness();
+    const runs: string[] = [];
+    for (let at = 0; at < 5; at += 1) {
+      // Each header names the two runs before it, as one names the last twenty.
+      // oxlint-disable-next-line no-await-in-loop -- each run continues the ones before it.
+      runs.push(await ended(h, runs.slice(-2)));
+    }
+    const live = await h.open(runs.slice(-2));
+    expect(await earlier(h, live)).toEqual(runs);
+    // A run that has not ended is no earlier question, and the ones before it still are.
+    expect(await earlier(h, await h.open([...runs.slice(-2), live]))).toEqual(runs);
+    expect(await earlier(h, runs[0] as string)).toEqual([]);
+  });
+
+  test("carry the name of every result, also where a release wrote none, and no schema capture", async () => {
+    const h = harness();
+    const first = await h.open();
+    await h.service.recordEvent(first, {
+      kind: "context-captured",
+      fingerprint: "ctx_1",
+      tableCount: 0,
+      snapshot: { connectionId: "conn_1", capturedAtMs: 1, fingerprint: "ctx_1", kinds: [], objects: [] },
+    });
+    await h.readOfOlderRelease(first, "corr_a");
+    await h.readOfOlderRelease(first, "corr_b");
+    await h.service.finish(first, "succeeded");
+    const second = await h.open([first]);
+    await h.readOfOlderRelease(second, "corr_c");
+    await h.service.finish(second, "succeeded");
+
+    const runs = await h.service.earlierRuns(await h.recordOf(await h.open([first, second])));
+    expect(runs.map(({ events }) => events.flatMap((event) => ("resultId" in event ? [event.resultId] : [])))).toEqual([
+      ["r1", "r2"],
+      ["r3"],
+    ]);
+    expect(runs[0]?.events.map(({ kind }) => kind)).not.toContain("context-captured");
+  });
+
+  test("leave out a run of another person, connection or database, and say nothing of it", async () => {
+    const h = harness();
+    const mine = await ended(h, [], ACTOR, "conn_1", "db_1");
+    const foreign = [
+      await ended(h, [mine], OTHER, "conn_1", "db_1"),
+      await ended(h, [mine], ACTOR, "conn_2", "db_1"),
+      await ended(h, [mine], ACTOR, "conn_1", "db_2"),
+      "arun_missing",
+    ];
+    for (const runId of foreign) {
+      // oxlint-disable-next-line no-await-in-loop -- one ledger backend, one case after the other.
+      const next = await h.open([mine, runId], ACTOR, "conn_1", "db_1");
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      expect(await earlier(h, next)).toEqual([mine]);
+    }
+  });
+
+  test("go on before a ledger that cannot be read, and a later question can still read", async () => {
+    const h = harness();
+    const first = await ended(h);
+    const second = await h.open([first]);
+    await h.read(second, "corr_b");
+    const third = await h.open([first, second]);
+    await h.spoil(second);
+
+    expect(await earlier(h, third)).toEqual([first]);
+    expect(await h.service.findResult(await h.recordOf(third), "r1")).toMatchObject({ runId: first });
+    expect(await h.service.findResult(await h.recordOf(third), "r2")).toBeNull();
+    expect(await h.read(third, "corr_c")).toBe("r2");
+  });
+
+  test("a store that cannot be reached is an error and not a shorter conversation", async () => {
+    const h = harness();
+    const first = await ended(h);
+    const record = await h.recordOf(await h.open([first]));
+    h.store.read = () => Promise.reject(new Error("the disk is gone"));
+    await expect(h.service.earlierRuns(record)).rejects.toThrow("the disk is gone");
   });
 });
 

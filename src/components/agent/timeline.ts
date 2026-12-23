@@ -422,6 +422,8 @@ export interface AgentRunTimeline {
   readonly windowEnding: string | null;
   /** What the last request took of the model's window; null where the ending did not record it (`contextUseOf`). */
   readonly contextUse: string | null;
+  /** The ending recorded that earlier questions of the conversation were not sent to the model in full (#3888). */
+  readonly earlierShortened: boolean;
   /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
@@ -1991,6 +1993,7 @@ export function foldLedgerEntries(
   let packageRefusal: string | null = null;
   let windowEnding: string | null = null;
   let contextUse: string | null = null;
+  let earlierShortened = false;
   /** The window of the latest drive, as it recorded it. */
   let driverWindow: ModelWindow | undefined;
   let stopReason: AgentRunStopReason | null = null;
@@ -2137,6 +2140,7 @@ export function foldLedgerEntries(
         packageRefusal = packageSentenceOf(event);
         windowEnding = windowEndingOf(event, driverWindow);
         contextUse = contextUseOf(event);
+        earlierShortened = event.contextUse?.earlierShortened === true;
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -2248,6 +2252,7 @@ export function foldLedgerEntries(
     packageRefusal,
     windowEnding,
     contextUse,
+    earlierShortened,
     stopReason,
     workflowType,
     workflowSource,

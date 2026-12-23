@@ -2552,6 +2552,11 @@ export const AgentRail = React.memo(function AgentRail({
                     </li>
                   ))}
                 </ol>
+                {run.timeline.earlierShortened && (
+                  <p data-testid="agent-thread-shortened" className="mt-1 text-fg-subtle">
+                    Earlier messages were shortened for the model. You still see all.
+                  </p>
+                )}
               </>
             )}
             {startFresh && (

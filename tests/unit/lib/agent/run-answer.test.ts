@@ -61,6 +61,7 @@ describe("the reads an answer rests on", () => {
       sql: "SELECT 1",
       artifact: reference("1"),
       presentation: { kind: "table" },
+      handover: "none",
     };
     expect(namesOf([...call("1"), ...call("2"), ...call("3"), presented])).toEqual(["r1"]);
   });
