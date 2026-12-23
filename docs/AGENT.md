@@ -310,6 +310,7 @@ Each result of a statement that has rows tells the model that the person sees th
 Only one of more than ten rows also tells it that the person sees all of them, to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
 The model hears of the marker from the second result of its run on, and at every result of an earlier question it looks at, and is asked to write it alone on the last line of the answer.
 With one result of its own there is nothing to choose, and that result opens anyway.
+The last row of a read that was shown in part is counted as if it followed the first ones, so after a further read the number of rows the model was shown can be off by one.
 What `read_result` showed is not on the ledger, so after a restart the number of rows the model was shown can be too low, and an earlier result opens only by its name.
 A marker inside a fenced block or inline code, or straight after a letter as in `arr[r3]`, is a part of a query and stays.
 A number in the text is not checked against the rows.

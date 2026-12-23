@@ -113,7 +113,7 @@ describe("the line under an answer", () => {
 
   test("a follow-up says what the model has of the earlier questions", () => {
     expect(opened({ steps: [read()] }, undefined, "sent").container.textContent).toContain(
-      "The model has the earlier questions, answers and queries, and at most a few of their rows.",
+      "The model has the earlier questions, answers and queries, and may have rows of their results.",
     );
   });
 

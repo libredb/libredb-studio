@@ -205,7 +205,7 @@ export function modelLine({ id, used }: AgentTurnModel): string {
 export const showName = (line: string): string => `${BUTTONS.show}: ${line}`;
 
 export const EARLIER_ROWS =
-  "The model has the earlier questions, answers and queries, and at most a few of their rows.";
+  "The model has the earlier questions, answers and queries, and may have rows of their results.";
 export const EARLIER_NOT_SENT = "Earlier questions are not sent to the model on this server.";
 export const EARLIER_OTHER_DATABASE =
   "The connection reads another database now, so the model did not get the earlier questions.";
