@@ -152,7 +152,7 @@ Five tasks are asked in a running Studio, with a window of 32,768 tokens that is
 
 One database is the embedded sample, and the other has 500 tables.
 The right answers are in [`key.json`](../../tests/fixtures/agent/model-protocol/key.json) and were written before any run.
-A program judges the rows, the plan and the readings, and a person reads every text.
+A program judges the rows, the plan and the readings, and whoever measures reads every text.
 A run passes when both agree.
 
 A task passes on a database with five passing runs in a row, within ten runs at most.
