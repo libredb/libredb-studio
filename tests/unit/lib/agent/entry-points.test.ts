@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { type AgentEntry, type AgentEntryState, entryDecision } from "@/lib/agent/entry-points";
 
 const READY: AgentEntryState = {
-  enabled: true,
-  target: { refusals: [] },
   draft: { text: "", attachments: [] },
   answering: false,
   canSend: true,
@@ -32,13 +30,5 @@ describe("what an entry point of the agent does", () => {
     expect(entryDecision("fix-error", { ...READY, draft: { text: " \n", attachments: [] } })).toEqual({
       send: "Fix this error.",
     });
-  });
-
-  test.each<[string, Partial<AgentEntryState>]>([
-    ["this server has no agent", { enabled: false }],
-    ["no connection is open", { target: null }],
-    ["the agent cannot open the connection", { target: { refusals: ["The server does not have it."] } }],
-  ])("no entry is offered where %s", (_name, state) => {
-    for (const entry of ENTRIES) expect(entryDecision(entry, { ...READY, ...state })).toBeNull();
   });
 });

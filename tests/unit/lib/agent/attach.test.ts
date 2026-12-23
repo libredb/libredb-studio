@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { attachEditorText, attachFailedQuery, attachObject, attachResult, type Attaching } from "@/lib/agent/attach";
+import {
+  attachEditorText,
+  attachFailedQuery,
+  type Attaching,
+  attachObject,
+  attachPlanned,
+  attachResult,
+  editorTextPlace,
+} from "@/lib/agent/attach";
+import { attachmentPlace } from "@/lib/agent/attachments";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
 import { tabTextHash } from "@/lib/agent/text-hash";
 import { offsetsOf, rangeBetween, wholeRange } from "@/lib/editor/text-range";
@@ -78,6 +87,62 @@ describe("text of the editor", () => {
       "refusal",
       "Query 1, line 1 has 16,001 characters. At most 16,000 can be attached, so nothing was. Select the part you want to ask about.",
     );
+  });
+});
+
+describe("the place of what the editor would attach", () => {
+  test.each([
+    ["a selection", TEXT, select("id, nme\nFROM users;\n")],
+    ["nothing selected", TEXT, null],
+    ["blanks selected", TEXT, select("\n")],
+    ["everything selected", TEXT, select(TEXT)],
+  ])("is the one its attachment has, with %s", (_name, text, selection) => {
+    expect(editorTextPlace(tab(text), selection)).toBe(
+      attachmentPlace(attached(attachEditorText(tab(text), selection))),
+    );
+  });
+
+  test("is none for an empty tab", () => {
+    expect(editorTextPlace(tab(" \n"), null)).toBeNull();
+  });
+});
+
+describe("the query of a plan", () => {
+  const PLANNED = { statement: "SELECT id, nme\nFROM users", text: TEXT };
+  const range = { startLine: 2, startColumn: 1, endLine: 3, endColumn: 11 };
+
+  test("goes as the part of its tab that it is", () => {
+    expect(attached(attachPlanned(tab(), PLANNED))).toMatchObject({
+      kind: "editor-text",
+      range,
+      whole: false,
+      text: PLANNED.statement,
+      surrounding: TEXT,
+    });
+  });
+
+  test("is the whole tab where the tab holds nothing else", () => {
+    expect(attached(attachPlanned(tab("SELECT 1\n"), { statement: "SELECT 1", text: "SELECT 1\n" }))).toMatchObject({
+      whole: true,
+      text: "SELECT 1\n",
+    });
+  });
+
+  test("has the place the run recorded where the tab holds the text twice", () => {
+    const text = "SELECT 1;\nSELECT 1;";
+    const second = rangeBetween(text, 10, 18);
+    expect(attached(attachPlanned(tab(text), { statement: "SELECT 1", text, range: second }))).toMatchObject({
+      range: second,
+    });
+  });
+
+  test("is found where the typing moved it, and refused where it is gone", () => {
+    expect(attached(attachPlanned(tab(`-- why\n${TEXT}`), PLANNED))).toMatchObject({
+      range: { ...range, startLine: 3, endLine: 4 },
+    });
+    expect(attachPlanned(tab("SELECT 5;\nSELECT 6"), PLANNED)).toEqual({
+      refusal: "Query 1 has changed since this plan was read. Explain the query again to ask about it.",
+    });
   });
 });
 

@@ -14,6 +14,8 @@ export interface Replacement {
   readonly tab: { readonly id: string; readonly name: string };
   readonly range: TextRange;
   readonly text: string;
+  /** The block as the answer has it, which is a card of its own where nobody ran it. */
+  readonly query: string;
 }
 
 /** What the conversation's engine says of the text an answer writes for it. */
@@ -110,6 +112,7 @@ export function replacementOf(
     button: attached.kind === "editor-text" && !attached.whole ? "Replace selection" : "Replace my query",
     tab: { id: tab.id, name: tab.name },
     range: attached.range,
+    query: block,
     text: fitted(block, tab.text.slice(place.start, place.end), tab.text.slice(place.end), commentMarks),
   };
 }

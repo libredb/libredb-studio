@@ -867,8 +867,8 @@ describe("what was attached", () => {
     expect(turn.attachments).toEqual([
       "Query 1, lines 4 to 9",
       "Query 1",
-      "the error of Query 1, lines 4 to 9",
-      "the error of Query 1",
+      "the error in Query 1, lines 4 to 9",
+      "the error in Query 1",
       "the table public.orders",
       "the result of Query 1",
     ]);

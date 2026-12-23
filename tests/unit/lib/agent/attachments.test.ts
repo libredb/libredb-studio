@@ -31,8 +31,8 @@ describe("where an attachment comes from", () => {
     // The cursor stands before the first character of line 9.
     ["Query 1, lines 4 to 8", { ...TEXT, range: { ...LINES, endColumn: 1 } }],
     ["Query 1, line 4", { ...TEXT, range: { ...LINES, endLine: 5, endColumn: 1 } }],
-    ["the error of Query 1", ERROR],
-    ["the error of Query 1, lines 4 to 9", { ...ERROR, range: LINES }],
+    ["the error in Query 1", ERROR],
+    ["the error in Query 1, lines 4 to 9", { ...ERROR, range: LINES }],
     ["the table public.orders", TABLE],
     ["the result of Query 1", RESULT],
   ])("%s", (place, attachment) => {

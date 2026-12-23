@@ -903,7 +903,7 @@ describe("what a person attached", () => {
       const question = messages.findIndex(({ text }) => text === QUESTION);
       expect(at("With their columns")).toBeLessThan(first);
       expect(messages.slice(first, question)).toHaveLength(2);
-      expect(messages[first + 1]?.text).toStartWith("Attached by the person: the error of Query 1.");
+      expect(messages[first + 1]?.text).toStartWith("Attached by the person: the error in Query 1.");
       expect(messages[first]?.text.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
       // The attached statement names the table, so it is the first of those sent with their columns.
       const tables = messages[at("With their columns")]!.text;

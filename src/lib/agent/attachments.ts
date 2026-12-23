@@ -64,7 +64,7 @@ export function attachmentPlace(attachment: AgentAttachment, written = (name: st
       return `${written(attachment.tab.name)}${attachment.whole ? "" : `, ${linesOf(attachment.range)}`}`;
     case "query-error": {
       const { tab, range } = attachment;
-      return `the error of ${written(tab.name)}${range === undefined ? "" : `, ${linesOf(range)}`}`;
+      return `the error in ${written(tab.name)}${range === undefined ? "" : `, ${linesOf(range)}`}`;
     }
     case "object":
       return `the ${attachment.objectKind} ${attachment.address.map(written).join(".")}`;

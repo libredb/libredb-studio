@@ -3,7 +3,14 @@
  * question. The text is taken here, once, and is never cut: one that is too long is not attached, and a sentence says so.
  */
 import { rangeBetween, wholeRange } from "@/lib/editor/text-range";
-import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment, attachmentPlace, type TextRange } from "./attachments";
+import type { StatementAtRun } from "@/lib/types";
+import {
+  AGENT_MAX_ATTACHED_CHARACTERS,
+  type AgentAttachment,
+  attachmentPlace,
+  linesOf,
+  type TextRange,
+} from "./attachments";
 import { tabTextHash } from "./text-hash";
 
 /** An open query tab with its whole text as it is now. */
@@ -18,15 +25,8 @@ export interface SelectedText {
   readonly range: TextRange;
 }
 
-/** A query of a tab that failed. */
-export interface FailedQuery {
-  readonly statement: string;
-  readonly message: string;
-  /** The tab's whole text when the query ran. */
-  readonly text: string;
-  /** Where the query stood in it, where the run recorded that. */
-  readonly range?: TextRange;
-}
+/** A query of a tab that failed, with the engine's sentence about it. */
+export type FailedQuery = StatementAtRun & { readonly message: string };
 
 /** The attachment, or the sentence the person reads instead of it, or null where there is nothing to attach. */
 export type Attaching = { readonly attachment: AgentAttachment } | { readonly refusal: string } | null;
@@ -43,10 +43,21 @@ const within = (size: number, subject: string, attachment: AgentAttachment): Att
         refusal: `${subject} ${figure(size)} characters. At most ${figure(AGENT_MAX_ATTACHED_CHARACTERS)} can be attached, so nothing was. Select the part you want to ask about.`,
       };
 
+/** The selection where it is a part of the tab that holds text. */
+const partOf = (tab: TabText, selection: SelectedText | null): SelectedText | null =>
+  selection === null || isBlank(selection.text) || selection.text === tab.text ? null : selection;
+
+/** What `attachEditorText` would call its place, "Query 1, lines 4 to 9", or null where there is nothing to attach. */
+export function editorTextPlace(tab: TabText, selection: SelectedText | null): string | null {
+  if (isBlank(tab.text)) return null;
+  const part = partOf(tab, selection);
+  return part === null ? tab.name : `${tab.name}, ${linesOf(part.range)}`;
+}
+
 /** The selected text with the tab around it, or the whole tab where nothing but blanks is selected. */
 export function attachEditorText(tab: TabText, selection: SelectedText | null): Attaching {
   if (isBlank(tab.text)) return null;
-  const part = selection === null || isBlank(selection.text) || selection.text === tab.text ? null : selection;
+  const part = partOf(tab, selection);
   const attachment: AgentAttachment = {
     kind: "editor-text",
     tab: tabNow(tab),
@@ -64,10 +75,15 @@ function onlyPlaceOf(part: string, text: string): TextRange | undefined {
   return start === -1 || text.includes(part, start + 1) ? undefined : rangeBetween(text, start, start + part.length);
 }
 
+/** The place of a statement in the tab as it is now, known only while the tab holds the text it held at the run. */
+const placeNow = (tab: TabText, { statement, text, range }: StatementAtRun): TextRange | undefined =>
+  tabTextHash(tab.text) === tabTextHash(text) ? (range ?? onlyPlaceOf(statement, text)) : undefined;
+
 /** A failed query with its error. Its place is known only while the tab holds the text it held when the query ran. */
-export function attachFailedQuery(tab: TabText, { statement, message, text, range }: FailedQuery): Attaching {
+export function attachFailedQuery(tab: TabText, failed: FailedQuery): Attaching {
+  const { statement, message } = failed;
   if (isBlank(statement) || isBlank(message)) return null;
-  const place = tab.text === text ? (range ?? onlyPlaceOf(statement, text)) : undefined;
+  const place = placeNow(tab, failed);
   return within(statement.length + message.length, "The failed query and its error have", {
     kind: "query-error",
     tab: tabNow(tab),
@@ -75,6 +91,18 @@ export function attachFailedQuery(tab: TabText, { statement, message, text, rang
     message,
     ...(place === undefined ? {} : { range: place }),
   });
+}
+
+/**
+ * The query a plan is of, as the part of its tab that it is. A tab that was typed in since may hold it elsewhere or not at
+ * all, and then the plan on the screen is of no text the person still has.
+ */
+export function attachPlanned(tab: TabText, planned: StatementAtRun): Attaching {
+  if (tab.text.trim() === planned.statement.trim()) return attachEditorText(tab, null);
+  const range = placeNow(tab, planned) ?? onlyPlaceOf(planned.statement, tab.text);
+  return range === undefined
+    ? { refusal: `${tab.name} has changed since this plan was read. Explain the query again to ask about it.` }
+    : attachEditorText(tab, { text: planned.statement, range });
 }
 
 /** The query behind the rows on the screen, and not the rows. */

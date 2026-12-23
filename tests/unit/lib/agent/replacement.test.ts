@@ -34,6 +34,7 @@ describe("what an answer can replace", () => {
     const attachments = [selected("id, nme")];
     expect(replacementOf(attachments, fenced("id, name"), [TAB], SQL)).toEqual({
       button: "Replace selection",
+      query: "id, name",
       tab: { id: "tab-1", name: "Query 1" },
       range: { startLine: 2, startColumn: 8, endLine: 2, endColumn: 15 },
       text: "id, name",
@@ -52,6 +53,7 @@ describe("what an answer can replace", () => {
     const attachments = [taken(attachEditorText(TAB, null))];
     expect(replacementOf(attachments, fenced("SELECT 7;"), [TAB], SQL)).toEqual({
       button: "Replace my query",
+      query: "SELECT 7;",
       tab: { id: "tab-1", name: "Query 1" },
       range: wholeRange(TEXT),
       text: "SELECT 7;\n",
