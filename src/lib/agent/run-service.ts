@@ -63,7 +63,7 @@ import { registerDrive, stopDrive, unregisterDrive } from "./run-stops";
 import { AgentRunStoreError } from "./run-store";
 import type { AgentRunLedgerView, AgentRunStore, AgentRunStoreReason, AgentSettledStepEvent } from "./run-store";
 import { isSameDatabase } from "./thread-context";
-import { AnswerTextWriter } from "./answer-text";
+import { AnswerTextWriter, isAnswerText } from "./answer-text";
 import {
   type AgentConversationPage,
   type AgentConversationHead,
@@ -79,12 +79,12 @@ import type {
   AgentArtifactReference,
   AgentContextUse,
   AgentModelWindow,
-  AgentPanelEventKind,
   AgentThreadHeader,
   AgentRunActor,
   AgentRunEvent,
   AgentPermission,
   AgentRunMode,
+  AgentRunNote,
   AgentRunRecord,
   AgentRunFailureReason,
   AgentRunStopReason,
@@ -172,8 +172,6 @@ type CoreNarrativeEvent = Extract<
       // reaching nothing and settling no step, like the three above it.
       | "answer-composed"
       | "closing-statement"
-      // What the person who waits is told beside the calls: nothing reached a database and no step settled.
-      | AgentPanelEventKind
       // The plan run's own deliverable. It reaches no database and settles no step —
       // a planning model holds no tool — so it is narrative in exactly the sense the
       // entries above it are: what the run has already established, written down.
@@ -519,6 +517,11 @@ export class AgentRunService {
     await this.store.appendEvent(runId, { ...narrative, atMs: this.clock() } as AgentRunNarrativeEvent);
   }
 
+  /** Tells the person who waits how the work goes. Stamped by the clock of the entries it stands among. */
+  async recordNote(runId: string, note: WithoutTimestamp<AgentRunNote>): Promise<void> {
+    await this.store.appendAnswerText(runId, { ...note, atMs: this.clock() });
+  }
+
   /** The run as it stands, or `null` when there is no such run. */
   async status(runId: string): Promise<AgentRunStatusReport | null> {
     const view = await this.store.read(runId);
@@ -781,7 +784,7 @@ export class AgentRunService {
    * this one asks the model again.
    */
   async openAnswerText(runId: string, scrub: ProviderTextScrub): Promise<AnswerTextWriter> {
-    const last = (await this.store.readAnswerText(runId)).at(-1);
+    const last = (await this.store.readAnswerText(runId)).findLast(isAnswerText);
     if (last?.kind === "answer-text") {
       await this.store.appendAnswerText(runId, { kind: "answer-text-end", turn: last.turn, final: false });
     }

@@ -531,6 +531,10 @@ Where the end holds an escape or a control character, which can hide a part of a
 A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 
+The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`) and that older messages are sent short from here on (`request-shortened`).
+They are no ledger events, because an older release refuses a ledger with a kind it does not know, and none of them reaches the model or counts as evidence.
+A note stands before a ledger entry of the same time or a later one.
+
 ## Operations and the audit stream
 
 Every read a run makes resolves to one registered operation, and its audit event's action is the operation's id.

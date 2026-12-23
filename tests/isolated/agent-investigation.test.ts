@@ -620,7 +620,6 @@ describe("a fresh run drives the investigation arc", () => {
       "run-started",
       "driver-resolved",
       "context-captured",
-      "schema-looked-up",
       "statement-drafted",
       "tool-invoked",
       "tool-completed",
@@ -8479,6 +8478,7 @@ describe("the text of each turn while it is written (#3890)", () => {
     const { runId } = await startRun(b, "planning");
     await b.service.markRunning(runId);
     await b.store.appendAnswerText(runId, { kind: "answer-text", turn: 3, text: "Look at the" });
+    await b.service.recordNote(runId, { kind: "request-shortened", results: 1, steps: 0 });
     await drive(b, runId, answersProse(PLAN));
     expect(await textLines(b, runId)).toEqual([
       { kind: "answer-text", turn: 3, text: "Look at the" },

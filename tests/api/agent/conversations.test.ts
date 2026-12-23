@@ -326,6 +326,27 @@ describe("one conversation", () => {
     expect((await one(second)).status).toBe(404);
   });
 
+  test("each turn has the notes on its work, and none where the run has none", async () => {
+    const first = await ask({ ago: 2_000 });
+    const { service, store } = at();
+    await service.markRunning(first);
+    await store.appendAnswerText(first, { kind: "answer-text", turn: 1, text: "I look first." });
+    await service.recordNote(first, { kind: "text-before-call", text: "I look first." });
+    const look = { kind: "schema-looked-up", tool: "search_schema", tables: ["public.orders"], found: 3 } as const;
+    await service.recordNote(first, look);
+    await service.finish(first, "succeeded", { stopReason: "model-stopped" });
+    await ask({ after: [first] });
+    const { turns } = await opened(first);
+    const atMs = expect.any(Number) as never;
+    expect(turns.map(({ notes }) => notes)).toEqual([
+      [
+        { kind: "text-before-call", atMs, text: "I look first." },
+        { ...look, atMs },
+      ],
+      [],
+    ]);
+  });
+
   test("a report's claims are its answer text", async () => {
     const runId = await ask();
     await at().service.markRunning(runId);
@@ -393,6 +414,7 @@ describe("one conversation", () => {
       state: "failed",
       stateReason: sentence as string,
       events: [],
+      notes: [],
       answerText: null,
     });
   });

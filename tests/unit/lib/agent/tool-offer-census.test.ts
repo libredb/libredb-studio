@@ -43,7 +43,7 @@ import {
   selectAgentTools,
 } from "@/lib/agent/tools";
 import { SCHEMA_TOOLS_RULE, STUDIO_OFFERED_TOOL_NAMES } from "@/lib/agent/schema-tools";
-import type { AgentContextSnapshot, AgentPanelEventKind, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
+import type { AgentContextSnapshot, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import {
   forgetServerCatalog,
@@ -356,11 +356,7 @@ describe("the SDK's names of Studio's own agent", () => {
     );
     // Core keeps no list of its own event kinds or shortfalls at run time, only their unions: the unions are held
     // equal here at typecheck, and at run time each SDK name is none of a pack's and named once.
-    // Less the kinds the installed SDK does not know yet.
-    const eventKinds: SameNames<
-      (typeof AGENT_STUDIO_EVENT_KINDS)[number],
-      Exclude<AgentRunEvent["kind"], AgentPanelEventKind>
-    > = true;
+    const eventKinds: SameNames<(typeof AGENT_STUDIO_EVENT_KINDS)[number], AgentRunEvent["kind"]> = true;
     const shortfalls: SameNames<
       (typeof AGENT_STUDIO_SHORTFALLS)[number],
       Exclude<AgentGoalShortfall, AgentPackShortfall | AgentDeclaredShortfall>

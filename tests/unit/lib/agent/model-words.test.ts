@@ -53,7 +53,7 @@ describe("the words the model gives a tool", () => {
       { presentation: { kind: "chart", spec: { type: "bar", caption: PROVIDER_TEXT_WITHHELD } } },
     ],
     [{ kind: "answer-composed", sql: told, presentation: { kind: "table" } }, {}],
-    [{ kind: "schema-looked-up", tool: "search_schema", tables: ["a"], found: 1 }, {}],
+    [{ kind: "closing-statement", text: "Done." }, {}],
   ])("%o", (event, changed) => {
     expect(scrubbed(event)).toEqual({ ...event, ...changed });
   });

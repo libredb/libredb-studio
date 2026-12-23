@@ -4066,7 +4066,7 @@ export async function runInvestigation(
       if (account.shortened) {
         const grew = results > short.results || steps > short.steps;
         short = { results, steps };
-        if (grew) await service.recordEvent(runId, { kind: "request-shortened", ...short });
+        if (grew) await service.recordNote(runId, { kind: "request-shortened", ...short });
       }
       const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
       const turn = await answerText.during((onText) =>
@@ -4548,7 +4548,7 @@ export async function runInvestigation(
 
       // Beside a native call only: the text of a call that was read out of a reply is the call itself.
       if (recovered === null && turn.said.trim().length > 0) {
-        await service.recordEvent(runId, { kind: "text-before-call", text: turn.said.trim() });
+        await service.recordNote(runId, { kind: "text-before-call", text: turn.said.trim() });
       }
       const answers: StepAnswer[] = [];
       const progress: string[] = [];
@@ -4992,7 +4992,7 @@ async function handleCall(input: {
     const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
     if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
     const { tables, found } = outcome;
-    await service.recordEvent(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
+    await service.recordNote(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
     return {
       kind: "answered",
       text: outcome.text,

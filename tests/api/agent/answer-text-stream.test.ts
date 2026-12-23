@@ -135,6 +135,29 @@ describe("the text of an answer on the run's stream", () => {
     }
   });
 
+  test("the notes on the work come between the lines, live and after a reload, and none after the ending", async () => {
+    const runId = await running();
+    const { next } = await follower(runId);
+    expect([await next(), await next()]).toEqual(["run-opened", "run-started"]);
+    const before = Date.now();
+    await service.recordNote(runId, { kind: "text-before-call", text: "I look first." });
+    expect(await next()).toBe("text-before-call");
+    await service.recordNote(runId, { kind: "request-shortened", results: 2, steps: 0 });
+    expect(await next()).toBe("request-shortened");
+    const [said, short] = await store.readNotes(runId);
+    expect(said).toEqual({ kind: "text-before-call", atMs: expect.any(Number) as never, text: "I look first." });
+    expect(said?.atMs).toBeGreaterThanOrEqual(before);
+    expect(short).toMatchObject({ results: 2, steps: 0 });
+
+    await say(runId, 1, "Orders.");
+    await service.finish(runId, "succeeded", { stopReason: "model-stopped" });
+    expect([await next(), await next(), await next()]).toEqual(["1: Orders.", "run-finished", null]);
+    await service.recordNote(runId, { kind: "text-before-call", text: "Too late." });
+    const lines = await replay(runId);
+    expect(lines.filter((line) => line === "text-before-call")).toHaveLength(1);
+    expect(lines.at(-1)).toBe("run-finished");
+  });
+
   test.each([
     ["fails", (runId: string) => service.finish(runId, "failed", { reason: "model-unavailable" as never })],
     [

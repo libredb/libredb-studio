@@ -14,8 +14,8 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  * for).
  *
  * Between the ledger's lines go those of the answer's text while it is written, `answer-text` and `answer-text-end`,
- * from the beginning on every request (`followRun`). They are no ledger entries, and a reader skips a kind it does not
- * know.
+ * and the notes on the work (`AgentRunNote`), from the beginning on every request (`followRun`). They are no ledger
+ * entries, and a reader skips a kind it does not know.
  *
  * One entry is not sent as recorded: a capture's inventory goes with its objects counted and not listed
  * (`streamedLedgerEntry`), because no reader of the timeline reads one and they are over a megabyte on a large schema.

@@ -175,9 +175,6 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Profiled <table>` | Assess: counts and findings. |
 | `Answer composed` | Analyze: the result the run named as its answer, and whether it is shown as a chart or a table. |
 | `Report composed` | How many claims the report makes, each citing evidence. |
-| `Looked up <n> of <n> matching tables` | The model asked Studio for tables of the schema it already read: how many it was shown of those that were found. |
-| `Said before a call` | What the model wrote before it called a tool. |
-| `Shortening earlier messages.` | Older results and steps are sent to the model as one line each from here on. Nothing is lost: the timeline still holds them. |
 | `Closing statement` | The model's closing prose. It cites nothing. |
 | `Refused by policy` / `Approval required` | The agent's policy denied a call, or the call needs an approval this run does not have. |
 | `Refused before the database` | Studio refused a call before anything reached the database, in Studio's own words. |

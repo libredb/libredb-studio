@@ -1257,8 +1257,34 @@ export type AgentGuidanceNotice =
  */
 export type AgentRunReadsSpent = number;
 
-/** The kinds that only tell a person how the work goes. The installed SDK does not list them yet. */
-export type AgentPanelEventKind = "schema-looked-up" | "text-before-call" | "request-shortened";
+/**
+ * What a person who waits is told beside the calls (#3890): a line of the run's text stream (`answer-text.ts`), not of
+ * its ledger, because an older release refuses a ledger with a kind it does not know. None of them goes into a request
+ * to the model or counts as evidence.
+ *
+ * Its place among the ledger's entries is its time: a note stands before an entry of the same time or a later one.
+ */
+export type AgentRunNote = AgentRunEventBase &
+  (
+    | {
+        /** A look into the inventory the run holds. It reaches no database, so it settles no step. */
+        readonly kind: "schema-looked-up";
+        readonly tool: AgentSchemaToolName;
+        /** The tables that were described, spelled as the inventory has them. */
+        readonly tables: readonly string[];
+        /** How many tables were found, the described ones included. */
+        readonly found: number;
+      }
+    /** What the model wrote before the tools it called in the same turn, scrubbed as the answer's text is. */
+    | { readonly kind: "text-before-call"; readonly text: string }
+    | {
+        /** Older messages are sent short. Written before the request that is the first to send more of them so. */
+        readonly kind: "request-shortened";
+        /** How many results are one line now, and how many steps are lines of the work so far. */
+        readonly results: number;
+        readonly steps: number;
+      }
+  );
 
 /**
  * The semantic events one run emits, in the vocabulary a user reads in the rail
@@ -1518,28 +1544,6 @@ export type AgentRunEvent =
       readonly stepId: string;
       readonly refusal: AgentToolRefusal;
       readonly readsSpent?: AgentRunReadsSpent;
-    })
-  /*
-    What a person who waits is told beside the calls (#3890). None of the three goes into a request to the model or
-    counts as evidence.
-  */
-  | (AgentRunEventBase & {
-      /** A look into the inventory the run holds. It reaches no database, so it settles no step. */
-      readonly kind: "schema-looked-up";
-      readonly tool: AgentSchemaToolName;
-      /** The tables that were described, spelled as the inventory has them. */
-      readonly tables: readonly string[];
-      /** How many tables were found, the described ones included. */
-      readonly found: number;
-    })
-  /** What the model wrote before the tools it called in the same turn, scrubbed as the answer's text is. */
-  | (AgentRunEventBase & { readonly kind: "text-before-call"; readonly text: string })
-  | (AgentRunEventBase & {
-      /** Older messages are sent short. Recorded before the request that is the first to send more of them so. */
-      readonly kind: "request-shortened";
-      /** How many results are one line now, and how many steps are lines of the work so far. */
-      readonly results: number;
-      readonly steps: number;
     })
   | (AgentRunEventBase & { readonly kind: "report-composed"; readonly claims: readonly AgentReportClaim[] })
   | (AgentRunEventBase & {

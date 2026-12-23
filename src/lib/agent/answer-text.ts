@@ -10,6 +10,8 @@
  * turn ends (`secretFreeLength`), and the whole text of the turn is looked at before each batch. A turn that did not
  * end by itself can have been cut inside a secret, so what is held back of it is never written. The ledger records what
  * `during` gives it (`said`), so the two cannot differ.
+ *
+ * The notes on the work (`AgentRunNote`) are lines of the same stream.
  */
 import {
   PROVIDER_TEXT_WITHHELD,
@@ -17,13 +19,21 @@ import {
   scrubProviderText,
   secretFreeLength,
 } from "@/lib/db/operations/provider-text";
+import type { AgentRunNote } from "./types";
 
 export const AGENT_ANSWER_TEXT_STREAM_PREFIX = "agent-text-";
 
-/** One line of the stream. `turn` counts the turns of the run that wrote text, over all its drives. */
+/** A line of the text itself. `turn` counts the turns of the run that wrote text, over all its drives. */
 export type AgentAnswerTextEntry =
   | { readonly kind: "answer-text"; readonly turn: number; readonly text: string }
   | { readonly kind: "answer-text-end"; readonly turn: number; readonly final: false };
+
+/** One line of the stream. */
+export type AgentTextStreamLine = AgentAnswerTextEntry | AgentRunNote;
+
+export function isAnswerText(line: AgentTextStreamLine): line is AgentAnswerTextEntry {
+  return line.kind === "answer-text" || line.kind === "answer-text-end";
+}
 
 /** The endings that are the model's own. After every other one, and after none, the text may lack its end. */
 const OWN_ENDINGS: ReadonlySet<string | null> = new Set(["stop", "tool-calls"]);

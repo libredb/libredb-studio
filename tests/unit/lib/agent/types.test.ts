@@ -108,17 +108,6 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
     atMs: 2,
     text: "I have finished reviewing the schema.",
   },
-  // What the person who waits is told beside the calls: a look into the schema, what the model wrote before a call,
-  // and that older messages are sent short.
-  "schema-looked-up": {
-    kind: "schema-looked-up",
-    atMs: 2,
-    tool: "describe_tables",
-    tables: ["public.orders"],
-    found: 1,
-  },
-  "text-before-call": { kind: "text-before-call", atMs: 2, text: "I look at the orders first." },
-  "request-shortened": { kind: "request-shortened", atMs: 2, results: 3, steps: 1 },
   // A ledger-only tool that declined, carrying the code it declined under and nothing of the
   // model's. Its sibling above records what the DRIVE turned back; this records what a TOOL
   // did, which used to be written nowhere at all.

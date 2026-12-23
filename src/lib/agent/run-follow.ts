@@ -1,13 +1,13 @@
-import type { AgentAnswerTextEntry } from "./answer-text";
+import type { AgentTextStreamLine } from "./answer-text";
 import type { AgentLedgerEntry } from "./run-store";
 
-/** One line of a run as a person follows it: what happened, or the text of an answer being written. */
-export type AgentFollowedEntry = AgentLedgerEntry | AgentAnswerTextEntry;
+/** One line of a run as a person follows it: what happened, the text of an answer being written, or a note. */
+export type AgentFollowedEntry = AgentLedgerEntry | AgentTextStreamLine;
 
 /** What one of the two streams gave next, null where it has ended. */
 type Arrival =
   | { readonly from: "ledger"; readonly entry: AgentLedgerEntry | null }
-  | { readonly from: "text"; readonly entry: AgentAnswerTextEntry | null };
+  | { readonly from: "text"; readonly entry: AgentTextStreamLine | null };
 
 /**
  * A run's ledger and the text of its answers as one stream, each in its own order (#3890).
@@ -18,9 +18,9 @@ type Arrival =
  */
 export function followRun(streams: {
   readonly ledger: ReadableStream<AgentLedgerEntry>;
-  readonly text: ReadableStream<AgentAnswerTextEntry>;
+  readonly text: ReadableStream<AgentTextStreamLine>;
   /** Every line of the text stream so far. */
-  readonly storedText: () => Promise<readonly AgentAnswerTextEntry[]>;
+  readonly storedText: () => Promise<readonly AgentTextStreamLine[]>;
 }): ReadableStream<AgentFollowedEntry> {
   const ledger = streams.ledger.getReader();
   const text = streams.text.getReader();

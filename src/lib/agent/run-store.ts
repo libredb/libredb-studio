@@ -61,7 +61,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentAnswerTextEntry } from "./answer-text";
+import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentTextStreamLine, isAnswerText } from "./answer-text";
 import type { AgentAttachment } from "./attachments";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
@@ -90,6 +90,7 @@ import {
   type AgentRunEvent,
   type AgentPermission,
   type AgentRunMode,
+  type AgentRunNote,
   type AgentRunRecord,
   type AgentRunStatus,
   type AgentRunWorkflowReading,
@@ -150,9 +151,6 @@ const EVENT_KINDS: ReadonlySet<string> = new Set(
     "plan-statement-drafted": true,
     "answer-composed": true,
     "declared-evidence": true,
-    "schema-looked-up": true,
-    "text-before-call": true,
-    "request-shortened": true,
     "run-finished": true,
   } satisfies Record<AgentRunEvent["kind"], true>),
 );
@@ -497,12 +495,20 @@ function assertReadableHeader(runId: string, header: Extract<AgentLedgerEntry, {
   if (refusal !== null) throw new AgentRunUnavailableError(runId, header.actor, refusal);
 }
 
-/** Reads one line of the answer's text back, held to the two kinds there are, as a ledger line is. */
-function parseAnswerText(runId: string, line: string): AgentAnswerTextEntry {
+const TEXT_STREAM_KINDS: ReadonlySet<unknown> = new Set(
+  Object.keys({
+    "answer-text": true,
+    "answer-text-end": true,
+    "schema-looked-up": true,
+    "text-before-call": true,
+    "request-shortened": true,
+  } satisfies Record<AgentTextStreamLine["kind"], true>),
+);
+
+/** Reads one line of the answer's text back, held to the kinds there are, as a ledger line is. */
+function parseAnswerText(runId: string, line: string): AgentTextStreamLine {
   const parsed: unknown = JSON.parse(line);
-  if (isRecord(parsed) && (parsed.kind === "answer-text" || parsed.kind === "answer-text-end")) {
-    return parsed as unknown as AgentAnswerTextEntry;
-  }
+  if (isRecord(parsed) && TEXT_STREAM_KINDS.has(parsed.kind)) return parsed as unknown as AgentTextStreamLine;
   const kind = isRecord(parsed) ? String(parsed.kind) : typeof parsed;
   throw malformed(runId, `a line of its answer's text carries the unknown kind "${kind}"`);
 }
@@ -832,17 +838,22 @@ export class AgentRunStore {
     });
   }
 
-  /** Every line of the run's answer text so far; none where the run wrote none. */
-  async readAnswerText(runId: string): Promise<readonly AgentAnswerTextEntry[]> {
+  /** Every line of the run's answer text so far, its notes too; none where the run wrote none. */
+  async readAnswerText(runId: string): Promise<readonly AgentTextStreamLine[]> {
     const id = assertRunId(runId);
     return (await this.readStreamLines(id, answerTextStreamName(id))).map((line) => parseAnswerText(id, line));
   }
 
+  /** What the run said about its work so far, in the order it was written. */
+  async readNotes(runId: string): Promise<readonly AgentRunNote[]> {
+    return (await this.readAnswerText(runId)).filter((line) => !isAnswerText(line));
+  }
+
   /**
-   * Appends to the text of the run's answer. A run that has ended takes no more of it, and says nothing: a drive whose
+   * Appends to the text of the run's answer, or a note. A run that has ended takes no more of it, and says nothing: a drive whose
    * run was stopped under it may still be reading its model, and nobody is waiting for those words.
    */
-  async appendAnswerText(runId: string, entry: AgentAnswerTextEntry): Promise<void> {
+  async appendAnswerText(runId: string, entry: AgentTextStreamLine): Promise<void> {
     const id = assertRunId(runId);
     if (closedStreams.has(id)) return;
     assertPersistableState(entry, "agent.run.answer-text");

@@ -11,7 +11,7 @@ import { latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
 import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
 import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
-import type { AgentPermission, AgentRunEvent, AgentRunRecord } from "./types";
+import type { AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
 
 /** One conversation of the list. `state` is that of its last question. */
 export interface AgentConversationItem extends AgentQuestionStanding {
@@ -39,6 +39,8 @@ export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly askedAtMs: number;
   /** The run's entries, a capture's objects counted and not listed. */
   readonly events: readonly AgentRunEvent[];
+  /** What the person was told of the work beside those entries, placed among them by its time (`AgentRunNote`). */
+  readonly notes: readonly AgentRunNote[];
   /** The answer in words, null where the run wrote none. */
   readonly answerText: string | null;
 }
@@ -167,6 +169,7 @@ export async function readConversation(
         state: "failed",
         stateReason: run.sentence,
         events: [],
+        notes: [],
         answerText: null,
       });
       continue;
@@ -184,6 +187,8 @@ export async function readConversation(
       askedAtMs: record.createdAtMs,
       ...stateOfRun(run.view, nowMs),
       events,
+      // oxlint-disable-next-line no-await-in-loop -- one run at a time, so a long conversation is never in memory whole.
+      notes: await store.readNotes(runId),
       answerText: answerTextOf(events),
     });
   }

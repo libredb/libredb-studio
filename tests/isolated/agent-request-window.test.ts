@@ -20,7 +20,13 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { BASELINE_NOTICES } from "@/lib/agent/models/notices";
-import type { AgentContextSnapshot, AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
+import type {
+  AgentContextSnapshot,
+  AgentRunEvent,
+  AgentRunMode,
+  AgentRunNote,
+  AgentRunWorkflowType,
+} from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -109,6 +115,8 @@ interface Drive {
   readonly result: Awaited<ReturnType<typeof runInvestigation>> | undefined;
   readonly failure: unknown;
   readonly events: readonly AgentRunEvent[];
+  /** What the person who waited was told beside the ledger. */
+  readonly notes: readonly AgentRunNote[];
 }
 
 /** One run of `QUESTION` against a stand-in, which states its window and refuses what does not fit. */
@@ -121,6 +129,7 @@ async function ask(
     readonly workflow?: AgentRunWorkflowType;
     readonly protocol?: "prompted";
     readonly attachments?: readonly AgentAttachment[];
+    readonly priorNotes?: readonly AgentRunNote[];
   } = {},
 ): Promise<Drive> {
   await (server as StandInModelServer | undefined)?.stop();
@@ -170,6 +179,8 @@ async function ask(
     // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each event lands after the one before it.
     await store.appendEvent(runId, event);
   }
+  // oxlint-disable-next-line no-await-in-loop -- as above.
+  for (const note of more.priorNotes ?? []) await store.appendAnswerText(runId, note);
   const { result, failure } = await runInvestigation(runId, {
     service,
     model: await createAgentModel({
@@ -191,7 +202,7 @@ async function ask(
     (ended) => ({ result: ended, failure: undefined }),
     (error: unknown) => ({ result: undefined, failure: error }),
   );
-  return { result, failure, events: (await store.read(runId))!.record.events };
+  return { result, failure, events: (await store.read(runId))!.record.events, notes: await store.readNotes(runId) };
 }
 
 const read = (page: number) => ({
@@ -601,11 +612,54 @@ describe("a run that is resumed", () => {
 describe("what the person who waits is told beside the calls", () => {
   const [first, second] = SNAPSHOT.objects;
   const call = (name: string, input: Record<string, unknown>) => ({ toolCalls: [{ name, arguments: input }] });
-  const ofKind = <K extends AgentRunEvent["kind"]>(events: readonly AgentRunEvent[], kind: K) =>
-    events.filter((event): event is Extract<AgentRunEvent, { kind: K }> => event.kind === kind);
+  const ofKind = <K extends AgentRunNote["kind"]>(notes: readonly AgentRunNote[], kind: K) =>
+    notes.filter((note): note is Extract<AgentRunNote, { kind: K }> => note.kind === kind);
+  /** The kinds a release before #3890 reads. It refuses a whole ledger for one kind more, so this list never grows. */
+  const LEDGER_KINDS = [
+    "run-started",
+    "run-paused",
+    "run-resumed",
+    "driver-resolved",
+    "context-captured",
+    "context-reused",
+    "context-unavailable",
+    "statement-drafted",
+    "tool-invoked",
+    "tool-completed",
+    "tool-refused",
+    "report-composed",
+    "table-profiled",
+    "plan-comparison",
+    "recommendation",
+    "call-held",
+    "call-declined",
+    "model-stopped-saying",
+    "guidance-issued",
+    "closing-statement",
+    "plan-statement-drafted",
+    "answer-composed",
+    "declared-evidence",
+    "run-finished",
+  ];
+
+  test("the ledger of a run with all three holds only kinds an older release reads", async () => {
+    const pages = readsPages(16);
+    const { events, notes } = await ask({
+      window: 32_768,
+      script: (request) => {
+        const first =
+          answered() === 1 ? call("describe_tables", { tables: [SNAPSHOT.objects[0]!.name] }) : pages(request);
+        return { ...first, text: "I look at the next page." };
+      },
+    });
+    expect(new Set(notes.map(({ kind }) => kind))).toEqual(
+      new Set(["schema-looked-up", "text-before-call", "request-shortened"]),
+    );
+    expect(events.map(({ kind }) => kind).filter((kind) => !LEDGER_KINDS.includes(kind))).toEqual([]);
+  });
 
   test("a look into the schema names the tables that were described and counts those that were found", async () => {
-    const { events } = await ask({
+    const { notes } = await ask({
       script: [
         call("describe_tables", { tables: [first!.name, second!.name, "no_such_table"] }),
         call("search_schema", { words: ["issue"], limit: 2 }),
@@ -614,7 +668,7 @@ describe("what the person who waits is told beside the calls", () => {
         ...Array(4).fill({ text: "Done." }),
       ],
     });
-    const looks = ofKind(events, "schema-looked-up");
+    const looks = ofKind(notes, "schema-looked-up");
     expect(looks).toHaveLength(3);
     expect(looks[0]).toMatchObject({ tool: "describe_tables", tables: [first!.name, second!.name], found: 2 });
     expect(looks[1]).toMatchObject({ tool: "search_schema" });
@@ -624,7 +678,7 @@ describe("what the person who waits is told beside the calls", () => {
   });
 
   test("what the model wrote before a call is kept, scrubbed, and never read as its answer", async () => {
-    const { events, result } = await ask({
+    const { events, notes, result } = await ask({
       script: [
         { ...read(1), text: `I read the issues of ${SECRET} first.` },
         { ...read(2), text: "And the next page." },
@@ -632,19 +686,21 @@ describe("what the person who waits is told beside the calls", () => {
         ...Array(4).fill({ text: "No issue was opened twice." }),
       ],
     });
-    const said = ofKind(events, "text-before-call").map(({ text }) => text);
+    const said = ofKind(notes, "text-before-call").map(({ text }) => text);
     expect(said).toHaveLength(2);
     expect(said[0]).not.toContain(SECRET);
     expect(said[1]).toBe("And the next page.");
-    // It stands before the call it was written with.
-    const kinds = events.map(({ kind }) => kind);
-    expect(kinds.indexOf("text-before-call")).toBeLessThan(kinds.indexOf("tool-invoked"));
+    // Its time places it before the call it was written with.
+    const calls = events.filter(({ kind }) => kind === "tool-invoked");
+    expect(ofKind(notes, "text-before-call")[0]!.atMs).toBeLessThanOrEqual(calls[0]!.atMs);
+    expect(ofKind(notes, "text-before-call")[1]!.atMs).toBeLessThanOrEqual(calls[1]!.atMs);
+    expect(ofKind(notes, "text-before-call")[1]!.atMs).toBeGreaterThanOrEqual(calls[0]!.atMs);
     expect(result?.text).toBe("No issue was opened twice.");
   });
 
   test("shortening is recorded with what is short now, only when that grew, and none of it reaches the model", async () => {
-    const { events } = await ask({ window: 32_768, script: readsPages(15) });
-    const shortened = ofKind(events, "request-shortened");
+    const { notes } = await ask({ window: 32_768, script: readsPages(15) });
+    const shortened = ofKind(notes, "request-shortened");
     expect(shortened.length).toBeGreaterThan(0);
     expect(shortened.length).toBeLessThan(15);
     for (const [at, { results, steps }] of shortened.entries()) {
@@ -653,7 +709,7 @@ describe("what the person who waits is told beside the calls", () => {
     }
     expect(server.turns.map(textOf).join("\n")).not.toContain("request-shortened");
 
-    const { events: small } = await ask({ window: 100_000, script: readsPages(2) });
+    const { notes: small } = await ask({ window: 100_000, script: readsPages(2) });
     expect(ofKind(small, "request-shortened")).toEqual([]);
   });
 
@@ -664,8 +720,8 @@ describe("what the person who waits is told beside the calls", () => {
     await ask(
       { script },
       {
-        prior: [
-          CAPTURED,
+        prior: [CAPTURED],
+        priorNotes: [
           { kind: "schema-looked-up", atMs: 2, tool: "describe_tables", tables: [first!.name], found: 1 },
           { kind: "text-before-call", atMs: 3, text: "I look at the table first." },
           { kind: "request-shortened", atMs: 4, results: 3, steps: 1 },
