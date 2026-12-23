@@ -3949,6 +3949,9 @@ describe("Studio", () => {
       act(() => (capturedAgentPanelProps.onSwitchTo as (place: unknown) => void)(place));
 
     switchTo({ connectionId: "own:gone" });
+    // Nothing to switch to, so the panel offers no button for it: the open connection, and no database.
+    switchTo({ connectionId: "seed:sales" });
+    expect(mockSetActiveCatalog).not.toHaveBeenCalled();
     expect(mockSetActiveConnection).not.toHaveBeenCalled();
     switchTo({ connectionId: "own:c1", catalog: "eu" });
     expect(mockStorageSetActiveCatalog).toHaveBeenCalledWith("c1", "eu");

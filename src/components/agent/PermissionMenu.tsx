@@ -28,6 +28,8 @@ export function PermissionMenu({
 }) {
   const { name } = PERMISSIONS[permission];
   const [open, setOpen] = useState(false);
+  // Closed for good: one that came back after the answer would take the focus, and the next Enter would choose in it.
+  if (locked && open) setOpen(false);
   return (
     <DropdownMenu open={open && !locked} onOpenChange={(next) => setOpen(next && !locked)}>
       <DropdownMenuTrigger asChild>

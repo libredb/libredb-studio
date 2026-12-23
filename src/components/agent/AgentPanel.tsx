@@ -7,7 +7,7 @@ import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationList } from "./ConversationList";
 import type { ConversationStore } from "./conversation-store";
-import { type AskedQuestion, type ConversationPlace, failureOfCause, samePlace } from "./conversation-wire";
+import { type AskedQuestion, type ConversationPlace, failureOfCause, nowNamed, samePlace } from "./conversation-wire";
 import {
   aboutConnection,
   askedAt,
@@ -20,6 +20,7 @@ import {
   GOES_TO_UNREAD,
   HISTORY,
   ITS_CONNECTION,
+  namesNoDatabase,
   NO_CONNECTION,
   switchTo,
 } from "./copy";
@@ -92,6 +93,7 @@ export const AgentPanel = memo(function AgentPanel({
 }) {
   const shown = useShownConversation(conversation);
   const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
+  const isKnown = useSyncExternalStore(conversation.subscribeToDraft, conversation.knowsPerson);
   const last = shown.turns.at(-1);
   const window = useModelWindow(last === undefined ? "" : `${last.turn.runId} ${last.turn.state}`);
   const [listed, setListed] = useState(false);
@@ -123,12 +125,14 @@ export const AgentPanel = memo(function AgentPanel({
     [engine, target],
   );
   const isElsewhere = shown.id !== null && !samePlace(shown.place, place);
+  // Recorded before its connection named one, so there is no database to switch to.
+  const isUnnamed = isElsewhere && nowNamed(shown.place, place);
   const isAsking = place !== null && target !== null && !isElsewhere;
   const working = last?.turn.state === "working";
   // While a question is answered the menu says what that one may do, and is changed for the next one after it.
   const asked = last?.turn.permission;
   const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
-  const canSend = !shown.sending && !shown.opening && !window.tooSmall;
+  const canSend = isKnown && !shown.sending && !shown.opening && !window.tooSmall;
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
   const isUnread = shown.id !== null && !shown.opening && last === undefined;
 
@@ -272,8 +276,16 @@ export const AgentPanel = memo(function AgentPanel({
         </div>
       )}
       {isElsewhere && (
-        <Line says={connection === null ? CONNECTION_GONE : aboutConnection(connection, shown.place?.catalog)}>
-          {connection !== null && (
+        <Line
+          says={
+            connection === null
+              ? CONNECTION_GONE
+              : isUnnamed
+                ? namesNoDatabase(connection, place?.catalog)
+                : aboutConnection(connection, shown.place?.catalog)
+          }
+        >
+          {connection !== null && !isUnnamed && (
             <LineButton
               label={switchTo(connection, shown.place?.catalog)}
               onPress={() => {

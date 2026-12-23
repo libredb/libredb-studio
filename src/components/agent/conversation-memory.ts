@@ -64,7 +64,7 @@ export function rememberConversation(person: string | null, place: ConversationP
 const permissionKey = (connectionId: string): string =>
   `${AGENT_PERMISSION_KEY_PREFIX}${encodeURIComponent(connectionId)}`;
 
-/** What the person lets the agent do on each connection, held here too for a browser that stores nothing. */
+/** What the person lets the agent do on each connection. Only a choice the browser did not keep is held here. */
 export class ChosenPermissions {
   private readonly held = new Map<string, AgentPermission>();
 
@@ -75,8 +75,9 @@ export class ChosenPermissions {
   }
 
   write(person: string | null, connectionId: string, permission: AgentPermission): void {
-    this.held.set(connectionId, permission);
+    this.held.delete(connectionId);
     store(local, permissionKey(connectionId), person, { permission });
+    if (this.read(person, connectionId) !== permission) this.held.set(connectionId, permission);
   }
 }
 
@@ -92,38 +93,42 @@ export const EMPTY_DRAFT: Draft = Object.freeze({ text: "", attachments: [] });
 export const draftKey = (conversationId: string | null, place: ConversationPlace): string =>
   conversationId === null ? `new:${placeKey(place)}` : conversationId;
 
+/** Those who are told of a change. */
+export class Listeners {
+  private readonly held = new Set<() => void>();
+
+  tell(): void {
+    for (const listener of this.held) listener();
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.held.add(listener);
+    return () => {
+      this.held.delete(listener);
+    };
+  };
+}
+
 /** The drafts of this tab. They live here, so they outlast the panel, and in the tab's own store for a reload. */
-export class Drafts {
-  private readonly held = new Map<string, Draft>();
-  private readonly listeners = new Set<() => void>();
+export class Drafts extends Listeners {
+  private readonly drafts = new Map<string, Draft>();
 
   read(person: string | null, key: string): Draft {
-    const held = this.held.get(key);
+    const held = this.drafts.get(key);
     if (held !== undefined) return held;
     const value = stored(session, `${AGENT_DRAFT_KEY_PREFIX}${key}`, person);
     // Only this file writes the value, and always whole, so its text says that the rest is there.
     const draft = typeof value?.text === "string" ? (value as unknown as Draft) : EMPTY_DRAFT;
     // Nobody's draft is not kept: it is read again once it is known who is signed in.
-    if (person !== null) this.held.set(key, draft);
+    if (person !== null) this.drafts.set(key, draft);
     return draft;
   }
 
   write(person: string | null, key: string, draft: Draft): void {
-    this.held.set(key, draft);
+    this.drafts.set(key, draft);
     const { text, attachments } = draft;
     const empty = text === "" && attachments.length === 0;
     store(session, `${AGENT_DRAFT_KEY_PREFIX}${key}`, person, empty ? null : { text, attachments });
     this.tell();
   }
-
-  tell(): void {
-    for (const listener of this.listeners) listener();
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
 }

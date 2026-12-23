@@ -369,6 +369,8 @@ const placeName = (connection: string, database: string | undefined): string =>
   database === undefined ? connection : `${connection}, database ${database}`;
 export const aboutConnection = (connection: string, database?: string): string =>
   `This conversation is about ${placeName(connection, database)}.`;
+export const namesNoDatabase = (connection: string, open?: string): string =>
+  `This conversation names no database. ${BUTTONS.new} starts one about ${placeName(connection, open)}.`;
 export const switchTo = (connection: string, database?: string): string =>
   `Switch to ${placeName(connection, database)}`;
 

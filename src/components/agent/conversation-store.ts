@@ -16,6 +16,7 @@ import {
   draftKey,
   Drafts,
   EMPTY_DRAFT,
+  Listeners,
   rememberConversation,
   rememberedConversation,
 } from "./conversation-memory";
@@ -58,7 +59,7 @@ export class ConversationStore {
   /** Ends the reading and the following of the conversation on the screen. */
   private visit = new AbortController();
   private mounted = false;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
   private readonly permissions = new ChosenPermissions();
 
@@ -67,12 +68,7 @@ export class ConversationStore {
     private readonly pauseMs = 1_000,
   ) {}
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   readonly snapshot = (): ConversationShown => this.shown;
 
@@ -95,6 +91,7 @@ export class ConversationStore {
     const nowKnown = moved ? nowNamed(before.place, settings.place) : before.person !== settings.person;
     if (nowKnown && this.shown.id === null && !this.shown.sending) this.keepingWhatIsTyped(() => this.openRemembered());
     else if (moved) this.openRemembered();
+    if (before.person !== settings.person) this.drafts.tell();
   }
 
   /** What is typed while it is not known yet which conversation is open goes with the one that opens. */
@@ -107,7 +104,7 @@ export class ConversationStore {
 
   private change(next: Partial<ConversationShown>): void {
     this.shown = { ...this.shown, ...next };
-    for (const listener of this.listeners) listener();
+    this.listeners.tell();
     this.drafts.tell();
   }
 
@@ -232,13 +229,12 @@ export class ConversationStore {
     return news;
   }
 
-  // What the person does.
-
   /** Sends a question, and answers whether the server took it. A refused one stays in the box. */
   async send(asked: AskedQuestion): Promise<boolean> {
     const { place, person } = this.settings;
     const question = asked.question.trim();
-    if (place === null || question === "" || this.isBusy() || !samePlace(place, this.shown.place)) return false;
+    if (person === null || place === null || question === "" || this.isBusy() || !samePlace(place, this.shown.place))
+      return false;
     if (isTooLong(question, asked.attachments)) return this.refuse(failureOfCause("question-too-long"));
     const conversationId = this.continues;
     // The box belongs to the conversation on the screen, also where that one could not be read.
@@ -358,8 +354,6 @@ export class ConversationStore {
     void this.readOpen(id, this.visit.signal);
   };
 
-  // The question that is not sent yet.
-
   readonly subscribeToDraft = this.drafts.subscribe;
 
   readonly draft = (): Draft => {
@@ -372,6 +366,9 @@ export class ConversationStore {
     if (place === null) return;
     this.drafts.write(this.settings.person, draftKey(this.shown.id, place), { ...this.draft(), ...next });
   };
+
+  /** Whether it is known who asks. Before that neither their conversation nor what they allow is, so nothing is sent. */
+  readonly knowsPerson = (): boolean => this.settings.person !== null;
 
   /** What the person lets the agent do on the open connection, null while they have not chosen. */
   readonly permission = (): AgentPermission | null => {
@@ -392,8 +389,11 @@ export class ConversationStore {
     if (text.trim() === "" && attachments.length === 0) this.writeDraft(question);
   };
 
-  /** Attaches something to the next question. The text of one tab is attached once, as it is now. */
+  /** Attaches to the next question on the open database, a tab once: another database's conversation makes room. */
   readonly attach = (attachment: AgentAttachment): void => {
+    const { place } = this.settings;
+    if (place === null) return;
+    if (!samePlace(this.shown.place ?? place, place)) this.openRemembered();
     const others = this.draft().attachments.filter((held) => !isSameSource(held, attachment));
     this.writeDraft({ attachments: [...others, attachment] });
   };

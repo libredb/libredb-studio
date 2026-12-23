@@ -30,7 +30,7 @@ In a long conversation the older questions are shortened for the model, and the 
 Where they are not sent, the panel says so: the operator turned that off, or the connection reads another database now.
 
 A question can be up to 4,000 characters long and can carry four attachments of up to 16,000 characters each.
-An attachment is a copy taken when you send: changing the tab afterwards changes nothing in the question.
+An attachment is a copy taken when you attach it: a later change of the tab changes nothing in the question.
 [AGENT.md](./AGENT.md#what-a-person-attaches-to-a-question) has the details.
 
 One question of a conversation is answered at a time.

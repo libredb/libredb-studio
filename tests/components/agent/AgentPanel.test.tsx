@@ -52,9 +52,9 @@ afterEach(() => {
 });
 
 type Props = Partial<Parameters<typeof AgentPanel>[0]>;
-async function panel(first: Props = {}, place: ConversationPlace | null = SHOP) {
-  const settings = (at: ConversationPlace | null): ConversationSettings => ({
-    person: "ada",
+async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, person: string | null = "ada") {
+  const settings = (at: ConversationPlace | null, who = person): ConversationSettings => ({
+    person: who,
     place: at,
     saveOwnConnections: async () => ({ ok: true }),
     readingOf: () => ({}),
@@ -87,6 +87,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP) 
     onSwitchTo,
     onSignIn,
     box: () => view.getByTestId("agent-box") as HTMLTextAreaElement,
+    known: () => act(async () => store.use(settings(place, "ada"))),
     again: async (over: Props, at: ConversationPlace | null = place) => {
       act(() => store.use(settings(at)));
       view.rerender(drawn(over, at));
@@ -276,6 +277,44 @@ describe("the permission", () => {
     expect([document.activeElement, menu.getAttribute("aria-disabled")]).toEqual([menu, "false"]);
   });
 
+  test("a menu that was open when the question was taken stays closed after the answer, and leaves the focus", async () => {
+    const view = await panel();
+    await choose(view, SUGGESTS);
+    const taken = Promise.withResolvers<Response>();
+    server.instead.set("POST /api/agent/runs", () => taken.promise);
+    await ask(view, "Who?");
+    fireEvent.keyDown(view.getByTestId("agent-permission"), { key: "Enter" });
+    expect(await view.findByRole("menu")).toBeTruthy();
+    const runId = server.keep("Who?", [], { permission: "suggest-only" });
+    await act(async () => taken.resolve(json({ runId, permission: "suggest-only" }, 202)));
+    await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
+    fireEvent.change(view.box(), { target: { value: "my follow up" } });
+    act(() => view.box().focus());
+    await answer(runId, "Acme.");
+    await waitFor(() => expect(view.getByTestId("agent-send")).toBeTruthy());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([view.queryByRole("menu"), document.activeElement, view.box().value]).toEqual([
+      null,
+      view.box(),
+      "my follow up",
+    ]);
+  });
+
+  test("nothing is sent before it is known who asks, and then the remembered choice is in the menu", async () => {
+    const before = await panel();
+    await choose(before, SUGGESTS);
+    before.unmount();
+    close?.();
+    const view = await panel({}, SHOP, null);
+    await ask(view, "Who?");
+    expect([server.questions.length, view.box().value]).toEqual([0, "Who?"]);
+    expect(view.getByTestId("agent-send").getAttribute("aria-disabled")).toBe("true");
+    await view.known();
+    expect(shownPermission(view)).toBe(SUGGESTS);
+    await ask(view, "Who?");
+    expect(server.questions).toMatchObject([{ objective: "Who?", permission: "suggest-only" }]);
+  });
+
   test("a question asked again and refused late changes nothing where the person went", async () => {
     const view = await panel();
     act(() => view.store.attach(wholeTab({ id: "t1", name: "Query 1" }, "SELECT * FROM shop_salaries")));
@@ -441,6 +480,35 @@ describe("History", () => {
     expect(await view.findByText("This conversation is about shop_db, database eu.")).toBeTruthy();
     await press(view, "Switch to shop_db, database eu");
     expect(view.onSwitchTo).toHaveBeenCalledWith({ ...SHOP, catalog: "eu" });
+  });
+
+  test("what is attached goes to the open database, not to the conversation of another one on the screen", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()], { connectionId: "seed:crm" });
+    const view = await panel();
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByText("This conversation is about crm_db.");
+    await act(async () => view.store.attach(wholeTab({ id: "t1", name: "Query 1" }, "SELECT * FROM shop_salaries")));
+    expect(view.box().placeholder).toBe("Ask about shop_db");
+    expect(view.getByRole("list", { name: "Attached to your question" }).textContent).toContain("Query 1");
+    await view.again({}, CRM);
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await waitFor(() => expect(view.box().placeholder).toBe("Ask a follow-up"));
+    expect(view.queryByRole("list", { name: "Attached to your question" })).toBeNull();
+  });
+
+  test("a conversation that names no database says so where one is open, and offers no switch", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()]);
+    const view = await panel({}, { ...SHOP, catalog: "us" });
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    expect(
+      await view.findByText("This conversation names no database. New starts one about shop_db, database us."),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Switch/ })).toBeNull();
+    await press(view, "New");
+    expect(view.box().placeholder).toBe("Ask about shop_db");
   });
 
   test("a failure is an alert once, not again after the list", async () => {

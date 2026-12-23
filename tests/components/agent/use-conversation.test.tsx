@@ -867,6 +867,27 @@ describe("the browser's own memory", () => {
     expect(page({ person: "grace" }).store.permission()).toBeNull();
   });
 
+  test("the last choice holds, also one made in another tab, and one the browser does not keep holds here", () => {
+    const { store } = page();
+    store.choose("read-data");
+    page().store.choose("suggest-only");
+    expect(store.permission()).toBe("suggest-only");
+    const real = globalThis.localStorage;
+    globalThis.localStorage = {
+      ...real,
+      getItem: (key: string) => real.getItem(key),
+      setItem: () => {
+        throw new Error("full");
+      },
+    };
+    try {
+      store.choose("read-data");
+      expect(store.permission()).toBe("read-data");
+    } finally {
+      globalThis.localStorage = real;
+    }
+  });
+
   test("a permission chosen before it is known who is signed in holds, and nonsense in the store is none", () => {
     const early = page({ person: null });
     early.store.choose("suggest-only");
@@ -949,6 +970,7 @@ describe("the browser's own memory", () => {
     const { store, close } = page();
     await ask(store, "Secret");
     store.writeDraft({ text: "secret draft" });
+    store.choose("suggest-only");
     close();
     const second = page({ person: "grace" });
     expect(second.store.snapshot()).toMatchObject({ id: null, opening: false, turns: [] });
@@ -956,7 +978,7 @@ describe("the browser's own memory", () => {
     second.close();
 
     const kept = () => [localStorage, window.sessionStorage].map((storage) => agentKeys(storage).length);
-    expect(kept()).toEqual([1, 1]);
+    expect(kept()).toEqual([2, 1]);
     clearAccountWorkspace();
     expect(kept()).toEqual([0, 0]);
   });
