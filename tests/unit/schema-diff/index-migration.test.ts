@@ -39,7 +39,7 @@ describe("schema comparison through index migration", () => {
 });
 
 /** A table whose indexes the reading states, some of them as a constraint's own. */
-function products(name: string, indexes: IndexSchema[]): DetailedObject {
+function products(name: string, indexes: IndexSchema[], key: readonly string[] = ["id"]): DetailedObject {
   return {
     name,
     kind: "table",
@@ -47,8 +47,8 @@ function products(name: string, indexes: IndexSchema[]): DetailedObject {
     columns: ["id", "sku", "email"].map((column) => ({
       name: column,
       type: "TEXT",
-      nullable: column !== "id",
-      isPrimary: column === "id",
+      nullable: !key.includes(column),
+      isPrimary: key.includes(column),
     })),
     indexes,
     foreignKeys: [],
@@ -75,6 +75,13 @@ describe("an index a constraint owns", () => {
     ]);
   });
 
+  test("an engine that declines a new table's key says so once, whatever index the key had", () => {
+    const written = generateMigrationSQL(diffSchemas([], [products("p", [idKey])]), "trino");
+    expect(written.split("\n").filter((line) => /primary key/i.test(line))).toEqual([
+      "-- Trino: Cannot declare a primary key. Trino SQL has no primary-key constraint.",
+    ]);
+  });
+
   test("a constraint added to or removed from a table is named in place of an index statement", () => {
     const [bare, keyed] = [products("p", [idKey]), products("p", [idKey, skuKey])];
     expect(lines([bare], [keyed])).toEqual([
@@ -83,8 +90,30 @@ describe("an index a constraint owns", () => {
     expect(lines([keyed], [bare])).toEqual([
       '-- The unique constraint on (sku) of p is not removed: the engine keeps its index "sqlite_autoindex_p_2" itself, with no index statement for it. Remove the constraint by hand.',
     ]);
-    expect(lines([products("p", [])], [products("p", [idKey])])).toEqual([
-      '-- The primary key on (id) of p is not written: the engine keeps its index "sqlite_autoindex_p_1" itself, with no index statement for it. Add the constraint by hand.',
+  });
+
+  test("a primary key is named only where the tables' keys differ, since an engine can keep a key with no index", () => {
+    // SQLite builds no index for an INTEGER PRIMARY KEY, and its package listed none for any key before 0.2.0.
+    const [unindexed, indexed] = [products("p", []), products("p", [idKey])];
+    expect(diffSchemas([unindexed], [indexed]).hasChanges).toBe(false);
+    expect(diffSchemas([indexed], [unindexed]).hasChanges).toBe(false);
+
+    const wide: IndexSchema = { ...idKey, columns: ["id", "sku"] };
+    expect(lines([unindexed], [products("p", [wide], ["id", "sku"])])).toEqual([
+      '-- The primary key on (id, sku) of p is not written: the engine keeps its index "sqlite_autoindex_p_1" itself, with no index statement for it. Add the constraint by hand.',
+    ]);
+    expect(lines([products("p", [wide], ["id", "sku"])], [unindexed])).toEqual([
+      '-- The primary key on (id, sku) of p is not removed: the engine keeps its index "sqlite_autoindex_p_1" itself, with no index statement for it. Remove the constraint by hand.',
+    ]);
+    // The same columns in another order are another key, which only the two indexes tell.
+    const turned: IndexSchema = { ...idKey, columns: ["sku", "id"] };
+    expect(
+      lines([products("p", [wide], ["id", "sku"])], [products("p", [turned], ["id", "sku"])]).map((line) =>
+        line.slice(0, line.indexOf(":")),
+      ),
+    ).toEqual([
+      "-- The primary key on (id, sku) of p is not removed",
+      "-- The primary key on (sku, id) of p is not written",
     ]);
   });
 
@@ -109,7 +138,7 @@ describe("an index a constraint owns", () => {
       'DROP INDEX IF EXISTS "p_sku_key";',
       '-- The unique constraint on (email) of p is not written: the engine keeps its index "p_sku_key" itself, with no index statement for it. Add the constraint by hand.',
     ]);
-    // A snapshot taken before the reading stated the owner holds the same index without it, which is no change.
+    // A reading that listed the index before it stated the owner holds the same index without it, which is no change.
     expect(diffSchemas([products("p", [own])], [products("p", [{ ...own, constraint: "unique" }])]).hasChanges).toBe(
       false,
     );

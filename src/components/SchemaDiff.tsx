@@ -1875,7 +1875,7 @@ function TableDiffDetail({ diff }: { diff: TableDiff }) {
           <div className="space-y-1">
             {diff.indexes.map((idx) => (
               <div
-                key={`${idx.action} ${idx.indexName}`}
+                key={idx.indexName}
                 className={cn(
                   "px-3 py-2 rounded text-xs flex items-center gap-2",
                   idx.action === "added" && "bg-hue-green-tint/5 border border-hue-green-tint/10",
