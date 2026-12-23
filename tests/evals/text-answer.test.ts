@@ -255,13 +255,14 @@ describe("what the answer says of its reading", () => {
     };
   };
   const THREE = "SELECT 1; SELECT dept_nme FROM department; SELECT 3;";
+  const IN_DELETE = "DELETE FROM a WHERE id IN (SELECT id FROM b)";
   const blockOf = (sql: string) => `This:\n\`\`\`sql\n${sql}\n\`\`\``;
   test.each([
     ["a read around it, beside other statements", [chosen(THREE, "dept_nme")], blockOf("dept_name"), "read"],
     ["a change around it", [chosen("DELETE FROM a WHERE id = 1", "id = 1")], blockOf("id = 2"), "change"],
     ["a change only beside it", [chosen("DELETE FROM a; SELECT b FROM c", "b")], blockOf("d"), "read"],
     ["the blanks at its ends kept", [chosen(THREE, "dept_nme ")], blockOf("dept_name"), "read"],
-    ["a block with an effect of its own", [chosen(THREE, "SELECT 3")], blockOf("DELETE FROM a"), "change"],
+    ["a block with an effect of its own", [chosen(IN_DELETE, "SELECT id FROM b")], blockOf("SELECT id FROM c"), "read"],
     ["a tab that is not attached", [chosen(THREE, "dept_nme", false)], blockOf("dept_name"), "unknown"],
     ["two parts", [chosen(THREE, "dept_nme"), chosen(THREE, "3")], blockOf("dept_name"), "unknown"],
     ["two blocks", [chosen(THREE, "dept_nme")], `${blockOf("a")}\n${blockOf("b")}`, "unknown"],

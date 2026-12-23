@@ -104,7 +104,7 @@ A sentence that limits an answer always stands under it and is never folded.
 
 A suggested query is a card of its own, and the agent has not run it.
 Its heading is **Query**, **Changes data. Not run.** or **May change data. Not run.**, as Studio's own check of the engine's language reads it.
-Text for a part you selected is read as it would stand in your query.
+A part that says nothing by itself, such as a column name or a condition, is read as it would stand in your query.
 That check looks at the kind of statement and not at the functions it calls, so a `SELECT` whose function changes something counts as a read.
 
 Under it stands what was checked.
@@ -123,6 +123,7 @@ The button is there only while the tab still holds the text you asked about.
 It is not there when you attached two texts of the editor, because nothing says which of them the answer is for.
 In an SQL tab it is also not there when the query would not fit: when you selected a part of a quoted text or of a comment, when the answer leaves one of them open, or when a statement beside it would change.
 Nor is it there when what you asked about holds more statements, or more `GO` or `/` lines, than the answer, or when your selection holds a whole statement and ends inside the next one.
+Where an engine needs no `;` between statements, lines without one count as one statement.
 
 ## Conversations
 

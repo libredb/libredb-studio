@@ -26,7 +26,7 @@ describe("the hash of a tab's text", () => {
 
   test("is one for a text whose line endings alone differ, and another after one character", () => {
     const text = "SELECT 1;\nSELECT 2;";
-    expect(tabTextHash(text.replace("\n", "\r\n"))).toBe(tabTextHash(text));
+    expect(tabTextHash(text.replaceAll("\n", "\r\n"))).toBe(tabTextHash(text));
     expect(tabTextHash(`\uFEFF${text}`)).toBe(tabTextHash(text));
     expect(tabTextHash(`${text} `)).not.toBe(tabTextHash(text));
   });
