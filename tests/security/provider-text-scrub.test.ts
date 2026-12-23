@@ -333,6 +333,7 @@ describe("control 3.43: on every route that resolves the calling connection", ()
             tableCount: 1000,
             tableCountSampledFrom: `sampled by ${form}`,
             indexCount: 0,
+            metrics: [{ id: "nodes", label: "Nodes", value: 1, detail: `asked with ${form}` }],
           },
           performance: { cacheHitAdvice: `raise it for ${form}` },
           errors: { slowQueries: `permission denied for ${form}` },
@@ -340,6 +341,9 @@ describe("control 3.43: on every route that resolves the calling connection", ()
       );
       expect(monitoring.errors).toEqual({ slowQueries: PROVIDER_TEXT_WITHHELD });
       expect(monitoring.overview?.tableCountSampledFrom).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(monitoring.overview?.metrics).toEqual([
+        { id: "nodes", label: "Nodes", value: 1, detail: PROVIDER_TEXT_WITHHELD },
+      ]);
       expect(monitoring.performance).toEqual({ cacheHitAdvice: PROVIDER_TEXT_WITHHELD });
       const result = scrubMaintenanceResult(
         { scrub, ownWords: "scrubbed", route: "provider-text" },

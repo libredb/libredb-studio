@@ -6,7 +6,7 @@
  *
  * This is the pass core runs over every error, warning and notice text a provider hands core on those paths, and over
  * the sentences an object read answers in a provider's words (`scrubKindCounts`, `scrubObjectDetail` and `scrubSourceDocument`, which read
- * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubMonitoringData`, `scrubMaintenanceResult`,
+ * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubOverview`, `scrubMonitoringData`, `scrubMaintenanceResult`,
  * `scrubMaintenancePreview`, `scrubKeyScanPage`, and a provider package's object edit `readObjectEditRefusal`,
  * `readObjectEditPlan` and `readObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
@@ -54,6 +54,7 @@ import { logger } from "@/lib/logger";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
 import type {
+  DatabaseOverview,
   KeyScanPage,
   KindCount,
   MaintenancePreview,
@@ -275,23 +276,42 @@ export function scrubSourceDocument(words: ProviderWords, document: ObjectSource
 }
 
 /**
- * Monitoring data with the two sentences a provider writes in a panel's answer, the overview's
- * `tableCountSampledFrom` and the performance panel's `cacheHitAdvice`, read under `words` (`providerSentence`), and
- * each panel's `errors` entry through core's scrub, since a failed panel's sentence is already the request's answer
- * of that failure (a package's through its `PackageAnswers`). Every panel key the provider answered is kept, no key is
- * added, and data holding none of the three is answered as given; the data given is never changed. The panels'
- * figures and statement texts are database content, never scrubbed.
+ * An overview with the sentences a provider writes in it, `tableCountSampledFrom` and the `detail` of each of its
+ * `metrics`, read under `words` (`providerSentence`). A metric's id, label, value, unit and status are data, kept as
+ * given, and an overview holding neither member is answered as given.
+ */
+export function scrubOverview(words: ProviderWords, overview: DatabaseOverview): DatabaseOverview {
+  const { tableCountSampledFrom: sampled, metrics } = overview;
+  if (sampled === undefined && metrics === undefined) return overview;
+  return {
+    ...overview,
+    ...(sampled === undefined ? {} : { tableCountSampledFrom: providerSentence(words, sampled) }),
+    ...(metrics === undefined
+      ? {}
+      : {
+          metrics: metrics.map((metric) =>
+            metric.detail === undefined ? metric : { ...metric, detail: providerSentence(words, metric.detail) },
+          ),
+        }),
+  };
+}
+
+/**
+ * Monitoring data with the sentences a provider writes in a panel's answer, the overview's (`scrubOverview`) and the
+ * performance panel's `cacheHitAdvice`, read under `words` (`providerSentence`), and each panel's `errors` entry
+ * through core's scrub, since a failed panel's sentence is already the request's answer of that failure (a package's
+ * through its `PackageAnswers`). Every panel key the provider answered is kept, no key is added, and data holding none
+ * of them is answered as given; the data given is never changed. The panels' figures and statement texts are database
+ * content, never scrubbed.
  */
 export function scrubMonitoringData(words: ProviderWords, data: MonitoringData): MonitoringData {
   const { overview, performance, errors } = data;
-  const sampled = overview?.tableCountSampledFrom;
+  const read = overview === undefined ? undefined : scrubOverview(words, overview);
   const advice = performance?.cacheHitAdvice;
-  if (errors === undefined && sampled === undefined && advice === undefined) return data;
+  if (errors === undefined && read === overview && advice === undefined) return data;
   return {
     ...data,
-    ...(overview === undefined || sampled === undefined
-      ? {}
-      : { overview: { ...overview, tableCountSampledFrom: providerSentence(words, sampled) } }),
+    ...(read === undefined ? {} : { overview: read }),
     ...(performance === undefined || advice === undefined
       ? {}
       : { performance: { ...performance, cacheHitAdvice: providerSentence(words, advice) } }),

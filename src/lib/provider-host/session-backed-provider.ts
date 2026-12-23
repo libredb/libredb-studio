@@ -104,7 +104,7 @@
  * recorded as the package's own (`isProviderPackageOpenFailure` in ./package-open-failures.ts, which the providers entry
  * publishes), and Studio's own answer of an open is not. A sentence a package writes in a success answer, a count's
  * `unavailable` or `sampledFrom`, a description's `indexes.unavailable`, a batch's `truncated.reason`, a source part's
- * reasons, a key page's reasons, the overview's `tableCountSampledFrom`, the performance panel's `cacheHitAdvice`, a
+ * reasons, a key page's reasons, the overview's `tableCountSampledFrom` and its metrics' `detail`, the performance panel's `cacheHitAdvice`, a
  * dashboard's `errors` and a maintenance run's or preview's sentences, reaches the host as the route of that call
  * answers it, under the record's grant of its words (`ProviderWords` in src/lib/db/operations/provider-text.ts): through
  * core's scrub where it is granted, and as Studio's sentence, the words logged once, where it is not. Log lines name
@@ -218,6 +218,7 @@ import {
   scrubMaintenancePreview,
   scrubMaintenanceResult,
   scrubMonitoringData,
+  scrubOverview,
   scrubObjectDetail,
   scrubProviderWarnings,
   scrubSourceDocument,
@@ -904,13 +905,7 @@ function providerOver(
         words("getMonitoringData"),
         await monitoringRead("getMonitoringData", (monitoring) => monitoring.readDashboard(options)),
       ),
-    getOverview: async () => {
-      const overview = await panel("getOverview", { panel: "overview" });
-      const sampled = overview.tableCountSampledFrom;
-      return sampled === undefined
-        ? overview
-        : { ...overview, tableCountSampledFrom: providerSentence(words("getOverview"), sampled) };
-    },
+    getOverview: async () => scrubOverview(words("getOverview"), await panel("getOverview", { panel: "overview" })),
     getPerformanceMetrics: async () => {
       const performance = await panel("getPerformanceMetrics", { panel: "performance" });
       const advice = performance.cacheHitAdvice;

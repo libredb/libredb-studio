@@ -23,8 +23,8 @@ const ROUTE = "api/db/monitoring";
  * that serves catalog sessions. A catalog on any other connection, and a session that does not offer
  * `monitoring.panel`, are refused by name before any call.
  * A package's failure, of its open or of a read, is answered and logged once through the request's `PackageAnswers`,
- * so the route writes no second line for it, and the two sentences a panel answer writes, the
- * overview's table count sentence and the cache advice, reach the client under the record's grant of its words.
+ * so the route writes no second line for it, and the sentences a panel answer writes, the overview's table count
+ * sentence and its figures' details and the cache advice, reach the client under the record's grant of its words.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of body parsing, matching every other provider-reaching route: an unauthenticated
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
     const { maintenanceOperations, maintenanceOperationSpecs } = target.accepted();
 
     // A failed panel's sentence is the engine's own, answered through the connection's scrub; the overview's table count
-    // sentence and the cache advice reach the client under the record's grant of its words.
+    // sentence, its figures' details and the cache advice reach the client under the record's grant of its words.
     return NextResponse.json({
       ...scrubMonitoringData(
         { scrub: connectionScrub, ownWords: engine.grants.ownWords, route: ROUTE },

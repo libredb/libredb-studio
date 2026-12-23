@@ -1668,6 +1668,7 @@ describe("the published library's session-backed provider", () => {
                 tableCount: 1,
                 indexCount: 0,
                 tableCountSampledFrom: said,
+                metrics: [{ id: "nodes", label: "Nodes running", value: "1 of 2", detail: said }],
               },
             }),
         });
@@ -1682,7 +1683,9 @@ describe("the published library's session-backed provider", () => {
           (await provider.runMaintenance("analyze")).message,
           (await provider.previewMaintenance?.("analyze", ["s1", "thing"]))?.summary,
           (await provider.getOverview()).tableCountSampledFrom,
+          (await provider.getOverview()).metrics?.[0]?.detail,
           (await provider.getMonitoringData({ includeTables: false })).overview?.tableCountSampledFrom,
+          (await provider.getMonitoringData({ includeTables: false })).overview?.metrics?.[0]?.detail,
         ];
         await provider.disconnect();
         const answered = JSON.stringify(sentences);

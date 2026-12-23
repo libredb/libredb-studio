@@ -26,7 +26,21 @@ const withheld = (...panels: MonitoringPanel[]): MonitoringPanelOffer => ({
 });
 
 mock.module("@/components/monitoring/tabs/MetricChart", () => ({
-  MetricChart: ({ title }: { title: string }) => React.createElement("div", { "data-testid": "metric-chart" }, title),
+  // A chart given a format is one of the engine's own figures: its points and its last value are drawn as text.
+  MetricChart: ({
+    title,
+    data,
+    format,
+  }: {
+    title: string;
+    data: { timestamp: number; value: number }[];
+    format?: (value: number) => string;
+  }) =>
+    React.createElement(
+      "div",
+      { "data-testid": "metric-chart" },
+      format === undefined ? title : `${JSON.stringify(data)}${format(data[data.length - 1].value)}`,
+    ),
 }));
 
 function makeData(): MonitoringData {
@@ -700,5 +714,138 @@ describe("OverviewTab draws only the panels the engine offers (FND-4)", () => {
     expect(overviewOnly.queryByText("Quick Stats")).toBeNull();
     expect(overviewOnly.queryByText("Performance")).toBeNull();
     expect(overviewOnly.queryByText("DB Size")).not.toBeNull();
+  });
+});
+
+// #3851: an engine whose state is not a database size and a table count states its own figures.
+describe("the engine's own figures", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  type Metrics = NonNullable<NonNullable<MonitoringData["overview"]>["metrics"]>;
+
+  const withMetrics = (metrics: Metrics): MonitoringData => {
+    const base = makeData();
+    return { ...base, overview: { ...base.overview, metrics } } as MonitoringData;
+  };
+
+  const historyOf = (...readings: MonitoringData[]) =>
+    readings.map((data, at) => ({ timestamp: at * 1000, data })) as TimeSeriesPoint<MonitoringData>[];
+
+  const cardOf = (label: HTMLElement) => label.closest('[data-slot="card"]') as HTMLElement;
+
+  test("draws a card for each, in their order and units, in place of the size and the tables", () => {
+    const { getByText, queryByText, getAllByTestId } = render(
+      <OverviewTab
+        offer={ALL_PANELS}
+        data={withMetrics([
+          { id: "waiting", label: "Messages ready", value: 12345, unit: "count" },
+          { id: "rate", label: "Publish rate", value: 2.5, unit: "per-second" },
+          { id: "nodes", label: "Nodes running", value: "2 of 3", detail: "Not running: node-c" },
+        ])}
+        loading={false}
+      />,
+    );
+
+    expect(getAllByTestId("overview-metric").map((card) => card.textContent)).toEqual([
+      "Messages ready12,345",
+      "Publish rate2.5/s",
+      "Nodes running2 of 3Not running: node-c",
+    ]);
+    expect(queryByText("DB Size")).toBeNull();
+    expect(queryByText("Tables")).toBeNull();
+    expect(queryByText("61 indexes")).toBeNull();
+    // The connections and the panels the engine offers keep their cards.
+    expect(getByText("Connections")).not.toBeNull();
+    expect(getByText("Cache Hit")).not.toBeNull();
+  });
+
+  test("an engine that states none keeps the size and the tables, and one that published none has no card in their place", () => {
+    const { getByText, queryByText, queryAllByTestId, rerender } = render(
+      <OverviewTab offer={ALL_PANELS} data={makeData()} loading={false} />,
+    );
+    expect(getByText("DB Size")).not.toBeNull();
+    expect(getByText("Tables")).not.toBeNull();
+    expect(queryAllByTestId("overview-metric")).toEqual([]);
+
+    rerender(<OverviewTab offer={ALL_PANELS} data={withMetrics([])} loading={false} />);
+    expect(queryByText("DB Size")).toBeNull();
+    expect(queryByText("Tables")).toBeNull();
+    expect(queryAllByTestId("overview-metric")).toEqual([]);
+  });
+
+  test("shows the status the engine gave in colour, and in a word where it needs a person", () => {
+    const { getByText } = render(
+      <OverviewTab
+        offer={ALL_PANELS}
+        data={withMetrics([
+          { id: "a", label: "Alarm", value: "None", status: "ok" },
+          { id: "b", label: "Memory used", value: 85, unit: "percent", status: "warning" },
+          { id: "c", label: "Free disk", value: 0, unit: "bytes", status: "critical" },
+          { id: "d", label: "Queues", value: 0, unit: "count" },
+        ])}
+        loading={false}
+      />,
+    );
+
+    const card = (label: string) => cardOf(getByText(label));
+    expect(card("Alarm").className).toContain("border-hue-green");
+    expect(card("Alarm").textContent).toBe("AlarmNone");
+    expect(card("Memory used").className).toContain("border-hue-yellow");
+    expect(card("Memory used").textContent).toBe("Memory usedWarning85%");
+    expect(card("Free disk").className).toContain("border-hue-red");
+    expect(card("Free disk").textContent).toBe("Free diskCritical0 B");
+    expect(card("Queues").className).not.toContain("border-hue");
+    expect(card("Queues").textContent).toBe("Queues0");
+  });
+
+  test("follows each numeric figure by its id over the page's history, and drops the readings without it", () => {
+    const reading = (metrics: Metrics) => withMetrics(metrics);
+    const latest = reading([
+      { id: "waiting", label: "Messages ready", value: 3, unit: "count" },
+      { id: "rate", label: "Publish rate", value: 9, unit: "per-second" },
+      { id: "nodes", label: "Nodes running", value: "3 of 3" },
+    ]);
+    const { getAllByTestId } = render(
+      <OverviewTab
+        offer={ALL_PANELS}
+        data={latest}
+        loading={false}
+        history={historyOf(
+          reading([{ id: "waiting", label: "Ready", value: 1, unit: "count" }]),
+          { timestamp: new Date(0) } as MonitoringData,
+          reading([{ id: "rate", label: "Publish rate", value: "not known" }]),
+          latest,
+        )}
+      />,
+    );
+
+    // The rate has one numeric reading and the nodes are a text, so neither has a trend.
+    expect(getAllByTestId("overview-metric-trend").map((card) => card.textContent)).toEqual([
+      'Messages ready[{"timestamp":0,"value":1},{"timestamp":3000,"value":3}]3',
+    ]);
+  });
+
+  test("writes a trend in its figure's unit, and draws none for a figure that is a text now", () => {
+    const reading = (disk: number, memory: number | string) =>
+      withMetrics([
+        { id: "disk", label: "Disk free", value: disk, unit: "bytes" },
+        typeof memory === "number"
+          ? { id: "memory", label: "Memory used", value: memory, unit: "percent" }
+          : { id: "memory", label: "Memory used", value: memory },
+      ]);
+    const latest = reading(1536, "not known");
+    const { getAllByTestId } = render(
+      <OverviewTab
+        offer={ALL_PANELS}
+        data={latest}
+        loading={false}
+        history={historyOf(reading(1024, 40), reading(1024, 41), latest)}
+      />,
+    );
+    expect(getAllByTestId("overview-metric-trend").map((card) => card.textContent)).toEqual([
+      'Disk free[{"timestamp":0,"value":1024},{"timestamp":1000,"value":1024},{"timestamp":2000,"value":1536}]1.5 KB',
+    ]);
   });
 });
