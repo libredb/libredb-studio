@@ -5,18 +5,13 @@
  * from the tab. The rows of a result are never attached, only the statement that read them. The panel and the server
  * both read this module, so it holds the shapes, the bounds and the words for a place, and nothing that parses.
  */
+import type { TextRange } from "@/lib/editor/text-range";
 
 export const AGENT_MAX_ATTACHMENTS = 4;
 /** Of one attachment: `text`, `statement` and `message` together, and `surrounding` for itself. Never cut to it. */
 export const AGENT_MAX_ATTACHED_CHARACTERS = 16_000;
 
-/** Lines and columns count from 1, and `endColumn` is the one after the last character, as Monaco has it. */
-export interface TextRange {
-  readonly startLine: number;
-  readonly startColumn: number;
-  readonly endLine: number;
-  readonly endColumn: number;
-}
+export type { TextRange };
 
 export interface TabAtSending {
   readonly id: string;
@@ -51,10 +46,10 @@ export type AgentAttachment =
     }
   | { readonly kind: "result"; readonly tab: TabAtSending; readonly statement: string };
 
-/** ", lines 4 to 9". A selection that ends before the first character of a line does not reach that line. */
-function linesOf({ startLine, endLine, endColumn }: TextRange): string {
+/** "lines 4 to 9". A selection that ends before the first character of a line does not reach that line. */
+export function linesOf({ startLine, endLine, endColumn }: TextRange): string {
   const last = endColumn === 1 && endLine > startLine ? endLine - 1 : endLine;
-  return last === startLine ? `, line ${startLine}` : `, lines ${startLine} to ${last}`;
+  return last === startLine ? `line ${startLine}` : `lines ${startLine} to ${last}`;
 }
 
 /**
@@ -66,10 +61,10 @@ function linesOf({ startLine, endLine, endColumn }: TextRange): string {
 export function attachmentPlace(attachment: AgentAttachment, written = (name: string): string => name): string {
   switch (attachment.kind) {
     case "editor-text":
-      return `${written(attachment.tab.name)}${attachment.whole ? "" : linesOf(attachment.range)}`;
+      return `${written(attachment.tab.name)}${attachment.whole ? "" : `, ${linesOf(attachment.range)}`}`;
     case "query-error": {
       const { tab, range } = attachment;
-      return `the error of ${written(tab.name)}${range === undefined ? "" : linesOf(range)}`;
+      return `the error of ${written(tab.name)}${range === undefined ? "" : `, ${linesOf(range)}`}`;
     }
     case "object":
       return `the ${attachment.objectKind} ${attachment.address.map(written).join(".")}`;

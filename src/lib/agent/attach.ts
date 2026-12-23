@@ -1,0 +1,89 @@
+/**
+ * What a person attaches from each place in Studio that offers it (#3892), as the attachment that goes with the next
+ * question. The text is taken here, once, and is never cut: one that is too long is not attached, and a sentence says so.
+ */
+import { rangeBetween, wholeRange } from "@/lib/editor/text-range";
+import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment, attachmentPlace, type TextRange } from "./attachments";
+import { tabTextHash } from "./text-hash";
+
+/** An open query tab with its whole text as it is now. */
+export interface TabText {
+  readonly id: string;
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface SelectedText {
+  readonly text: string;
+  readonly range: TextRange;
+}
+
+/** A query of a tab that failed. */
+export interface FailedQuery {
+  readonly statement: string;
+  readonly message: string;
+  /** The tab's whole text when the query ran. */
+  readonly text: string;
+  /** Where the query stood in it, where the run recorded that. */
+  readonly range?: TextRange;
+}
+
+/** The attachment, or the sentence the person reads instead of it, or null where there is nothing to attach. */
+export type Attaching = { readonly attachment: AgentAttachment } | { readonly refusal: string } | null;
+
+const isBlank = (text: string): boolean => text.trim() === "";
+const figure = (value: number): string => value.toLocaleString("en-US");
+const tabNow = ({ id, name, text }: TabText) => ({ id, name, textHash: tabTextHash(text) });
+
+/** `subject` is what is too long, with its verb: "Query 1 has". */
+const within = (size: number, subject: string, attachment: AgentAttachment): Attaching =>
+  size <= AGENT_MAX_ATTACHED_CHARACTERS
+    ? { attachment }
+    : {
+        refusal: `${subject} ${figure(size)} characters. At most ${figure(AGENT_MAX_ATTACHED_CHARACTERS)} can be attached, so nothing was. Select the part you want to ask about.`,
+      };
+
+/** The selected text with the tab around it, or the whole tab where nothing but blanks is selected. */
+export function attachEditorText(tab: TabText, selection: SelectedText | null): Attaching {
+  if (isBlank(tab.text)) return null;
+  const part = selection === null || isBlank(selection.text) || selection.text === tab.text ? null : selection;
+  const attachment: AgentAttachment = {
+    kind: "editor-text",
+    tab: tabNow(tab),
+    range: part?.range ?? wholeRange(tab.text),
+    whole: part === null,
+    text: part?.text ?? tab.text,
+    ...(part !== null && tab.text.length <= AGENT_MAX_ATTACHED_CHARACTERS ? { surrounding: tab.text } : {}),
+  };
+  return within(attachment.text.length, `${attachmentPlace(attachment)} has`, attachment);
+}
+
+/** Where `part` stands in `text`, where it stands there exactly once. */
+function onlyPlaceOf(part: string, text: string): TextRange | undefined {
+  const start = text.indexOf(part);
+  return start === -1 || text.includes(part, start + 1) ? undefined : rangeBetween(text, start, start + part.length);
+}
+
+/** A failed query with its error. Its place is known only while the tab holds the text it held when the query ran. */
+export function attachFailedQuery(tab: TabText, { statement, message, text, range }: FailedQuery): Attaching {
+  if (isBlank(statement) || isBlank(message)) return null;
+  const place = tab.text === text ? (range ?? onlyPlaceOf(statement, text)) : undefined;
+  return within(statement.length + message.length, "The failed query and its error have", {
+    kind: "query-error",
+    tab: tabNow(tab),
+    statement,
+    message,
+    ...(place === undefined ? {} : { range: place }),
+  });
+}
+
+/** The query behind the rows on the screen, and not the rows. */
+export const attachResult = (tab: TabText, statement: string): Attaching =>
+  isBlank(statement)
+    ? null
+    : within(statement.length, "The query of this result has", { kind: "result", tab: tabNow(tab), statement });
+
+/** An object of the tree by its address, and what its engine calls such an object. */
+export const attachObject = (address: readonly string[], objectKind: string): Attaching => ({
+  attachment: { kind: "object", address, objectKind },
+});
