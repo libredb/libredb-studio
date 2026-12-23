@@ -677,6 +677,23 @@ describe("the panel as a sheet, and asked from outside", () => {
     opener.remove();
   });
 
+  test("a sheet that closes leaves the focus where something else has taken it", async () => {
+    const view = await panel({ sheet: sheet(false) });
+    const [opener, editor] = [0, 1].map(() => document.body.appendChild(document.createElement("button")));
+    opener.focus();
+    await view.again({ sheet: sheet(true) });
+    const givesBack = mock(() => {});
+    opener.addEventListener("focus", givesBack);
+    const closed = view.again({ sheet: sheet(false) });
+    editor.focus();
+    await closed;
+    await act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+    expect(document.activeElement).toBe(editor);
+    expect(givesBack).not.toHaveBeenCalled();
+    opener.remove();
+    editor.remove();
+  });
+
   test("in a sheet, Escape leaves History first", async () => {
     const opened = sheet(true);
     const view = await panel({ sheet: opened });

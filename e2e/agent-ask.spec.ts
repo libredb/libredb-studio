@@ -168,3 +168,46 @@ test("its tab comes to the front first, from another query and from the source o
   await page.keyboard.press("ControlOrMeta+Z");
   await expect.poll(() => editorValue(page)).toBe(BROKEN);
 });
+
+test("on a phone: the sheet from the editor, a control of the results, attach, replace, and Undo at once", async ({
+  page,
+  model,
+}) => {
+  model.play(says(fenced(FIXED)));
+  await openWith(page, TEXT);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sheet = page.getByTestId("agent-sheet");
+  await page.getByRole("button", { name: "Ask about this query" }).click();
+  await expect(chip(page, "Query 1")).toBeVisible();
+  await chip(page, "Query 1").click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.locator(".view-lines").getByText("SELECT 1").first().click();
+  await page.getByRole("button", { name: "RUN", exact: true }).click();
+  await page.getByRole("button", { name: "Ask about this result" }).click();
+  await expect(chip(page, "the result of Query 1")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.locator(".view-lines").getByText("dept_nme").first().click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await page.getByRole("button", { name: "Agent", exact: true }).click();
+  await page.getByRole("button", { name: "Attach Query 1, line 2" }).click();
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("Repair it");
+  await page.getByTestId("agent-send").click();
+  await ended(page, "Repair it");
+  // The tree is under the sheet now, and the editor is out of view.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Schema", exact: true }).click();
+  await expect(page.locator(".view-lines")).toBeHidden();
+  await page.getByRole("button", { name: "Agent", exact: true }).click();
+  await replace(page).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".view-lines")).toBeVisible();
+  await expect.poll(() => editorValue(page)).toBe(REPAIRED);
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(() => editorValue(page)).toBe(TEXT);
+});

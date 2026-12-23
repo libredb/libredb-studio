@@ -85,6 +85,8 @@ export function PanelFrame({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          // An answer that was written into the editor has given the focus to it while the sheet went away.
+          if (document.activeElement !== document.body) return;
           if (opener.current instanceof HTMLElement) opener.current.focus();
         }}
         data-testid="agent-sheet"
