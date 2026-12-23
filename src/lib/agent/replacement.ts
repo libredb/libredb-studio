@@ -60,19 +60,33 @@ function onlyQuery(answer: string, tags: FenceTags): string | null {
   return isQueryFenceTag(tag === "" ? undefined : tag, tags) ? text : null;
 }
 
-type SqlPart = { readonly kind: SqlSpanKind | "code" | "semicolon"; readonly start: number; readonly end: number };
+interface SqlPart {
+  readonly kind: SqlSpanKind | "code" | "semicolon" | "separator";
+  readonly start: number;
+  readonly end: number;
+}
+
+const hasOnlyBlanksBefore = (sql: string, at: number): boolean =>
+  sql.slice(sql.lastIndexOf("\n", at - 1) + 1, at).trim() === "";
 
 /** `sql` in the order of its text, without its blanks. A comment ends before the line break that ends it. */
 function partsOf(sql: string, grammar: SqlGrammar): SqlPart[] {
   const parts: SqlPart[] = [];
+  const { separatorLine } = grammar.script;
+  // As the splitter reads one: alone on its line, but for a comment behind it.
+  const separator =
+    separatorLine === null ? null : new RegExp(`${separatorLine}(?=[ \\t\\r]*(?:--[^\\n]*)?(?:\\n|$))`, "iy");
   let at = 0;
   while (at < sql.length) {
     const start = at;
     const span = readSqlSpan(sql, start, grammar);
     // What stands inside a subscript is code.
     if (span === null || span.kind === "subscript") {
-      at += 1;
-      parts.push({ kind: sql[start] === ";" ? "semicolon" : "code", start, end: at });
+      if (separator !== null) separator.lastIndex = start;
+      const line = separator?.exec(sql);
+      const separates = line != null && hasOnlyBlanksBefore(sql, start);
+      at += separates ? line[0].length : 1;
+      parts.push({ kind: separates ? "separator" : sql[start] === ";" ? "semicolon" : "code", start, end: at });
     } else {
       at = span.end;
       if (span.kind !== "whitespace") {
@@ -84,25 +98,44 @@ function partsOf(sql: string, grammar: SqlGrammar): SqlPart[] {
 }
 
 const isComment = ({ kind }: SqlPart): boolean => kind === "line-comment" || kind === "block-comment";
-/** A literal, a quoted name or a comment: what has a beginning and an end of its own. */
+const isSemicolon = ({ kind }: SqlPart): boolean => kind === "semicolon";
+const isSeparator = ({ kind }: SqlPart): boolean => kind === "separator";
+/** What has a beginning and an end of its own: a literal, a quoted name, a comment or a separator. */
 const isRun = ({ kind }: SqlPart): boolean => kind !== "code" && kind !== "semicolon";
-const isText = (part: SqlPart): boolean => !isComment(part) && part.kind !== "semicolon";
+const isText = (part: SqlPart): boolean => !isComment(part) && !isSemicolon(part) && !isSeparator(part);
 
-/** Where the last statement of `parts` ends, and the semicolons behind it. */
-function endOf(parts: readonly SqlPart[]): { readonly end: number; readonly semicolons: readonly SqlPart[] } {
+/** Where the last statement of `parts` ends, what ends it, and how many separators stand before that. */
+function endOf(parts: readonly SqlPart[]) {
   const last = parts.findLastIndex(isText);
+  const behind = parts.slice(last + 1);
   return {
-    end: last === -1 ? 0 : parts[last].end,
-    semicolons: parts.slice(last + 1).filter(({ kind }) => kind === "semicolon"),
+    end: parts[last]?.end ?? 0,
+    semicolons: behind.filter(isSemicolon),
+    separators: behind.filter(isSeparator),
+    separatorsInside: parts.slice(0, last + 1).filter(isSeparator).length,
   };
+}
+
+/** The first and the last character of each statement of `sql`, without the comments at its ends. */
+function statementsOf(sql: string, parts: readonly SqlPart[], grammar: SqlGrammar) {
+  const texts = parts.filter(isText);
+  const statements: { readonly start: number; readonly end: number }[] = [];
+  let at = 0;
+  for (const target of splitCursorTargets(sql, grammar)) {
+    const first = texts[at];
+    while (at < texts.length && texts[at].start < target.end) at += 1;
+    if (first !== undefined && first.start < target.end)
+      statements.push({ start: first.start, end: texts[at - 1].end });
+  }
+  return statements;
 }
 
 const LINE_GOES_ON = /^[^\r\n]*\S/;
 
 /**
  * `block` for the place of `old` between `before` and `after`, all of them SQL, or null where nobody can say what the
- * tab would mean then. The semicolon at the end of `old` stays, no second one is written, and the block's own does not
- * end a statement that goes on behind the place.
+ * tab would mean then. What ends the statement of `old`, a semicolon or a separator line, stays and is not written
+ * twice, and the block's own does not end a statement that goes on behind the place.
  */
 function fittedSql(before: string, old: string, after: string, block: string, grammar: SqlGrammar): string | null {
   // Not settled is also a comment, a literal or a quoted name that never closes.
@@ -110,47 +143,60 @@ function fittedSql(before: string, old: string, after: string, block: string, gr
   const parts = partsOf(block, grammar);
   if (!parts.some(isText)) return null;
 
-  const oldParts = partsOf(old, grammar);
-  const next = partsOf(after, grammar).find((part) => !isComment(part));
-  const { end, semicolons } = endOf(parts);
   const whole = before + old + after;
   const from = before.length;
   const until = from + old.length;
-  const goesOn =
-    next !== undefined &&
-    next.kind !== "semicolon" &&
-    splitCursorTargets(whole, grammar).some((statement) => statement.start < until && statement.end > until);
-  const isWithin = ({ kind, start }: SqlPart, limit: number): boolean => kind === "semicolon" && start < limit;
-  if (goesOn) {
-    // Several statements for a part of one: the rest of it would belong to the last of them.
-    const oldEnd = endOf(oldParts).end;
-    if (parts.some((part) => isWithin(part, end)) && !oldParts.some((part) => isWithin(part, oldEnd))) return null;
-  }
+  const wholeParts = partsOf(whole, grammar);
+  const statements = statementsOf(whole, wholeParts, grammar);
+  const oldEnd = endOf(wholeParts.filter(({ start, end }) => start >= from && end <= until));
+  const blockEnd = endOf(parts);
+  if (oldEnd.separatorsInside !== blockEnd.separatorsInside) return null;
+  const goesOn = statements.some(({ start, end }) => start < until && end > until);
+  const next = wholeParts.find((part) => part.start >= until && !isComment(part))?.kind;
 
+  // The block's own ends are left out where the end behind the place is there or the statement goes on.
+  const hadSemicolon = oldEnd.semicolons.length > 0;
+  const [separator] = oldEnd.separators;
+  const isEnded = goesOn || next === "semicolon";
+  const semicolonsOut = isEnded && !hadSemicolon && separator === undefined ? blockEnd.semicolons : [];
+  const separatorsOut = (isEnded || next === "separator") && separator === undefined ? blockEnd.separators : [];
+  const isSeparated = blockEnd.separators.length > separatorsOut.length;
   let text = block;
-  if (endOf(oldParts).semicolons.length > 0) {
-    if (semicolons.length === 0) text = `${block.slice(0, end)};${block.slice(end)}`;
-  } else if (goesOn || next?.kind === "semicolon") {
-    for (const { start } of semicolons.toReversed()) text = text.slice(0, start) + text.slice(start + 1);
-    text = text.trimEnd();
+  for (const { start, end } of [...semicolonsOut, ...separatorsOut].toSorted((one, two) => two.start - one.start)) {
+    text = text.slice(0, start) + text.slice(end);
   }
-  if (parts[parts.length - 1].kind === "line-comment" && LINE_GOES_ON.test(after)) text += "\n";
+  text = text.trimEnd();
+  if (hadSemicolon && blockEnd.semicolons.length === 0 && !isSeparated) {
+    text = `${text.slice(0, blockEnd.end)};${text.slice(blockEnd.end)}`;
+  }
+  if (separator !== undefined && !isSeparated) text += `\n${whole.slice(separator.start, separator.end)}`;
+  const last = partsOf(text, grammar).at(-1)?.kind;
+  if ((last === "line-comment" || last === "separator") && LINE_GOES_ON.test(after)) text += "\n";
 
   // Read once more as it would stand there: what is around the place has to be what it was.
-  const runs = partsOf(whole, grammar).filter(isRun);
-  const written = partsOf(before + text + after, grammar).filter(isRun);
-  const isApart = (size: number, all: readonly SqlPart[]): boolean =>
-    all.every((run) => run.end <= from || run.start >= from + size || (run.start >= from && run.end <= from + size));
-  const around = (size: number, all: readonly SqlPart[]): string =>
+  const result = before + text + after;
+  const written = partsOf(result, grammar);
+  const isApart = (size: number, runs: readonly SqlPart[]): boolean =>
+    runs.every((run) => run.end <= from || run.start >= from + size || (run.start >= from && run.end <= from + size));
+  const around = (
+    size: number,
+    all: readonly { readonly kind?: string; readonly start: number; readonly end: number }[],
+  ) =>
     all
-      .filter((run) => run.end <= from || run.start >= from + size)
-      .map(({ kind, start, end: stop }) => {
+      .filter(({ start, end }) => end <= from || start >= from + size)
+      .map(({ kind, start, end }) => {
         const moved = start < from ? 0 : size;
-        return `${kind} ${start - moved} ${stop - moved}`;
+        return `${kind} ${start - moved} ${end - moved}`;
       })
       .join();
-  if (!isApart(old.length, runs) || !isApart(text.length, written)) return null;
-  return around(old.length, runs) === around(text.length, written) ? text : null;
+  const runs = wholeParts.filter(isRun);
+  const writtenRuns = written.filter(isRun);
+  if (!isApart(old.length, runs) || !isApart(text.length, writtenRuns)) return null;
+  if (around(old.length, runs) !== around(text.length, writtenRuns)) return null;
+  const now = statementsOf(result, written, grammar);
+  if (around(old.length, statements) !== around(text.length, now)) return null;
+  // One statement more, and what goes on behind the place would belong to another one than it did.
+  return goesOn && now.length !== statements.length ? null : text;
 }
 
 /**

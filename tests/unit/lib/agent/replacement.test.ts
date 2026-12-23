@@ -222,6 +222,52 @@ describe("what follows the replaced text stays code", () => {
     );
   });
 
+  test.each([
+    // A separator line of the block ends its statement, so no `;` is written behind it.
+    ["oracle", "BEGIN\n  a;\nEND;", "BEGIN\n  a;\nEND;", "BEGIN\n  b;\nEND;\n/", "BEGIN\n  b;\nEND;\n/"],
+    ["mssql", "SELECT 1;\nSELECT 2", "SELECT 1;", "SELECT 9\nGO", "SELECT 9\nGO\nSELECT 2"],
+    ["mssql", "SELECT 1; SELECT 2", "SELECT 1;", "SELECT 9\nGO", "SELECT 9\nGO\n SELECT 2"],
+    // One at the end of the replaced text stays, and is not written twice.
+    [
+      "mssql",
+      "CREATE PROCEDURE p AS\n  DELETE FROM a\nGO\nDELETE FROM b\nGO",
+      "CREATE PROCEDURE p AS\n  DELETE FROM a\nGO",
+      "CREATE PROCEDURE p AS\n  DELETE FROM a WHERE c = 1",
+      "CREATE PROCEDURE p AS\n  DELETE FROM a WHERE c = 1\nGO\nDELETE FROM b\nGO",
+    ],
+    ["oracle", "SELECT 2\n/\nSELECT 1", "SELECT 2\n/", "SELECT 9 -- new", "SELECT 9 -- new\n/\nSELECT 1"],
+    ["mssql", "SELECT 1;\ngo\nSELECT 2", "SELECT 1;\ngo", "SELECT 9", "SELECT 9;\ngo\nSELECT 2"],
+    ["mssql", "SELECT 1\nGO\nSELECT 2", "SELECT 1\nGO", "SELECT 9\nGO", "SELECT 9\nGO\nSELECT 2"],
+    ["mssql", "SELECT 1\nGO\nSELECT 2", "SELECT 1", "SELECT 9\nGO", "SELECT 9\nGO\nSELECT 2"],
+    ["mssql", "SELECT 1\r\nGO -- a\r\nSELECT 2", "SELECT 1\r\nGO -- a", "SELECT 9", "SELECT 9\nGO\r\nSELECT 2"],
+    ["mssql", "SELECT 1;\nGO\nSELECT 2", "SELECT 1;", "SELECT 9\nGO", "SELECT 9;\nGO\nSELECT 2"],
+    // Inside a procedure it would end the procedure.
+    [
+      "mssql",
+      "CREATE PROCEDURE p AS\n  SELECT 1;\n  SELECT 2;",
+      "SELECT 1;",
+      "SELECT 9\nGO",
+      "CREATE PROCEDURE p AS\n  SELECT 9;\n  SELECT 2;",
+    ],
+    // As many inside as before.
+    ["mssql", "USE a\nGO\nSELECT 1", "USE a\nGO\nSELECT 1", "USE b\nGO\nSELECT 1", "USE b\nGO\nSELECT 1"],
+    ["mssql", "USE a\nGO\nSELECT 1", "USE a\nGO\nSELECT 1", "SELECT 9", null],
+    ["mssql", "SELECT 1", "SELECT 1", "USE b\nGO\nSELECT 1", null],
+    // The same sign inside an expression is no separator.
+    ["oracle", "SELECT a / b FROM t", "/", "/ 2 /", "SELECT a / 2 / b FROM t"],
+    // What follows would become the body of the procedure.
+    ["mssql", "SELECT 1;\nDELETE FROM b", "SELECT 1", "CREATE PROCEDURE p AS SELECT 9", null],
+  ])("a line that separates statements, %s: %j with %j replaced by %j", (engine, text, part, block, want) => {
+    expect(replaced(text, part, block, languageOf(engine))).toBe(want);
+  });
+
+  test("a condition behind the place does not move to another statement of the block", () => {
+    const text = "SELECT 1;\nDELETE FROM a\nWHERE id = 1";
+    const part = "SELECT 1;\nDELETE FROM a";
+    expect(replaced(text, part, "SELECT 1;\nDELETE FROM a;\nSELECT 3")).toBeNull();
+    expect(replaced(text, part, "SELECT 2;\nDELETE FROM b;")).toBe("SELECT 2;\nDELETE FROM b\nWHERE id = 1");
+  });
+
   test("what a mark means is the engine's own", () => {
     expect(replaced("SELECT a FROM t", "a", "a # b", languageOf("mysql"))).toBe("SELECT a # b\n FROM t");
     expect(replaced("SELECT a FROM t", "a", "a # b", languageOf("postgres"))).toBe("SELECT a # b FROM t");
