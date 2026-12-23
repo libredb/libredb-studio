@@ -3,8 +3,7 @@
  *
  * The server's record is the conversation. This store reads it, follows the entries of a question that is being
  * answered, and keeps nothing the server does not have but the question that is not sent yet. It is no React state,
- * because the shell holds it above the panel and the sheet: text arrives four times a second, and only the panel draws
- * it.
+ * because the shell holds it above the panel and the sheet: text arrives four times a second, only the panel draws it.
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentAttachment } from "@/lib/agent/attachments";
@@ -311,14 +310,19 @@ export class ConversationStore {
     return this.refuse(refusal);
   }
 
-  /** Asks the question that works to stop, once. */
+  /**
+   * Asks the question that works to stop, once. Then the conversation is read again: the entries may have stopped
+   * arriving before, and nothing else would show how the answer ended.
+   */
   async stop(): Promise<void> {
     const last = this.shown.turns.at(-1)?.turn;
     if (last?.state !== "working" || this.shown.stopping) return;
     const { signal } = this.visit;
     this.change({ stopping: true, trouble: null });
     const trouble = await askToStop(last.runId);
-    if (trouble !== null && !signal.aborted) this.change({ stopping: false, trouble });
+    if (signal.aborted) return;
+    if (trouble !== null) this.change({ stopping: false, trouble });
+    else if (this.works(last.runId)) this.readAgain();
   }
 
   /** An empty conversation on the open database. The one that was open stays in History. */

@@ -543,6 +543,54 @@ describe("while an answer is written", () => {
     expect(turns(store)[0].state).toBe("stopped");
   });
 
+  test.each(["with the stop", "a moment after it"])(
+    "Stop shows how an answer ended that nothing followed any more: %s",
+    async (when) => {
+      const { store } = page();
+      await ask(store, "One");
+      server.record("arun_1", DRIVER, closing("Acme"));
+      await waitFor(() => expect(turns(store)[0].text).toBe("Acme"));
+      const offline = () => {
+        throw new TypeError("offline");
+      };
+      server.instead.set("GET /api/agent/runs/arun_1/stream", offline);
+      server.instead.set("GET /api/agent/conversations/arun_1", offline);
+      server.cut("arun_1");
+      await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("answer-lost"));
+
+      server.instead.clear();
+      const stopped = ended({ status: "cancelled", stopReason: "cancelled", goalVerdict: undefined });
+      if (when === "with the stop") {
+        server.instead.set("DELETE /api/agent/runs/arun_1", () => {
+          server.record("arun_1", stopped);
+          return json({ runId: "arun_1" });
+        });
+      }
+      await store.stop();
+      if (when !== "with the stop") {
+        await waitFor(() => expect(server.count("GET", "/api/agent/runs/arun_1/stream")).toBeGreaterThan(3));
+        expect(store.snapshot()).toMatchObject({ stopping: true, trouble: null });
+        server.record("arun_1", stopped);
+      }
+      await settled(store);
+      expect(turns(store)[0]).toMatchObject({ state: "stopped", text: "Acme" });
+      expect(store.snapshot()).toMatchObject({ stopping: false, trouble: null });
+    },
+  );
+
+  test("an accepted stop whose answer cannot be read says so, and Check again shows the end", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "x" }, 500));
+    await store.stop();
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-not-read"));
+    server.instead.clear();
+    server.record("arun_1", ended({ status: "cancelled", stopReason: "cancelled", goalVerdict: undefined }));
+    store.readAgain();
+    await settled(store);
+    expect(turns(store)[0].state).toBe("stopped");
+  });
+
   test("a refused stop is said and can be repeated", async () => {
     const { store } = page();
     await ask(store, "One");
