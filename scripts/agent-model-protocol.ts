@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import type { AgentAttachment } from "../src/lib/agent/attachments";
 import { classifySelectPrefix } from "../src/lib/sql/select-prefix";
 import { countCodeStatements } from "../src/lib/sql/statement-splitter";
 import { type JudgedRun, statementToRunAgain } from "./agent-model-judge";
@@ -160,7 +161,7 @@ function readKey(): { readonly key: ProtocolKey; readonly sha256: string } {
 }
 
 /** The attachment a person makes by selecting everything in a tab. */
-export function tabOf(text: string): Fields {
+export function tabOf(text: string): AgentAttachment {
   const lines = text.split("\n");
   return {
     kind: "editor-text",
