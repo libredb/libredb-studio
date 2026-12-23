@@ -478,22 +478,22 @@ async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome): P
 }
 
 /**
- * The end of a migration whose transaction the server committed by itself with statement `last`, which it answered, as
- * a server does that speaks an engine's protocol but commits DDL on its own. The statements after it are not sent: the
- * user confirmed a run whose failure is undone, and this server cannot give one.
+ * The end of a migration whose transaction was over once statement `last` was answered, before Studio sent COMMIT. A
+ * server that commits DDL on its own answers this, and so does a package that rolled the transaction back, so what ran
+ * may be applied or undone. The statements after it are not sent: outside the transaction their failure is not undone.
  */
-function committedByServer(run: StartedRun, last: number): MigrationEnd {
-  const left = "not-in-transaction";
+function endedEarly(run: StartedRun, last: number): MigrationEnd {
   const notExecutedStatements = statementsFrom(run, last + 1);
-  if (notExecutedStatements.length === 0) return { result: appliedResult(run), left };
+  const notSent = notExecutedStatements.length === 0 ? "" : " Nothing after it was sent.";
   const result = resultOf(run, {
-    status: "partial_failure",
-    appliedStatements: statementsFrom(run, 0).slice(0, last + 1),
+    status: "interrupted",
+    unconfirmedStatements: statementsFrom(run, 0).slice(0, last + 1),
     notExecutedStatements,
+    rollback: { attempted: false, outcome: "unknown" },
     schemaRefreshRecommended: true,
-    message: `This server committed the transaction by itself at ${unitName(run, last)}, so Studio could no longer undo a failure and stopped there.`,
+    message: `The transaction ended at ${unitName(run, last)}, before Studio sent COMMIT, so Studio does not know whether the migration was applied.${notSent} Check the refreshed schema before retrying.`,
   });
-  return { result, left };
+  return { result, left: "not-in-transaction" };
 }
 
 /** Runs the migration in one transaction: BEGIN, its statements in order, COMMIT. */
@@ -527,7 +527,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
       if (outcome.kind === "answered") {
         ran.push(index);
         recordStatement(run, index, started, { rowCount: 0 });
-        if (outcome.sessionState === "not-in-transaction") return committedByServer(run, index);
+        if (outcome.sessionState === "not-in-transaction") return endedEarly(run, index);
         continue;
       }
       const { answered, message } = failureOf(run, "execute", outcome.error);

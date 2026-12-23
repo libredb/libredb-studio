@@ -153,6 +153,16 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
+## A migration whose transaction ended early
+
+`/api/db/schema-migration` runs a migration in one transaction where the engine can.
+When that transaction ends before Studio sends COMMIT, the server may have committed it or rolled it back, and Studio does not know which.
+The answer then has the `status` `interrupted`, and its `message` names the statement the transaction ended at.
+The statements that ran are in `unconfirmedStatements`, never in `appliedStatements`, also when the last statement was the one.
+The statements after it are not sent and are in `notExecutedStatements`.
+`rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
+The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
+
 ## What the model's server said
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
