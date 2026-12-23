@@ -74,7 +74,7 @@ Each request of a run holds these parts, in either mode and on any engine; [How 
    What the person attached to it goes with it, fenced: at most four texts, errors, table names or statements, of at most 16,000 characters each and 16,000 more for the tab around a selection ([What a person attaches to a question](./AGENT.md#what-a-person-attaches-to-a-question)).
    The rows of a result are never attached.
 3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([The conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to)).
-   Each is the question, the queries its answer rests on, a fenced digest of each result and the answer.
+   Each is the question, what the person attached to it, the queries its answer rests on, a fenced digest of each result and the answer.
    A digest holds the row count and the column names and, while the rows are held, the smallest and largest value of each column of numbers or dates.
    It never holds the rows, but an answer can quote them.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.

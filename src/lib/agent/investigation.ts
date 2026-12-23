@@ -4091,7 +4091,7 @@ export async function runInvestigation(
         usedTokens: reported > 0 ? reported : account.tokens,
         ...(input.window.basis === "assumed" ? {} : { windowTokens: input.window.total }),
         measured: reported > 0,
-        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: true }),
+        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
       return turn;
     };

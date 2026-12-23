@@ -9,6 +9,7 @@ import type { AgentAttachment } from "./attachments";
 import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
 import { latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
+import { answerTextOf } from "./run-answer";
 import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
 import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
 import type { AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
@@ -43,6 +44,11 @@ export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly notes: readonly AgentRunNote[];
   /** The answer in words, null where the run wrote none. */
   readonly answerText: string | null;
+  /**
+   * How many earlier questions the model did not get in full: some shortened, older ones counted in one line. Absent
+   * where it got all of them, and where the run has not ended or recorded nothing about it.
+   */
+  readonly earlierShortened?: number;
 }
 
 export interface AgentConversationView {
@@ -129,12 +135,10 @@ export async function listConversationStates(
   return { conversations, nextCursor: page.nextCursor };
 }
 
-/** What a run answered in words: the claims of its report, or else the text it closed with. */
-function answerTextOf(events: readonly AgentRunEvent[]): string | null {
-  const report = events.findLast((event) => event.kind === "report-composed");
-  if (report?.kind === "report-composed") return report.claims.map(({ claim }) => claim).join("\n\n");
-  const closing = events.findLast((event) => event.kind === "closing-statement");
-  return closing?.kind === "closing-statement" ? closing.text : null;
+/** How many earlier questions the run's last request did not hold in full, as its ending recorded it. */
+function earlierShortenedOf(events: readonly AgentRunEvent[]): number | undefined {
+  const ending = events.findLast((event) => event.kind === "run-finished");
+  return ending?.kind === "run-finished" ? ending.contextUse?.earlierShortened : undefined;
 }
 
 /**
@@ -178,6 +182,7 @@ export async function readConversation(
     const before = highest.get(record.thread.steps.at(-1)?.runId ?? "") ?? 0;
     const events = numberedEvents(record.events, before);
     highest.set(runId, lastResultNumber(events) ?? before);
+    const earlierShortened = earlierShortenedOf(events);
     about ??= { connectionId, ...(record.catalog === undefined ? {} : { catalog: record.catalog }) };
     turns.push({
       runId,
@@ -190,6 +195,7 @@ export async function readConversation(
       // oxlint-disable-next-line no-await-in-loop -- one run at a time, so a long conversation is never in memory whole.
       notes: await store.readNotes(runId),
       answerText: answerTextOf(events),
+      ...(earlierShortened === undefined ? {} : { earlierShortened }),
     });
   }
   const last = turns.at(-1);

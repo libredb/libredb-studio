@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { validateModelMessages } from "ai";
+import type { AgentAttachment } from "@/lib/agent/attachments";
+import { attachmentBlock } from "@/lib/agent/context/attachment-blocks";
 import { closedTurn, earlierResultsRule, type ReadForm } from "@/lib/agent/context/history";
 import { NO_RATIONALE } from "@/lib/agent/run-answer";
 import type { AgentResultSummary, AgentRunEvent, AgentRunRecord } from "@/lib/agent/types";
@@ -205,6 +207,48 @@ describe("the short form of a question", () => {
       { role: "assistant", content: "Which year?" },
     ]);
     expect(short).toEqual(messages);
+  });
+});
+
+describe("what was attached to an earlier question", () => {
+  const tab = { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) };
+  const attachments: readonly AgentAttachment[] = [
+    {
+      kind: "editor-text",
+      tab,
+      range: { startLine: 4, startColumn: 1, endLine: 9, endColumn: 3 },
+      whole: false,
+      text: "SELECT 4",
+      surrounding: "SELECT 1; SELECT 4",
+    },
+    { kind: "result", tab, statement: SQL },
+  ];
+
+  test("goes with it before the question while the question is sent in full, as it first did", () => {
+    for (const form of [calls(), BLOCKS]) {
+      const { messages } = closedTurn(run([closing("Bo does.")], { attachments }), form);
+      expect(messages).toEqual([
+        ...attachments.map((attachment, at) => ({
+          role: "user" as const,
+          content: attachmentBlock(attachment, at + 1),
+        })),
+        { role: "user", content: "Who earns the most?" },
+        { role: "assistant", content: "Bo does." },
+      ]);
+      expect(JSON.stringify(messages)).toContain("SELECT 1; SELECT 4");
+    }
+  });
+
+  test("is one line for each where the question is sent short", () => {
+    const { short } = closedTurn(run([closing("Bo does.")], { attachments }), calls());
+    expect(short).toEqual([
+      {
+        role: "user",
+        content: "Attached by the person: Query 1, lines 4 to 9.\nAttached by the person: the result of Query 1.",
+      },
+      { role: "user", content: "Who earns the most?" },
+      { role: "assistant", content: "Bo does." },
+    ]);
   });
 });
 

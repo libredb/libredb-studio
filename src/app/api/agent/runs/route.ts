@@ -180,7 +180,7 @@ function continuedThread(
   if (!isThreadContextEnabled()) return { ...alone, declined: "disabled" };
   // Opened by a Studio with an engine or a language this one does not have.
   if (last === null) return { ...alone, declined: "error" };
-  const context = threadContextFor(last, connectionIdentityOfRun, threadContextMaxCharsFor(resolveConfig().model));
+  const context = threadContextFor(last, connectionIdentityOfRun);
   return { ...context, threadId: conversationId };
 }
 

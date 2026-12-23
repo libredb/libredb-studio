@@ -410,8 +410,8 @@ export interface AgentContextUse {
   readonly windowTokens?: number;
   /** Whether the model server counted `usedTokens`. Otherwise it is Studio's estimate. */
   readonly measured: boolean;
-  /** An earlier question of the conversation was not sent in full (#3888). */
-  readonly earlierShortened?: true;
+  /** How many earlier questions of the conversation were not sent in full (#3888). Absent where all were. */
+  readonly earlierShortened?: number;
 }
 
 /**

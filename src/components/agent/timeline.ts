@@ -2139,7 +2139,7 @@ export function foldLedgerEntries(
         packageRefusal = packageSentenceOf(event);
         windowEnding = windowEndingOf(event, driverWindow);
         contextUse = contextUseOf(event);
-        earlierShortened = event.contextUse?.earlierShortened === true;
+        earlierShortened = (event.contextUse?.earlierShortened ?? 0) > 0;
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;

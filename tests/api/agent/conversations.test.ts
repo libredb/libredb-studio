@@ -347,6 +347,24 @@ describe("one conversation", () => {
     ]);
   });
 
+  test("a turn says how many earlier questions its last request did not hold in full, where the run recorded some", async () => {
+    const first = await ask({ ago: 2_000 });
+    await answered(first, "12 orders.", 2_000);
+    const second = await ask({ ago: 1_000, after: [first] });
+    const { service } = at(1_000);
+    await service.markRunning(second);
+    await service.recordEvent(second, { kind: "closing-statement", text: "9 shipped." });
+    const contextUse = { usedTokens: 9_000, windowTokens: 16_384, measured: true, earlierShortened: 1 };
+    await service.finish(second, "succeeded", { stopReason: "model-stopped", contextUse });
+    await ask({ after: [first, second] });
+    const { turns } = await opened(first);
+    expect(turns.map((turn) => ("earlierShortened" in turn ? turn.earlierShortened : "not said"))).toEqual([
+      "not said",
+      1,
+      "not said",
+    ]);
+  });
+
   test("a report's claims are its answer text", async () => {
     const runId = await ask();
     await at().service.markRunning(runId);

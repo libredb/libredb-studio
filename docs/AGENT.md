@@ -385,7 +385,7 @@ It takes no statement from the request: it reads the one the run recorded, and r
 A follow-up asked on the same connection continues the previous run's conversation.
 When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
-1. The question.
+1. The question, after what the person attached to it.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
@@ -399,8 +399,9 @@ A run that has no `run_read_query`, such as one that only suggests queries, gets
 
 The newest questions are sent in full while they fit their share of the window.
 The ones before them become the question, the first 300 characters of the answer and, for a run that reads, the names of the results.
+Of an attachment such a question keeps its line, "Attached by the person: Query 1, lines 4 to 9."
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
-The run records that something was shortened (`run-finished.contextUse.earlierShortened`), and the panel says "Earlier messages were shortened for the model. You still see all."
+The run records how many questions were not sent in full (`run-finished.contextUse.earlierShortened`), a turn of the conversation route says it, and the panel says "Earlier messages were shortened for the model. You still see all."
 
 The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
 A run whose ledger this Studio cannot read is left out.
@@ -476,7 +477,7 @@ Every route needs a signed-in session.
 ### One question at a time in a conversation
 
 `POST /api/agent/runs` with a `conversationId` asks a further question of that conversation, and without one starts a conversation.
-The model gets the earlier questions and the last answer, as a follow-up in the panel does, also where the last run was stopped or its process died.
+The model gets the earlier questions as [The conversation a run belongs to](#the-conversation-a-run-belongs-to) describes, also where the last run was stopped or its process died.
 Where they cannot be handed over, because the connection now reads another database or an operator switched the context off, the question is asked in the same conversation without them and `thread.declined` says why.
 
 While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.

@@ -605,7 +605,7 @@ describe("AgentRail", () => {
   });
 
   test.each([
-    [true, "Earlier messages were shortened for the model. You still see all."],
+    [2, "Earlier messages were shortened for the model. You still see all."],
     [undefined, null],
   ])(
     "the strip says that earlier questions were shortened for the model when the run recorded %p",

@@ -403,7 +403,7 @@ describe("foldLedgerEntries", () => {
         }),
       ]).earlierShortened;
     const use = { usedTokens: 5, windowTokens: 32_768, measured: true };
-    expect(shortened({ ...use, earlierShortened: true })).toBe(true);
+    expect(shortened({ ...use, earlierShortened: 2 })).toBe(true);
     expect(shortened(use)).toBe(false);
     expect(shortened()).toBe(false);
   });
