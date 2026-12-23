@@ -235,12 +235,11 @@ export function describeTables(
 ): SchemaToolAnswer {
   const { values, ...plain } = options;
   if (values !== undefined && values.size > 0) {
-    const { leftOut, valued, ...answer } = describedTables(snapshot, request, options);
+    const { answer, valued, leftOut } = describedTables(snapshot, request, options);
     if (valued && !leftOut) return answer;
   }
   // Values never cost a name its line.
-  const { leftOut: _, valued: __, ...answer } = describedTables(snapshot, request, plain);
-  return answer;
+  return describedTables(snapshot, request, plain).answer;
 }
 
 /** The answer with the values of `options` in its lines, whether a line shows any, and whether a name was left out. */
@@ -248,7 +247,7 @@ function describedTables(
   snapshot: AgentContextSnapshot,
   request: { readonly tables: readonly string[] },
   options: SchemaToolOptions,
-): SchemaToolAnswer & { readonly leftOut: boolean; readonly valued: boolean } {
+): { readonly answer: SchemaToolAnswer; readonly valued: boolean; readonly leftOut: boolean } {
   const { noun } = options;
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names, options.values);
@@ -342,10 +341,12 @@ function describedTables(
   }
   if (leftOut.length > 0) shown.push(listWithin(leftOutStart, leftOut, reserved + left));
   return {
-    text: answer.compose([...(valued ? [VALUES_NOTE] : []), ...shown]),
-    tables: [...described],
-    found: found.size,
-    leftOut: leftOut.length > 0,
+    answer: {
+      text: answer.compose([...(valued ? [VALUES_NOTE] : []), ...shown]),
+      tables: [...described],
+      found: found.size,
+    },
     valued,
+    leftOut: leftOut.length > 0,
   };
 }

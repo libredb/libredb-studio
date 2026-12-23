@@ -525,6 +525,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
         dialect: {
           catalogCapture: { kindWords: { kind: string }[] } | null;
           catalogRead: { commandShaped: boolean; retry?: unknown };
+          columnValues?: unknown;
         };
       };
     };
