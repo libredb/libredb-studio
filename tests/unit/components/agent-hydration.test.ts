@@ -234,6 +234,8 @@ describe("the agent rail's module boundary", () => {
     // The connection dialog's AI access panel (#3632): no rail module, but in this tree, so scanned with it.
     "ConnectionAiAccess.tsx",
     "ConsentCard.tsx",
+    // The model and its context window, drawn under the safety strip (#3883).
+    "ModelWindowLine.tsx",
     "SafetyStrip.tsx",
     "hydration.ts",
     "rail-parts.tsx",
