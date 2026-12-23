@@ -389,10 +389,11 @@ While an object apply waits for its answer, no tab is opened and nothing is run,
 `POST /api/agent/runs/<runId>/handover` replays the statement.
 It takes no statement from the request: it reads the one the run recorded, and runs it under the engine's read-only profile with the editor's row limit, a 64 MiB result bound and no practical time limit.
 
-<!-- #3888 rewrites this section: what is kept of the earlier questions, and in which share. -->
 ## The conversation a run belongs to
 
-A follow-up asked on the same connection continues the previous run's conversation.
+A conversation is a row of runs on one connection and database, one run for each question, and its id is the id of the first.
+A further question names it in `conversationId`, or an earlier run of it in `previousRunId` ([One question at a time in a conversation](#one-question-at-a-time-in-a-conversation)).
+Each question has its own permission, so one that only suggests can follow one that read data.
 When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
 1. The question, after what the person attached to it.
@@ -408,7 +409,7 @@ When a question starts, the server reads the earlier ones from the ledgers of th
 A model that writes its calls as text gets the same exchanges in that form.
 A run that has no `run_read_query`, such as one that only suggests queries, gets each query as a fenced block in the answer, and nothing about its rows.
 
-The newest questions are sent in full while they fit their share of the window.
+The newest questions are sent in full while they fit [their share of the window](#the-shares-of-the-window).
 The ones before them become the question, the first 300 characters of the answer and, for a run that reads, the names of the results.
 Of an attachment such a question keeps its line, "Attached by the person: Query 1, lines 4 to 9."
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
