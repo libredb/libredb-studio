@@ -49,7 +49,7 @@ export const isSameDatabase = (
  * because every link checked the connection ID at its own open. That is an identity
  * check on the RECORD. A user who edits a saved connection to address another server
  * keeps its id — an ordinary thing to do, and nothing about the id says it happened —
- * so a follow-up asked afterwards was handed the earlier steps' claims about the old
+ * so a follow-up asked afterwards was handed the earlier steps' answers about the old
  * database while reading the new one. Nothing was refused and nothing looked wrong; the
  * run simply reported on one database using what had been established against another
  * (#509).
@@ -71,7 +71,7 @@ export const isSameDatabase = (
  * that this is the only one that is not a FAILURE. It is reached only after the
  * predecessor was found, was this session's, was on this connection and had ended — every
  * check the route makes has passed — and the carry is then refused on purpose, because
- * the earlier steps' claims are about a database this run is not reading. The five are
+ * the earlier steps' answers are about a database this run is not reading. The five are
  * the caller's own bug, transient, or another session's (`types.ts`,
  * `AgentThreadContext.declined`), and a sentence covering all six was true of each and
  * specific about none (#512).

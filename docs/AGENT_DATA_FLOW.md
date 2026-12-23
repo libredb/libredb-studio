@@ -71,7 +71,10 @@ Each request of a run holds these parts, in either mode and on any engine; [How 
 
 1. The system instructions, which are server text only.
 2. The objective, verbatim, at most 4,000 characters.
-3. When the run continues a conversation, the earlier steps' objectives (200 characters each) and the latest step's report, at most 4,000 characters in all, fenced.
+3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([The conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to)).
+   Each is the question, the queries its answer rests on, a fenced digest of each result and the answer.
+   A digest holds the row count and the column names and, while the rows are held, the smallest and largest value of each column of numbers or dates.
+   It never holds the rows, but an answer can quote them.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    The `operations` workflow is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).

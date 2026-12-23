@@ -85,14 +85,10 @@ What you do not state resolves to the default in the last column, with one excep
 | `suppressAgentReasoning` | boolean | the same for this model's agent turns, for a model that either answers at once or thinks until the turn limit; same adapters and the same precedence of `LLM_MODEL_EFFORT` | `false` |
 | `refusalExamples` | boolean | whether a refused call is handed a worked example built from this run's ledger | `false` |
 | `turnTimeoutMs` | integer 1000-179999 | how long one turn of this model may take | the product's limit |
-| `threadContextMaxChars` | integer 200-32000 | how much of a conversation this model is handed when a follow-up continues a previous run | the product's budget (4000) |
 
 Workflow ids for `perWorkflow`: `investigation`, `query-optimization`, `database-assessment`, `operations`, `data-analysis`.
 `perWorkflow` merges onto the entry's `sampling`, or onto `{temperature: 0, topP: 1}` when the entry states none.
 For an endpoint that refuses `topP`, state `sampling: { temperature: ... }` at the entry level so `topP` is not inherited.
-
-`threadContextMaxChars` has no shipped measurement: the right value depends on the model's context window.
-Lower it if a follow-up starts losing the schema block or ending early, and raise it if the model has room and your conversations are being truncated.
 
 `planStatementRetries` and `retryUnreadStop` resolve to `1` and `true` when they are not stated, whether the model has no entry or its entry leaves them out.
 Each buys one extra turn, only on a run that has already fallen short, so such a model is offered both: one plan ask (`planStatementAsksFor`) and one answer to a stop that read nothing (`answersUnreadStop`), in [`src/lib/agent/models/index.ts`](../../src/lib/agent/models/index.ts).
@@ -104,6 +100,7 @@ An entry replaces the shipped entry for that model whole.
 Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values, and drops `planStatementRetries` and `retryUnreadStop` to `1` and `true`.
 
 A key this Studio does not implement is applied around and listed in `ignoredKeys`, so a document written for a newer Studio keeps working on an older one.
+`threadContextMaxChars` is such a key now: how much of a conversation a model is sent follows from its context window ([The shares of the window](../AGENT.md#the-shares-of-the-window)).
 
 An entry that breaks a bound, misses `measured` or repeats an id already taken is skipped and listed in `skippedEntries`; the rest of the document applies.
 Every bound in the table, `measured` on every entry and one entry per id hold for every entry.

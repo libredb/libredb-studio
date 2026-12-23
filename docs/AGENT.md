@@ -101,8 +101,7 @@ A window that nobody stated is worked with as 32,768 tokens.
 | One result | 5% of `W`, at most 8,000 | 819 | 1,638 | 6,553 |
 | Earlier questions | 10% of `W`, at most 16,000 | 1,638 | 3,276 | 13,107 |
 
-The input, the start of shortening, the schema, its names, each answer of the two schema tools and each result are held to their shares.
-The row of the earlier questions is computed and holds nothing yet: they have the fixed limits under [The conversation a run belongs to](#the-conversation-a-run-belongs-to).
+Everything in the table is held to its share.
 Tokens are estimated from the text, with a margin of 20%, because the model's tokenizer is not known (`src/lib/agent/context/estimate.ts`).
 
 ### How a request is built
@@ -112,7 +111,7 @@ The parts stand in this order, what changes least first, so a model server can r
 
 1. The instructions and the tools, or the contract that describes the tools in prose.
 2. The names of the tables, or the whole schema where it fits.
-3. The earlier questions of the conversation.
+3. The earlier questions of the conversation ([The conversation a run belongs to](#the-conversation-a-run-belongs-to)).
 4. The tables chosen for this question, with their columns.
 5. What Studio read beside the schema, such as row estimates, or why the schema could not be read.
    It is paid from the schema's share.
@@ -339,8 +338,29 @@ It takes no statement from the request: it reads the one the run recorded, and r
 ## The conversation a run belongs to
 
 A follow-up asked on the same connection continues the previous run's conversation.
-The server reads the earlier objectives and the latest report's claims from those runs' own ledgers and gives them to the model, fenced and bounded to 4,000 characters and 20 steps.
-The browser sends none of it.
+When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
+
+1. The question.
+2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
+3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
+   After it Studio says that the rows are not in this conversation and that `read_result` shows them.
+   The ranges of numbers and dates are there while the rows are held, which is an hour from the end of the run.
+   After that, and after a restart of Studio, the digest has the count and the column names and says that the rows are no longer held.
+4. The answer.
+   A question that was stopped or ended without an answer says so instead.
+
+A model that writes its calls as text gets the same exchanges in that form.
+A run that has no `run_read_query`, such as one that only suggests queries, gets each query as a fenced block in the answer, and nothing about its rows.
+
+The newest questions are sent in full while they fit their share of the window.
+The ones before them become the question, the names of the results and the first 300 characters of the answer.
+Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
+The run records that something was shortened (`run-finished.contextUse.earlierShortened`), and the panel says "Earlier messages were shortened for the model. You still see all."
+
+The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
+A run whose ledger this Studio cannot read is left out.
+A run may count or filter an earlier result only with a new query, and its instructions say so.
+
 `LIBREDB_AGENT_THREAD_CONTEXT=false` makes every run open on its own, and the rail says so when a follow-up is not read as one.
 
 ## The run ledger
