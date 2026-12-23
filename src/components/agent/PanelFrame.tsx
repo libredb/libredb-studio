@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { BUTTONS, NAMES } from "./copy";
@@ -28,8 +28,25 @@ export function PanelFrame({
 }) {
   /** What had the focus when the sheet opened. The sheet has no trigger of its own to give it back to. */
   const opener = useRef<Element | null>(null);
+  const frame = useRef<HTMLElement>(null);
+  // The sheet hears Escape itself, wherever its focus is.
+  const inPlace = sheet === undefined;
+  useEffect(() => {
+    const element = frame.current;
+    if (!inPlace || onEscape === undefined) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") onEscape();
+    };
+    element?.addEventListener("keydown", onKeyDown);
+    return () => element?.removeEventListener("keydown", onKeyDown);
+  }, [inPlace, onEscape]);
   const content = (
-    <section aria-label={NAMES.panel} data-testid="agent-panel" className="flex h-full min-h-0 flex-col bg-surface">
+    <section
+      ref={frame}
+      aria-label={NAMES.panel}
+      data-testid="agent-panel"
+      className="flex h-full min-h-0 flex-col bg-surface"
+    >
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-hairline bg-surface pr-1.5 pl-3">
         <h2 className="shrink-0 text-sm font-medium text-fg">{NAMES.panel}</h2>
         <span className="min-w-0 flex-1 truncate text-xs text-fg-secondary" title={about ?? undefined}>

@@ -72,7 +72,12 @@ describe("the menu", () => {
   const menu = (engine = READS) => {
     const onChange = mock(() => {});
     const view = render(
-      <PermissionMenu choices={permissionChoices(engine, "shop")} permission="suggest-only" onChange={onChange} />,
+      <PermissionMenu
+        choices={permissionChoices(engine, "shop")}
+        permission="suggest-only"
+        locked={false}
+        onChange={onChange}
+      />,
     );
     const trigger = view.getByRole("button", { name: "What the agent may do: Only suggests queries" });
     fireEvent.keyDown(trigger, { key: "Enter" });

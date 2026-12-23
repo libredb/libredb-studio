@@ -20,20 +20,17 @@ const NOTHING: ConversationPage = { conversations: [], nextCursor: null };
 export function ConversationList({
   nameOf,
   onOpen,
-  onEscape,
 }: {
   /** What a connection is called, null for one that is no longer here. */
   readonly nameOf: (connectionId: string) => string | null;
   /** Opens a conversation, and answers why it cannot be opened, or null. */
   readonly onOpen: (id: string, signal: AbortSignal) => Promise<AgentTurnFailure | null>;
-  readonly onEscape: () => void;
 }) {
   const [page, setPage] = useState(NOTHING);
   const [reading, setReading] = useState(true);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notOpened, setNotOpened] = useState<{ readonly id: string; readonly sentence: string } | null>(null);
   const [words, setWords] = useState("");
-  const list = useRef<HTMLDivElement>(null);
   /** The one asked for last, so that a slow answer does not take the place of a later one. */
   const asked = useRef<AbortController | null>(null);
   const [request, setRequest] = useState<{ readonly cursor: string | null }>({ cursor: null });
@@ -66,15 +63,6 @@ export function ConversationList({
     return () => controller.abort();
   }, [request]);
   useEffect(() => () => asked.current?.abort(), []);
-  useEffect(() => {
-    const element = list.current;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onEscape();
-    };
-    element?.addEventListener("keydown", onKeyDown);
-    return () => element?.removeEventListener("keydown", onKeyDown);
-  }, [onEscape]);
-
   const read = (cursor: string | null): void => {
     if (reading) return;
     setReading(true);
@@ -107,7 +95,7 @@ export function ConversationList({
   }, [conversations, words, nowMs]);
 
   return (
-    <div ref={list} className="flex min-h-0 flex-1 flex-col" data-testid="agent-conversations">
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="agent-conversations">
       <div className="px-3 py-2">
         <Input
           autoFocus

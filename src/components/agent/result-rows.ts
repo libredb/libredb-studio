@@ -76,8 +76,11 @@ export class ResultRows {
   readonly forPanel = async (result: AgentTurnResult, question: string): Promise<ReadArtifact> => {
     await this.read(result);
     const shown = hydrateAgentArtifact(this.bodies.get(keyOf(result)), result.chart ?? undefined);
-    if (shown !== null) return { shown: { ...shown, provenance: gridBar(question) } };
     const rows = this.of(result);
+    if (shown !== null) {
+      const readAgain = rows.state === "held" && rows.readAgainAt !== null;
+      return { shown: { ...shown, provenance: gridBar(question, readAgain) } };
+    }
     if (rows.state === "released") return { refused: ROWS_NOT_HELD };
     return { refused: (rows.state === "unreadable" ? rows.sentence : null) ?? ROWS_UNREADABLE };
   };

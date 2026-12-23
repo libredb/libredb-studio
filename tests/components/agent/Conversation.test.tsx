@@ -113,6 +113,38 @@ describe("a question with its answer", () => {
     expect(alert.compareDocumentPosition(getByText("Acme spent the most.")) & 4).toBe(4);
   });
 
+  test("a question that failed keeps the rows it read, and without anything read promises nothing", async () => {
+    const server = new AgentConversationServer();
+    const result = { rows: [{ name: "Acme" }], fields: ["name"], rowCount: 1 };
+    const body = { runId: "arun_1", correlationId: "c1", operationId: "sql.query.read", result };
+    server.instead.set("GET /api/agent/runs/arun_1/artifacts/c1", () => json(body));
+    const failed = {
+      runId: "arun_1",
+      state: "failed",
+      text: null,
+      failure: failureOfCause("model-unreachable"),
+    } as const;
+    const view = conversation({
+      turns: [shownTurn({ ...failed, opened: turnResult({ runId: "arun_1", rowCount: 1 }) })],
+    });
+    await act(async () => {});
+    expect(view.getByText("What it read so far is kept below.")).toBeTruthy();
+    expect(within(view.getByRole("group", { name: "Result" })).getByRole("cell").textContent).toBe("Acme");
+    view.again({ turns: [shownTurn({ ...failed, opened: null })] });
+    expect(view.queryByText("What it read so far is kept below.")).toBeNull();
+    expect(view.queryByRole("group", { name: "Result" })).toBeNull();
+  });
+
+  test.each([
+    ["not-sent", "Earlier questions are not sent to the model on this server."],
+    ["repointed", "The connection reads another database now, so the model did not get the earlier questions."],
+    ["unread", "The earlier questions could not be read, so the model did not get them."],
+  ] as const)("that the model did not get the earlier questions is never folded: %s", (earlier, sentence) => {
+    const { getByText, getAllByText } = conversation({ turns: [shownTurn({ steps: [], model: null }, { earlier })] });
+    expect(getAllByText(sentence)).toHaveLength(1);
+    expect(getByText(sentence).closest("details, [hidden], [data-state=closed]")).toBeNull();
+  });
+
   test("shortened earlier messages are said before the question, outside its article", () => {
     const { getByText } = conversation({ turns: [shownTurn({ earlierShortened: true })] });
     expect(getByText(/Earlier messages were shortened/).closest("article")).toBeNull();

@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,30 +9,36 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { AgentPermission } from "@/lib/agent/types";
-import { NAMES, PERMISSIONS } from "./copy";
+import { NAMES, permissionLocked, PERMISSIONS } from "./copy";
 import type { PermissionChoice } from "./permissions";
 
 /** What the agent may do with the next question, each choice beside the sentence that says what it reads. */
 export function PermissionMenu({
   choices,
   permission,
+  locked,
   onChange,
 }: {
   readonly choices: readonly PermissionChoice[];
   readonly permission: AgentPermission;
+  /** A question is being answered with this one, so it is not changed now. */
+  readonly locked: boolean;
   readonly onChange: (permission: AgentPermission) => void;
 }) {
   const { name } = PERMISSIONS[permission];
+  const [open, setOpen] = useState(false);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open && !locked} onOpenChange={(next) => setOpen(next && !locked)}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
           variant="ghost"
           size="sm"
           data-testid="agent-permission"
-          aria-label={`${NAMES.permission}: ${name}`}
-          className="-ml-1 h-7 gap-1 px-1.5 text-xs font-normal text-fg-secondary has-[>svg]:px-1.5"
+          aria-label={`${NAMES.permission}: ${locked ? permissionLocked(permission) : name}`}
+          // Not `disabled`, so that it can say why.
+          aria-disabled={locked}
+          className="-ml-1 h-7 gap-1 px-1.5 text-xs font-normal text-fg-secondary has-[>svg]:px-1.5 aria-disabled:opacity-50"
         >
           {name}
           <ChevronDown aria-hidden strokeWidth={1.5} className="size-3.5" />

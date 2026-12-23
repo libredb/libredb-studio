@@ -317,6 +317,15 @@ describe("what the server knows and the text does not say", () => {
     expect(facts([...activity("m"), text, answered], "server-activity")).toEqual([]);
   });
 
+  test("an answer after a query that failed says that, and one whose query was never sent has none", () => {
+    const failed = { class: "database-error", statementFingerprint: "f", message: "no such table", elapsedMs: 9 };
+    const text = event({ kind: "closing-statement", text: "It holds sales." });
+    const after = (refusal: Record<string, unknown>) =>
+      facts([driver, captured, invoked("a"), refused("a", refusal), text, finished()]);
+    expect(after(failed)).toEqual([{ kind: "query-failed", count: 1 }]);
+    expect(after({ ...failed, sent: false })).toEqual([{ kind: "no-query" }]);
+  });
+
   test("a text that was cut says so beside the text", () => {
     const cut = finished({ stopReason: "model-output-limit", goalVerdict: undefined });
     const turn = fold([driver, captured, ...query("a", "select 1", 1), says(1, "Emma sp"), cut]);

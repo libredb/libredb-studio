@@ -32,6 +32,10 @@ const DOING: Readonly<Record<AgentTurnResultKind, AgentWorkingStep>> = {
   schema: { kind: "schema" },
 };
 
+/** A query that was sent, and that the database refused. */
+export const isFailedQuery = (step: AgentTurnStep): boolean =>
+  step.kind === "read" && step.of === "query" && step.outcome === "failed";
+
 export function resultOf(
   { runId, correlationId, summary }: AgentArtifactReference,
   kind: AgentTurnResultKind,

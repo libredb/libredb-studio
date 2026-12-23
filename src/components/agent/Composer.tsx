@@ -28,6 +28,7 @@ export function Composer({
   canSend,
   describedBy,
   onChange,
+  onChoose,
   onSend,
   onStop,
 }: {
@@ -44,6 +45,7 @@ export function Composer({
   /** The element that says why nothing can be sent. */
   readonly describedBy?: string;
   readonly onChange: (draft: Partial<Draft>) => void;
+  readonly onChoose: (permission: AgentPermission) => void;
   readonly onSend: () => void;
   readonly onStop: () => void;
 }) {
@@ -122,11 +124,7 @@ export function Composer({
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <PermissionMenu
-          choices={choices}
-          permission={permission}
-          onChange={(chosen) => onChange({ permission: chosen })}
-        />
+        <PermissionMenu choices={choices} permission={permission} locked={working} onChange={onChoose} />
         {working ? (
           <Button
             type="button"

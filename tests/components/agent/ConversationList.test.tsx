@@ -1,7 +1,7 @@
 import "../../setup-dom";
 
 import React from "react";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConversationList } from "@/components/agent/ConversationList";
 import { failureOfCause } from "@/components/agent/conversation-wire";
@@ -36,9 +36,8 @@ afterEach(() => {
 type Open = (id: string, signal: AbortSignal) => Promise<AgentTurnFailure | null>;
 function list(conversations: readonly unknown[], onOpen: Open = async () => null, nextCursor: string | null = null) {
   server.instead.set(LIST, () => json({ conversations, nextCursor }));
-  const onEscape = mock(() => {});
   const nameOf = (id: string) => (id === "seed:shop" ? "shop_db" : null);
-  return { ...render(<ConversationList nameOf={nameOf} onOpen={onOpen} onEscape={onEscape} />), onEscape };
+  return render(<ConversationList nameOf={nameOf} onOpen={onOpen} />);
 }
 
 describe("the list of the conversations", () => {
@@ -80,7 +79,7 @@ describe("the list of the conversations", () => {
     await list([]).findByText("No conversations yet.");
     cleanup();
     server.instead.set(LIST, () => json({ error: "Too many requests.", code: ApiErrorCode.RATE_LIMITED }, 429));
-    const refused = render(<ConversationList nameOf={() => null} onOpen={async () => null} onEscape={() => {}} />);
+    const refused = render(<ConversationList nameOf={() => null} onOpen={async () => null} />);
     await refused.findByText("Too many requests.");
     server.instead.set(LIST, () => {
       throw new TypeError("offline");
@@ -122,7 +121,7 @@ describe("the list of the conversations", () => {
     await press();
     expect((await view.findByRole("alert")).textContent).toBe("This conversation is no longer on this server.");
     await press();
-    await view.findByText("It was made by a later release.");
+    await view.findByText("The conversation could not be read.");
     await press();
     await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
   });
@@ -152,18 +151,10 @@ describe("the list of the conversations", () => {
       signal = init?.signal;
       return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal?.reason)));
     });
-    const view = render(<ConversationList nameOf={() => null} onOpen={async () => null} onEscape={() => {}} />);
+    const view = render(<ConversationList nameOf={() => null} onOpen={async () => null} />);
     expect(view.getByText("Reading the conversations.")).toBeTruthy();
     view.unmount();
     await act(async () => {});
     expect(signal?.aborted).toBe(true);
-  });
-
-  test("Escape leaves the list", async () => {
-    const view = list([item("a")]);
-    fireEvent.keyDown(await view.findByRole("searchbox"), { key: "a" });
-    expect(view.onEscape).not.toHaveBeenCalled();
-    fireEvent.keyDown(view.getByRole("searchbox"), { key: "Escape" });
-    expect(view.onEscape).toHaveBeenCalledTimes(1);
   });
 });

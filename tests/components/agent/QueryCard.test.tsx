@@ -76,7 +76,7 @@ describe("a query nobody ran", () => {
 
   test("an unknown name is text, on one line", () => {
     const { container, getByText } = card({ facts: [{ kind: "unknown-names", names: ["<b>paymnts</b>"] }] });
-    expect(getByText("Not found in your schema: <b>paymnts</b>.")).toBeTruthy();
+    expect(getByText('Not found in your schema: "<b>paymnts</b>".')).toBeTruthy();
     expect(container.querySelector("b")).toBeNull();
   });
 

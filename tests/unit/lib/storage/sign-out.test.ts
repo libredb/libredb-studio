@@ -11,6 +11,7 @@ import {
   AGENT_ASKED_KEY,
   AGENT_CONVERSATION_KEY_PREFIX,
   AGENT_DRAFT_KEY_PREFIX,
+  AGENT_PERMISSION_KEY_PREFIX,
   AGENT_THREAD_KEY,
   claimAccountWorkspace,
   SERVER_MIGRATED_KEY,
@@ -329,6 +330,8 @@ describe("releaseAccountWorkspace", () => {
     serverMode(false);
     localStorage.setItem(AGENT_THREAD_KEY, "{}");
     window.sessionStorage.setItem(AGENT_ASKED_KEY, "arun_1");
+    const permission = `${AGENT_PERMISSION_KEY_PREFIX}c1`;
+    localStorage.setItem(permission, "{}");
     const [conversation, draft] = [`${AGENT_CONVERSATION_KEY_PREFIX}c1`, `${AGENT_DRAFT_KEY_PREFIX}arun_1`];
     localStorage.setItem(conversation, "{}");
     window.sessionStorage.setItem(draft, "{}");
@@ -342,6 +345,7 @@ describe("releaseAccountWorkspace", () => {
     expect(localStorage.getItem(AGENT_THREAD_KEY)).toBeNull();
     expect(window.sessionStorage.getItem(AGENT_ASKED_KEY)).toBeNull();
     expect([localStorage.getItem(conversation), window.sessionStorage.getItem(draft)]).toEqual([null, null]);
+    expect(localStorage.getItem(permission)).toBeNull();
     expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
   });
 

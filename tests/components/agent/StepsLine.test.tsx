@@ -28,7 +28,7 @@ const read = (over: Partial<Extract<AgentTurnStep, { kind: "read" }>> = {}): Age
 const opened = (
   over: Partial<AgentTurn>,
   onShow?: (result: AgentTurnResult) => void,
-  earlier: "none" | "sent" | "not-sent" = "none",
+  earlier: "none" | "sent" = "none",
 ) => {
   const line = render(<StepsLine turn={agentTurn(over)} earlier={earlier} onShow={onShow} />);
   fireEvent.click(line.getAllByRole("button")[0]);
@@ -114,10 +114,6 @@ describe("the line under an answer", () => {
   test("a follow-up says what the model has of the earlier questions", () => {
     expect(opened({ steps: [read()] }, undefined, "sent").container.textContent).toContain(
       "The model has the earlier questions, answers and queries, not their rows.",
-    );
-    cleanup();
-    expect(opened({ steps: [read()] }, undefined, "not-sent").container.textContent).toContain(
-      "Earlier questions are not sent to the model on this server.",
     );
   });
 

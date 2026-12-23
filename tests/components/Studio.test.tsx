@@ -3861,6 +3861,29 @@ describe("Studio", () => {
     expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:gone")).toBeNull();
   });
 
+  test("two people an identity provider gives one username share nothing the agent remembers", async () => {
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
+    const idpIssuer = "https://login.example.test";
+    const signedInAs = (idpSubject: string) => {
+      authOverride = { user: { ...STABLE_USER, idpSubject, idpIssuer } };
+    };
+    const conversation = () => capturedAgentPanelProps.conversation as ConversationStore;
+    signedInAs("subject-1");
+    const first = render(<Studio />);
+    await first.findByTestId("agent-panel");
+    act(() => conversation().writeDraft({ text: "unsent" }));
+    first.unmount();
+    signedInAs("subject-2");
+    const second = render(<Studio />);
+    await second.findByTestId("agent-panel");
+    expect(conversation().draft().text).toBe("");
+    second.unmount();
+    signedInAs("subject-1");
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(conversation().draft().text).toBe("unsent");
+  });
+
   // A connection of the user's own is opened by the server from the copy it stores (#3632).
   test("a user's own connection is asked about by its own: id while the server offers it, else with what keeps it off", async () => {
     mockAgentConfig(true);

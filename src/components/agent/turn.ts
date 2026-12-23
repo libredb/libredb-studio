@@ -51,6 +51,8 @@ export interface AgentTurnQuery {
 /** Something the server knows that the model's text does not say. None of these is ever folded. */
 export type AgentTurnFact =
   | { readonly kind: "no-query" }
+  /** Queries were sent and the database refused every one. */
+  | { readonly kind: "query-failed"; readonly count: number }
   | { readonly kind: "row-limit"; readonly rowCount: number }
   | { readonly kind: "part-read"; readonly shown: number; readonly rowCount: number }
   | { readonly kind: "unknown-result" }
@@ -110,7 +112,8 @@ type SendingFailureCause =
   | "stop-refused"
   | "answer-lost"
   | "conversation-gone"
-  | "conversation-not-read";
+  | "conversation-not-read"
+  | "conversation-of-another-version";
 
 /**
  * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
@@ -132,7 +135,7 @@ export interface AgentTurnFailure {
   readonly cause: AgentFailureCause;
   /** The tokens of a request that did not fit, and of the window, where the ending recorded them. */
   readonly tokens: { readonly requested: number; readonly limit: number } | null;
-  /** Studio's own sentence where the server already wrote one: about a window, or a run it cannot read. */
+  /** Studio's own sentence where the server already wrote one, about a window for example. */
   readonly sentence: string | null;
   /** The provider package's words about a refused connection, quoted and never mixed into Studio's. */
   readonly packageSentence: string | null;

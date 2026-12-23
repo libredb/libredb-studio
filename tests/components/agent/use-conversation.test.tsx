@@ -12,7 +12,13 @@ import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
 import { useConversation, useDraft, useShownConversation } from "@/components/agent/use-conversation";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { clearAccountWorkspace, forgetAgentConversations } from "@/lib/storage/local-storage";
+import { holdWorkspaceOwner } from "@/lib/config/base-path";
+import {
+  claimAccountWorkspace,
+  clearAccountWorkspace,
+  forgetAgentConversations,
+  WORKSPACE_OWNER_KEY,
+} from "@/lib/storage/local-storage";
 import {
   AgentConversationServer,
   closing,
@@ -702,8 +708,43 @@ describe("a reload, another browser, another database", () => {
     await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-gone"));
     expect(store.snapshot()).toMatchObject({ id: null, opening: false });
     expect(store.draft().text).toBe("Two");
-    store.startNew();
-    expect(page().store.snapshot().opening).toBe(false);
+    expect(agentKeys(localStorage)).toEqual([]);
+  });
+
+  test("a question to a conversation that could not be read goes to it, and brings its earlier answers", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "boom" }, 500));
+    const { store } = page();
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-not-read"));
+    server.instead.clear();
+    await ask(store, "Two");
+    expect(server.questions[1]).toMatchObject({ objective: "Two", conversationId: "arun_1" });
+    await has(store, 2);
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    expect(states(store)).toEqual([
+      ["One", "answered"],
+      ["Two", "answered"],
+    ]);
+    expect(server.count("GET", "/api/agent/runs/arun_2/stream")).toBe(1);
+  });
+
+  test("where the earlier answers still cannot be read, the new one arrives and the panel says so", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "boom" }, 500));
+    const { store } = page();
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-not-read"));
+    await ask(store, "Two");
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    expect(states(store)).toEqual([["Two", "answered"]]);
+    expect(store.snapshot().trouble?.cause).toBe("conversation-not-read");
   });
 
   test.each([
@@ -750,11 +791,57 @@ describe("a reload, another browser, another database", () => {
 describe("the browser's own memory", () => {
   test("the question that is not sent yet is kept for each conversation, over a reload", async () => {
     const { store, close } = page();
-    store.writeDraft({ text: "half a ques", permission: "suggest-only" });
+    store.writeDraft({ text: "half a ques" });
     store.use(settings({ place: CRM }));
-    expect(store.draft()).toMatchObject({ text: "", permission: null });
+    expect(store.draft().text).toBe("");
     close();
-    expect(page().store.draft()).toMatchObject({ text: "half a ques", permission: "suggest-only" });
+    expect(page().store.draft().text).toBe("half a ques");
+  });
+
+  test("the chosen permission is kept for its connection and its person, whichever of its databases is open", () => {
+    const { store, close } = page();
+    expect(store.permission()).toBeNull();
+    store.choose("suggest-only");
+    store.use(settings({ place: { ...SHOP, catalog: "eu" } }));
+    expect(store.permission()).toBe("suggest-only");
+    store.use(settings({ place: CRM }));
+    expect(store.permission()).toBeNull();
+    store.use(settings({ place: null }));
+    store.choose("suggest-only");
+    expect(store.permission()).toBeNull();
+    close();
+    expect(page().store.permission()).toBe("suggest-only");
+    expect(page({ person: "grace" }).store.permission()).toBeNull();
+  });
+
+  test("a permission chosen before it is known who is signed in holds, and nonsense in the store is none", () => {
+    const early = page({ person: null });
+    early.store.choose("suggest-only");
+    early.store.use(settings());
+    expect(early.store.permission()).toBe("suggest-only");
+    localStorage.setItem("libredb_agent_permission:seed%3Ashop", JSON.stringify({ person: "ada", permission: "all" }));
+    expect(page().store.permission()).toBeNull();
+  });
+
+  test("a page whose browser copy was taken over by another account writes and removes nothing", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    claimAccountWorkspace("ada");
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "grace");
+    try {
+      const before = agentKeys(localStorage);
+      expect(before).toHaveLength(1);
+      store.writeDraft({ text: "secret draft" });
+      store.choose("suggest-only");
+      store.startNew();
+      await ask(store, "Two");
+      expect(agentKeys(localStorage)).toEqual(before);
+      expect(agentKeys(window.sessionStorage)).toEqual([]);
+    } finally {
+      holdWorkspaceOwner(null);
+    }
   });
 
   test("what is typed while a question is on its way is not lost", async () => {
@@ -782,12 +869,11 @@ describe("the browser's own memory", () => {
 
   test("offering a question fills an empty box only", () => {
     const { store } = page();
-    const again = { question: "Again?", permission: "suggest-only", attachments: [] } as const;
-    store.offer(again);
-    expect(store.draft()).toMatchObject({ text: "Again?", permission: "suggest-only" });
+    store.offer({ text: "Again?" });
+    expect(store.draft().text).toBe("Again?");
     store.writeDraft({ text: "mine" });
-    store.offer({ ...again, permission: "read-data" });
-    expect(store.draft()).toMatchObject({ text: "mine", permission: "read-data" });
+    store.offer({ text: "Again?" });
+    expect(store.draft().text).toBe("mine");
   });
 
   test("a second person on this browser sees nothing of the first, whether or not the first signed out", async () => {

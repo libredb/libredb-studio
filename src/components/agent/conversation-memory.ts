@@ -1,16 +1,18 @@
 /**
- * What this browser remembers of the agent's conversations (#3891): which one is open on each database, and the
- * question that is not sent yet. The conversation itself is the server's and is never kept here.
+ * What this browser remembers of the agent's conversations (#3891): which one is open on each database, what
+ * the agent may do on each connection, and the question that is not sent yet. The conversation itself is the server's and is never kept here.
  *
  * Every value names the person it belongs to, because two people can use one browser one after the other: a value of
  * somebody else is read as none. A sign-out removes the keys as well (`local-storage.ts`).
  */
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import { isAgentPermission } from "@/lib/agent/permission";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isRecord } from "@/lib/is-record";
 import {
   AGENT_CONVERSATION_KEY_PREFIX,
   AGENT_DRAFT_KEY_PREFIX,
+  AGENT_PERMISSION_KEY_PREFIX,
   holdsAccountWorkspace,
 } from "@/lib/storage/local-storage";
 import type { ConversationPlace } from "./conversation-wire";
@@ -59,15 +61,32 @@ export function rememberConversation(person: string | null, place: ConversationP
   store(local, `${AGENT_CONVERSATION_KEY_PREFIX}${placeKey(place)}`, person, id === null ? null : { id });
 }
 
+const permissionKey = (connectionId: string): string =>
+  `${AGENT_PERMISSION_KEY_PREFIX}${encodeURIComponent(connectionId)}`;
+
+/** What the person lets the agent do on each connection, held here too for a browser that stores nothing. */
+export class ChosenPermissions {
+  private readonly held = new Map<string, AgentPermission>();
+
+  /** Null while the person has chosen none on this connection. */
+  read(person: string | null, connectionId: string): AgentPermission | null {
+    const kept = stored(local, permissionKey(connectionId), person)?.permission;
+    return this.held.get(connectionId) ?? (isAgentPermission(kept) ? kept : null);
+  }
+
+  write(person: string | null, connectionId: string, permission: AgentPermission): void {
+    this.held.set(connectionId, permission);
+    store(local, permissionKey(connectionId), person, { permission });
+  }
+}
+
 /** A question that is not sent yet. */
 export interface Draft {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
-  /** What the person chose, null while the conversation's own permission or the default stands. */
-  readonly permission: AgentPermission | null;
 }
 
-export const EMPTY_DRAFT: Draft = Object.freeze({ text: "", attachments: [], permission: null });
+export const EMPTY_DRAFT: Draft = Object.freeze({ text: "", attachments: [] });
 
 /** Where a draft is kept: with its conversation, or with the database while its conversation has no question yet. */
 export const draftKey = (conversationId: string | null, place: ConversationPlace): string =>
@@ -91,9 +110,9 @@ export class Drafts {
 
   write(person: string | null, key: string, draft: Draft): void {
     this.held.set(key, draft);
-    const { text, attachments, permission } = draft;
-    const empty = text === "" && attachments.length === 0 && permission === null;
-    store(session, `${AGENT_DRAFT_KEY_PREFIX}${key}`, person, empty ? null : { text, attachments, permission });
+    const { text, attachments } = draft;
+    const empty = text === "" && attachments.length === 0;
+    store(session, `${AGENT_DRAFT_KEY_PREFIX}${key}`, person, empty ? null : { text, attachments });
     this.tell();
   }
 

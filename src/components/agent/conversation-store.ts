@@ -8,9 +8,11 @@
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import {
+  ChosenPermissions,
   type Draft,
   draftKey,
   Drafts,
@@ -18,7 +20,7 @@ import {
   rememberConversation,
   rememberedConversation,
 } from "./conversation-memory";
-import { type ConversationShown, HeldTurn, NOTHING_SHOWN } from "./conversation-turns";
+import { askedTurn, type ConversationShown, HeldTurn, NOTHING_SHOWN } from "./conversation-turns";
 import {
   type AskedQuestion,
   askQuestion,
@@ -59,6 +61,7 @@ export class ConversationStore {
   private mounted = false;
   private readonly listeners = new Set<() => void>();
   private readonly drafts = new Drafts();
+  private readonly permissions = new ChosenPermissions();
   private readonly pauseMs: number;
 
   constructor(settings: ConversationSettings, pauseMs = 1_000) {
@@ -139,6 +142,8 @@ export class ConversationStore {
 
   private notRead(trouble: AgentTurnFailure): void {
     if (trouble.cause !== "conversation-gone") {
+      // A new conversation starts only when the person asks for one, so the next question still goes to this one.
+      this.continues = this.shown.id;
       this.change({ opening: false, trouble });
       return;
     }
@@ -262,27 +267,25 @@ export class ConversationStore {
 
     const nowMs = Date.now();
     if (conversationId === null) this.turns = [];
-    this.turns.push(
-      new HeldTurn(
-        {
-          runId,
-          question,
-          attachments: asked.attachments,
-          permission: asked.permission,
-          askedAtMs: nowMs,
-          state: "working",
-          events: [],
-          notes: [],
-          answerText: null,
-        },
-        conversationId === null,
-        nowMs,
-      ),
-    );
+    const unread = conversationId !== null && this.turns.length === 0;
+    this.turns.push(askedTurn({ ...asked, question }, runId, conversationId === null, nowMs));
     this.continues = id;
     this.draw({ id, place, sending: false });
-    void this.follow(runId, signal);
+    if (unread) void this.bringEarlier(id, runId, signal);
+    else void this.follow(runId, signal);
     return true;
+  }
+
+  /** Reads what a conversation that could not be read holds beside its new question, whose answer is followed. */
+  private async bringEarlier(id: string, runId: string, signal: AbortSignal): Promise<void> {
+    const answer = await readConversation(id, signal).catch(() => null);
+    if (signal.aborted || answer === null) return;
+    if ("value" in answer) {
+      this.take(answer.value);
+      return;
+    }
+    this.change({ trouble: answer.refusal });
+    await this.follow(runId, signal);
   }
 
   private isBusy(): boolean {
@@ -366,11 +369,23 @@ export class ConversationStore {
     this.drafts.write(this.settings.person, draftKey(this.shown.id, place), { ...this.draft(), ...next });
   };
 
-  /** Puts a question back into the box, unless the person has written another one there. */
-  readonly offer = ({ question, permission, attachments }: AskedQuestion): void => {
-    const { text, attachments: attached } = this.draft();
-    const isEmpty = text.trim() === "" && attached.length === 0;
-    this.writeDraft({ permission, ...(isEmpty ? { text: question, attachments } : {}) });
+  /** What the person lets the agent do on the open connection, null while they have not chosen. */
+  readonly permission = (): AgentPermission | null => {
+    const { person, place } = this.settings;
+    return place === null ? null : this.permissions.read(person, place.connectionId);
+  };
+
+  readonly choose = (permission: AgentPermission): void => {
+    const { person, place } = this.settings;
+    if (place === null) return;
+    this.permissions.write(person, place.connectionId, permission);
+    this.drafts.tell();
+  };
+
+  /** Puts a question into the box, unless the person has written another one there. */
+  readonly offer = (question: Partial<Draft>): void => {
+    const { text, attachments } = this.draft();
+    if (text.trim() === "" && attachments.length === 0) this.writeDraft(question);
   };
 
   /** Attaches something to the next question. The text of one tab is attached once, as it is now. */

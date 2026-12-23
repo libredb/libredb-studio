@@ -53,6 +53,9 @@ describe("the rows of a result", () => {
       readAgainAt: "14:02",
       result: { rows: [{ name: "Birch" }] },
     });
+    expect(await rows.forPanel(result, "Who?")).toMatchObject({
+      shown: { provenance: 'Rows read again for "Who?". Read-only.' },
+    });
   });
 
   test("a result without a number is not read again", async () => {

@@ -42,6 +42,7 @@ Stop ends the model's answer at once and keeps what is there.
 ## What the agent may do
 
 The menu under the box holds the permission, and each question goes with the one that stands there.
+Your browser remembers the choice for each connection, also after **New** and after a reload.
 
 | Permission | What it does |
 | --- | --- |
@@ -102,7 +103,7 @@ It never replaces text you wrote.
 Each connection has its own open conversation.
 **New** starts another one, and so does a change of the connection; nothing else does.
 After a reload the same conversation is there, also while an answer is being written.
-Your browser remembers which conversation was open and the text you have not sent, and signing out forgets both.
+Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
 
 **History** lists your conversations, newest first, and opens one to read it or to go on with it.
 A conversation about another connection offers to switch to it.

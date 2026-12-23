@@ -11,6 +11,9 @@ import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 interface AuthUser {
   role?: string;
   username?: string;
+  /** Whose session it is at an identity provider, where the username is a label (`sessionPrincipal`). */
+  idpSubject?: string;
+  idpIssuer?: string;
 }
 
 export function useAuth() {

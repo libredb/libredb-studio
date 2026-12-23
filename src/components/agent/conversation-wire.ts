@@ -110,9 +110,9 @@ export async function readConversation(id: string, signal?: AbortSignal): Promis
   const answer = await answered(`/api/agent/conversations/${encodeURIComponent(id)}`, { signal });
   if ("refusal" in answer) {
     if (answer.status === 404) return { refusal: failureOfCause("conversation-gone") };
-    return answer.refusal.cause === "session-ended"
-      ? answer
-      : { refusal: failureOfCause("conversation-not-read", answer.refusal.sentence) };
+    if (answer.refusal.cause === "session-ended") return answer;
+    const cause = answer.status === 409 ? "conversation-of-another-version" : "conversation-not-read";
+    return { refusal: failureOfCause(cause, answer.refusal.sentence) };
   }
   return isServedConversation(answer.value)
     ? { value: answer.value }

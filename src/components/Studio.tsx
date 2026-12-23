@@ -89,6 +89,7 @@ import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useInlineEditing } from "@/hooks/use-inline-editing";
 import { useStorageSync } from "@/hooks/use-storage-sync";
 import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
@@ -869,7 +870,7 @@ export default function Studio() {
 
   const agent = useAgentShell({
     enabled: agentEnabled,
-    person: user?.username ?? null,
+    person: user?.username === undefined ? null : sessionPrincipal({ ...user, username: user.username }),
     connection: conn.activeConnection,
     resolved: agentConnectionId,
     catalog: conn.activeCatalog,

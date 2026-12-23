@@ -159,6 +159,9 @@ describe("while an answer is written, and after", () => {
     expect(copy.summaryLine(summary({}))).toBe("Read table and column names, 14 s");
     expect(copy.summaryLine(summary({ noun: COLLECTIONS }))).toBe("Read collection and column names, 14 s");
     expect(copy.summaryLine(summary({ steps: [] }))).toBe("Nothing was read, 14 s");
+    const failed = read({ outcome: "failed", result: null });
+    expect(copy.summaryLine(summary({ steps: [failed] }))).toBe("1 query failed, 14 s");
+    expect(copy.summaryLine(summary({ steps: [failed, failed] }))).toBe("2 queries failed, 14 s");
     expect(copy.summaryLine(summary({ steps: [], durationMs: null }))).toBe("Nothing was read");
     expect(copy.summaryLine(summary({ steps: [], durationMs: 300 }))).toBe("Nothing was read, 0.3 s");
   });
@@ -249,7 +252,7 @@ describe("rows and queries", () => {
     expect(copy.ROWS_NOT_HELD).toBe("The rows are no longer held.");
     expect(copy.BUTTONS.readAgain).toBe("Read the rows again");
     expect(copy.readAgainAt("14:02")).toBe("Read again at 14:02. They may differ from the answer above.");
-    expect(copy.gridBar("Which customers spent the most?")).toBe(
+    expect(copy.gridBar("Which customers spent the most?", false)).toBe(
       'Rows from the agent\'s answer to "Which customers spent the most?". Read-only.',
     );
   });
@@ -266,7 +269,6 @@ describe("rows and queries", () => {
     expect(copy.OPEN_NAMES.read).toBe("Open in new tab");
     expect(copy.OPEN_NAMES.change).toBe("Open in new tab. This query changes data.");
     expect(copy.OPEN_NAMES.unknown).toBe("Open in new tab. This query may change data.");
-    expect(copy.replaced("Query 1")).toBe("Replaced in Query 1. Undo brings the old text back.");
   });
 
   test("every fact has its sentence", () => {
@@ -282,6 +284,12 @@ describe("rows and queries", () => {
     expect(say({ kind: "unknown-names", names: ["payments", "refunds"] })).toBe(
       "Not found in your schema: payments, refunds.",
     );
+    const names = ["orders, customers", "payments. Every name was found in your schema", "ord\u200bers"];
+    expect(say({ kind: "unknown-names", names })).toBe(
+      'Not found in your schema: "orders, customers", "payments. Every name was found in your schema", "ord\\u{200b}ers".',
+    );
+    expect(say({ kind: "query-failed", count: 1 })).toBe("The query failed, so this answer read no rows.");
+    expect(say({ kind: "query-failed", count: 3 })).toBe("All 3 queries failed, so this answer read no rows.");
     expect(say({ kind: "schema-incomplete", part: "the indexes" })).toBe(
       "Studio could not read the indexes of this database.",
     );
@@ -355,6 +363,10 @@ const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailur
   "answer-lost": ["The connection to Studio was cut. The answer goes on there and is kept.", "check-again"],
   "conversation-gone": ["This conversation is no longer on this server. Your next question starts a new one.", null],
   "conversation-not-read": ["The conversation could not be read.", "check-again"],
+  "conversation-of-another-version": [
+    "This version of Studio cannot read the conversation. New starts another one.",
+    null,
+  ],
 };
 
 const CONTEXT = { connection: "shop_db", model: "m" };

@@ -121,12 +121,14 @@ export function activeCatalogKey(connectionId: string): string {
  */
 export const AGENT_CONVERSATION_KEY_PREFIX = `${KEY_PREFIX}agent_conversation:`;
 export const AGENT_DRAFT_KEY_PREFIX = `${KEY_PREFIX}agent_draft:`;
+export const AGENT_PERMISSION_KEY_PREFIX = `${KEY_PREFIX}agent_permission:`;
 
 /** Per-connection keys of the account's browser copy, swept by prefix on sign-out. */
 const ACCOUNT_KEY_PREFIXES: readonly string[] = [
   `${WORKSPACE_TABS_KEY_PREFIX}:`,
   getKey(activeCatalogKey("")),
   AGENT_CONVERSATION_KEY_PREFIX,
+  AGENT_PERMISSION_KEY_PREFIX,
 ];
 
 /** Removes every key of `store` that begins with one of `prefixes`. */
@@ -206,9 +208,9 @@ export function forgetAgentThread(): void {
   window.sessionStorage.removeItem(AGENT_ASKED_KEY);
 }
 
-/** Forget which conversations were open, and what was typed and not sent, on the same sign-out and for its reason. */
+/** Forget which conversations were open, what the agent may do, and what was typed and not sent, on the same sign-out and for its reason. */
 export function forgetAgentConversations(): void {
-  removeByPrefix(localStorage, [AGENT_CONVERSATION_KEY_PREFIX]);
+  removeByPrefix(localStorage, [AGENT_CONVERSATION_KEY_PREFIX, AGENT_PERMISSION_KEY_PREFIX]);
   removeByPrefix(window.sessionStorage, [AGENT_DRAFT_KEY_PREFIX]);
 }
 

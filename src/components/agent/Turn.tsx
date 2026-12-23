@@ -2,8 +2,15 @@ import { memo, useEffect, useId, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { AnswerText } from "./AnswerText";
-import { BUTTONS, EARLIER_SHORTENED, withAttachments } from "./copy";
-import type { ShownTurn } from "./conversation-turns";
+import {
+  BUTTONS,
+  EARLIER_NOT_SENT,
+  EARLIER_OTHER_DATABASE,
+  EARLIER_SHORTENED,
+  EARLIER_UNREAD,
+  withAttachments,
+} from "./copy";
+import type { EarlierQuestions, ShownTurn } from "./conversation-turns";
 import { type AgentActions, FactLines, Notice } from "./Notice";
 import { QueryCard } from "./QueryCard";
 import { ResultCard } from "./ResultCard";
@@ -20,6 +27,13 @@ export interface TurnHost {
 }
 
 const isAboutRows = ({ kind }: AgentTurnFact): boolean => kind === "row-limit" || kind === "part-read";
+
+/** That the model answered without the earlier questions weakens the answer, so it stands with the facts. */
+const WITHOUT_EARLIER: Partial<Readonly<Record<EarlierQuestions, string>>> = {
+  "not-sent": EARLIER_NOT_SENT,
+  repointed: EARLIER_OTHER_DATABASE,
+  unread: EARLIER_UNREAD,
+};
 
 function OpenedResult({
   result,
@@ -131,7 +145,10 @@ export const Turn = memo(function Turn({
         {queries.map((query, index) => (
           <QueryCard key={index} query={query} connection={connection} onOpenInTab={host.onOpenInTab} />
         ))}
-        <FactLines facts={opened === null ? facts : facts.filter((fact) => !isAboutRows(fact))} />
+        <FactLines
+          facts={opened === null ? facts : facts.filter((fact) => !isAboutRows(fact))}
+          also={WITHOUT_EARLIER[earlier]}
+        />
         {onCorrect !== undefined && (
           <Button type="button" variant="ghost" size="sm" className="-ml-1 h-7 px-2 text-xs" onClick={onCorrect}>
             {BUTTONS.correct}

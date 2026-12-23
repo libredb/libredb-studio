@@ -17,6 +17,7 @@ import {
   continuesDay,
   CORRECT_PLACEHOLDER,
   dayName,
+  GOES_TO_UNREAD,
   HISTORY,
   ITS_CONNECTION,
   NO_CONNECTION,
@@ -44,7 +45,7 @@ function Ask({
   ...box
 }: { readonly conversation: ConversationStore; readonly onSend: (asked: AskedQuestion) => void } & Omit<
   Parameters<typeof Composer>[0],
-  "draft" | "onChange" | "onSend"
+  "draft" | "onChange" | "onChoose" | "onSend"
 >) {
   const draft = useDraft(conversation);
   const { onSend, permission } = box;
@@ -53,6 +54,7 @@ function Ask({
       {...box}
       draft={draft}
       onChange={conversation.writeDraft}
+      onChoose={conversation.choose}
       onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
     />
   );
@@ -89,7 +91,7 @@ export const AgentPanel = memo(function AgentPanel({
   readonly onSignIn: () => void;
 }) {
   const shown = useShownConversation(conversation);
-  const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.draft().permission);
+  const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
   const last = shown.turns.at(-1);
   const window = useModelWindow(last === undefined ? "" : `${last.turn.runId} ${last.turn.state}`);
   const [listed, setListed] = useState(false);
@@ -120,33 +122,33 @@ export const AgentPanel = memo(function AgentPanel({
     () => (engine === null || target === null ? [] : permissionChoices(engine, target.name)),
     [engine, target],
   );
-  const permission = permissionInForce(choices, chosen, last?.turn.permission);
   const isElsewhere = shown.id !== null && !samePlace(shown.place, place);
   const isAsking = place !== null && target !== null && !isElsewhere;
   const working = last?.turn.state === "working";
+  // While a question is answered the menu says what that one may do, and is changed for the next one after it.
+  const asked = last?.turn.permission;
+  const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
   const canSend = !shown.sending && !shown.opening && !window.tooSmall;
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
+  const isUnread = shown.id !== null && !shown.opening && last === undefined;
 
   const askAgain = useStableCallback(async () => {
-    if (last === undefined) return;
-    const { question, permission: asked } = last.turn;
-    const again = { question, permission: permissionInForce(choices, asked), attachments: last.attached };
-    if (!(await conversation.send(again))) conversation.offer(again);
+    if (last === undefined) return false;
     focusBox();
+    return conversation.send({ question: last.turn.question, permission, attachments: last.attached });
   });
   const suggestOnly = useStableCallback(() => {
     if (last !== undefined && shown.trouble === null) {
-      conversation.offer({ question: last.turn.question, permission: "suggest-only", attachments: last.attached });
-    } else {
-      conversation.writeDraft({ permission: "suggest-only" });
+      conversation.offer({ text: last.turn.question, attachments: last.attached });
     }
+    conversation.choose("suggest-only");
     focusBox();
   });
   const { checkAgain, tooSmall } = window;
   const actions = useMemo((): AgentActions => {
     if (!isAsking) return { "sign-in": onSignIn };
     return {
-      "ask-again": () => void askAgain(),
+      "ask-again": askAgain,
       "suggest-only": suggestOnly,
       "sign-in": onSignIn,
       // The notice above the box has the button while the window is too small.
@@ -203,7 +205,6 @@ export const AgentPanel = memo(function AgentPanel({
       <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} onEscape={closeList}>
         <ConversationList
           nameOf={nameOf}
-          onEscape={closeList}
           onOpen={async (id, signal) => {
             const failure = await conversation.open(id, signal);
             if (failure === null) {
@@ -239,7 +240,7 @@ export const AgentPanel = memo(function AgentPanel({
             {sentence}
           </p>
         ))}
-        {isAsking && refusals.length === 0 && (
+        {isAsking && refusals.length === 0 && shown.id === null && (
           <FirstOpen
             connection={target.name}
             table={table}
@@ -271,10 +272,10 @@ export const AgentPanel = memo(function AgentPanel({
         </div>
       )}
       {isElsewhere && (
-        <Line says={connection === null ? CONNECTION_GONE : aboutConnection(connection)}>
+        <Line says={connection === null ? CONNECTION_GONE : aboutConnection(connection, shown.place?.catalog)}>
           {connection !== null && (
             <LineButton
-              label={switchTo(connection)}
+              label={switchTo(connection, shown.place?.catalog)}
               onPress={() => {
                 conversation.keepForItsPlace();
                 if (shown.place !== null) onSwitchTo(shown.place);
@@ -290,6 +291,7 @@ export const AgentPanel = memo(function AgentPanel({
       )}
       {isAsking && (
         <>
+          {isUnread && shown.trouble?.cause === "conversation-not-read" && <Line says={GOES_TO_UNREAD} />}
           <WindowNotice id={reason} view={window} onRoom={focusBox} />
           <Ask
             conversation={conversation}
@@ -314,7 +316,7 @@ export const AgentPanel = memo(function AgentPanel({
   );
 });
 
-function Line({ says, children }: { readonly says: string; readonly children: React.ReactNode }) {
+function Line({ says, children }: { readonly says: string; readonly children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-2 text-xs text-fg-secondary">
       <span className="min-w-0 break-words">{says}</span>

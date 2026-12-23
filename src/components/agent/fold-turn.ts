@@ -23,7 +23,7 @@ import type {
 } from "./turn";
 import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
 import { plannedQuery, recommendedQuery, sameQuery, type SuggestedQuery, suggestedQuery } from "./turn-queries";
-import { resultOf, TurnSteps } from "./turn-steps";
+import { isFailedQuery, resultOf, TurnSteps } from "./turn-steps";
 
 /** What a run's ending records of the answer itself, each absent on a run of a release that did not write it. */
 interface RecordedAnswer {
@@ -256,7 +256,10 @@ function derivedFacts(
   const facts: AgentTurnFact[] = [];
   const held = new Set(steps.results.map(({ correlationId }) => correlationId));
   if (citedIn(report).some((id) => !held.has(id))) facts.push({ kind: "unknown-result" });
-  else if (answers && held.size === 0) facts.push({ kind: "no-query" });
+  else if (answers && held.size === 0) {
+    const count = steps.list.filter(isFailedQuery).length;
+    facts.push(count > 0 ? { kind: "query-failed", count } : { kind: "no-query" });
+  }
   if (opened?.kind === "query") {
     const { rowCount, correlationId } = opened;
     if (rowCount >= ROW_LIMIT) facts.push({ kind: "row-limit", rowCount });

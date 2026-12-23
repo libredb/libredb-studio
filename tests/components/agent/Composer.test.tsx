@@ -4,6 +4,7 @@ import React, { createRef } from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, createEvent, fireEvent, render } from "@testing-library/react";
 import { Composer } from "@/components/agent/Composer";
+import type { AgentPermission } from "@/lib/agent/types";
 import { type Draft, EMPTY_DRAFT } from "@/components/agent/conversation-memory";
 import { PERMISSIONS } from "@/components/agent/copy";
 import { wholeTab } from "@/components/agent/turn-attachments";
@@ -22,6 +23,7 @@ const CHOICES = (["read-data", "suggest-only"] as const).map((permission) => ({
 
 function composer(draft: Partial<Draft> = {}, over: Partial<Parameters<typeof Composer>[0]> = {}) {
   const [onSend, onStop, onChange] = [mock(() => {}), mock(() => {}), mock((_: Partial<Draft>) => {})];
+  const onChoose = mock((_: AgentPermission) => {});
   const box = createRef<HTMLTextAreaElement>();
   const view = render(
     <Composer
@@ -34,12 +36,13 @@ function composer(draft: Partial<Draft> = {}, over: Partial<Parameters<typeof Co
       stopping={false}
       canSend
       onChange={onChange}
+      onChoose={onChoose}
       onSend={onSend}
       onStop={onStop}
       {...over}
     />,
   );
-  return { ...view, onSend, onStop, onChange, box: box.current as HTMLTextAreaElement };
+  return { ...view, onSend, onStop, onChange, onChoose, box: box.current as HTMLTextAreaElement };
 }
 
 describe("the keys of the box", () => {
@@ -111,7 +114,9 @@ describe("Send and Stop", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Send when this answer is done, or stop it.");
-    fireEvent.click(getByRole("button", { name: "Stop" }));
+    const stop = getByRole("button", { name: "Stop" });
+    stop.focus();
+    fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(box);
   });

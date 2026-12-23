@@ -2,7 +2,7 @@ import "../../setup-dom";
 
 import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { FactLines, Notice } from "@/components/agent/Notice";
 import type { AgentTurnFailure } from "@/components/agent/turn";
 
@@ -39,6 +39,25 @@ describe("a question that was not answered", () => {
     expect(again).toHaveBeenCalledTimes(1);
     cleanup();
     expect(notice().queryByRole("button")).toBeNull();
+  });
+
+  test("Ask again that was refused can be pressed again", async () => {
+    const again = mock(async () => false);
+    const { getByRole } = notice({ actions: { "ask-again": again } });
+    const button = getByRole("button", { name: "Ask again" });
+    await act(async () => fireEvent.click(button));
+    await act(async () => fireEvent.click(button));
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
+  test("what the server said of a conversation it could not read is in Details, for an administrator only", () => {
+    const unread = failure({ cause: "conversation-not-read", sentence: "The ledger is locked." });
+    const { getByRole, container } = notice({ failure: unread, details: "qwen3.6" });
+    expect(container.textContent).not.toContain("The ledger is locked.");
+    fireEvent.click(getByRole("button", { name: "Details" }));
+    expect(container.querySelector("blockquote")?.textContent).toBe("The ledger is locked.");
+    cleanup();
+    expect(notice({ failure: unread }).queryByRole("button", { name: "Details" })).toBeNull();
   });
 
   test("Check again can be pressed again", () => {

@@ -6,8 +6,10 @@
  * a database or a provider package said is never written here: the components show it as a quotation.
  */
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import type { AgentPermission } from "@/lib/agent/types";
+import { isFailedQuery } from "./turn-steps";
 import type {
   AgentQueryEffect,
   AgentTurn,
@@ -99,6 +101,10 @@ export const PERMISSIONS: Readonly<Record<AgentPermission, { readonly name: stri
     body: "Reads server activity. It reads what the server reports about itself and runs no query.",
   },
 };
+
+/** The name of the menu while a question is answered: that one keeps what it was asked with. */
+export const permissionLocked = (permission: AgentPermission): string =>
+  `${PERMISSIONS[permission].name}. You can change it when this answer is done.`;
 
 export function sendName(permission: AgentPermission): string {
   const { name } = PERMISSIONS[permission];
@@ -231,6 +237,8 @@ export function summaryLine({ state, steps, queryCount, tables, durationMs, noun
     const on = tables === null || tables.length === 0 ? "" : ` on ${shortList(tables)}`;
     return after(`Ran ${queries}${on}`, durationMs);
   }
+  const failed = steps.filter(isFailedQuery).length;
+  if (failed > 0) return after(`${counted(failed, "query", "queries")} failed`, durationMs);
   const other = steps.find((step): step is ReadStep => step.kind === "read" && step.outcome === "done");
   if (other !== undefined) return after(READS[other.of].done, durationMs);
   return steps.some((step) => step.kind === "schema")
@@ -262,7 +270,11 @@ export const ROWS_UNREADABLE = "The rows could not be read.";
 
 export const readAgainAt = (time: string): string => `Read again at ${time}. They may differ from the answer above.`;
 
-export const gridBar = (question: string): string => `Rows from the agent's answer to "${question}". Read-only.`;
+/** Over the rows in the bottom panel: whose they are, and whether they are still those of the answer. */
+export const gridBar = (question: string, readAgain: boolean): string =>
+  readAgain
+    ? `Rows read again for "${question}". Read-only.`
+    : `Rows from the agent's answer to "${question}". Read-only.`;
 
 export const QUERY_HEADINGS: Readonly<Record<AgentQueryEffect, string>> = {
   read: "Query",
@@ -282,7 +294,9 @@ export const OPEN_NAMES: Readonly<Record<AgentQueryEffect, string>> = {
 
 export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the query:";
 
-export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
+/** A name the model wrote, which can hold a comma, a whole sentence or a character nobody sees. */
+const nameTheModelWrote = (name: string): string =>
+  nameForPrompt(name).replace(/\p{Cf}/gu, (hidden) => `\\u{${hidden.codePointAt(0)?.toString(16)}}`);
 
 export const REPLY_CUT = "The answer was cut at the model's limit.";
 
@@ -290,6 +304,8 @@ export function factSentence(fact: AgentTurnFact): string {
   switch (fact.kind) {
     case "no-query":
       return "No query was run for this answer.";
+    case "query-failed":
+      return `${fact.count === 1 ? "The query" : `All ${figure(fact.count)} queries`} failed, so this answer read no rows.`;
     case "row-limit":
       return `${counted(fact.rowCount, "row")} is the most the agent reads at once. There may be more.`;
     case "part-read":
@@ -307,7 +323,7 @@ export function factSentence(fact: AgentTurnFact): string {
     case "not-run":
       return "Not run.";
     case "unknown-names":
-      return `Not found in your schema: ${fact.names.join(", ")}.`;
+      return `Not found in your schema: ${fact.names.map(nameTheModelWrote).join(", ")}.`;
   }
 }
 
@@ -322,6 +338,7 @@ export const serverSettingsUnread = (connection: string): string =>
   `The server could not read its own connections, so the agent cannot open one. Nothing is wrong with ${connection}. The server log has the cause.`;
 /** Stands in a sentence for a connection whose name nobody knows any more. */
 export const ITS_CONNECTION = "the connection";
+export const GOES_TO_UNREAD = "Your next question still goes to this conversation.";
 export const CONNECTION_GONE = "The connection of this conversation is no longer here.";
 
 export const WINDOW_UNREADABLE = "The context window could not be read.";
@@ -362,7 +379,11 @@ export const conversationLine = (connection: string, questions: number, time: st
 
 export const continuesDay = (day: string): string =>
   `Continues the conversation of ${day === HISTORY.yesterday ? "yesterday" : day}.`;
-export const aboutConnection = (connection: string): string => `This conversation is about ${connection}.`;
-export const switchTo = (connection: string): string => `Switch to ${connection}`;
+const placeName = (connection: string, database: string | undefined): string =>
+  database === undefined ? connection : `${connection}, database ${database}`;
+export const aboutConnection = (connection: string, database?: string): string =>
+  `This conversation is about ${placeName(connection, database)}.`;
+export const switchTo = (connection: string, database?: string): string =>
+  `Switch to ${placeName(connection, database)}`;
 
 export const withAttachments = (places: readonly string[]): string => `with ${listed(places)}`;

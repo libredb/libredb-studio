@@ -144,7 +144,20 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
     action: null,
   },
   "conversation-not-read": { says: "The conversation could not be read.", action: "check-again" },
+  "conversation-of-another-version": {
+    says: "This version of Studio cannot read the conversation. New starts another one.",
+    action: null,
+  },
 };
+
+/** The causes whose sentence from the server is for an administrator, under Details, and not what a person reads. */
+const SAID_IN_DETAILS: ReadonlySet<AgentFailureCause> = new Set([
+  "conversation-not-read",
+  "conversation-of-another-version",
+]);
+
+export const serverSaid = ({ cause, sentence }: AgentTurnFailure): string | null =>
+  SAID_IN_DETAILS.has(cause) ? sentence : null;
 
 /** What is said where an answer should be, and the one button beside it. */
 export function describeFailure(
@@ -152,7 +165,7 @@ export function describeFailure(
   context: AgentFailureContext,
 ): { readonly sentence: string; readonly action: AgentFailureAction | null } {
   const { says, repair, action } = FAILURES[failure.cause];
-  if (failure.sentence !== null) return { sentence: failure.sentence, action };
+  if (failure.sentence !== null && serverSaid(failure) === null) return { sentence: failure.sentence, action };
   const sentence = typeof says === "string" ? says : says(context, failure);
   return {
     sentence: repair === undefined || failure.packageSentence !== null ? sentence : `${sentence} ${repair}`,

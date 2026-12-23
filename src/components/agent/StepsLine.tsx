@@ -1,17 +1,7 @@
 import { renderProse } from "@/components/rich-text";
 import { Button } from "@/components/ui/button";
 import type { EarlierQuestions } from "./conversation-turns";
-import {
-  BUTTONS,
-  EARLIER_NOT_SENT,
-  EARLIER_OTHER_DATABASE,
-  EARLIER_ROWS,
-  EARLIER_UNREAD,
-  modelLine,
-  showName,
-  stepLine,
-  summaryLine,
-} from "./copy";
+import { BUTTONS, EARLIER_ROWS, modelLine, showName, stepLine, summaryLine } from "./copy";
 import { Fold } from "./Fold";
 import { Quoted } from "./Notice";
 import { QueryText } from "./QueryCard";
@@ -41,15 +31,6 @@ function StepBody({ step }: { readonly step: AgentTurnStep }) {
       );
   }
 }
-
-const EARLIER: Readonly<Record<EarlierQuestions, string | null>> = {
-  none: null,
-  unknown: null,
-  sent: EARLIER_ROWS,
-  "not-sent": EARLIER_NOT_SENT,
-  repointed: EARLIER_OTHER_DATABASE,
-  unread: EARLIER_UNREAD,
-};
 
 /** The one line under an answer that says what was read, and opens the steps, the model and the window it used. */
 export function StepsLine({
@@ -96,7 +77,7 @@ export function StepsLine({
             </li>
           );
         })}
-        {EARLIER[earlier] !== null && <li>{EARLIER[earlier]}</li>}
+        {earlier === "sent" && <li>{EARLIER_ROWS}</li>}
         {model !== null && <li className="break-words">{modelLine(model)}</li>}
       </ul>
     </Fold>
