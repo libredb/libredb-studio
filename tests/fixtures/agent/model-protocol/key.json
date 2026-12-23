@@ -1,7 +1,7 @@
 {
   "about": [
     "The key of protocol 2 (#3893): what is right for each task, written before any run was made with it.",
-    "The rows of `sample` were read with the SQL beside them from the embedded sample database, and those of `app-500` from the database that scripts/agent-model-schema.ts writes. tests/unit/scripts/agent-model-key.test.ts runs each statement again.",
+    "The rows of `sample` were read with the SQL beside them from the embedded sample database, and those of `app-500` from the database that app-500.ts beside this file writes. tests/unit/lib/agent/model-protocol-key.test.ts runs each statement again.",
     "scripts/agent-model-judge.ts compares a run with this file."
   ],
   "protocol": 2,

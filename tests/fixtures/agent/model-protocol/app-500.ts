@@ -3,13 +3,13 @@
  * Writes the database of 500 tables that the agent's models are measured on (#3893), as SQL for PostgreSQL on stdout.
  *
  * Usage, on an empty database, as its owner:
- *   bun scripts/agent-model-schema.ts | psql -X -q -v ON_ERROR_STOP=1 --single-transaction <database>
+ *   bun tests/fixtures/agent/model-protocol/app-500.ts | psql -X -q -v ON_ERROR_STOP=1 --single-transaction <database>
  * Then give the role that Studio connects with SELECT and nothing else. The script holds no role and no password.
  *
  * `COMPANY_TABLES` hold the rows: a company with departments, people and salaries, beside tables that look like the
  * right ones and are not. Every other table is empty and comes from GitLab's public schema, reduced to names, types and
- * keys in `tests/fixtures/agent/schema-ranking/gitlab.txt`; `NOTICE.txt` beside it holds the source and its licence.
- * The rows come from a fixed seed, so the right answers in `tests/fixtures/agent/model-protocol/key.json` stay right.
+ * keys in `../schema-ranking/gitlab.txt`; `NOTICE.txt` beside that file holds the source and its licence.
+ * The rows come from a fixed seed, so the right answers in `key.json` stay right.
  *
  * What makes one reading of "Which part of the company costs us the most in salary?" the right one:
  * - `employee_salaries` holds one row for each person, the salary now or the last one before the person left.
@@ -23,7 +23,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const GITLAB = path.resolve(import.meta.dir, "../tests/fixtures/agent/schema-ranking/gitlab.txt");
+const GITLAB = path.resolve(import.meta.dir, "../schema-ranking/gitlab.txt");
 const TABLES = 500;
 
 /** Tables about people, members and costs that the 500 always hold, so that the right ones have to be found. */

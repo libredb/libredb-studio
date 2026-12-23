@@ -19,7 +19,7 @@ import key from "../../fixtures/agent/model-protocol/key.json";
 
 const served = (total: number): JudgedEntry => ({
   kind: "driver-resolved",
-  window: { total, basis: "served", overflow: "error" },
+  window: { total, basis: "served" },
 });
 
 let steps = 0;
@@ -159,6 +159,16 @@ describe("the rows of a statement", () => {
     ],
   ])("are wrong with %s", (_name, rows) => {
     expect(judgeRows(rows, [ranked])).toEqual({ ok: false, unknown: [] });
+  });
+
+  test("are wrong with a wrong name where the name alone is asked for", () => {
+    const names = {
+      ...ranked,
+      atLeast: 3,
+      columns: ranked.columns.map((column, at) => ({ ...column, needed: at === 0 })),
+    };
+    expect(judgeRows([["Development"], ["Production"], ["Sales"]], [names]).ok).toBe(true);
+    expect(judgeRows([["Development"], ["Production"], ["Legal"]], [names]).ok).toBe(false);
   });
 
   test("take the reading that explains the most columns", () => {

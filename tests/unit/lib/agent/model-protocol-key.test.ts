@@ -6,12 +6,12 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { companySql } from "../../../scripts/agent-model-schema";
-import key from "../../fixtures/agent/model-protocol/key.json";
+import { companySql } from "../../../fixtures/agent/model-protocol/app-500";
+import key from "../../../fixtures/agent/model-protocol/key.json";
 
 const SAMPLE = path.resolve(
   import.meta.dir,
-  "../../../distribution/bundled/node_modules/@libredb/provider-sqlite/sample/employee.db",
+  "../../../../distribution/bundled/node_modules/@libredb/provider-sqlite/sample/employee.db",
 );
 
 /**
@@ -72,6 +72,6 @@ describe("the key of protocol 2", () => {
   test("the plan of the attached query is the one the key describes", () => {
     const slow = key.tasks.find(({ id }) => id === "slow");
     const plan = DATABASES.sample.query(`EXPLAIN QUERY PLAN ${slow?.attachment}`).values();
-    expect(plan.map((row) => row[3])).toEqual(slow?.databases.sample?.plan as unknown[]);
+    expect(plan.map((row) => row[3])).toEqual(slow?.databases.sample?.plan ?? []);
   });
 });

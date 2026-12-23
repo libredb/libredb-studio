@@ -1,12 +1,12 @@
 /**
- * The database of 500 tables that the agent's models are measured on (`scripts/agent-model-schema.ts`).
+ * The database of 500 tables that the agent's models are measured on (`tests/fixtures/agent/model-protocol/app-500.ts`).
  *
  * The company's part is read by SQLite here, so what its rows are for is held without a server: every mistake the key
  * names gives another answer than the right one.
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { COMPANY_TABLES, companySql, schemaSql } from "../../../scripts/agent-model-schema";
+import { COMPANY_TABLES, companySql, schemaSql } from "../../../fixtures/agent/model-protocol/app-500";
 
 const company = new Database(":memory:");
 company.run(companySql());
