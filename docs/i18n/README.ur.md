@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio ایک query چلاتے ہوئے اور اس کے نتائج دکھاتے ہوئے" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio کا agent بتاتا ہے کہ ہر department میں کتنے لوگ کام کرتے ہیں اور ان کی اوسط تنخواہ کتنی ہے؛ پھر اس کی query نئے tab میں کھول کر چلائی جاتی ہے اور اس کی rows ایک bar chart بن جاتی ہیں" width="100%" />
 </p>
 
 <div dir="rtl" align="right">

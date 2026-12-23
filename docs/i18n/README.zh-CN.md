@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio 执行一条查询并显示结果" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio 的 Agent 回答每个部门有多少人以及他们的平均工资；随后在新标签页中打开并运行它的查询，并把结果行显示为柱状图" width="100%" />
 </p>
 
 > 本 README 是英文 README 的翻译，内容可能落后于英文版。

@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" alt="LibreDB Studio running a query and showing its results" width="100%" />
+  <img src="public/screenshots/hero-demo.gif" alt="The agent of LibreDB Studio answers how many people work in each department and what they earn on average; its query is then opened in a new tab and run, and its rows become a bar chart" width="100%" />
 </p>
 
 LibreDB Studio is a browser-based database IDE for teams, deployed next to your databases: as a container, a Helm chart, an OpenShift operator, a one-click template on your PaaS, or a library inside your own product.

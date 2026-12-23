@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio ejecutando una consulta y mostrando sus resultados" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="El agente de LibreDB Studio responde cuántas personas trabajan en cada departamento y cuál es su salario medio; después su consulta se abre en una pestaña nueva y se ejecuta, y sus filas se convierten en un gráfico de barras" width="100%" />
 </p>
 
 > Este README es una traducción del README en inglés y puede ir por detrás de él.

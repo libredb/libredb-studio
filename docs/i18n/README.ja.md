@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio でクエリを実行し、結果を表示しているところ" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio のエージェントが各部署の人数と平均給与に答え、そのクエリを新しいタブで開いて実行し、結果の行を棒グラフで表示しているところ" width="100%" />
 </p>
 
 > この README は英語版の翻訳であり、英語版の更新に追いついていない場合があります。

@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio menjalankan query dan menampilkan hasilnya" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="Agent LibreDB Studio menjawab berapa orang yang bekerja di setiap departemen dan berapa rata-rata gaji mereka; lalu query-nya dibuka di tab baru dan dijalankan, dan barisnya menjadi diagram batang" width="100%" />
 </p>
 
 > README bahasa Indonesia ini adalah terjemahan dari README bahasa Inggris dan mungkin tertinggal dari versi tersebut.

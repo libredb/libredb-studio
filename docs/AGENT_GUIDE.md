@@ -42,6 +42,8 @@ Stop ends the model's answer at once and keeps what is there.
 
 ### Asking about what is on the screen
 
+![A query plan that scans the whole table, with Make it faster above it; in the panel the question went with Query 1, and the answer suggests a query that can use the index](../public/screenshots/agent-faster.png)
+
 - The editor's toolbar and its context menu have **Ask about selection**, or **Ask about this query** when nothing is selected.
 - On a window under 768 pixels there is no editor toolbar: the context menu stays, and the header at the top has **Ask about this query**.
 - A failed query has **Fix with agent**, and a query plan has **Make it faster**.
@@ -69,11 +71,15 @@ Your browser remembers the choice for each connection, also after **New** and af
 | **Only suggests queries** | Reads table and column names from the database. It does not read your rows and does not run the query it writes. |
 | **Reads server activity** | Reads what the server reports about itself and runs no query. It is offered where that is the only reading an engine allows. |
 
+![The permission menu open under the box, with Can read data chosen above Only suggests queries](../public/screenshots/agent-permission.png)
+
 With **Only suggests queries** the model is also sent the estimates the database keeps about its tables, where it keeps any, such as how many rows one has.
 
 Where the agent cannot read a database, the menu says so and the agent can still write a query that you run.
 
 ## What an answer holds
+
+![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
 
 - **The text** is the model's.
   Studio does not check a number in it against the rows, so look at them where a number matters.
@@ -110,6 +116,8 @@ A sentence that limits an answer always stands under it and is never folded.
 
 ### A query the agent suggests
 
+![A suggested UPDATE in a card headed Changes data. Not run., with Open in new tab and Copy below it](../public/screenshots/agent-changes-data.png)
+
 A suggested query is a card of its own, and the agent has not run it.
 Its heading is **Query**, **Changes data. Not run.** or **May change data. Not run.**, as Studio's own check of the engine's language reads it.
 A part that says nothing by itself, such as a column name or a condition, is read as it would stand in your query.
@@ -126,6 +134,8 @@ It never replaces text you wrote.
 
 ### Replacing what you asked about
 
+![A query that failed on a misspelled column, with Fix with agent under the error; the panel holds the corrected query with Replace my query](../public/screenshots/agent-fix.png)
+
 When the answer holds one query, **Replace selection** or **Replace my query** writes it over what you asked about.
 It runs nothing, and one Undo brings the old text back.
 The button is there only while the tab still holds the text you asked about.
@@ -140,6 +150,8 @@ Each connection has its own open conversation.
 **New** starts another one; after a change of the connection the panel shows the one of that connection.
 After a reload the same conversation is there, also while an answer is being written.
 Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
+
+![The list of conversations in the panel, each with its first question, its connection, its number of questions and its time, under a box to find one](../public/screenshots/agent-history.png)
 
 **History** lists your conversations, newest first, and opens one to read it or to go on with it.
 A conversation about another connection offers to switch to it.

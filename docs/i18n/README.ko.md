@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="쿼리를 실행하고 결과를 보여 주는 LibreDB Studio" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio의 에이전트가 부서별 인원수와 평균 급여를 답하고, 그 쿼리를 새 탭에서 열어 실행한 뒤 결과 행을 막대 차트로 보여 주는 모습" width="100%" />
 </p>
 
 > 이 한국어 README는 영문 README를 번역한 문서로, 영문 버전의 최신 내용이 아직 반영되지 않았을 수 있습니다.

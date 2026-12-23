@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio एक query चलाते हुए और उसके results दिखाते हुए" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio का agent बताता है कि हर department में कितने लोग काम करते हैं और उनकी average salary कितनी है; फिर उसकी query नए tab में खोलकर चलाई जाती है और उसकी rows एक bar chart बन जाती हैं" width="100%" />
 </p>
 
 > यह README अंग्रेज़ी README का अनुवाद है और उससे पीछे हो सकता है।
