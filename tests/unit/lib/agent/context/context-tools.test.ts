@@ -131,6 +131,12 @@ describe("search_schema", () => {
     }
   });
 
+  test("names of which not one fits are counted", () => {
+    const names = Array.from({ length: 12 }, (_, at) => `${"long_".repeat(400)}${at}; id int`);
+    expect(search(["long"], undefined, 819, smallSchema(...names))[0]).toStartWith("12 tables matched, 0 shown");
+    expect(search(["zzz"], undefined, 819, smallSchema(...names))[1]).toBe("The first names in order: 10 names.");
+  });
+
   test("a schema of very long names still gets an answer inside its share", () => {
     const names = Array.from({ length: 400 }, (_, at) => `f${at % 40}_${"long_".repeat(24)}${at}; id int`);
     const lines = search(["zzz"], undefined, 819, smallSchema(...names));
