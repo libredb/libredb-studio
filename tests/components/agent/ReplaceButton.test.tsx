@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
+import { Profiler } from "react";
 import { EditorDesk } from "@/components/agent/editor-desk";
 import { useReplacement } from "@/components/agent/ReplaceButton";
 import { answerLanguage } from "@/lib/agent/answer-language";
@@ -22,19 +23,16 @@ test("two answers to one question, as Ask again leaves them, each keep their own
   });
   desk.use({ tabs: [TAB], front: TAB, language: answerLanguage(catalog, catalog.engines[0]) });
   const attached: readonly AgentAttachment[] = [wholeTab(TAB, TAB.text)];
-  let draws = 0;
-  function Offer({ answer }: { readonly answer: string }) {
-    draws += 1;
-    return <p>{useReplacement(desk, attached, answer)?.query}</p>;
-  }
+  const drawn = mock(() => {});
+  const Offer = ({ answer }: { readonly answer: string }) => <p>{useReplacement(desk, attached, answer)?.query}</p>;
   const view = render(
-    <>
+    <Profiler id="offers" onRender={drawn}>
       <Offer answer={"```sql\nSELECT 2\n```"} />
       <Offer answer={"```sql\nSELECT 3\n```"} />
-    </>,
+    </Profiler>,
   );
   expect([...view.container.querySelectorAll("p")].map((shown) => shown.textContent)).toEqual(["SELECT 2", "SELECT 3"]);
-  draws = 0;
+  drawn.mockClear();
   act(() => desk.changed());
-  expect(draws).toBe(0);
+  expect(drawn).not.toHaveBeenCalled();
 });
