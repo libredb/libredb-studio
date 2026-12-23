@@ -169,6 +169,8 @@ describe("what follows the replaced text stays code", () => {
       "DELETE FROM t /* the",
     ],
     ["the block opens a literal that never ends", "DELETE FROM t WHERE id = 1", "DELETE FROM t", "DELETE FROM 't"],
+    ["the block's comment never ends, and nothing follows", "SELECT 1", "SELECT 1", "SELECT 2 /* the"],
+    ["servers differ in where the block's comment ends", "SELECT 1", "SELECT 1", "SELECT 2 -- a\r, 3"],
     ["the block has no code", "SELECT 1;", "SELECT 1;", "-- nothing to change"],
     [
       "the block has two statements for a part of one",

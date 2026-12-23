@@ -6,7 +6,7 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { offsetsOf } from "@/lib/editor/text-range";
 import { type FenceTags, isQueryFenceTag } from "@/lib/sql/fence-tags";
-import { hasUnterminatedSpan, readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
+import { readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { splitCursorTargets } from "@/lib/sql/statement-splitter";
 import type { TabText } from "./attach";
@@ -105,7 +105,8 @@ const LINE_GOES_ON = /^[^\r\n]*\S/;
  * end a statement that goes on behind the place.
  */
 function fittedSql(before: string, old: string, after: string, block: string, grammar: SqlGrammar): string | null {
-  if (hasUnterminatedSpan(block, grammar) || !readStatementEnd(block, grammar).rewritable) return null;
+  // Not settled is also a comment, a literal or a quoted name that never closes.
+  if (!readStatementEnd(block, grammar).rewritable) return null;
   const parts = partsOf(block, grammar);
   if (!parts.some(isText)) return null;
 
