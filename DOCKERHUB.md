@@ -122,7 +122,7 @@ The list of engines, with each one's connection fields, TLS modes, SSH tunnel, w
 - **Professional SQL IDE** - Monaco editor (VS Code engine), schema-aware autocomplete, multi-tab workspace, Visual EXPLAIN.
 - **Interactive ER diagrams** - real FK edges, cardinality, auto-layout (ELK.js), PNG/SVG export.
 - **Schema diff & migration** - compare snapshots/connections and generate migration SQL.
-- **Read-only DB agent** - ask in your own words; it answers with the rows it read below the text, and opens a query in a new tab for you to run.
+- **Read-only DB agent** - ask in your own words; it answers with the rows it read below the text, and shows a query you can open in a new tab and run.
   Statement and time caps, no writes.
   It runs statements only on engines Studio grants agent execution, each under its provider package's read-only boundary; set to only suggest queries, it runs none of them and works on every engine.
   Standalone image only.

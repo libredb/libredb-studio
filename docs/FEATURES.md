@@ -103,7 +103,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
   Where the only reading an engine allows is what its server reports about itself, the choice is that one.
   None of them lets it change anything.
-- **The agent's queries:** a query opens in a new editor tab, where you check it and run it, and never replaces text you wrote.
+- **The agent's queries:** you open a query in a new editor tab, check it and run it, and it never replaces text you wrote.
   One that changes data, or may, says so and was not run.
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
 - **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
