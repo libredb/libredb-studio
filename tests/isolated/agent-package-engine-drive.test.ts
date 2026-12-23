@@ -933,7 +933,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   });
 
   test("a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text", async () => {
-    const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from the agent, so nothing is listed.`;
     // The declared ungrounded text with its noun filled, built from the planted data, whose parts carry a run-time marker.
     const parts = (WITHHELD_DATA.agent as NonNullable<typeof WITHHELD_DATA.agent>).text.grounding.ungrounded;
     if (typeof parts === "string") throw new Error("acmeread's ungrounded text is written in parts");
@@ -994,7 +994,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   });
 
   test("a statement plan on a never-listed package engine whose language states ungrounded planning sentences is told them and the statement contract in place of the no-inventory refusal, and agent mode is told none of them", async () => {
-    const withheld = `This server reads no inventory for a ${PLANNED} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    const withheld = `This server reads no inventory for a ${PLANNED} connection: the engine withholds its object names from the agent, so nothing is listed.`;
     const planningNote =
       "So nothing about this database has been established for you: not its collections, not its columns, not its relations, and not the size of anything. You have no tools and can read nothing further.";
     const toollessRule =

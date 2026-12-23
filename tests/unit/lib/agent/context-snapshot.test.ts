@@ -1031,7 +1031,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.detail).toContain(
-      "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
+      'This connection declares no read roots, so the agent cannot read it. An operator adds agentReadRoots to its seed entry; "Only suggests queries" still writes requests for the editor.',
     );
     expect(capture.detail).not.toContain("refused before any socket");
   });
@@ -1233,7 +1233,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.detail.split("so its schema was not read for this run. ")[1]).toBe(
-      "Studio has not reviewed this engine's read-only statement path, so the profile is not granted on it, whatever its provider implements. Plan mode drafts here, and the operations workflow still runs.",
+      'Studio has not reviewed this engine\'s read-only statement path, so the profile is not granted on it, whatever its provider implements. "Only suggests queries" works here, and so does "Reads server activity" where the engine gives the agent a reading.',
     );
   });
 
@@ -2621,7 +2621,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
       expect(capture.kind).toBe("unavailable");
       if (capture.kind !== "unavailable") throw new Error("unreachable");
-      const withheld = `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+      const withheld = `This server reads no inventory for a ${type} connection: the engine withholds its object names from the agent, so nothing is listed.`;
       expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
       expect(capture.detail).toBe(withheld);
       expect(capture.modelText.startsWith(`${withheld}\nNo schema inventory was captured for this run`)).toBe(true);
