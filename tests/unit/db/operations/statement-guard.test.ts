@@ -419,11 +419,11 @@ test("only the catalog read mints an admission, for the catalog statement itself
     .filter((file) => /\.tsx?$/.test(file) && readFileSync(file, "utf8").includes("admitComposedStatement("))
     .sort();
   expect(minting).toEqual(["src/lib/agent/tools.ts", "src/lib/db/operations/statement-guard.ts"]);
-  // One mint site, and the helper holding it is called only where a composed catalog read is sent: `readCatalog`, and
-  // `readStatisticsForGrounding` for the catalog read's statistics kind. A third caller is a second mint site.
+  // One mint site, and the helper holding it is called only where a composed catalog read is sent:
+  // `readCatalogForGrounding`, and `readStatisticsForGrounding` for the catalog read's statistics kind. A third caller is a second mint site.
   expect(await callersOf("src/lib/agent/tools.ts", "admitComposedStatement")).toEqual(["catalogReadAdmission"]);
   expect((await callersOf("src/lib/agent/tools.ts", "catalogReadAdmission")).sort()).toEqual([
-    "readCatalog",
+    "readCatalogForGrounding",
     "readStatisticsForGrounding",
   ]);
 });

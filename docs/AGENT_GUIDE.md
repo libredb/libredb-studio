@@ -163,7 +163,7 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | --- | --- |
 | `Run opened in <mode> mode for <workflow>` | The run's header, with your objective quoted. |
 | `Driven by <model>` | Which model the run uses. A resumed run may show a second one. |
-| `Schema captured` | The run read the catalog once: how many objects the inventory held, in the engine's own noun (tables, collections, key patterns), and the first 8 characters of the snapshot's fingerprint. |
+| `Schema captured` | The run read the catalog once: how many objects the inventory held, in the engine's own noun (tables, collections, key patterns), and the first 8 characters of the snapshot's fingerprint. An Agent run looks tables up in this inventory without a further entry. |
 | `Schema reused` | The run was grounded on an inventory an earlier run read on this connection, with its fingerprint and its age. |
 | `Schema captured in part` / `Schema reused in part` | Some reads were refused; the entry names the parts the run was not given. Not folded. |
 | `Schema not captured` | No inventory could be read. A Plan run is then asked to refuse rather than invent names. |

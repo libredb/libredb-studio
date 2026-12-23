@@ -205,7 +205,7 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
 
   const script = scriptedModel(
     callsTool("run_read_query", { sql: fixture.failingSql, rationale: "count the orders by status" }, "call_draft"),
-    callsTool("inspect_schema", { table: "orders" }, "call_schema"),
+    callsTool("describe_tables", { tables: ["orders"] }, "call_schema"),
     callsTool("run_read_query", { sql: fixture.repairedSql, rationale: "the table is named orders" }, "call_repair"),
     composesReport,
   );
@@ -257,9 +257,7 @@ const ARC_LEDGER = [
   "tool-invoked",
   // Beat 2: the engine refused it, a wrong identifier.
   "tool-refused",
-  // Beat 3: the schema tool, which needs no draft (the model supplies a selector).
-  "tool-invoked",
-  "tool-completed",
+  // Beat 3: the description of the table, answered from the captured inventory, which is no step of the run.
   // Beat 4: the repaired statement, verified.
   "statement-drafted",
   "tool-invoked",
@@ -277,14 +275,8 @@ interface ArcExpectation {
   readonly rowCount: number;
   /** A value from the rows, which must reach the model fenced as untrusted. */
   readonly rowValue: string;
-  /** Content the catalog read really returned, in that engine's own catalog shape. */
-  readonly catalogText: string;
-  /**
-   * Rows the NARROWED catalog read returned. Pins the `table` selector: without the
-   * composed `AND … = 'orders'` the read comes back with the other table's rows too,
-   * and every content check above would still pass.
-   */
-  readonly catalogRowCount: number;
+  /** The table as `describe_tables` writes it, in the types that engine's catalog reported. */
+  readonly described: string;
   /** The rows the engine returned, which the run's artifact store must hold verbatim. */
   readonly rows: readonly Record<string, unknown>[];
   /**
@@ -333,7 +325,7 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   expect(snapshot?.kinds?.map((kind) => kind.id)).toEqual(["table", "view"]);
   // …and the word reached the MODEL, in the first request, which is the whole of why the
   // kind is read at all.
-  expect(arc.transcripts[0]).toContain("(View)");
+  expect(arc.transcripts[0]).toContain("\\nview paid_orders(");
 
   // Beat 2: the refusal is a DATABASE error carrying the engine's own words, not a
   // policy denial. The two are different variants on purpose (`tools.ts`), and a run
@@ -349,23 +341,14 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   expect(arc.transcripts[1]).toContain(`reference ${refusal?.statementFingerprint}`);
 
   const completions = arc.events.filter((event) => event.kind === "tool-completed");
-  expect(completions).toHaveLength(2);
-  const schemaRead = completions[0];
-  const verified = completions[1];
+  expect(completions).toHaveLength(1);
+  const [verified] = completions;
 
-  // Beat 3: the catalog read the repair was informed by, identified by ITS OWN
-  // correlation id in the fenced header. Content alone would not do: the T8 snapshot
-  // is fenced into the very first request and names the same tables and columns, so
-  // an `inspect_schema` result that never arrived would still leave the engine's
-  // catalog words in the transcript. The id is what only this read could have put there.
-  const schemaTurn = arc.transcripts[2] ?? "";
-  expect(schemaTurn).toContain(expected.catalogText);
-  // `reference <id>` is the fenced header's own wording, so one assertion pins BOTH
-  // that the result was fenced as untrusted content and that it is THIS read's. A bare
-  // check for the begin-marker would pin neither: the T8 snapshot is fenced into the
-  // very first request, so every transcript from index 0 already carries a fence.
-  expect(schemaTurn).toContain(`reference ${referenceOf(schemaRead)}`);
-  expect(schemaRead && "artifact" in schemaRead && schemaRead.artifact.summary.rowCount).toBe(expected.catalogRowCount);
+  // Beat 3: the description the repair was informed by, answered from the captured inventory. The fence names the
+  // tool, and content alone would not do: the schema block of the first request describes the same table. The answer
+  // is no step of the run, so the ledger holds the draft that failed and the one that worked, and nothing between.
+  expect(arc.transcripts[2]).toContain(`operation describe_tables; reference ${snapshot?.fingerprint}`);
+  expect(arc.transcripts[2]?.split("operation describe_tables")[1]).toContain(expected.described);
 
   // Beat 4: the verified statement's artifact, summarised from what the engine
   // really returned.

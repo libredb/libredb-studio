@@ -20,7 +20,7 @@
 import { addressKeys as keysOfSegments, resolveObjectAddress } from "@/lib/db/object-address";
 import type { ObjectAddressResolution } from "@/lib/db/object-address";
 import type { AgentInventoryObject } from "./types";
-import { nameForPrompt } from "@/lib/ai/untrusted-content";
+import type { TableNames } from "./context/tables";
 
 /**
  * The segments of an entry's address.
@@ -36,7 +36,7 @@ import { nameForPrompt } from "@/lib/ai/untrusted-content";
  * segments rather than the item: a `DatabaseObject` always has a `path` and never needs
  * this fallback.
  */
-function addressSegments(object: AgentInventoryObject): readonly string[] {
+export function addressSegments(object: AgentInventoryObject): readonly string[] {
   return object.path ?? object.name.split(".");
 }
 
@@ -120,7 +120,7 @@ export interface ResolvedProfileTarget {
 /**
  * The table the run inventoried, found by the spelling the model gave.
  *
- * Resolved by `resolveInventoryAddress`, which is the same rule the ER diagram and the
+ * Resolved by the address rule of this file, which is the same rule the foreign keys and the
  * inventory join use, and the reason this stopped being an `=== name` test is measured: on
  * an engine whose containers are two deep the inventory entry is `shop.sales.orders`, while
  * `sales.orders` is the form that engine's own documentation writes and the only other one a
@@ -149,43 +149,26 @@ export type ProfileTargetResolution =
  * `null` was answered as `TABLE_NOT_INVENTORIED`. The two failures are different facts and
  * only one of them is repairable by the model, so they travel separately from here (#789).
  *
- * `preferredContainer` is the session default the capture read, and it is passed for the
- * reason every other consumer of the rule passes one: `er-diagram.ts` passes the declaring
- * object's container, `detailed-object.ts` and the inventory join pass the session default,
- * and this was the ONE that passed nothing. A run holding `app.orders` and `public.orders`
+ * `names` breaks a tie by the session default the capture read, as every other consumer of
+ * the rule does. This was the ONE that passed nothing. A run holding `app.orders` and `public.orders`
  * with `public` as its default had the flat `orders` tagged `public.orders` by the object
  * browser and answered `TABLE_AMBIGUOUS` here, in the same run, so a table the run had
  * inventoried and the browser could address could not be profiled. It breaks a tie between
  * equally ranked entries and never promotes a worse-ranked one, which is documented on the
  * rule itself; where the capture read no default it is absent and the refusal stands.
  *
- * A spelling is also read as Studio's own sentences write a name, because the refusals offer
- * the inventory's names through `nameForPrompt` and a model copies an offer back as it reads
- * it: `"order items"`, quotes and all, is the entry `order items`. Only a name those sentences
- * quote is matched that way, so a plain name's quoted spelling names nothing, and a spelling
- * that is one entry as written and another as quoted is refused as ambiguous with both.
- * That refusal offers the quoted-named entry by its own quoted form, which resolves, and the
- * other by the spelling just refused, which does not: only its raw name, which no refusal
- * shows, selects it. That needs an inventory name holding quote characters, and it fails as
- * a refusal, never as the wrong object, so it is accepted rather than given a third form.
+ * A spelling is read by `names` (`context/tables.ts`), the reading of every place that writes a name for the model, so
+ * a name copied from the schema block, from an answer of `describe_tables` or from a refusal is accepted here too,
+ * quotes and all. A spelling that is one entry as written and another as quoted is refused as ambiguous with both.
  */
 export function resolveProfileTarget(
-  objects: readonly AgentInventoryObject[],
+  names: Pick<TableNames, "resolve">,
   schema: string | undefined,
   table: string,
-  preferredContainer: readonly string[] | undefined,
 ): ProfileTargetResolution {
-  const spelling = schema === undefined ? table : `${schema}.${table}`;
-  const resolution = resolveInventoryAddress(objects, spelling, preferredContainer);
-  const asWritten =
-    resolution.kind === "resolved" ? [resolution.object] : resolution.kind === "ambiguous" ? resolution.candidates : [];
-  const asQuoted = objects.filter(
-    (entry) => nameForPrompt(entry.name) !== entry.name && nameForPrompt(entry.name) === spelling,
-  );
-  const matched = [...new Set([...asWritten, ...asQuoted])];
-  if (matched.length === 0) return { kind: "absent" };
-  if (matched.length > 1) return { kind: "ambiguous", candidates: matched };
-  const entry = matched[0];
+  const resolution = names.resolve(schema === undefined ? table : `${schema}.${table}`);
+  if (resolution.kind !== "resolved") return resolution;
+  const entry = resolution.object;
   // The entry's OWN address, never the spelling that reached it: an unqualified `orders`
   // that resolved to `sales.orders` composed `FROM "orders"` and let the search path decide
   // which relation was read while the ledger said `sales.orders`. Found by review on #345.

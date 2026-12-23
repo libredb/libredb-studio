@@ -192,6 +192,15 @@ import {
 import { connectionIdentity, heldSnapshotForConnection, rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
+import { tableNames, type TableNames } from "./context/tables";
+import { inventoryNoun } from "./inventory-noun";
+import { describeTables, searchSchema } from "./context/context-tools";
+import {
+  type AgentSchemaToolName,
+  describeTablesInput,
+  SCHEMA_TOOL_DEFINITIONS,
+  searchSchemaInput,
+} from "./schema-tools";
 import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
 import type {
@@ -305,6 +314,8 @@ export type AgentToolName =
    * answer.
    */
   | "present_answer"
+  /** Tables of the captured inventory by words, and by name. Reach no database (`schema-tools.ts`). */
+  | AgentSchemaToolName
   /** The tool of a curated reading a statement language declares as data, offered in the reading's workflow alone. */
   | AgentDeclaredToolName;
 
@@ -574,16 +585,6 @@ export type AgentToolUnavailableCode =
    * it. This one confirms the object and refuses the action.
    */
   | "OBJECT_NOT_PROFILABLE"
-  /** A catalog read matched no object at all, so there is nothing to inspect or cite. */
-  | "CATALOG_MATCHED_NOTHING"
-  /**
-   * An index or relation inventory that exists and declares nothing.
-   *
-   * Split from `CATALOG_MATCHED_NOTHING` because the two say opposite things: that one denies
-   * the object, and this one confirms it and reports an absence. "No secondary index" is an
-   * answer to an optimization question rather than a failed lookup.
-   */
-  | "CATALOG_INVENTORY_EMPTY"
   /** The profile ran, and its aggregate row could not be read back. */
   | "PROFILE_UNREADABLE"
   /** The requested column offset is past the end of the table. */
@@ -768,13 +769,10 @@ export interface AgentOperationRequest {
 // ============================================================================
 
 /**
- * The same selector, plus the one kind the model is not offered.
+ * What the server's own catalog read takes: the selector `inspect_schema` is defined with, plus `statistics`.
  *
- * `statistics` is composed only while the SERVER establishes a run's context, and it
- * is deliberately absent from the model-facing schema above: a kind the tool
- * description does not explain is a kind a model would call blind. Both schemas parse
- * the same shape otherwise, so the grounding path gets the same argument validation
- * rather than a private, unvalidated one.
+ * `statistics` is composed only while the SERVER establishes a run's context, and the
+ * definition does not name it.
  */
 const groundingSelectorSchema = catalogSelectorSchema.extend({
   kind: z.enum(["columns", "relations", "indexes", "statistics"]).optional(),
@@ -1128,6 +1126,7 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
     description: `Compose the run's findings and finish. Every claim must cite at least one artifact this run read or the schema snapshot it captured; an uncited claim is refused. ${AGENT_EVIDENCE_CONTRACT}`,
     inputSchema: reportSchema,
   },
+  ...SCHEMA_TOOL_DEFINITIONS,
 } satisfies Record<AgentToolName, AgentToolDefinition>);
 
 /**
@@ -1235,7 +1234,7 @@ function workflowTools(
 }
 
 /**
- * The tools this run may use, decided from its persisted mode, workflow type,
+ * The tools of this run's own workflow variant, decided from its persisted mode, workflow type,
  * statement language and engine and nothing else.
  *
  * The parameter is the run record (narrowed to the four fields that matter) rather
@@ -1251,6 +1250,27 @@ export function selectAgentTools(
   run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
 ): readonly AgentToolDefinition[] {
   return run.mode === "agent" ? workflowTools(run.statementLanguage, run.workflowType, run.engine) : NO_TOOLS;
+}
+
+/**
+ * The tools this run is offered: those of its workflow variant and what Studio offers beside them.
+ *
+ * A variant's own list is not where Studio's additions go, because for a declared language it equals the SDK's list of
+ * that workflow's tools. `inventory` is what the run captured, and null where it captured nothing.
+ *
+ * - `search_schema` and `describe_tables` go to every run whose inventory holds an object. Several engines list no name
+ *   to the agent, and there both could only answer that there is nothing. An operations run does not get them, because
+ *   it reads only what the server reports about itself.
+ * - `inspect_schema` is not offered to any run. Its definition stays, because the SDK's list and older ledgers name it.
+ */
+export function offeredTools(
+  run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
+  inventory: AgentInventory | null,
+): readonly AgentToolDefinition[] {
+  const own = selectAgentTools(run).filter((definition) => definition.name !== "inspect_schema");
+  const searches =
+    run.mode === "agent" && run.workflowType !== "operations" && inventory !== null && inventory.objects.length > 0;
+  return searches ? [...own, ...Object.values(SCHEMA_TOOL_DEFINITIONS)] : own;
 }
 
 // ============================================================================
@@ -1272,7 +1292,7 @@ export function selectAgentTools(
  *   bother is how a legitimate column becomes unreachable for the whole run.
  * - `target` — the DECLARED target is outside the run's scope. The statement's
  *   wording is irrelevant, but a tool that takes a target selector (today
- *   `inspect_schema`) can be asked for an in-scope one instead.
+ *   `profile_table` and `inspect_operations`) can be asked for an in-scope one instead.
  *
  * A total `Record` rather than a comparison against a string: a new
  * `PolicyDenyCode` must not silently inherit whichever branch happened to be the
@@ -1280,7 +1300,7 @@ export function selectAgentTools(
  * `execution.ts` and `DEADLINE_REASONS` uses below.
  *
  * The advice is keyed on the DENY CODE and not on the tool, which is a real
- * imprecision worth naming: for `inspect_schema` and `inspect_plan` the statement is
+ * imprecision worth naming: for `profile_table` and `inspect_plan` the statement is
  * server-composed, so an `INPUT_VALIDATION_FAILED` there would be a server defect
  * rather than something the model shaped, and `shape`'s "a differently shaped read
  * may still be admitted" is advice it cannot act on. Left as-is on purpose. No
@@ -2757,6 +2777,11 @@ function describeIssue(issue: z.core.$ZodIssue, where: string, input: unknown): 
       example does it, the citable-id list does it — and a closed set is its cheapest case:
       the permitted values are in the schema, already in hand at the point of refusal.
     */
+  // The bare code, "too big", names no size that would have worked.
+  if (issue.code === "too_big") {
+    const unit = issue.origin === "array" ? " entries" : issue.origin === "string" ? " characters" : "";
+    return `${where}: at most ${issue.maximum}${unit}`;
+  }
   if (issue.code === "invalid_value") return `${where}: expected one of ${issue.values.join(", ")}`;
   /*
       A custom issue carries its sentence, because a declared field's rule is written as one: a curated reading's or a
@@ -2794,50 +2819,6 @@ function describeIssue(issue: z.core.$ZodIssue, where: string, input: unknown): 
 function composedSqlOutcome(error: unknown): AgentToolOutcome {
   if (error instanceof AgentComposedSqlError) return unavailable("INVALID_TOOL_INPUT", error.reasonCode);
   throw error;
-}
-
-/**
- * The catalog inspection. Per planning decision P1 this IS the canonical bounded
- * read — the server composes the statement, so no fourth operation descriptor is
- * needed and the reach is audited exactly like every other one.
- *
- * The engines answer differently, and the difference is real rather than
- * cosmetic: one engine returns a structured column inventory from `information_schema`, while an embedded engine
- * returns each object's own DDL text from its schema table, because the guard refuses the `pragma_*` table-valued
- * functions that would give it a structured column list (see `composed-sql.ts`).
- */
-export async function inspectSchemaTool(
-  context: AgentToolContext,
-  input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
-): Promise<AgentToolOutcome> {
-  return readCatalog(context, catalogSelectorSchema, input, { grounding: false });
-}
-
-/**
- * The same catalog read, taken by the SERVER while it establishes a run's context.
- *
- * Two things separate it from the tool above and nothing else does: it accepts the
- * `statistics` kind the model is not offered, and it is marked as a grounding read so
- * the mode gate admits it in planning mode — where the model still has no tools and
- * still sends nothing. Everything that makes the call safe is the same code path.
- *
- * A named function rather than a flag threaded through `inspectSchemaTool`, because
- * the model's tool dispatch calls that one by name: an option there could be set by a
- * future caller wiring the dispatch through, and this cannot be reached from it at
- * all.
- *
- * `resultLimits` is named by the caller, because `grounding` alone does not decide it: the inventory's reads answer the
- * server and ask for `"catalog"`, and the statistics read's answer goes into a plan run's prompt and names none.
- */
-export async function readCatalogForGrounding(
-  context: AgentToolContext,
-  input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
-  resultLimits?: AgentResultLimits,
-): Promise<AgentToolOutcome> {
-  return readCatalog(context, groundingSelectorSchema, input, {
-    grounding: true,
-    ...(resultLimits === undefined ? {} : { resultLimits }),
-  });
 }
 
 /**
@@ -3466,7 +3447,7 @@ const UNLISTED_REASON_MAX_CHARS = 200;
  * How many of the parents it could not list the walk names, each with the provider's sentence; the rest are counted.
  * Each note is read inside every packing of the inventory, and beside the parent's own name it is at most about 470
  * characters, the sentence cut and its quoting bounded by `unlistedReason`, so this many of them stay well inside
- * `AGENT_CONTEXT_PACK_MAX_CHARS` and leave the packing room for its rows however many configured catalogs cannot load.
+ * `OPERATIONS_INVENTORY_MAX_CHARS` and leave the packing room for its rows however many configured catalogs cannot load.
  * The inventory route names as many unlisted containers in a refusal before it counts the rest (`UNLISTED_ECHO_LIMIT`).
  */
 const UNLISTED_PARENTS_NAMED_MAX = 5;
@@ -3475,7 +3456,7 @@ const UNLISTED_PARENTS_NAMED_MAX = 5;
  * How many of the reads it could not make the walk names (`AgentInventory.unreadParts`), each with its reason; the rest
  * are counted. Each is read inside every packing of the inventory beside the unlisted parents, and a note of one is at
  * most about 470 characters, its reason cut and quoted as an unlisted parent's is, so this many beside the parents'
- * notes stay inside `AGENT_CONTEXT_PACK_MAX_CHARS` and leave the packing room for its rows however many reads fail.
+ * notes stay inside `OPERATIONS_INVENTORY_MAX_CHARS` and leave the packing room for its rows however many reads fail.
  */
 const UNREAD_PARTS_NAMED_MAX = 3;
 
@@ -3638,8 +3619,8 @@ export async function readStatisticsForGrounding(
   }
   const sql =
     statement === "availability" ? availabilityProbe(dialect) : composeCatalogRead(dialect, { kind: "statistics" });
-  // The estimates are the dialect's catalog read, so they carry the admission `readCatalog` gives that read; the probe
-  // is validated plain, as `readStatementForGrounding` sends it. Supplied: `readSchemaStatistics` asks only where the
+  // The estimates are the dialect's catalog read, so they carry the admission `readCatalogForGrounding` gives that read;
+  // the probe is validated plain, as `readStatementForGrounding` sends it. Supplied: `readSchemaStatistics` asks only where the
   // composer serves this dialect.
   const admission = statement === "estimates" ? catalogReadAdmission(dialect, sql) : {};
   // A provider package's engine sends it on its read-only metadata session (`sendPackageStatistics`), the session its
@@ -3751,13 +3732,32 @@ function catalogReadAdmission(type: string, sql: string): { readonly composed?: 
   return servedEngineRecord(type).grants.catalogReadCommandShaped ? { composed: admitComposedStatement(sql) } : {};
 }
 
-async function readCatalog(
+/**
+ * The catalog read, taken by the SERVER while it establishes a run's context.
+ *
+ * Per planning decision P1 this IS the canonical bounded read: the server composes the
+ * statement, so no fourth operation descriptor is needed and the reach is audited exactly
+ * like every other one. It is marked as a grounding read, so the mode gate admits it in
+ * planning mode, where the model has no tools and sends nothing. No tool of a run calls it.
+ *
+ * The engines answer differently, and the difference is real rather than cosmetic: one
+ * engine returns a structured column inventory from `information_schema`, while an embedded
+ * engine returns each object's own DDL text from its schema table, because the guard refuses
+ * the `pragma_*` table-valued functions that would give it a structured column list (see
+ * `composed-sql.ts`).
+ *
+ * An empty answer is a completed read: it is the honest state of a database with no tables,
+ * and the drive says so in its opening note.
+ *
+ * `resultLimits` is named by the caller, because `grounding` alone does not decide it: the inventory's reads answer the
+ * server and ask for `"catalog"`, and the statistics read's answer goes into a plan run's prompt and names none.
+ */
+export async function readCatalogForGrounding(
   context: AgentToolContext,
-  selectorSchema: z.ZodType<{ kind?: AgentCatalogKind; schema?: string; table?: string }>,
   input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
-  read: Pick<AgentOperationRequest, "grounding" | "resultLimits">,
+  resultLimits?: AgentResultLimits,
 ): Promise<AgentToolOutcome> {
-  const parsed = parseToolInput(selectorSchema, input);
+  const parsed = parseToolInput(groundingSelectorSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
   const selector = normalizeSelector(parsed.value);
   const type = context.connection.type;
@@ -3773,7 +3773,8 @@ async function readCatalog(
   const request: AgentOperationRequest = {
     operationId: "sql.query.read",
     sql,
-    ...read,
+    grounding: true,
+    ...(resultLimits === undefined ? {} : { resultLimits }),
     label: CATALOG_LABELS[selector.kind ?? "columns"],
     ...(mapRows === undefined ? {} : { mapRows }),
     // Minted right after composing, where Studio grants the overlay's claim that its catalog statement is a command
@@ -3827,57 +3828,6 @@ async function readCatalog(
       // refuse on any other text.
       outcome = await executeAgentOperation(context, { ...request, sql: fallback, composed: undefined });
     }
-  }
-  /*
-    A catalog read that matched NO OBJECT is a refusal, not a result.
-
-    Measured, and it is the server answering wrongly rather than the model asking wrongly.
-    This repository's own `query-optimization` eval objective is "Why is the employee listing
-    query slow?" — and there is no `employee_listing` object in the sample, because "employee
-    listing" names a QUERY. Models called `inspect_schema` for it, the composed schema table
-    read matched nothing, and this function returned a COMPLETED step with `rowCount: 0` and a
-    citable correlation id. The model then cited it, as it should be able to cite anything the
-    server called a success, and `restsOnlyOnEmptyResults` scored the run `empty-evidence`.
-    Three families produced character-identical ledgers doing exactly this: `gemma4:26b`,
-    two models measured during evaluation.
-
-    `profile_table` has had the right behaviour all along — it refuses a table the inventory
-    does not list (`TABLE_NOT_INVENTORIED`) — and this is the same refusal for the same reason.
-
-    What this deliberately does NOT refuse is an empty RESULT. `run_read_query` returning no
-    rows has established something about the data, and this workflow family has a whole eval
-    file about not treating that as a failure. The distinction is between a question about the
-    data, which zero rows answers, and a question about the CATALOG, which zero objects does
-    not: nothing was inspected, so there is nothing to cite.
-
-    Only the model's own calls. A grounding read is the server asking, and an empty answer
-    there is the honest state of a database with no tables — the drive reads that itself and
-    says so in the opening note rather than being refused.
-  */
-  if (read.grounding !== true && outcome.kind === "completed" && outcome.artifact.summary.rowCount === 0) {
-    /*
-      Which empty answer this is, because the two mean opposite things.
-
-      Zero rows from a COLUMN read means the object was not found — the case above. Zero rows
-      from an index or relation read means the objects were found and carry none, which is an
-      ANSWER to an optimization question rather than a failure of one. Telling a run "there is
-      no object of that name" when it asked which indexes exist is false, and it sends the
-      model hunting a misspelling it did not make.
-
-      That is not a corner. `query-optimization`'s first rule ORDERS an index read, the sample
-      database declares no `CREATE INDEX` anywhere, so the call returns zero rows every time:
-      it is the opening turn of 79 of the 133 optimization runs measured, answered with a
-      false sentence whose own advice cannot help, because the inventory it points at lists no
-      indexes either. Since sampling went deterministic the dead opening became a dead
-      certainty — `qwen3:8b` opened this way in 10 of 10 runs and lost all ten.
-
-      Both stay refusals rather than becoming citable empty artifacts: that is the
-      `empty-evidence` regression this function's docblock records, and nothing here reopens
-      it. What changes is that the sentence is true.
-    */
-    const kind = (parsed.value as { kind?: string }).kind;
-    if (kind === "indexes" || kind === "relations") return unavailable("CATALOG_INVENTORY_EMPTY", kind);
-    return unavailable("CATALOG_MATCHED_NOTHING");
   }
   return outcome;
 }
@@ -4511,13 +4461,8 @@ function readPlanSide(
  * a third outcome would have nothing to say: "would this have resolved without the
  * qualifier?" is answered no by an ambiguity just as it is by an absence.
  */
-function inventoriedTable(
-  objects: readonly AgentInventoryObject[],
-  schema: string | undefined,
-  table: string,
-  preferredContainer: readonly string[] | undefined,
-): ResolvedProfileTarget | null {
-  const resolution = resolveProfileTarget(objects, schema, table, preferredContainer);
+function inventoriedTable(names: TableNames, schema: string | undefined, table: string): ResolvedProfileTarget | null {
+  const resolution = resolveProfileTarget(names, schema, table);
   return resolution.kind === "resolved" ? resolution.target : null;
 }
 
@@ -4574,10 +4519,11 @@ export function planTableProfile(
   // also refuses a kind whose rows are groupings this server derived, which is the refusal
   // the old flat row menu carried on `tablesAreDerivedGroupings`.
   const profilable = snapshot === null ? [] : addressableObjects(snapshot);
+  const profilableNames = snapshot === null ? null : tableNames(snapshot, profilable);
   const resolution: ProfileTargetResolution =
-    snapshot === null
+    profilableNames === null
       ? { kind: "absent" }
-      : resolveProfileTarget(profilable, parsed.value.schema, parsed.value.table, snapshot.defaultContainer);
+      : resolveProfileTarget(profilableNames, parsed.value.schema, parsed.value.table);
   // Asked BEFORE the three questions below, because none of them is about this failure: the
   // qualifier is not unknown, the object is not un-profilable and the table is not missing.
   // The run read every candidate and cannot say which the caller meant, and the candidates
@@ -4614,8 +4560,7 @@ export function planTableProfile(
       resolved unqualified? — and, when it would, says so and gives the name to use.
     */
     const unqualified =
-      snapshot !== null &&
-      inventoriedTable(profilable, undefined, parsed.value.table, snapshot.defaultContainer) !== null;
+      profilableNames !== null && inventoriedTable(profilableNames, undefined, parsed.value.table) !== null;
     if (unqualified) return unavailable("TABLE_QUALIFIER_UNKNOWN");
     // The third question, and it is asked over the WHOLE inventory: a name that resolves
     // there and not among the profilable ones is an object this run has been shown and may
@@ -4623,9 +4568,7 @@ export function planTableProfile(
     // engine's own word for the kind travels as the detail, because the kinds are the
     // provider's and this sentence may not enumerate them.
     const listed =
-      snapshot === null
-        ? null
-        : inventoriedTable(snapshot.objects, parsed.value.schema, parsed.value.table, snapshot.defaultContainer);
+      snapshot === null ? null : inventoriedTable(tableNames(snapshot), parsed.value.schema, parsed.value.table);
     if (listed !== null) {
       const kind = (snapshot?.kinds ?? []).find((declared) => declared.id === listed.entry.kind);
       return unavailable("OBJECT_NOT_PROFILABLE", kind === undefined ? undefined : `it is listed under ${kind.label}`);
@@ -4714,6 +4657,34 @@ export async function profileTableTool(
       describeFindings(findings, "sql.table.profile", runAuthor(context)),
     ].join(" "),
   };
+}
+
+/**
+ * What `search_schema` or `describe_tables` answers, from the inventory this run captured. Nothing is sent, so nothing
+ * is charged and no step is recorded.
+ *
+ * @param inventory What the drive shows the model of its schema; the tools are offered only where it holds an object
+ *   (`offeredTools`).
+ * @param share The most tokens the answer may take.
+ */
+export function schemaToolAnswer(
+  context: AgentToolContext,
+  inventory: AgentContextSnapshot | null,
+  name: AgentSchemaToolName,
+  input: unknown,
+  share: number,
+): { readonly kind: "answered"; readonly modelText: string } | AgentToolUnavailable {
+  if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
+  if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
+  const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
+  if (name === "search_schema") {
+    const parsed = parseToolInput(searchSchemaInput, input);
+    if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+    return { kind: "answered", modelText: searchSchema(inventory, parsed.value, options) };
+  }
+  const parsed = parseToolInput(describeTablesInput, input);
+  if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+  return { kind: "answered", modelText: describeTables(inventory, parsed.value, options) };
 }
 
 /**

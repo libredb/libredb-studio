@@ -165,21 +165,20 @@ export interface AgentRecommendationCard<
 /**
  * How an agent-mode run of a language is grounded in words its own tools can act on.
  *
- * `omissionAdvice` names the tool that reads what the packing left out: `inspect_schema` on SQL, and on a
- * command-line language, which holds no `inspect_schema`, a `run_read_query` get. `relations` says whether the
- * relations block is shown at all: a cluster declares no foreign keys, and the block's own omission advice names
- * `inspect_schema` again.
- * `ungrounded` replaces the capture's own advice where the run cannot be ungrounded in the capture's words, which
- * send a model to `inspect_schema`; absent, the capture's text is forwarded as it always was. The diagnosis is
+ * `omissionAdvice` is what a language adds about the objects the schema block does not describe, after the block's own
+ * sentence, which names `search_schema` and `describe_tables`; SQL adds nothing. `relations` says whether the run is
+ * told what is known about foreign keys: a cluster declares none.
+ * `ungrounded` replaces the capture's own advice, which tells a run to read the engine's catalog with a statement;
+ * absent, the capture's text is forwarded as it always was. The diagnosis is
  * passed through as-is, joined with a newline, for the reasons `operationsUngroundedNote` records.
  */
 export interface AgentLanguageGrounding {
-  readonly omissionAdvice: string;
+  readonly omissionAdvice?: string;
   readonly relations: boolean;
   readonly ungrounded?: (detail: string, noun: AgentInventoryNoun) => string;
   /**
    * The language's engine declares no fields, so its inventory's are inferred from sampled documents and a field
-   * every sample held is no constraint: the packing then states no NOT NULL (`packContextForTask`).
+   * every sample held is no constraint: the schema block says so (`schemaNotes`).
    */
   readonly sampledFields?: boolean;
   /** What a plan-mode draft in this language is told on top of the shared contract (`planningStatementContract`). */
@@ -315,12 +314,6 @@ export interface AgentModuleLanguagePack extends Omit<AgentLanguagePack, "server
   readonly server: AgentModuleServerPack;
 }
 
-/** A catalog arm: the selector it parses, and the read. `snapshot` is the inventory this run captured, or null. */
-export interface InspectSchemaArm {
-  readonly inputSchema: z.ZodType<unknown>;
-  run(context: AgentToolContext, input: unknown, snapshot: AgentContextSnapshot | null): Promise<AgentToolOutcome>;
-}
-
 /** A plan arm: the statement it parses, and the estimating plan of it. */
 export interface InspectPlanArm {
   readonly inputSchema: z.ZodType<unknown>;
@@ -355,7 +348,7 @@ export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
 
 /**
  * What a statement language does when a run calls one of the tools whose execution differs by language:
- * `inspect_schema`, `inspect_plan` and `profile_table`.
+ * `inspect_plan` and `profile_table`.
  *
  * The execution half of what a pack's `toolOverrides` is for the offer, keyed the same way, by language: a run is
  * offered a language's definition of a tool and executed by that language's arm of it, so the two cannot come to
@@ -371,7 +364,6 @@ export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
  * SQL's.
  */
 export interface LanguageToolArms {
-  readonly inspect_schema?: InspectSchemaArm;
   readonly inspect_plan?: InspectPlanArm;
   readonly profile_table?: ProfileArm;
 }
@@ -531,7 +523,7 @@ export interface AgentServerProfileComposition extends AgentProfileComposition {
  * member, so an engine that composes nothing has to say so.
  */
 export interface SqlServerDialect {
-  /** The catalog read (`composeCatalogRead` in `composed-sql.ts`, `readCatalog` in `tools.ts`). */
+  /** The catalog read (`composeCatalogRead` in `composed-sql.ts`, `readCatalogForGrounding` in `tools.ts`). */
   readonly catalogRead: AgentCatalogRead | Unsupported;
   /** The estimating plan request (`composeEstimatingExplain` in `composed-sql.ts`). */
   readonly planEstimate: AgentPlanEstimate | Unsupported;

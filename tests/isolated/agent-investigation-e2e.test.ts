@@ -366,16 +366,6 @@ function packageAnswer(fields: readonly string[], rows: readonly Record<string, 
   };
 }
 
-/**
- * Applies the composed `AND table_name = '<name>'` narrowing, when the read carries one. The narrowing is HONOURED
- * rather than ignored: `inspect_schema({table})` composes it, and a plant that answered the whole inventory either way
- * would let a regression that dropped the clause pass unnoticed here.
- */
-function narrowPackageRows(rows: readonly Record<string, unknown>[], statement: string) {
-  const selector = /table_name = '([^']+)'/.exec(statement);
-  return selector === null ? rows : rows.filter((row) => row.table_name === selector[1]);
-}
-
 /** Every execute request the package received in the current case, in order. */
 let packageExecutes: ExecuteRequest[] = [];
 
@@ -405,7 +395,7 @@ async function installPackageHooks(arc: ArcEngine): Promise<void> {
       packageExecutes.push(sent);
       const statement = sent.statement;
       const read = arc.answers.find((answer) => statement.includes(answer.table));
-      if (read !== undefined) return packageAnswer(read.fields, narrowPackageRows(read.rows, statement));
+      if (read !== undefined) return packageAnswer(read.fields, read.rows);
       if (/\bordrs\b/.test(statement)) throw providerError("query", { message: arc.failure });
       if (/\bFROM orders\b/i.test(statement)) return packageAnswer(["status", "order_count"], arc.statusRows);
       throw new Error(`the package fixture has no answer for: ${statement}`);
@@ -470,10 +460,10 @@ function fixtureOf(arc: ArcEngine, name: string): Fixture {
 
 /** Asserts every statement of the drive reached the package's read-only statement session once, within the budget. */
 function expectEachStatementOnceReadOnly(captureReads: number): void {
-  // The capture's catalog reads, one per kind it reads, then the model's three calls, the first of which failed at the
+  // The capture's catalog reads, one per kind it reads, then the model's two statements, the first of which failed at the
   // package: each one execute, and each one read-only, the capture's within the limits of a catalog read and the
   // model's within the run's read budget.
-  expect(packageExecutes).toHaveLength(captureReads + 3);
+  expect(packageExecutes).toHaveLength(captureReads + 2);
   const { policy } = AGENT_WORKFLOW_BUDGETS.investigation;
   expect(packageExecutes.map((request) => request.readOnly?.budget)).toEqual(
     packageExecutes.map((_, index) => {
@@ -497,11 +487,7 @@ describe("the whole investigation, against a provider package's SQL engine witho
       columnNames: ["status", "order_count"],
       rowCount: 2,
       rowValue: "paid",
-      // The package's catalog read is a column inventory, one row per column, so a column
-      // of the table the selector narrowed to is what the model sees.
-      catalogText: "customer_id",
-      // One row per column of `orders`: the selector narrowed the read to that table.
-      catalogRowCount: FLAT_COLUMN_ROWS.filter((row) => row.table_name === "orders").length,
+      described: "orders(",
       rows: FLAT.statusRows,
       // Read out of the package's catalog rows: each row's word, mapped onto the kinds its
       // object model declares.
@@ -531,11 +517,7 @@ describe("the whole investigation, against a provider package's schema-qualified
       columnNames: ["status", "order_count"],
       rowCount: 2,
       rowValue: "paid",
-      // The catalog read is a structured column inventory, aggregated per relation, so a
-      // column of the table the selector narrowed to is what the model sees.
-      catalogText: "customer_id",
-      // One row per RELATION: the selector narrowed to `orders`, so exactly one.
-      catalogRowCount: 1,
+      described: "orders(",
       rows: QUALIFIED.statusRows,
       // Each relation under its schema-qualified name, of the kind its one-letter word names.
       groundedAs: [

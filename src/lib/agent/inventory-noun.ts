@@ -1,9 +1,9 @@
 /**
  * The word an engine's schema inventory rows go by, in the run's own prose (#414).
  *
- * Its own module because two renderers need it — `context-snapshot.ts` writes the
- * inventory blocks and `er-diagram.ts` writes the relations block — and the first
- * imports the tool layer while the second imports nothing at all. Putting the noun in
+ * Its own module because two renderers need it: `context-snapshot.ts` writes the
+ * operations inventory and the notes about a reading, and `context/` writes the schema
+ * block. The first imports the tool layer and the second does not. Putting the noun in
  * either would drag one module's dependency graph into the other's for a sixteen-line
  * value.
  */

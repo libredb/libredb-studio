@@ -6,7 +6,7 @@ import { addressKeys, resolveObjectAddress } from "@/lib/db/object-address";
  *
  * Its two consumers pin it through their own shapes: `tests/unit/db/detailed-object.test.ts`
  * drives it through the object browser's join with the spellings four named engines produce,
- * and `tests/unit/lib/agent/er-diagram.test.ts` drives it through a foreign key target. This
+ * and `tests/unit/lib/agent/context/tables.test.ts` drives it through a foreign key target. This
  * file asserts the rule itself, including the two cases neither consumer can reach through
  * its own fixture: a spelling that is not a suffix at a segment boundary, and an item with no
  * segments at all.

@@ -31,12 +31,17 @@ import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
  *   resolves to a read at risk class 0 or 1, or is one of the tools that reach no database.
  */
 
-/** The agent tools that name no operation: each records or compares what the run already read, and reads nothing. */
+/**
+ * The agent tools that name no operation. The first four record or compare what the run already read, and the last two
+ * answer from the schema inventory the run captured before its first turn. None of them reads a database.
+ */
 const NO_DATABASE_TOOLS: ReadonlySet<AgentToolName> = new Set([
   "compare_plans",
   "recommend_change",
   "present_answer",
   "compose_report",
+  "search_schema",
+  "describe_tables",
 ]);
 
 const READ_ACCESS = new Set(["metadata-read", "data-read"]);

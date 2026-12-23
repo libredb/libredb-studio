@@ -73,15 +73,16 @@ A run sends these messages, in either mode and on any engine:
 2. The objective, verbatim, at most 4,000 characters.
 3. When the run continues a conversation, the earlier steps' objectives (200 characters each) and the latest step's report, at most 4,000 characters in all, fenced.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
-4. The schema inventory: object, column and index names and column types, fenced, at most 6,000 characters (`AGENT_CONTEXT_PACK_MAX_CHARS`).
+4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
+   The `operations` workflow is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
    A provider may work out a document collection's fields from a sample of stored documents: no value from them is sent, but such a field name is derived from data.
    When the reading cannot be taken, a server sentence saying why goes in its place.
    When only the foreign keys or the indexes could not be read, a sentence in the inventory names the part and the reason, which can be the engine's error text.
-5. The relations between those objects, names only, at most 2,000 characters (`MAX_ER_CHARS`).
 
-An Agent-mode run also sends, for each read the model asked for:
+An Agent-mode run also sends, for each call the model asked for:
 
+5. More of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
 6. The rows it returned, at most 200 rows and 256 KiB per read, fenced, or the engine's error text, or the server's refusal.
 7. In the `operations` workflow, the rows of each curated reading the engine declares.
    A reading of the server's own sessions or slow statements can carry other users' statement text and user names.
@@ -99,12 +100,12 @@ The frozen execution policies bound one run's egress (`AGENT_WORKFLOW_BUDGETS` i
 | --- | --- | --- |
 | `maxResultRows` and `maxResultBytes` | 200 rows and 256 KiB | One read, and so one tool result. |
 | `maxStatementsPerRun` | 18-45, by workflow | Reads per run across its drives, grounding reads and repairs included. |
-| `AGENT_CONTEXT_PACK_MAX_CHARS` | 6000 | The schema inventory. |
-| `MAX_ER_CHARS` | 2000 | The relations. |
+| `contextBudget` | 20% and 5% of the window, at most 24,000 and 8,000 tokens | The schema inventory, and one answer from it. |
+| `OPERATIONS_INVENTORY_MAX_CHARS` | 6000 | The names an `operations` run is sent. |
 | `AGENT_MAX_OBJECTIVE_LENGTH` | 4000 | The objective. |
 | `maxModelTurns` | 20-60, by workflow | Model calls per drive. |
 
-The server's own catalog reads may answer up to 50,000 rows and 16 MiB each; their rows stay on the server, and what the model gets of them is the schema inventory and the relations above.
+The server's own catalog reads may answer up to 50,000 rows and 16 MiB each; their rows stay on the server, and what the model gets of them is the schema inventory above.
 A read over a bound is refused, not truncated, so a result that reaches the model is whole.
 The rows are counted after the driver returned them, so an oversized read is still paid for at the database.
 Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyRows` in `src/lib/db/operations/read-only-statement.ts`).

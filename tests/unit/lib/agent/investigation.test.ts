@@ -207,19 +207,15 @@ describe("the database tool dispatch", () => {
     expect(Object.keys(DATABASE_TOOL_HANDLERS).sort()).toEqual([
       "inspect_operations",
       "inspect_plan",
-      "inspect_schema",
       "run_read_query",
     ]);
   });
 
   test("a tool the run's language has no arm for is the server's own fault, said by name, never SQL's arm", async () => {
-    // No variant of the planted declared language offers either tool, so only a server fault routes one here: it
+    // No variant of the planted declared language offers this tool, so only a server fault routes one here: it
     // throws before anything is acquired, rather than running the SQL arm against another engine.
     const context = { statementLanguage: "acmeread" } as unknown as AgentToolContext;
     await withCatalog(agentPackageLanguageCatalog(), () => {
-      expect(() => DATABASE_TOOL_HANDLERS.inspect_schema(context, {}, null)).toThrow(
-        "agent run loop: the acmeread language has no inspect_schema arm",
-      );
       expect(() => DATABASE_TOOL_HANDLERS.inspect_plan(context, {}, null)).toThrow(
         "agent run loop: the acmeread language has no inspect_plan arm",
       );

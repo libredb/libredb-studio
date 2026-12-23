@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
+import { contextBudget } from "@/lib/agent/context/budget";
+import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { unreadStopAsksFor } from "@/lib/agent/models";
-import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
+import { fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_REPORT_RESERVE_TURNS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import {
@@ -23,7 +25,15 @@ import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
-import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
+import type {
+  AgentContextSnapshot,
+  AgentRunActor,
+  AgentRunEvent,
+  AgentRunMode,
+  AgentRunRecord,
+  AgentRunWorkflowType,
+  AgentThreadContext,
+} from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
 import { providerError } from "@libredb/provider-sdk/errors";
@@ -53,7 +63,9 @@ import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-e
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
 import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
+import { rankingSchema } from "../helpers/schema-ranking";
 import {
+  type ScriptedTurn,
   type Turn,
   answersProse,
   callsTool,
@@ -62,6 +74,7 @@ import {
   modelOver,
   promptText,
   reportOn,
+  reportOnSchema,
   scriptedModel,
   unansweredCall,
 } from "./fixtures/agent-scripted-model";
@@ -572,11 +585,11 @@ describe("a fresh run drives the investigation arc", () => {
     expect(composed && "claims" in composed && composed.claims[0]?.evidence[0]).toMatchObject({ source: "artifact" });
   });
 
-  test("the catalog and plan tools reach the database through the same audited path", async () => {
+  test("a plan reaches the database through the audited path, and a schema search reaches nothing", async () => {
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const script = scriptedModel(
-      callsTool("inspect_schema", { schema: "public" }),
+      callsTool("search_schema", { words: ["orders"] }),
       callsTool("inspect_plan", { sql: "SELECT id FROM orders" }, "call_2"),
       answersProse("that is enough"),
       // Reminded once after a reading, the model narrates again rather than reporting.
@@ -590,26 +603,20 @@ describe("a fresh run drives the investigation arc", () => {
     });
 
     expect(result.status).toBe("succeeded");
-    expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS + 2);
-    // The server composed both statements: the model supplied a selector and an
-    // inner statement, never the catalog SQL or the EXPLAIN wrapper.
-    expect(modelStatements(b.queryReadOnly)[0]).toContain("information_schema");
-    expect(modelStatements(b.queryReadOnly)[1]).toMatch(/^EXPLAIN/);
+    expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS + 1);
+    // The server composed the statement around the inner one the model supplied. The search sent nothing.
+    expect(modelStatements(b.queryReadOnly)).toHaveLength(1);
+    expect(modelStatements(b.queryReadOnly)[0]).toMatch(/^EXPLAIN/);
+    expect(script.turns[1]?.transcript).toContain("operation search_schema; reference ctx_");
 
-    // What each tool drafts follows from what the MODEL authored, not from whether
-    // the tool reaches the database. `inspect_schema` takes only a selector, so
-    // there is no model statement to record; `inspect_plan`'s inner statement is
-    // one the model genuinely wrote (`tools.ts` says so where it explains why
-    // `shape` advice applies to it), so it is drafted before the invocation that
-    // carries it. Asserted as the whole ordered ledger so neither half can drift
-    // into the other unnoticed.
+    // A search answers from the inventory this run captured, so it is no step and drafts no statement.
+    // `inspect_plan`'s inner statement is one the model wrote, so it is drafted before the invocation that
+    // carries it. Asserted as the whole ordered ledger so neither half can drift into the other unnoticed.
     const events = await eventsOf(b.store, run.runId);
     expect(kindsOf(events)).toEqual([
       "run-started",
       "driver-resolved",
       "context-captured",
-      "tool-invoked",
-      "tool-completed",
       "statement-drafted",
       "tool-invoked",
       "tool-completed",
@@ -628,7 +635,7 @@ describe("a fresh run drives the investigation arc", () => {
     // The plan tool declares no `rationale`, so the draft records that plainly
     // rather than inventing one.
     expect(draft).toMatchObject({ sql: "SELECT id FROM orders", rationale: "(none given)" });
-    expect(draft && "stepId" in draft && draft.stepId).toBe(invocationsOf(events)[1]);
+    expect(draft && "stepId" in draft && draft.stepId).toBe(invocationsOf(events)[0]);
   });
 
   test("arguments the tool schema refuses become a typed answer, not a throw", async () => {
@@ -714,7 +721,7 @@ describe("a fresh run drives the investigation arc", () => {
     expect(sent.filter((message) => message.role === "assistant")).toHaveLength(1);
   });
 
-  test("the model is offered exactly the four read-class tools", async () => {
+  test("the model is offered the read-class tools, with the two over the captured inventory in place of the catalog read", async () => {
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const script = scriptedModel(answersProse("nothing to do"), answersProse("nothing to do"));
@@ -730,9 +737,10 @@ describe("a fresh run drives the investigation arc", () => {
     const declared = script.turns[0]?.body.tools as { function: { name: string } }[] | undefined;
     expect(declared?.map((t) => t.function.name).sort()).toEqual([
       "compose_report",
+      "describe_tables",
       "inspect_plan",
-      "inspect_schema",
       "run_read_query",
+      "search_schema",
     ]);
   });
 
@@ -1080,9 +1088,8 @@ describe("planning mode runs no statement of the user's", () => {
     // The parts an operations run is not shown, present for the run that is: the columns
     // with their types, and the foreign key — which is the half `context-snapshot.ts`
     // names when it says a partial inventory is worse than none.
-    expect(transcript).toContain("character varying");
-    expect(transcript).toContain("schema relations");
-    expect(transcript).toContain('public.orders\\" -> \\"public.customers');
+    expect(transcript).toContain("customers(id varchar)");
+    expect(transcript).toContain("orders(customer_id varchar > customers.id)");
     // And it came out of the hold rather than from a second catalog read. The statistics
     // read is a plan run's own and is not part of the inventory, so this compares the
     // catalog reads alone.
@@ -1165,7 +1172,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       const transcript = script.turns[0]?.transcript ?? "";
       expect(transcript).toContain("Names and the indexes on each");
-      expect(transcript).not.toContain("schema relations");
+      expect(transcript).not.toContain("Schema of this database, fingerprint");
     }
   });
 
@@ -1516,7 +1523,7 @@ describe("planning mode runs no statement of the user's", () => {
       // none, so there is nothing for it to mistake for one. (The fence markers
       // themselves are in every run's rules, which is why the header is what this
       // looks for.)
-      expect(script.turns[0]?.transcript).not.toContain("table(s) read at epoch");
+      expect(script.turns[0]?.transcript).not.toContain("Schema of this database, fingerprint");
       // It is told WHY, in the capture's own words and without naming a tool it does
       // not have (#350). Until #414 this note was written by `investigation.ts` and
       // named the engine ("on this neo4j connection"), because the engine WAS the
@@ -1527,7 +1534,7 @@ describe("planning mode runs no statement of the user's", () => {
       // an object read that rejected, which is the only shape "this provider cannot describe
       // the database" has: the five object methods are required on `DatabaseProvider`.
       expect(script.turns[0]?.transcript).toContain("this database refused to describe its own objects");
-      expect(script.turns[0]?.transcript).not.toContain("inspect_schema");
+      for (const name of ["search_schema", "describe_tables"]) expect(script.turns[0]?.transcript).not.toContain(name);
       // Since #414 the capture DOES acquire a provider here, under the operations
       // profile, and asks it to describe itself; this fixture's provider carries only
       // `queryReadOnly`, so the reading is refused and the run is ungrounded exactly
@@ -1859,7 +1866,7 @@ describe("planning mode runs no statement of the user's", () => {
       test("an engine that cannot declare a foreign key is not described as one that declared none", async () => {
         const { transcript } = await planOnProvider("json");
 
-        expect(transcript).toContain("this engine does not declare foreign keys at all");
+        expect(transcript).toContain("This engine does not declare foreign keys");
         expect(transcript).not.toContain("not the same as there being none");
       });
 
@@ -1996,6 +2003,7 @@ describe("planning mode runs no statement of the user's", () => {
             ...b.resources,
             ...b.walked({
               ...OBJECT_CAPABILITIES,
+              objectKinds: [{ id: "table", role: "relation", label: "Key Pattern", labelPlural: "Key Patterns" }],
               queryLanguage: "json",
               declaresForeignKeys: false,
               tablesAreDerivedGroupings: true,
@@ -2011,8 +2019,8 @@ describe("planning mode runs no statement of the user's", () => {
       test("the fenced inventory counts what this engine actually holds, and never calls them tables", async () => {
         const { transcript } = await planOnKeyspace();
 
-        expect(transcript).toContain("2 key pattern(s) read at epoch");
-        expect(transcript).not.toContain("table(s) read at epoch");
+        expect(transcript).toContain("2 key patterns. All of them are described above.");
+        expect(transcript).not.toContain("2 tables");
       });
 
       test("the run is told what a derived grouping is, and what a statement may name instead", async () => {
@@ -2060,7 +2068,7 @@ describe("planning mode runs no statement of the user's", () => {
         expect(rules).toContain("instead of writing about key patterns in general");
         expect(transcript).toContain("the same reading this product performs when it lists your key patterns");
         expect(transcript).toContain("infers a key pattern's fields from a sample of its own rows");
-        expect(transcript).toContain("Whatever relates these key patterns to each other");
+        expect(transcript).toContain("What relates these key patterns to each other");
       });
 
       /*
@@ -2092,7 +2100,7 @@ describe("planning mode runs no statement of the user's", () => {
         });
 
         const turn = script.turns[0] as Turn;
-        expect(turn.transcript).toContain("table(s) read at epoch");
+        expect(turn.transcript).toContain("2 tables. All of them are described above.");
         expect(rulesOf(turn)).toContain("Name the real tables, columns and relations it reads");
         expect(rulesOf(turn)).not.toContain("are not objects this database holds");
       });
@@ -2155,33 +2163,15 @@ describe("planning mode runs no statement of the user's", () => {
   });
 
   /*
-    The omission notice, and the tool it may name.
+    What the block says about the tables it does not describe, and the tool it may name.
 
-    A database with more tables than the packing bound holds is told how many were left
-    out — a silently truncated list is a model that believes it has seen the schema —
-    and until #411 that notice ended "call inspect_schema with a table selector to read
-    any of them" in EVERY mode. A plan run has no tools at all, so on a large enough
-    database it was already being told to call something it does not have: the #350
-    failure, in the one mode that cannot recover from it by trying the call.
-
-    The tool set belongs to the caller, so the caller says what can be done about the
-    omission. Both directions are asserted, because a notice that named nothing anywhere
-    would pass the plan half while quietly costing an agent run the one sentence that
-    tells it how to read the rest.
+    A plan run has no tools at all, so on a large enough database it was once told to call something it does not have:
+    the #350 failure, in the one mode that cannot recover from it by trying the call. Both directions are asserted,
+    because a sentence that named nothing anywhere would pass the plan half while costing an agent run the one sentence
+    that tells it how to read the rest.
   */
-  describe("the omission notice names a tool the reader actually holds, or none", () => {
-    /**
-     * More tables than the pack can hold AND more relations than the diagram holds, so
-     * both omission notices are reached rather than argued about.
-     *
-     * The relations half was missing when this fixture was first written, and the test
-     * below passed for the wrong reason: with no foreign keys, `renderErDiagram`
-     * short-circuits to its empty-read branch and its omission notice is never rendered
-     * at all — so an assertion that no tool is named certified a property
-     * the code did not have. Found by review on #411.
-     *
-     * No more rows than the run's budget takes, so the answer is one a provider keeping its budget could give.
-     */
+  describe("the sentence about the tables left undescribed names a tool the reader holds, or none", () => {
+    /** No more rows than the run's budget takes, so the answer is one a provider keeping its budget could give. */
     const tables = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows;
     const wideCatalog = async (sql: string): Promise<QueryResult> => {
       if (sql.includes("information_schema.columns")) {
@@ -2231,25 +2221,19 @@ describe("planning mode runs no statement of the user's", () => {
       return script.turns[0]?.transcript ?? "";
     };
 
-    test("a plan run is told what was omitted and is sent to no tool", async () => {
+    test("a plan run is told how many are described, and is sent to no tool", async () => {
       const transcript = await firstTurnOf("planning");
 
-      // Both notices, because both blocks overflow on this fixture and each has its own
-      // bound: the inventory's, and the relations diagram's.
-      expect(transcript).toContain("further table(s) omitted as less relevant to this task");
-      expect(transcript).toContain("further relation(s) omitted.");
-      expect(transcript).not.toContain("inspect_schema");
+      expect(transcript).toMatch(/200 tables\. \d+ are described above\. The others are listed by name only\./);
+      for (const name of ["search_schema", "describe_tables"]) expect(transcript).not.toContain(name);
     });
 
-    test("an agent run is told the same two things, and how to read the rest of each", async () => {
+    test("an agent run is told the same, and which tools read the rest", async () => {
       const transcript = await firstTurnOf("agent");
 
-      expect(transcript).toContain("further table(s) omitted as less relevant to this task");
-      expect(transcript).toContain("Call inspect_schema with a table selector to read any of them.");
-      expect(transcript).toContain("further relation(s) omitted.");
-      // Quote-free fragment: the transcript is the JSON body, so the advice's own
-      // `kind="relations"` appears with its quotes escaped.
-      expect(transcript).toContain("Call inspect_schema with kind=");
+      expect(transcript).toMatch(
+        /200 tables\. \d+ are described above\. For the others use search_schema or describe_tables\./,
+      );
     });
   });
 
@@ -2526,7 +2510,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(script.turns[0]?.transcript).toContain("this database refused to describe its own objects");
       // And never the capture's own ADVICE, which sends a model to a tool no operations
       // run holds in either mode (#350).
-      expect(script.turns[0]?.transcript).not.toContain("Use inspect_schema");
+      for (const name of ["search_schema", "describe_tables"]) expect(script.turns[0]?.transcript).not.toContain(name);
       // The capture reaches a provider here now, but it composes no statement: the
       // dialect has no catalog and none is guessed at for it.
       expect(b.queryReadOnly).not.toHaveBeenCalled();
@@ -3944,7 +3928,7 @@ describe("the run loop is bounded", () => {
         );
       };
       // The call that could not be read, then the same work done readably.
-      const script = scriptedModel(unreadable, callsTool("inspect_schema", { schema: "public" }), reportOn());
+      const script = scriptedModel(unreadable, callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), reportOn());
 
       const result = await runInvestigation(run.runId, {
         service: b.service,
@@ -3987,7 +3971,7 @@ describe("the run loop is bounded", () => {
       };
       const script = scriptedModel(
         unreadable,
-        callsTool("inspect_schema", { schema: "public" }),
+        callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
         // The same fault again, turns later and over different arguments.
         unreadable,
         reportOn(),
@@ -4643,14 +4627,14 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     expect(script.turns.length).toBe(2);
     // Names the instrument, not the rule: the measured defect class here is a model told
     // WHAT it did wrong and never WHAT to call instead.
-    expect(script.turns[1]?.transcript).toContain("inspect_schema");
+    expect(script.turns[1]?.transcript).toContain("Call describe_tables for the tables and their columns");
   });
 
   /*
     Whose sentence it is, decided on the two answers a profile can give.
 
     The drive holds a sentence written for exactly this ending — "Read it yourself. Call
-    inspect_schema for the tables and their columns, and inspect_plan for how a statement will
+    describe_tables for the tables and their columns, and inspect_plan for how a statement will
     run" — and for a while sent it only to a model whose profile asked for it. One profile of
     thirty does, and a model nobody has measured has no profile at all, so the model most
     in need of the sentence was the one guaranteed not to receive it.
@@ -4673,7 +4657,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const b = boot(freshDataDir());
     const run = await startRun(b);
     // Prose, nothing read; then, once the drive has named the instruments, it uses them.
-    const script = scriptedModel(asksTheUser, callsTool("inspect_schema", { schema: "public" }), reportOn());
+    const script = scriptedModel(asksTheUser, callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), reportOn());
 
     const result = await runInvestigation(run.runId, {
       service: b.service,
@@ -4724,9 +4708,9 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     // Reads one thing, asks the user for the rest; then, once the drive has named the
     // instruments, it goes back and finishes.
     const script = scriptedModel(
-      callsTool("inspect_schema", { schema: "public" }),
+      callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
       asksTheUser,
-      callsTool("inspect_schema", { schema: "public" }),
+      callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
       reportOn(),
     );
 
@@ -4777,8 +4761,8 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const callAsText = (): Response =>
-      chatTextStream(JSON.stringify({ name: "inspect_schema", parameters: { kind: "columns" } }));
-    const script = scriptedModel(callsTool("inspect_schema", { schema: "public" }), callAsText, reportOn());
+      chatTextStream(JSON.stringify({ name: "inspect_plan", parameters: { sql: "SELECT customer_id FROM orders" } }));
+    const script = scriptedModel(callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), callAsText, reportOn());
 
     const result = await runInvestigation(run.runId, {
       service: b.service,
@@ -4793,7 +4777,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).not.toContain(
       "tool-call-as-text",
     );
-    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_schema")).toHaveLength(2);
+    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_plan")).toHaveLength(2);
     expect(result.stopReason).toBe("report-composed");
   });
 
@@ -4821,12 +4805,12 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const run = await startRun(b);
     const fencedCall = (): Response =>
       chatTextStream(
-        'Let me investigate the schema:\n\n```sql\ninspect_schema(kind="columns")\n```\n\nBased on that, the tables are related.',
+        'Let me look at the plan:\n\n```sql\ninspect_plan(sql="SELECT id FROM orders")\n```\n\nBased on that, the table is scanned.',
       );
     const script = scriptedModel(
-      callsTool("inspect_schema", { schema: "public" }),
+      callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
       fencedCall,
-      callsTool("inspect_schema", { schema: "public" }),
+      callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
       reportOn(),
     );
 
@@ -4878,8 +4862,10 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     // The exact shape twenty-four of the twenty-seven wore: the closing brace of the last array
     // member written twice. `JSON.parse` refuses it; the call it describes is unambiguous.
     const brokenCall = (): Response =>
-      chatTextStream('{"name": "inspect_schema", "arguments": {"kind": "columns"}, "extra": [{"a": 1}, {"b": 2}}]}');
-    const script = scriptedModel(callsTool("inspect_schema", { schema: "public" }), brokenCall, reportOn());
+      chatTextStream(
+        '{"name": "inspect_plan", "arguments": {"sql": "SELECT customer_id FROM orders"}, "extra": [{"a": 1}, {"b": 2}}]}',
+      );
+    const script = scriptedModel(callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), brokenCall, reportOn());
 
     const result = await runInvestigation(run.runId, {
       service: b.service,
@@ -4891,7 +4877,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).not.toContain(
       "tool-call-as-text",
     );
-    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_schema")).toHaveLength(2);
+    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_plan")).toHaveLength(2);
     expect(result.stopReason).toBe("report-composed");
   });
 
@@ -4907,8 +4893,10 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const actionCall = (): Response =>
-      chatTextStream('{"action": "inspect_schema", "arguments": {"kind": "columns"}, "why": [{"a": 1}}]}');
-    const script = scriptedModel(callsTool("inspect_schema", { schema: "public" }), actionCall, reportOn());
+      chatTextStream(
+        '{"action": "inspect_plan", "arguments": {"sql": "SELECT customer_id FROM orders"}, "why": [{"a": 1}}]}',
+      );
+    const script = scriptedModel(callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), actionCall, reportOn());
 
     const result = await runInvestigation(run.runId, {
       service: b.service,
@@ -4917,7 +4905,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     });
 
     const events = await eventsOf(b.store, run.runId);
-    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_schema")).toHaveLength(2);
+    expect(events.filter((event) => event.kind === "tool-invoked" && event.tool === "inspect_plan")).toHaveLength(2);
     expect(result.stopReason).toBe("report-composed");
   });
 
@@ -4939,8 +4927,8 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const b = boot(freshDataDir());
     const run = await startRun(b);
     // Names a tool this run holds, in the position a call names it, and then stops mid-value.
-    const cutOff = (): Response => chatTextStream('{"name": "inspect_schema", "arguments": {"schema": "pub');
-    const script = scriptedModel(callsTool("inspect_schema", { schema: "public" }), cutOff, reportOn());
+    const cutOff = (): Response => chatTextStream('{"name": "inspect_plan", "arguments": {"sql": "SELECT id');
+    const script = scriptedModel(callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), cutOff, reportOn());
 
     const result = await runInvestigation(run.runId, {
       service: b.service,
@@ -4960,8 +4948,12 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const mentions = (): Response =>
-      chatTextStream("I could call inspect_schema here, but the inventory I was given already answers this.");
-    const script = scriptedModel(callsTool("inspect_schema", { schema: "public" }), mentions, answersProse("done"));
+      chatTextStream("I could call describe_tables here, but the inventory I was given already answers this.");
+    const script = scriptedModel(
+      callsTool("inspect_plan", { sql: "SELECT id FROM orders" }),
+      mentions,
+      answersProse("done"),
+    );
 
     await runInvestigation(run.runId, {
       service: b.service,
@@ -4997,7 +4989,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     */
     const b = boot(freshDataDir());
     const run = await startRun(b);
-    const script = scriptedModel(asksTheUser, callsTool("inspect_schema", { schema: "public" }), reportOn());
+    const script = scriptedModel(asksTheUser, callsTool("inspect_plan", { sql: "SELECT id FROM orders" }), reportOn());
 
     await runInvestigation(run.runId, {
       service: b.service,
@@ -5070,7 +5062,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
 
   test("an operations run is not told to call the two instruments it does not hold", async () => {
     /*
-      The sentence NAMES `inspect_schema` and `inspect_plan`, and `operations` is the one agent
+      The sentence NAMES `describe_tables` and `inspect_plan`, and `operations` is the one agent
       set built on a different three - `inspect_operations`, `recommend_change`,
       `compose_report` - because the read-class tools need `queryReadOnly`, which only two
       providers implement.
@@ -5116,7 +5108,7 @@ describe("a run that stops having read nothing is told to read it itself", () =>
     });
 
     expect(script.turns.length).toBe(2);
-    expect(script.turns[1]?.transcript).toContain("inspect_schema");
+    expect(script.turns[1]?.transcript).toContain("Call describe_tables for the tables and their columns");
   });
 
   test("it is spent once, so a run that stops again is not asked a third time", async () => {
@@ -5937,7 +5929,7 @@ describe("the run reads its schema context through the catalog tool", () => {
     // server's own voice: never in the capture's words, which send a model to
     // `inspect_schema` — a tool this mode does not have, so naming it would be the
     // #350 failure exactly.
-    expect(script.turns[0]?.transcript).not.toContain("inspect_schema");
+    for (const name of ["search_schema", "describe_tables"]) expect(script.turns[0]?.transcript).not.toContain(name);
     expect(script.turns[0]?.transcript).toContain("read from this database by this run");
     expect(rulesOfTurn(script.turns[0] as Turn)).toContain(
       "A schema inventory for this database is in this conversation",
@@ -6018,7 +6010,11 @@ describe("the run reads its schema context through the catalog tool", () => {
     expect(result.status).toBe("succeeded");
     // No half-inventory is recorded, and the model is told to read the schema itself.
     expect(kindsOf(await eventsOf(b.store, run.runId))).not.toContain("context-captured");
-    expect(script.turns[0]?.transcript).toContain("inspect_schema");
+    expect(script.turns[0]?.transcript).toContain("this engine's own catalog with a bounded statement");
+    // Nothing was captured, so nothing answers a search: neither the tool set nor a rule names one.
+    expect(JSON.stringify(script.turns[0]?.body)).not.toContain("search_schema");
+    // The sentence for a run that stopped unread sends it to describe_tables, so this run is not told it.
+    expect(JSON.stringify(script.turns.map(({ body }) => body))).not.toContain("describe_tables");
   });
 });
 
@@ -6345,20 +6341,17 @@ describe("a run that would report an answer it never presented", () => {
     expect(sent.some((messages) => messages.includes("This run answers by PRESENTING"))).toBe(false);
   });
 
-  test("a catalog read is not a result this run can present, so it is never told to", async () => {
+  test("a table description is not a result this run can present, so it is never told to", async () => {
     /*
-      The same guard, on the reading that looks like one and is not. `inspect_schema`
-      reads the catalog under the SAME operation id a drafted read uses, so a run that
-      inspected the schema and nothing else has `sql.query.read` on its ledger — and
-      `present_answer` will refuse every artifact it holds, because the statement behind
-      a catalog read is the SERVER's and there is nothing of the model's to hand over.
-      Told to present one, such a run neither presents nor reports.
+      The same guard, for a run that looked at its schema and at nothing else. The description comes from the
+      captured inventory, so there is nothing of the model's to hand over: told to present one, such a run neither
+      presents nor reports.
     */
     const b = boot(freshDataDir());
     const run = await startRun(b, "agent", "data-analysis", true);
     const script = scriptedModel(
-      callsTool("inspect_schema", { schema: "public" }),
-      reportOn("The schema was inspected."),
+      callsTool("describe_tables", { tables: ["orders"] }),
+      reportOnSchema("The schema was described."),
       // One more than before: the report is now held with the read-first sentence, which
       // buys the turn this entry answers. What the run must still never hear is the
       // PRESENT sentence, and that is what the assertion below pins.
@@ -6373,11 +6366,8 @@ describe("a run that would report an answer it never presented", () => {
     });
 
     const events = await eventsOf(b.store, run.runId);
-    // The reading is on the ledger under the answer's own operation id, which is what
-    // makes this case the trap rather than a run with an empty ledger.
-    expect(
-      events.some((event) => event.kind === "tool-completed" && event.artifact.operationId === "sql.query.read"),
-    ).toBe(true);
+    // A description is no step and no artifact, so the ledger holds nothing to present.
+    expect(kindsOf(events)).not.toContain("tool-invoked");
     const sent = script.turns.flatMap((turn) => JSON.stringify(turn.body.messages ?? []));
     // Still never the PRESENT sentence: there is nothing here it could present. What it IS
     // told now is the other thing, and the only possible one - go and read something of your
@@ -6416,8 +6406,8 @@ describe("a run that would report an answer it never presented", () => {
     const b = boot(freshDataDir());
     const run = await startRun(b, "agent", "data-analysis", true);
     const script = scriptedModel(
-      callsTool("inspect_schema", { schema: "public" }),
-      reportOn("The schema was inspected."),
+      callsTool("describe_tables", { tables: ["orders"] }),
+      reportOnSchema("The schema was described."),
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       presentsRead(),
       reportOn("Orders were read."),
@@ -6710,8 +6700,8 @@ describe("a presentation the model serialized reaches the tool through the SDK",
 
   Grounding reached every type-id the read-only profile refuses, because the schema
   capture asks for `agent-operations` — a profile whose acquisition does not require
-  `queryReadOnly`. Agent mode's TOOLS are unchanged: `inspect_schema` and
-  `run_read_query` compose SQL and acquire `agent-read-only`, which those engines cannot
+  `queryReadOnly`. Agent mode's TOOLS are unchanged: `run_read_query` and
+  `inspect_plan` acquire `agent-read-only`, which those engines cannot
   serve, so a schema-workflow agent run on one of them still stops at its first read.
 
   What changed is that it now gets FURTHER before stopping: it acquires a provider,
@@ -6746,9 +6736,9 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     });
     const run = await startRun(b, "agent");
     const script = scriptedModel(
-      // `run_read_query` rather than `inspect_schema`: both are refused, but for
-      // different reasons and only this one reaches the profile. `inspect_schema`
-      // composes a catalog statement per dialect and there is none for this engine, so it
+      // `run_read_query` rather than `inspect_plan`: both are refused, but for
+      // different reasons and only this one reaches the profile. `inspect_plan`
+      // composes its statement per dialect and there is none for this engine, so it
       // is refused before a provider is asked for. The statement tool is where a
       // schema-workflow agent run really meets the engine limit.
       callsTool("run_read_query", { sql: "SELECT 1", rationale: "size the collection" }),
@@ -6976,8 +6966,8 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     Narrowing keeps the instruments a surface's verdict still needs, and for data-analysis that
     was read as `present_answer` alone. It is the right pair only for a run that has something to
-    present. A run whose every call was `inspect_schema` has nothing: `present_answer` refuses a
-    catalog artifact, because the statement behind one is the SERVER's. So narrowing hands such a
+    present. A run that drafted no read has nothing: `present_answer` takes only the result of a
+    statement the run drafted. So narrowing hands such a
     run two tools, one of which is `compose_report` and the other of which cannot be used, and
     takes away the only tool that could still change the outcome.
 
@@ -6998,7 +6988,7 @@ describe("a run that will not record what it read is narrowed to what would fini
   test("an analysis that has read nothing of its own keeps the tool that would read", async () => {
     const b = boot(freshDataDir());
     const run = await startRun(b, "agent", "data-analysis");
-    const inspects = () => callsTool("inspect_schema", { schema: "public" });
+    const inspects = () => callsTool("describe_tables", { tables: ["orders"] });
     const script = scriptedModel(...Array.from({ length: 13 }, inspects), answersProse("still reading"));
 
     await runInvestigation(run.runId, {
@@ -7704,5 +7694,283 @@ describe("a run sends sampling only where the SDK honours it", () => {
     } finally {
       prepare.mockRestore();
     }
+  });
+});
+
+describe("the schema block and the two tools over the captured inventory (#3885)", () => {
+  const SCHEMA = rankingSchema("gitlab");
+  /** The inventory as release 2.5.0 recorded it: without `unreadCatalogParts`, which that release did not know. */
+  const SNAPSHOT: AgentContextSnapshot = {
+    ...SCHEMA,
+    connectionId: "conn_1",
+    fingerprint: fingerprintInventory(SCHEMA),
+  };
+
+  /**
+   * A run whose ledger already holds the inventory and what `earlier` adds. Each call of what it returns drives that run
+   * in a process of its own, on the turns it is given.
+   */
+  async function recordedRun(
+    options: {
+      readonly mode?: AgentRunMode;
+      readonly protocol?: "native" | "prompted";
+      readonly window?: number;
+      readonly earlier?: readonly AgentRunEvent[];
+      readonly snapshot?: AgentContextSnapshot;
+      readonly password?: string;
+      readonly objective?: string;
+      readonly thread?: AgentThreadContext;
+    } = {},
+  ) {
+    const dataDir = freshDataDir();
+    const first = boot(dataDir);
+    const run = await first.service.start({
+      mode: options.mode ?? "agent",
+      actor: ACTOR,
+      connectionId: "conn_1",
+      objective: options.objective ?? OBJECTIVE,
+      ...(options.protocol === undefined ? {} : { toolProtocol: options.protocol }),
+      ...(options.thread === undefined ? {} : { thread: options.thread }),
+    });
+    await first.service.markRunning(run.runId);
+    const { snapshot = SNAPSHOT } = options;
+    const captured: AgentRunEvent = {
+      kind: "context-captured",
+      atMs: 1,
+      fingerprint: snapshot.fingerprint,
+      tableCount: snapshot.objects.length,
+      snapshot,
+    };
+    for (const event of [captured, ...(options.earlier ?? [])]) await first.store.appendEvent(run.runId, event);
+    return async (...turns: readonly ScriptedTurn[]) => {
+      forgetHeldSnapshots();
+      const b = boot(dataDir);
+      const script = scriptedModel(...turns);
+      const { window, password } = options;
+      const result = await runInvestigation(run.runId, {
+        service: b.service,
+        model: await modelOver(script.fetch),
+        resources:
+          password === undefined
+            ? b.resources
+            : { ...b.resources, connection: { ...b.resources.connection, password } },
+        ...(window === undefined
+          ? {}
+          : { readWindow: async (): Promise<ModelWindow> => ({ total: window, basis: "served", overflow: "error" }) }),
+      });
+      return { b, script, result, events: await eventsOf(b.store, run.runId) };
+    };
+  }
+
+  const blockOf = (turn: Turn | undefined): string => {
+    const messages = (turn?.body.messages ?? []) as { content?: unknown }[];
+    const block = messages.find(
+      ({ content }) => typeof content === "string" && content.includes("Schema of this database"),
+    );
+    if (block === undefined) throw new Error("the turn holds no schema block");
+    return block.content as string;
+  };
+  const toolsOf = (turn: Turn | undefined): readonly string[] =>
+    ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((entry) => entry.function.name);
+  const done = [answersProse("Done."), answersProse("Done."), answersProse("Done.")];
+
+  test("a ledger of release 2.5.0 is continued from its own inventory, and its old catalog read is restated", async () => {
+    const drive = await recordedRun({
+      earlier: [
+        { kind: "tool-invoked", atMs: 2, stepId: "step_old", tool: "inspect_schema", operationId: "sql.query.read" },
+        {
+          kind: "tool-completed",
+          atMs: 3,
+          stepId: "step_old",
+          artifact: {
+            correlationId: "corr_old",
+            runId: "run_old",
+            operationId: "sql.query.read",
+            summary: { rowCount: 7, columnNames: ["table_name"], elapsedMs: 3 },
+          },
+        },
+      ],
+    });
+    const { b, script, events } = await drive(...done);
+
+    expect(b.queryReadOnly).not.toHaveBeenCalled();
+    expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
+    expect(blockOf(script.turns[0])).toContain("1,173 tables. ");
+    expect(script.turns[0]?.transcript).toContain("corr_old");
+    expect(toolsOf(script.turns[0])).toContain("search_schema");
+    expect(toolsOf(script.turns[0])).not.toContain("inspect_schema");
+  });
+
+  test("the block takes its share of the window the model is served with, and a window nobody stated is worked with as 32,768", async () => {
+    const at = async (window?: number) => blockOf((await (await recordedRun({ window }))(...done)).script.turns[0]);
+    const [small, tested, unknown, large] = [await at(16_384), await at(32_768), await at(), await at(131_072)];
+
+    expect(unknown).toBe(tested);
+    expect(small.length).toBeLessThan(tested.length);
+    expect(tested.length).toBeLessThan(large.length);
+    for (const [block, window] of [
+      [small, 16_384],
+      [tested, 32_768],
+      [large, 131_072],
+    ] as const) {
+      expect(budgetTokens(block), `${window}`).toBeLessThanOrEqual(contextBudget(window).schema);
+    }
+  });
+
+  test("a resumed run is sent the same block to the byte", async () => {
+    const drive = await recordedRun();
+    const sent: string[] = [];
+    const reads = (turn: Turn): Response => {
+      sent.push(blockOf(turn));
+      return callsTool("run_read_query", { sql: "SELECT id FROM issues" })(turn) as Response;
+    };
+    // The script holds one turn, so the process dies on the second and the run stays open.
+    await expect(drive(reads)).rejects.toThrow();
+    const { script } = await drive(...done);
+
+    expect(sent).toEqual([blockOf(script.turns[0])]);
+  });
+
+  test("a table whose indexes or keys were not read is described as that, in a run of either kind", async () => {
+    const unread: AgentContextSnapshot["unreadCatalogParts"] = [
+      { part: "foreign-keys", reason: "permission denied" },
+      { part: "indexes", reason: "permission denied" },
+    ];
+    const objects = SCHEMA.objects.slice(0, 3).map((table) => ({
+      ...table,
+      columns: table.columns.map((column) => ({ ...column, isPrimary: false })),
+      indexes: { unavailable: "permission denied" },
+      foreignKeys: [],
+    }));
+    const refused = { ...SNAPSHOT, objects, unreadCatalogParts: unread };
+    const snapshot = { ...refused, fingerprint: fingerprintInventory(refused) };
+    for (const mode of ["agent", "planning"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one run at a time.
+      const { script } = await (await recordedRun({ mode, snapshot }))(...done);
+      const block = blockOf(script.turns[0]);
+      expect(block, mode).toContain("The foreign keys of this database were not read: permission denied.");
+      expect(block, mode).toContain("The indexes of this database were not read: permission denied.");
+      expect(block, mode).toContain("No primary key is marked below, because it is read with the indexes.");
+      expect(block, mode).not.toContain("No foreign key was read, and that is not the same");
+    }
+  });
+
+  test("a run that only suggests gets the block, no tools, and no name of one", async () => {
+    const { script } = await (await recordedRun({ mode: "planning" }))(...done);
+
+    const block = blockOf(script.turns[0]);
+    expect(block).toMatch(/1,173 tables\. \d+ are described above\. The others are listed by name only\.$/);
+    expect(script.turns[0]?.body.tools).toBeUndefined();
+    for (const name of ["search_schema", "describe_tables"]) expect(script.turns[0]?.transcript).not.toContain(name);
+    // It cannot ask for the indexes, and a line without them reads as a table that has none.
+    expect(block).toContain("Indexes are not shown here. Do not say that a table has none.");
+    const { script: withTools } = await (await recordedRun())(...done);
+    expect(blockOf(withTools.turns[0])).not.toContain("Indexes are not shown here");
+  });
+
+  test("a follow-up is ranked with the question before it, and one whose conversation was declined is not", async () => {
+    const objective = "And who owns them?";
+    const steps = ["Which projects are archived?", "Which personal access tokens expire this month?"].map(
+      (text, at) => ({ runId: `arun_${at}`, objective: text }),
+    );
+    for (const mode of ["agent", "planning"] as const) {
+      const described = async (thread: AgentThreadContext): Promise<boolean> => {
+        const { script } = await (await recordedRun({ mode, objective, thread }))(...done);
+        return blockOf(script.turns[0]).includes("\npersonal_access_tokens(id int8 pk");
+      };
+      // oxlint-disable no-await-in-loop -- one run at a time.
+      expect(await described({ threadId: "arun_0", steps, text: "Step 1" }), mode).toBe(true);
+      expect(await described({ threadId: "arun_0", steps: [], text: "", declined: "repointed" }), mode).toBe(false);
+      // oxlint-enable no-await-in-loop
+    }
+  });
+
+  test("a call over the maximum is declined with the maximum", async () => {
+    const many = Array.from({ length: 31 }, (_, at) => `name_${at}`);
+    const { script } = await (
+      await recordedRun()
+    )(
+      callsTool("describe_tables", { tables: many }),
+      callsTool("search_schema", { words: many }),
+      callsTool("search_schema", { words: ["x".repeat(501)], limit: 21 }),
+      ...done,
+    );
+
+    expect(script.turns[1]?.transcript).toContain("tables: at most 20 entries");
+    expect(script.turns[2]?.transcript).toContain("words: at most 30 entries");
+    expect(script.turns[3]?.transcript).toContain("words.0: at most 500 characters; limit: at most 20)");
+  });
+
+  test("an answer of a tool takes the share of one result, not that of the schema", async () => {
+    const widest = [...SCHEMA.objects].sort((a, b) => b.columns.length - a.columns.length).slice(0, 20);
+    const { script } = await (
+      await recordedRun({ window: 32_768 })
+    )(callsTool("describe_tables", { tables: widest.map(({ name }) => name) }), ...done);
+
+    const messages = (script.turns[1]?.body.messages ?? []) as { role: string; content: string }[];
+    const answer = messages.find(({ role }) => role === "tool")?.content ?? "";
+    expect(answer).toContain("operation describe_tables");
+    expect(budgetTokens(answer)).toBeLessThanOrEqual(contextBudget(32_768).result);
+  });
+
+  test("a password in the words of an older ledger is not told by the block", async () => {
+    const password = randomUUID();
+    const leaking: AgentContextSnapshot = {
+      ...SNAPSHOT,
+      unreadCatalogParts: [{ part: "indexes", reason: `refused for ${password}` }],
+    };
+    for (const mode of ["agent", "planning"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one run at a time.
+      const { script } = await (await recordedRun({ mode, password, snapshot: leaking }))(...done);
+
+      expect(blockOf(script.turns[0]), mode).toContain("The indexes of this database were not read: ");
+      expect(script.turns[0]?.transcript, mode).not.toContain(password);
+    }
+  });
+
+  test("both tools answer from the inventory: no statement, no step, no budget", async () => {
+    const { b, script, events } = await (
+      await recordedRun()
+    )(
+      callsTool("search_schema", { words: ["access token", "expires"] }, "call_search"),
+      callsTool("describe_tables", { tables: ["personal_access_tokens"] }, "call_describe"),
+      ...done,
+    );
+
+    expect(script.turns[1]?.transcript).toContain("operation search_schema; reference ctx_");
+    expect(script.turns[1]?.transcript.split("operation search_schema")[1]).toContain("personal_access_tokens(");
+    expect(script.turns[2]?.transcript.split("operation describe_tables")[1]).toContain(
+      "personal_access_tokens(id int8 pk",
+    );
+    expect(b.queryReadOnly).not.toHaveBeenCalled();
+    for (const kind of ["statement-drafted", "tool-invoked", "tool-completed"])
+      expect(kindsOf(events)).not.toContain(kind);
+  });
+
+  test("a call the tool cannot read is declined with its reason, and the run goes on", async () => {
+    const { script, events } = await (
+      await recordedRun()
+    )(callsTool("search_schema", { words: [] }), callsTool("describe_tables", { names: ["a"] }), ...done);
+
+    const declined = events.filter((event) => event.kind === "call-declined");
+    expect(declined.map((event) => event.tool)).toEqual(["search_schema", "describe_tables"]);
+    expect(script.turns[1]?.transcript).toContain("the fields that did not match \u2014 words: too small");
+    expect(script.turns[2]?.transcript).toContain("tables:");
+  });
+
+  test("a prompted run reads the two tools in its contract, before the inventory, and its written call is answered", async () => {
+    const { script } = await (
+      await recordedRun({ protocol: "prompted" })
+    )(answersProse(JSON.stringify({ action: "search_schema", arguments: { words: ["issue"] } })), ...done);
+
+    const messages = (script.turns[0]?.body.messages ?? []) as { content: string }[];
+    const at = (part: string) => messages.findIndex(({ content }) => content.includes(part));
+    const contract = at("The tools you have in this run:");
+    expect(messages[contract]?.content).toContain("\n- search_schema: ");
+    expect(messages[contract]?.content).toContain("\n- describe_tables: ");
+    expect(messages[contract]?.content).not.toContain("inspect_schema");
+    expect(contract).toBeGreaterThan(at(OBJECTIVE));
+    expect(contract).toBeLessThan(at("Schema of this database"));
+    expect(script.turns[1]?.transcript).toContain("operation search_schema; reference ctx_");
   });
 });

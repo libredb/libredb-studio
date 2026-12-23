@@ -17,7 +17,7 @@ import { AGENT_REQUIREMENT_ENGINES, openWorkflows, workflowAvailability } from "
 import { composeCatalogRead, composeEstimatingExplain } from "@/lib/agent/composed-sql";
 import { languageServerPack, runServerPack, servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { engineServerDialect } from "@/lib/agent/package-dialect";
-import { inspectSchemaTool } from "@/lib/agent/tools";
+import { readCatalogForGrounding } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
 import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/sql-writing/shared";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -182,7 +182,7 @@ describe("a package engine's SQL dialect", () => {
       }),
     });
     await withCatalog(mapped.catalog, async () => {
-      const outcome = await inspectSchemaTool(plantedOverlayRun(mapped, { mode: "agent" }).context, {
+      const outcome = await readCatalogForGrounding(plantedOverlayRun(mapped, { mode: "agent" }).context, {
         table: "orders",
       });
       if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
@@ -309,7 +309,7 @@ describe("a package engine's SQL dialect", () => {
         return Promise.reject(providerError("query", { message: `relation ${marker} does not exist` }));
       };
       const run = plantedOverlayRun(planted, { mode: "agent", answer: refusing });
-      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      const outcome = await readCatalogForGrounding(run.context, { table: "orders" });
       expect(outcome.kind).toBe("completed");
       // The refused read, then the rewrite, once.
       expect(run.requests.map(({ statement }) => statement)).toEqual([
@@ -325,7 +325,7 @@ describe("a package engine's SQL dialect", () => {
         mode: "agent",
         answer: () => Promise.reject(providerError("query", { message: `relation ${marker} does not exist` })),
       });
-      const again = await inspectSchemaTool(twice.context, { table: "orders" });
+      const again = await readCatalogForGrounding(twice.context, { table: "orders" });
       expect(again).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
       expect(twice.requests).toHaveLength(2);
 
@@ -334,7 +334,7 @@ describe("a package engine's SQL dialect", () => {
         mode: "agent",
         answer: () => Promise.reject(providerError("query", { message: "permission denied for acme_columns" })),
       });
-      const refused = await inspectSchemaTool(declined.context, { table: "orders" });
+      const refused = await readCatalogForGrounding(declined.context, { table: "orders" });
       expect(refused).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
       expect(declined.requests).toHaveLength(1);
     });
@@ -361,7 +361,7 @@ describe("a package engine's SQL dialect", () => {
           mode: "agent",
           answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
         });
-        const failed = await inspectSchemaTool(run.context, { table: "orders" }).then(
+        const failed = await readCatalogForGrounding(run.context, { table: "orders" }).then(
           () => undefined,
           (error: unknown) => error,
         );
@@ -383,7 +383,7 @@ describe("a package engine's SQL dialect", () => {
         mode: "agent",
         answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
       });
-      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      const outcome = await readCatalogForGrounding(run.context, { table: "orders" });
       expect(outcome.kind).toBe("refused");
       // The composed read was sent; the rewrite met the statement fence as a model's statement does, and was not sent.
       expect(run.requests).toHaveLength(1);

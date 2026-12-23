@@ -713,7 +713,7 @@ export interface AgentInventoryObject {
    * `name` is the ADDRESS a statement can be written against, qualified wherever the
    * object surface supplied segments, because four consumers resolve a model's spelling
    * against it: `planTableProfile` reads a bare name as an unqualified target and lets the
-   * engine's search path choose the relation (#345), and `er-diagram.ts` compares it to
+   * engine's search path choose the relation (#345), and `context/tables.ts` compares it to
    * still-qualified foreign key targets. Ruling 2 of #789 lets the two differ - an
    * overloaded routine's last path segment carries its overload form while its label is
    * the bare name - so the label is carried beside the address rather than instead of it.
@@ -1316,7 +1316,7 @@ export type AgentRunEvent =
        * reading of its history, while `useProviderMetadata` answers `null` for the
        * whole of an in-flight fetch and for every failed one, which would render the
        * default noun and then change it under the reader. The prompt this same
-       * capture produced already carries the word (`packContextForTask`), so
+       * capture produced already carries the word (`schemaBlock`), so
        * recording it is what keeps the sentence the model was given and the sentence
        * the user reads one decision instead of two that can disagree.
        *

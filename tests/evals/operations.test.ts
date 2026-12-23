@@ -169,14 +169,9 @@ describe("an operations run is grounded in the objects its readings will name (#
       // something else entirely — and quoted, because the identifier list is what the
       // run is told to match the engine's own reports against.
       expect(first).toContain(engine === "postgres" ? '\\"public.engineering\\"' : '\\"engineering\\"');
-      // The two parts this workflow deliberately does not get. The relations graph is
-      // its own fenced block with its own label, and the columns would arrive through
-      // `renderTable`, whose separator is `; indexes:` where this renderer writes
-      // `: indexes `. Asserted on the separator rather than on a type name: `INTEGER`
-      // arrives uppercase from the package's stated column rows, so `not.toContain("integer")` pinned
-      // nothing on half the engines (review, #411).
-      expect(first).not.toContain("schema relations");
-      expect(first).not.toContain("; indexes:");
+      // The two parts this workflow deliberately does not get. The columns and
+      // what they refer to arrive in the schema block, so its opening sentence is what is looked for.
+      expect(first).not.toContain("Schema of this database, fingerprint");
       expect(drive.modelStatements).toEqual([]);
     });
 
@@ -280,13 +275,11 @@ describe("an operations run is grounded in the objects its readings will name (#
       expect(first).not.toContain("A schema inventory was read for this run");
       // Nothing was shown to it either, so there is nothing to mistake for an
       // inventory it does not have.
-      expect(first).not.toContain("table(s) read at epoch");
+      expect(first).not.toContain("Schema of this database, fingerprint");
       expect(first).not.toContain("and none is needed");
-      // Never the capture's own fallback, which sends a model to `inspect_schema`: no
-      // operations run has one, in either mode (#350). The agent rules name that tool
-      // to say the run does NOT hold it, which is why this looks for the advice rather
-      // than for the word.
-      expect(first).not.toContain("Use inspect_schema");
+      // Never the capture's own fallback, which asks the model for a statement: no
+      // operations run can send one, in either mode (#350).
+      expect(first).not.toContain("own catalog with a bounded statement");
       expect(first).not.toContain("before drafting a statement");
       expect(drive.statements).toEqual([]);
       expect(drive.kinds).not.toContain("context-captured");

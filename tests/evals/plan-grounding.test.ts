@@ -194,9 +194,9 @@ describe("a plan run on an engine this server cannot ground says so", () => {
       ),
     );
     expect(sent).toContain("No schema inventory is available to this run");
-    // Never in the capture's own words, which send a model to `inspect_schema`: a
-    // planning run has no tools, and naming one it does not have is the #350 failure.
-    expect(sent).not.toContain("inspect_schema");
+    // Never in the capture's own words, which ask the model for a statement: a
+    // planning run can send none, and asking for what it cannot do is the #350 failure.
+    expect(sent).not.toContain("own catalog with a bounded statement");
     expect(drive.status).toBe("succeeded");
   });
 });

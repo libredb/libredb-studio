@@ -31,7 +31,7 @@ export const OPERATIONS_TOOL_RULE = [
   // usually gets an inventory. The hedge is unchanged, because an ungrounded
   // operations run is still an ordinary thing. The per-run truth is in the opening
   // note, which is built from what this drive actually established.
-  "You have NO SQL in this run: there is no inspect_schema, no run_read_query and no inspect_plan. Where this engine can be read, a schema inventory of table names and their indexes was captured for you before your first turn and the message opening this run says so; it is there to tell you what the engine names back at you.",
+  "You have NO SQL in this run: there is no run_read_query and no inspect_plan. Where this engine can be read, a schema inventory of table names and their indexes was captured for you before your first turn and the message opening this run says so; it is there to tell you what the engine names back at you.",
   "Everything you read, you read with inspect_operations.",
   // The kinds are not listed here: these rules are one text for every engine, and the inspect_operations definition a
   // run is handed lists exactly the readings its engine offers.

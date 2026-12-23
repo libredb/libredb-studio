@@ -39,7 +39,7 @@ const { AgentRunDeadline } = await import("@/lib/agent/deadline");
 const { AGENT_WORKFLOW_BUDGETS } = await import("@/lib/agent/execution-policy");
 const { AgentRepairLedger } = await import("@/lib/agent/repair-ledger");
 const { readSchemaStatistics } = await import("@/lib/agent/schema-stats");
-const { inspectSchemaTool } = await import("@/lib/agent/tools");
+const { readCatalogForGrounding } = await import("@/lib/agent/tools");
 const { ExecutionArtifactStore } = await import("@/lib/db/operations/artifacts");
 const { ExecutionBudgetTracker } = await import("@/lib/db/operations/budgets");
 const { createCanonicalOperationRegistry } = await import("@/lib/db/operations/descriptors");
@@ -95,10 +95,10 @@ function contextFor(type: string): { context: AgentToolContext; queryReadOnly: R
 }
 
 describe("a composer defect leaves as itself, not as a refusal", () => {
-  test("inspect_schema rethrows a foreign error from the catalog composer", async () => {
+  test("the catalog read rethrows a foreign error from the catalog composer", async () => {
     const { context, queryReadOnly } = contextFor("libredb");
 
-    await expect(inspectSchemaTool(context, { kind: "columns" })).rejects.toBe(DEFECT);
+    await expect(readCatalogForGrounding(context, { kind: "columns" })).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();
   });
 

@@ -10,11 +10,11 @@ import { canonicalText, OPERATIONS_TOOL_RULE } from "../shared";
 const SQL_ROW_CAP_ADVICE = (_statement: string, allowed: string) =>
   `Ask for fewer rows: add LIMIT ${allowed} (or an aggregate that returns one row) and run it again.`;
 
-/** A foreign catalog is a SQL mistake: the model queried another engine's catalog instead of calling inspect_schema. */
+/** A foreign catalog is a SQL mistake: the model queried another engine's catalog instead of using the schema it was given. */
 function sqlCatalogAdvice(message: string, engine: string): string | undefined {
   const foreignCatalog = /information_schema|pg_catalog/i.test(message) || /no such table: \w+\./i.test(message);
   if (!foreignCatalog) return undefined;
-  return `That catalog belongs to another engine — this connection is ${engine}. Call inspect_schema for this database's tables and columns rather than querying a catalog directly.`;
+  return `That catalog belongs to another engine — this connection is ${engine}. Use the names in this run's schema inventory, and where the run has none, this engine's own catalog.`;
 }
 
 /**
@@ -28,11 +28,13 @@ function sqlCatalogAdvice(message: string, engine: string): string | undefined {
  * planning run's rules: planning is toolless, and telling it to call tools would be
  * asking for something the mode cannot do.
  *
- * The optimization block names `inspect_schema`'s index selector explicitly, and
+ * The optimization block says how the existing indexes are NOT read, and
  * that is not padding. A live run on 2026-08-12 reached for
  * `PRAGMA index_list('a'); PRAGMA index_list('b')` — multi-statement text, refused
  * by the statement guard before the database — because the obvious route to an
- * index inventory is closed and nothing had said which one is open.
+ * index inventory is closed and nothing had said which one is open. The open one is
+ * `describe_tables`, and `SCHEMA_TOOLS_RULE` names it, because only a run that captured
+ * an inventory holds that tool.
  *
  * It also says what to do about an index INSTEAD of comparing plans, and that
  * sentence is the model's half of #356. The verifier now accepts a cited plan in
@@ -42,7 +44,7 @@ function sqlCatalogAdvice(message: string, engine: string): string | undefined {
 const SQL_WORKFLOW_TOOL_RULES: Readonly<Record<AgentRunWorkflowType, string>> = Object.freeze({
   investigation: "Report what the evidence supports, and nothing further.",
   "query-optimization": [
-    'Read the existing indexes with inspect_schema and kind="indexes" — a multi-statement PRAGMA or SHOW is refused before the database.',
+    "Read the existing indexes of the tables involved before you propose one: a multi-statement PRAGMA or SHOW is refused before the database.",
     "Inspect the plan of the current statement, then of your rewrite, and call compare_plans with the two artifact ids. They must name two different plans.",
     "An index cannot be compared that way: its second plan would need the index to already exist, and this run creates nothing. Recommend it instead, citing the inspect_plan artifact whose access path the index is meant to change.",
     "Every plan you can obtain is an ESTIMATE: nothing is executed, and there are no timings. Say so rather than implying a measurement.",
@@ -114,19 +116,7 @@ const SQL_WORKFLOW_TOOL_RULES: Readonly<Record<AgentRunWorkflowType, string>> = 
   ].join(" "),
 } satisfies Record<AgentRunWorkflowType, string>);
 
-/**
- * What to do about the tables the packing left out, said only where it can be done.
- *
- * The omission notice is `packContextForTask`'s, and until #411 it ended with this
- * sentence unconditionally — including in plan mode, which holds no tools at all, and
- * for an operations run, which holds no `inspect_schema`. A rule stated to a run whose
- * tool set cannot satisfy it is the #350 failure, so the sentence lives with the
- * caller that knows its own tool set and is passed in by that caller alone.
- */
-const INSPECT_SCHEMA_OMISSION_ADVICE = "Call inspect_schema with a table selector to read any of them.";
-
 const SQL_GROUNDING: AgentLanguageGrounding = Object.freeze({
-  omissionAdvice: INSPECT_SCHEMA_OMISSION_ADVICE,
   relations: true,
 });
 

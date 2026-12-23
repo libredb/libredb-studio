@@ -1284,14 +1284,18 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an operation id of the default family fails R5e", async () => {
-    expect(await boundaryFindings(await plantInFunction(TOOLS, "readCatalog", 'void "sql.query.write";'))).toEqual([
-      `${TOOLS}#readCatalog: R5e "sql.query.write"`,
-    ]);
+    expect(
+      await boundaryFindings(await plantInFunction(TOOLS, "readCatalogForGrounding", 'void "sql.query.write";')),
+    ).toEqual([`${TOOLS}#readCatalogForGrounding: R5e "sql.query.write"`]);
   });
 
   test("an engine id compared as a string fails R8a", async () => {
-    const planted = await plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "libredb") {}');
-    expect(await boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "libredb"`]);
+    const planted = await plantInFunction(
+      TOOLS,
+      "readCatalogForGrounding",
+      'if (context.connection.type === "libredb") {}',
+    );
+    expect(await boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalogForGrounding: R8a "libredb"`]);
   });
 
   test("an engine id as a property name fails R8b", async () => {
@@ -1322,8 +1326,10 @@ describe("planted violations yield exactly their findings", () => {
   test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", async () => {
     const posture = `${AGENT}/posture.ts`;
     expect(
-      await boundaryFindings(await plantInFunction(TOOLS, "readCatalog", 'if (format === "postgres-json") {}')),
-    ).toEqual([`${TOOLS}#readCatalog: R8d "postgres-json"`]);
+      await boundaryFindings(
+        await plantInFunction(TOOLS, "readCatalogForGrounding", 'if (format === "postgres-json") {}'),
+      ),
+    ).toEqual([`${TOOLS}#readCatalogForGrounding: R8d "postgres-json"`]);
     // A format id with no engine in its first word is still a format: the union is read, not guessed at.
     expect(await boundaryFindings(prepend(posture, 'type F = "mysql-json" | "druid-native";'))).toEqual([
       `${posture}#F: R8d "druid-native"`,

@@ -93,13 +93,13 @@ export const BASELINE_NOTICES: AgentNotices = Object.freeze({
 
       It never would. The objective names a query in prose - this repository's own optimize
       objective is "Why is the employee listing query slow?" - and the sample holds no
-      `employee_listing` object, which `composedSql`'s docblock records as the shape three other
+      `employee_listing` object, the shape three other
       families tripped on from the other side, calling `inspect_schema` for it and citing the empty
       result. No run on any surface is handed SQL; every one drafts its own from the inventory it
       was given. Saying so is what turns a reasonable question into a next step.
     */
     "No statement was given to you and none is coming: write the one you need from the schema inventory in this conversation, then inspect its plan.",
-    "Read it yourself. Call inspect_schema for the tables and their columns, and inspect_plan for how a statement will run, then call compose_report with what you found.",
+    "Read it yourself. Call describe_tables for the tables and their columns, and inspect_plan for how a statement will run, then call compose_report with what you found.",
     CITATION_RULE,
   ].join(" "),
   toolCallAsText: [

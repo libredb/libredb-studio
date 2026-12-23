@@ -182,6 +182,15 @@ export const reportOn =
       "call_report",
     );
 
+/** A report that rests on the schema alone: it cites the snapshot the server offered in the prompt. */
+export const reportOnSchema =
+  (claim: string): ScriptedTurn =>
+  (turn: Turn): Response => {
+    const evidence = offeredCitationsIn(turn).filter((cited) => JSON.stringify(cited).includes("context-snapshot"));
+    if (evidence.length === 0) throw new Error("the prompt offered no schema snapshot to cite");
+    return chatToolCallStream("compose_report", JSON.stringify({ claims: [{ claim, evidence }] }), "call_report");
+  };
+
 /**
  * The prompt as prose: every message's text, in order.
  *
