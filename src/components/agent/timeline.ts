@@ -82,6 +82,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   // Named for what the reader can see happened rather than for the limit that did it: the turn
   // produced nothing and the run kept going.
   "turn-cut-off": "A turn ran long and was cut; asked again",
+  "reply-repeats": "A reply repeated itself and was stopped; asked again",
   // The same shape and the same wording, for the other limit: this turn produced nothing because
   // the answer itself was too long, and the run kept going.
   "model-output-limit": "An answer was cut at its length limit; asked again",

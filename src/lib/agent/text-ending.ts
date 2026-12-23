@@ -53,6 +53,8 @@ export const TEXT_ANSWER_NOTICES = Object.freeze({
     "There is almost no room left for this question: treat this as your last turn. Answer now, in text, with what you have established, and say what you could not find out.",
   turnCutOff:
     "Your last turn was cut off at this server's time limit for one reply, and nothing from it was kept. Do not work it out again. If you can answer already, answer now in one to four short sentences. Otherwise make one tool call and nothing else.",
+  replyRepeats:
+    "Your last turn wrote the same passage over and over, so it was stopped, and nothing from it was kept. Do not work it out again. If you can answer already, answer now, in few words: where many lines are alike, write one of them and say how many there are, and say what could not be found out. Otherwise make one tool call and nothing else.",
   outputLimit:
     "Your last turn was stopped at the model server's length limit for one reply, and nothing from it was kept. Write less this time. If you can answer already, answer now in one to four short sentences. Otherwise make one tool call and nothing else.",
   emptyTurn:

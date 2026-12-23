@@ -19,7 +19,7 @@ import {
 } from "../isolated/fixtures/agent-scripted-model";
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
 import { LLMStreamError } from "@/lib/llm/types";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_MINIMUM_CALL_MS, AGENT_REPORT_RESERVE_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import { calendarNote } from "@/lib/agent/context/calendar";
 import type { AgentRunEvent } from "@/lib/agent/types";
@@ -605,6 +605,45 @@ describe("a turn that is no answer yet", () => {
       expect(asked).not.toMatch(
         /Run it now with your tool|make the tool call you need|make one tool call|Make the (?:same )?call again/i,
       );
+    }
+  });
+
+  /** What Qwen3.6 wrote until the time for one reply was over. */
+  const CIRCLES = (
+    "But without a history table, I cannot determine this. Let me try to run a query to see if there is any table that tracks segment changes. " +
+    "I will search for tables with that word in the name before I answer the question. "
+  ).repeat(60);
+  /** An answer that looks the same and is none. */
+  const EQUAL_ROWS = `| status |\n| --- |\n${"| delivered |\n".repeat(400)}`.trim();
+
+  test("a reply that writes in circles is stopped, and asked for again", async () => {
+    const circles = answersProse(...(CIRCLES.match(/[^ ]* /g) ?? []));
+    const run = await drive([circles, answersProse("No table keeps the history of a segment.")]);
+
+    expect(run).toMatchObject({ status: "succeeded", stopReason: "answered-in-text", turns: 2 });
+    expect(noticesOf(run.events)).toEqual(["reply-repeats"]);
+    expect(endingOf(run.events).answerText).toBe("No table keeps the history of a segment.");
+    const asked = promptText(run.sent[1] as Turn);
+    expect(asked).toContain("wrote the same passage over and over");
+    // An honest list of lines that are alike keeps its content, and a run that ends in text files no report.
+    expect(asked).toContain("where many lines are alike, write one of them and say how many there are");
+    expect(asked).not.toContain("compose_report");
+    expect(asked).not.toContain("any table that tracks segment changes");
+    // The model server stops writing only when its request is ended.
+    expect(run.sent.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
+  });
+
+  test("a reply that only looks like it is taken whole when it comes again, and where no turn or no time is left", async () => {
+    const rows = answersProse(...(EQUAL_ROWS.match(/[^\n]*\n?/g) ?? []));
+    const again = await drive([rows, rows]);
+    expect(noticesOf(again.events)).toEqual(["reply-repeats"]);
+    expect(again.verdict).toEqual(ANSWERED);
+    expect(endingOf(again.events).answerText).toBe(EQUAL_ROWS);
+    const { runDeadlineMs } = AGENT_WORKFLOW_BUDGETS.investigation;
+    for (const left of [{ maxTurns: 1 }, { spentMs: runDeadlineMs - AGENT_REPORT_RESERVE_MS + 1_000 }]) {
+      const last = await drive([rows], {}, left);
+      expect(noticesOf(last.events), JSON.stringify(left)).not.toContain("reply-repeats");
+      expect(endingOf(last.events).answerText).toBe(EQUAL_ROWS);
     }
   });
 

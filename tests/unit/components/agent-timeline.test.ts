@@ -2681,6 +2681,7 @@ describe("an answer reads as the app's decision, with the model's caption quoted
       "report-reminder",
       "plan-statement",
       "turn-cut-off",
+      "reply-repeats",
       "model-output-limit",
       "report-reserve",
       "usage-bar",

@@ -1176,6 +1176,12 @@ export type AgentGuidanceNotice =
    */
   | "turn-cut-off"
   /**
+   * A reply this server stopped because it wrote in circles (`writesInCircles`). Delivered as a
+   * `user` message and the turn is taken again; once per drive, and only where there is a turn and
+   * the time for that, so a reply that only looked like it is taken when it comes again.
+   */
+  | "reply-repeats"
+  /**
    * A turn the ENDPOINT stopped at its output limit, on a run that still has turns and time.
    * Delivered as a `user` message and the turn is taken again, with the sentence naming the reason
    * it was cut: the answer was too long for one turn. Bounded by `AGENT_MODEL_OUTPUT_LIMIT_ASKS`, counted

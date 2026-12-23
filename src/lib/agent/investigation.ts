@@ -137,6 +137,7 @@ import {
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
 import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
+import { circlesReader } from "./repetition";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
@@ -2516,13 +2517,16 @@ const unknownToolText = (name: string): string =>
 // ============================================================================
 
 /** What one model turn produced. */
-/** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
-type SaidTurn = ModelTurn & { readonly said: string };
+/**
+ * A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. `repeats`: the
+ * call was cut because the reply wrote in circles, and the model can be asked again.
+ */
+type SaidTurn = ModelTurn & { readonly said: string; readonly repeats?: true };
 
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
-  /** The run's own deadline cut the call short. */
+  /** This server cut the call short: a time limit, Stop, or a reply that wrote in circles. */
   readonly aborted: boolean;
   /*
     Why the model stopped talking, as the SDK mapped it off the provider's own field.
@@ -2984,6 +2988,7 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
     "report-reminder": 0,
     "plan-statement": 0,
     "turn-cut-off": 0,
+    "reply-repeats": 0,
     "model-output-limit": 0,
     "report-reserve": 0,
     "plan-bar": 0,
@@ -4080,6 +4085,12 @@ export async function runInvestigation(
         : { runId, status, stopReason, turns, text };
     };
 
+    /** Whether a reply that was cut can be asked for again: in agent mode, while a turn and the time for it are left. */
+    const canAskAgain = (): boolean =>
+      record.mode === "agent" && turns < maxTurns && resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS;
+    /** Whether this drive stopped a reply that wrote in circles. What the model writes next is taken as it comes. */
+    let circlesStopped = false;
+
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
     const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
@@ -4094,10 +4105,19 @@ export async function runInvestigation(
         short = { results, steps };
         if (grew) await service.recordNote(runId, { kind: "request-shortened", ...short });
       }
-      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
+      // Cuts this one request, so that the model server stops writing too.
+      const circles = new AbortController();
+      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop, circles.signal]);
+      const inCircles = circlesReader();
       const turn = await answerText.during((onText) =>
-        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
+        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, (piece) => {
+          onText(piece);
+          if (!circlesStopped && inCircles(piece) && canAskAgain()) circles.abort();
+        }),
       );
+      // A reply that had come to its end by then is taken as it is.
+      const repeats = turn.aborted && circles.signal.aborted;
+      circlesStopped ||= repeats;
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4116,7 +4136,7 @@ export async function runInvestigation(
         measured: reported > 0,
         ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
-      return turn;
+      return repeats ? { ...turn, repeats } : turn;
     };
 
     /**
@@ -4413,19 +4433,18 @@ export async function runInvestigation(
       // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
       if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
+        if (turn.repeats) {
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.replyRepeats) : BASELINE_NOTICES.replyRepeats));
+          await issueGuidance("reply-repeats");
+          return null;
+        }
         /*
           See the note above `turnCutOffRetried`. `turnBudgetMs < remainingMs` is not only the word
           this ending gets — it is a FACT about the run: the run's own clock is untouched, so what
           ended is one call, which is exactly what this ceiling says it bounds.
         */
         const cutByTurnCeiling = turnBudgetMs < remainingMs;
-        if (
-          cutByTurnCeiling &&
-          !turnCutOffRetried &&
-          record.mode === "agent" &&
-          turns < maxTurns &&
-          resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS
-        ) {
+        if (cutByTurnCeiling && !turnCutOffRetried && canAskAgain()) {
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
