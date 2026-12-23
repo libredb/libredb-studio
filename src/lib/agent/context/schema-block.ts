@@ -59,6 +59,26 @@ export interface SchemaBlock {
   readonly described: readonly AgentInventoryObject[];
 }
 
+/**
+ * `schemaBlock` with a memory of its last answer. A drive builds every request again from the same inventory, and the
+ * block of a large one takes tenths of a second (#3887). The memory is the caller's, so the function above stays pure.
+ */
+export function rememberedSchemaBlock(): typeof schemaBlock {
+  let last: { readonly from: readonly unknown[]; readonly block: SchemaBlock } | null = null;
+  return (snapshot, question, options) => {
+    const { budget, ...others } = options;
+    const from = [snapshot, question, budget.schema, budget.names, ...Object.entries(others).flat()];
+    if (
+      last === null ||
+      last.from.length !== from.length ||
+      !from.every((part, at) => Object.is(part, last!.from[at]))
+    ) {
+      last = { from, block: schemaBlock(snapshot, question, options) };
+    }
+    return last.block;
+  };
+}
+
 const formatCount = (count: number): string => count.toLocaleString("en-US");
 
 /**

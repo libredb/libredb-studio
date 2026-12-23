@@ -93,6 +93,7 @@ import {
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
 import type { RankedQuestion } from "./context/rank";
+import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
@@ -3174,6 +3175,7 @@ export async function runInvestigation(
     /** What is filled of it, where a refusal showed that it holds less. It is a guess, so nobody is told of it. */
     let room: number | undefined;
     let calibration = INITIAL_CALIBRATION;
+    const blockOf = rememberedSchemaBlock();
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
@@ -4042,12 +4044,12 @@ export async function runInvestigation(
      * run ends with the refusal.
      */
     const ask = async (input: RequestInput, budgetMs: number): Promise<ModelTurn> => {
-      const request = assembleRequest(input);
+      const request = assembleRequest(input, blockOf);
       try {
         return await send(input, request, budgetMs);
       } catch (error) {
         if (!(error instanceof LLMContextLengthError)) throw error;
-        const again = assembleAfterOverflow(input, request, error);
+        const again = assembleAfterOverflow(input, request, error, blockOf);
         if (again === null) throw error;
         logger.warn(`agent run ${runId} sends a smaller request after a refusal of its size`, {
           runId,

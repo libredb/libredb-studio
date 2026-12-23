@@ -398,9 +398,10 @@ function shortened(answer: StepAnswer, now: Now): StepAnswer {
 /**
  * One request, from what the run holds.
  *
+ * @param blockOf `schemaBlock`, or the same function with a memory (`rememberedSchemaBlock`).
  * @throws {RequestTooLargeError} When what cannot be shortened is larger than the most that may be sent.
  */
-export function assembleRequest(input: RequestInput): AssembledRequest {
+export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock = schemaBlock): AssembledRequest {
   const { window, offered } = input;
   const total = input.room ?? window.total;
   const budget = contextBudget(total, window.input);
@@ -408,7 +409,7 @@ export function assembleRequest(input: RequestInput): AssembledRequest {
   const schema =
     input.schema === null
       ? null
-      : schemaBlock(input.schema.snapshot, input.schema.question, {
+      : blockOf(input.schema.snapshot, input.schema.question, {
           ...input.schema.options,
           tools: input.schema.options.tools && offered.has("search_schema") && offered.has("describe_tables"),
           budget,
@@ -519,6 +520,7 @@ export function assembleAfterOverflow(
   input: RequestInput,
   sent: AssembledRequest,
   stated: { readonly limit?: number; readonly requested?: number },
+  blockOf: typeof schemaBlock = schemaBlock,
 ): {
   readonly request: AssembledRequest;
   readonly window: ModelWindow;
@@ -544,15 +546,15 @@ export function assembleAfterOverflow(
       openSteps: sent.openSteps,
       notices: sent.notices,
     };
-    const request = assembledOrNull(next);
+    const request = assembledOrNull(next, blockOf);
     if (request !== null && JSON.stringify(request.messages) !== refused) return { request, window, room, calibration };
   }
   return null;
 }
 
-function assembledOrNull(input: RequestInput): AssembledRequest | null {
+function assembledOrNull(input: RequestInput, blockOf: typeof schemaBlock): AssembledRequest | null {
   try {
-    return assembleRequest(input);
+    return assembleRequest(input, blockOf);
   } catch (error) {
     if (error instanceof RequestTooLargeError) return null;
     throw error;

@@ -1,7 +1,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
-import { schemaBlock as schemaParts, type SchemaBlockOptions } from "@/lib/agent/context/schema-block";
+import {
+  rememberedSchemaBlock,
+  schemaBlock as schemaParts,
+  type SchemaBlockOptions,
+} from "@/lib/agent/context/schema-block";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
@@ -455,4 +459,23 @@ describe("the advice of a language", () => {
       advice,
     );
   });
+});
+
+test("the block of equal inputs is built once, and every input that differs builds another", () => {
+  const block = rememberedSchemaBlock();
+  const notes = ["Columns were sampled."];
+  // A drive makes the budget and the options again for every request.
+  const { noun } = options(32_768);
+  const given = (more: Partial<SchemaBlockOptions> = {}) => options(32_768, { noun, notes, taken: 0, ...more });
+  const first = block(GITLAB, QUESTION, given());
+  expect(first).toEqual(schemaParts(GITLAB, QUESTION, given()));
+  expect(block(GITLAB, QUESTION, given())).toBe(first);
+  const others: Parameters<typeof schemaParts>[] = [
+    [firstTables(40), QUESTION, given()],
+    [GITLAB, { text: "Who are the users?" }, given()],
+    [GITLAB, QUESTION, options(16_384, { notes, taken: 0 })],
+    [GITLAB, QUESTION, given({ taken: 900 })],
+    [GITLAB, QUESTION, given({ tools: false })],
+  ];
+  for (const other of others) expect(block(...other)).toEqual(schemaParts(...other));
 });
