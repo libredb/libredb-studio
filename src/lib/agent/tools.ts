@@ -2250,7 +2250,7 @@ export async function runAuditedAgentCall(
     // The read allowance is this server's own sentence, said in its voice; a provider's refusal is the provider's
     // text, fenced naming the provider. A sent statement whose answer this server refused by its own row, byte or time
     // budget is this server's sentence too, said in its voice and recorded as Studio's; any other failure of a sent
-    // statement is the database's text, fenced naming the provider that relayed it. Every one of them still costs a
+    // statement is the database's text, fenced naming the provider that relayed it. Each one of the model's costs a
     // repair attempt, because the repair is a statement the model has to author.
     // The failure's class as its error record, built with the same scrub: the row advice and the ledger decide what
     // the failure is by it, never by `message`, which stays beside it for the model's repair.
