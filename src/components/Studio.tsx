@@ -162,6 +162,7 @@ export default function Studio() {
   // 1.5. Storage sync (write-through cache for server mode)
   const {
     isReady: storageReady,
+    hasServerRows,
     syncError: storageSyncError,
     hold: storageHold,
     refusedKeys,
@@ -877,10 +878,9 @@ export default function Studio() {
 
   // Read from the storage at each call, because the server's rules arrive there after the first render.
   const readMasking = useCallback((): MaskingRules => {
-    if (!storageReady || storageHold !== null) return "unread";
-    const config = loadMaskingConfig();
-    return shouldMask(user?.role, config) ? config : "off";
-  }, [storageReady, storageHold, user?.role]);
+    if (!storageReady || !hasServerRows || storageHold !== null) return "unread";
+    return loadMaskingConfig();
+  }, [storageReady, hasServerRows, storageHold]);
 
   const agent = useAgentShell({
     enabled: agentEnabled,
@@ -1600,6 +1600,7 @@ export default function Studio() {
         nameOf={agent.nameOf}
         ref={agentPanelRef}
         asks={agentEntries.asks}
+        columnValues={agent.columnValues}
         onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}

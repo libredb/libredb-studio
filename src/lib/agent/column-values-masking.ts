@@ -18,8 +18,11 @@ import {
   columnValuesTooManyNamesSentence,
 } from "@/lib/own-connections/sentences";
 
-/** The masking rules in force for the person, `off` where none is, `unread` while the server's copy was not read. */
-export type MaskingRules = MaskingConfig | "off" | "unread";
+/**
+ * The person's masking rules, `unread` while the server's copy was not read. They hold also while masking is switched
+ * off: that switch is for what the screen shows.
+ */
+export type MaskingRules = MaskingConfig | "unread";
 
 /** What a question asks for, or the sentence that says why it asks for no values. */
 export type ColumnValuesAnswer = { readonly request: AgentColumnValuesRequest } | { readonly refusal: string };
@@ -37,7 +40,6 @@ function ownTexts({ id, columnPatterns }: MaskingPattern): string[] {
 }
 
 export function columnValuesOf(rules: MaskingRules): ColumnValuesAnswer {
-  if (rules === "off") return { request: { except: [] } };
   if (rules === "unread") return { refusal: COLUMN_VALUES_RULES_UNREAD_SENTENCE };
   const own = rules.patterns.filter(({ enabled }) => enabled).map((rule) => ({ rule, texts: ownTexts(rule) }));
   const pattern = own.find(({ texts }) => !texts.every(isPlainColumnName));

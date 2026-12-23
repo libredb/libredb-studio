@@ -5,6 +5,7 @@ import { type AgentRunConnection, catalogField } from "@/hooks/use-connection-pa
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { columnValuesOf, type MaskingRules } from "@/lib/agent/column-values-masking";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { railLanguageOf } from "@/lib/agent/posture";
 import { readStatementTables } from "@/lib/agent/statement-tables";
 import { type ClientCatalog, engineOf } from "@/lib/catalog/client-catalog";
@@ -38,6 +39,8 @@ export interface AgentShell {
   readonly target: AgentTarget | null;
   readonly place: ConversationPlace | null;
   readonly nameOf: (connectionId: string) => string | null;
+  /** What a question here asks for of the values of columns, null for none. */
+  readonly columnValues: () => AgentColumnValuesRequest | null;
   /** The panel under 768 px. Beside the editor it is always open. */
   readonly sheet: AgentSheet;
   /** Opens the panel where it is a sheet. */
@@ -100,5 +103,5 @@ export function useAgentShell({
   const sheet = useMemo(() => ({ open: open && isMobile, onOpenChange: setOpen }), [open, isMobile]);
   const show = useCallback(() => setOpen(isMobile), [isMobile]);
 
-  return { conversation, rows, target, place, nameOf, sheet, show };
+  return { conversation, rows, target, place, nameOf, columnValues, sheet, show };
 }
