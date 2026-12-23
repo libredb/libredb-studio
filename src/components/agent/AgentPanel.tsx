@@ -189,7 +189,7 @@ export const AgentPanel = memo(function AgentPanel({
     const decision = entryDecision(entry, {
       draft,
       answering: latest?.state === "working",
-      canSend: !sending && !opening && !window.tooSmall,
+      canSend: isKnown && !sending && !opening && !window.tooSmall,
     });
     if (decision === "attach") return conversation.attach(attachment) ? null : TOO_MANY_ATTACHED;
     setCorrected(null);

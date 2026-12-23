@@ -739,9 +739,9 @@ describe("the panel as a sheet, and asked from outside", () => {
 
 describe("asked from a control elsewhere in Studio", () => {
   const ORDERS = { kind: "object", address: ["orders"], objectKind: "table" } as const;
-  const asked = async (over: Props = {}) => {
+  const asked = async (over: Props = {}, person: string | null = "ada") => {
     const handle = React.createRef<AgentPanelHandle>();
-    const view = await panel({ ref: handle, ...over });
+    const view = await panel({ ref: handle, ...over }, SHOP, person);
     return {
       view,
       ask: (...values: Parameters<AgentPanelHandle["ask"]>) => act(async () => handle.current!.ask(...values)),
@@ -766,6 +766,13 @@ describe("asked from a control elsewhere in Studio", () => {
     await from("fix-error", ORDERS);
     expect(server.questions).toEqual([]);
     expect(view.store.draft().attachments).toEqual([ORDERS]);
+  });
+
+  test("while it is not known who is signed in, a request that would send only attaches", async () => {
+    const { view, ask: from } = await asked({ isPersonUnread: true }, null);
+    await from("fix-error", ORDERS);
+    expect(server.questions).toEqual([]);
+    expect(view.store.draft()).toMatchObject({ text: "", attachments: [ORDERS] });
   });
 
   test("a conversation about another database gives way to the one of the open database", async () => {
