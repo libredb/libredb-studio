@@ -118,18 +118,18 @@ describe("the attachments of a request", () => {
   });
 
   test.each<[string, (size: number) => unknown, string]>([
-    ["text", (size) => ({ ...TEXT, text: "x".repeat(size) }), "text"],
-    ["surrounding", (size) => ({ ...TEXT, surrounding: "x".repeat(size) }), "surrounding"],
+    ["text", (size) => ({ ...TEXT, text: "x".repeat(size) }), "text has"],
+    ["surrounding", (size) => ({ ...TEXT, surrounding: "x".repeat(size) }), "surrounding has"],
     [
       "a statement and its message together",
       (size) => ({ ...ERROR, statement: "x".repeat(6_000), message: "y".repeat(size - 6_000) }),
-      "text",
+      "statement and message together have",
     ],
-    ["a result's statement", (size) => ({ ...RESULT, statement: "x".repeat(size) }), "text"],
+    ["a result's statement", (size) => ({ ...RESULT, statement: "x".repeat(size) }), "statement has"],
   ])("16,000 characters of %s pass and 16,001 do not", (_field, sized, named) => {
     expect(attachmentsOf([TABLE, sized(16_000)])).toHaveProperty("attachments.length", 2);
     expect(attachmentsOf([TABLE, sized(16_001)])).toEqual({
-      refusal: `attachments[1]: its ${named} has 16001 characters, and at most 16000 can be attached`,
+      refusal: `attachments[1]: its ${named} 16001 characters, and at most 16000 can be attached`,
     });
   });
 

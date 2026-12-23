@@ -59,17 +59,20 @@ const pathOf = (path: readonly PropertyKey[]): string =>
     "attachments",
   );
 
-/** What of an attachment counts against the one bound of its text. */
-function countedText(attached: AgentAttachment): string {
+/** The texts of an attachment that are bounded, each with what a refusal calls it. */
+function boundedTexts(attached: AgentAttachment): readonly (readonly [string, string])[] {
   switch (attached.kind) {
     case "editor-text":
-      return attached.text;
+      return [
+        ["text has", attached.text],
+        ["surrounding has", attached.surrounding ?? ""],
+      ];
     case "query-error":
-      return attached.statement + attached.message;
+      return [["statement and message together have", attached.statement + attached.message]];
     case "object":
-      return "";
+      return [];
     case "result":
-      return attached.statement;
+      return [["statement has", attached.statement]];
   }
 }
 
@@ -88,14 +91,10 @@ export function attachmentsOf(
     return { refusal: `${pathOf(issue.path)}: ${issue.message}` };
   }
   for (const [at, attached] of read.data.entries()) {
-    const sizes = {
-      text: countedText(attached).length,
-      surrounding: attached.kind === "editor-text" ? (attached.surrounding ?? "").length : 0,
-    };
-    const long = Object.entries(sizes).find(([, size]) => size > AGENT_MAX_ATTACHED_CHARACTERS);
+    const long = boundedTexts(attached).find(([, text]) => text.length > AGENT_MAX_ATTACHED_CHARACTERS);
     if (long !== undefined) {
       return {
-        refusal: `attachments[${at}]: its ${long[0]} has ${long[1]} characters, and at most ${AGENT_MAX_ATTACHED_CHARACTERS} can be attached`,
+        refusal: `attachments[${at}]: its ${long[0]} ${long[1].length} characters, and at most ${AGENT_MAX_ATTACHED_CHARACTERS} can be attached`,
       };
     }
   }

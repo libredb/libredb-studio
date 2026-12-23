@@ -298,6 +298,7 @@ A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), 
 | `result` | The statement behind a result, and never its rows. |
 
 The text of one attachment is at most 16,000 characters, a statement and its message together, and `surrounding` has 16,000 of its own.
+The count is that of a JavaScript string, so an emoji is two characters.
 Longer text is refused with its number and never cut.
 Where `surrounding` is left out of a selection, the model is told that the rest of the tab is not attached because it is too long.
 A tab is named with the SHA-256 of its text, so a reader of the conversation can tell whether it has changed since.

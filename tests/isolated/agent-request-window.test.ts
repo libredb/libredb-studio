@@ -713,6 +713,29 @@ describe("what the person who waits is told beside the calls", () => {
     expect(ofKind(small, "request-shortened")).toEqual([]);
   });
 
+  test("a request that only leaves an old notice out shortens nothing a person is told of", async () => {
+    const infos: Record<string, unknown>[] = [];
+    const info = spyOn(logger, "info").mockImplementation((_message, fields) => {
+      if (fields !== undefined && "leftOut" in fields) infos.push(fields);
+    });
+    const unreadable = { status: 500, body: { error: { message: "error parsing tool call: raw='x', err=y" } } };
+    // What is attached fills most of the window, and two results are always sent whole.
+    const { notes, failure } = await ask(
+      { window: 32_768, script: [read(1), read(2), unreadable, unreadable, ...Array(4).fill({ text: "Done." })] },
+      {
+        attachments: [727, 727, 727, 150].map((times) => ({
+          kind: "result",
+          tab: { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) },
+          statement: "SELECT id FROM issues ".repeat(times),
+        })),
+      },
+    );
+    info.mockRestore();
+    expect(failure).toBeUndefined();
+    expect(infos.some(({ shortened }) => shortened === true)).toBe(true);
+    expect(ofKind(notes, "request-shortened")).toEqual([]);
+  });
+
   test("a resumed run is told of a look up, a text and a shortening no more than one without them", async () => {
     const script = () => ({ text: "Done." });
     await ask({ script }, { prior: [CAPTURED] });
