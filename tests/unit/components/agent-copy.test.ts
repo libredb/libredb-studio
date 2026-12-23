@@ -407,13 +407,27 @@ describe("a question that was not answered", () => {
     });
   });
 
-  test("beside a package's own words Studio names no repair of its own", () => {
-    const said = { ...failure("agent-principal-refused"), packageSentence: "Use a reader." };
-    expect(failures.describeFailure(said, CONTEXT).sentence).toBe(
-      "The user or token of shop_db has more rights than the agent may use.",
-    );
-    const unsupported = { ...failure("engine-unsupported"), packageSentence: "Use another edition." };
-    expect(failures.describeFailure(unsupported, CONTEXT).sentence).toBe("Reads are not available on shop_db.");
+  test.each([
+    { cause: "engine-unsupported", sentence: "Reads are not available on shop_db." },
+    {
+      cause: "profile-target-unsupported",
+      sentence: "Studio has not tested safe reading on the server of shop_db, so the agent does not read it.",
+    },
+    {
+      cause: "agent-principal-refused",
+      sentence: "The user or token of shop_db has more rights than the agent may use.",
+    },
+    {
+      cause: "agent-principal-underprivileged",
+      sentence: "The user or token of shop_db lacks a right that the agent needs to read.",
+    },
+    {
+      cause: "server-authorization-off",
+      sentence: "The server of shop_db does not check what a user may do, so the agent cannot read it safely.",
+    },
+  ] as const)("beside a package's own words Studio names no repair of its own: $cause", ({ cause, sentence }) => {
+    const said = { ...failure(cause), packageSentence: "Use a reader." };
+    expect(failures.describeFailure(said, CONTEXT).sentence).toBe(sentence);
   });
 
   test("the actions and what stands beside them", () => {

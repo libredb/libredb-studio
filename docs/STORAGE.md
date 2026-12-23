@@ -548,7 +548,7 @@ An earlier release finds no workspace for a user whose rows moved, so take a bac
 
 ### Connections the server opens for their owner
 
-While `LIBREDB_AI_ON_USER_CONNECTIONS` is on, Agent, Plan and MCP open a user's stored connection on the server as `own:<id>` ([AGENT.md](AGENT.md), [MCP.md](MCP.md#a-users-own-connections)).
+While `LIBREDB_AI_ON_USER_CONNECTIONS` is on, the agent and MCP open a user's stored connection on the server as `own:<id>` ([AGENT.md](AGENT.md), [MCP.md](MCP.md#a-users-own-connections)).
 The server reads the row of the owner key of the verified session, MCP token or run, so no one, an admin included, opens another user's connection.
 A connection with a secret the server could not open is refused with a sentence that names the field; the owner enters it again in the connection dialog and saves.
 
@@ -692,7 +692,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - An account with a second factor cannot sign in with its password until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.
-Without the old key, re-enter the affected passwords once; Agent, Plan and MCP refuse such a connection until then, naming the field.
+Without the old key, re-enter the affected passwords once; the agent and MCP refuse such a connection until then, naming the field.
 
 ### Re-sealing the store
 

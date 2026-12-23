@@ -9,7 +9,6 @@ import {
   AGENT_PACK_READING_REFUSAL_HEADLINES,
   AGENT_PACK_SHORTFALL_SENTENCES,
   agentLanguageOfGrant,
-  languageClientPack as moduleClientPack,
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
 import { languageToolArms, agentLanguagePack } from "@/lib/agent/languages/index";
@@ -368,7 +367,7 @@ describe("the module languages' registries, against their own modules", () => {
       const own = (file: string) => path.join(LANGUAGES_DIRECTORY, language, file);
       const client = (await import(own("client.ts"))) as Record<string, unknown>;
       const server = (await import(own("server.ts"))) as Record<string, unknown>;
-      expect({ language, client: moduleClientPack(id) === client[`${upper}_CLIENT_PACK`] }).toEqual({
+      expect({ language, client: MODULE_CLIENT_PACKS[id] === client[`${upper}_CLIENT_PACK`] }).toEqual({
         language,
         client: true,
       });

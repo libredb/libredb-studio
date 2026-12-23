@@ -172,7 +172,7 @@ describe("the Rancher file's own accuracy gate audits against the corrected clai
 
   test("it records why 'executes nothing it recommends' is an overclaim", () => {
     expect(gate).toContain("turn-queries.ts");
-    expect(gate).toContain("posture.ts");
+    expect(gate).toContain("permission-labels.ts");
     expect(gate).toMatch(/drafts/);
   });
 });

@@ -14,7 +14,8 @@ A change of the window's width loses nothing: the conversation and the text you 
 **Ask the agent** in the command palette moves the cursor to the box.
 
 If there is no agent at all, the server has it turned off or has no model.
-An operator finds the reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
+Where only the model is missing, an administrator sees in the place of the panel what to set, and everybody else sees nothing.
+An operator finds every reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
 
 ## Asking
 
@@ -24,7 +25,7 @@ On a touch keyboard Enter adds a line and the button sends.
 
 Every question stays beside its answer, and the next question goes in the same box.
 The model has the earlier questions, answers and queries of the conversation, so *"only the ones from Turkey"* works.
-For an hour it also has the rows of an earlier result that is small, and it can read those of a larger one again.
+With **Can read data** it also has, for an hour, the rows of an earlier result that is small, and it can read those of a larger one again.
 It runs a new query to count or filter them.
 In a long conversation the older questions are shortened for the model, and the panel then says "Earlier messages were shortened for the model. You still see all."
 Where they are not sent, the panel says so: the operator turned that off, or the connection reads another database now.
@@ -41,14 +42,20 @@ Stop ends the model's answer at once and keeps what is there.
 
 ### Asking about what is on the screen
 
+![A query plan that scans the whole table, with Make it faster above it; in the panel the question went with Query 1, and the answer suggests a query that can use the index](../public/screenshots/agent-faster.png)
+
 - The editor's toolbar and its context menu have **Ask about selection**, or **Ask about this query** when nothing is selected.
 - On a window under 768 pixels there is no editor toolbar: the context menu stays, and the header at the top has **Ask about this query**.
 - A failed query has **Fix with agent**, and a query plan has **Make it faster**.
 - The bar of a result has **Ask about this result**, which attaches the query and never the rows.
-- The menu of a table has **Ask about this table**, in your engine's own word for it.
+- The menu of a table or a view has **Ask about this table**, in your engine's own word for it.
 - The button above the box attaches the open tab, or the part of it you have selected.
 
 What you attach stands above the box with its place, such as `Query 1, lines 4 to 9`, and you can remove it before you send.
+With a selection the model also gets the whole tab, where that is at most 16,000 characters long.
+Newer text of the same tab takes the place of the older one.
+Text that is too long is not attached, and a message says so.
+Where the agent cannot open the connection, none of these controls is there.
 A label that begins with "Ask about" sends nothing.
 **Fix with agent** and **Make it faster** send at once when the agent is ready for a question.
 They only attach when there is something in the box, while a question is on its way or an answer is being written, while a conversation is opening, and when the model's context window is too small.
@@ -64,9 +71,15 @@ Your browser remembers the choice for each connection, also after **New** and af
 | **Only suggests queries** | Reads table and column names from the database. It does not read your rows and does not run the query it writes. |
 | **Reads server activity** | Reads what the server reports about itself and runs no query. It is offered where that is the only reading an engine allows. |
 
+![The permission menu open over the box, with Can read data chosen above Only suggests queries](../public/screenshots/agent-permission.png)
+
+With **Only suggests queries** the model is also sent the estimates the database keeps about its tables, where it keeps any, such as how many rows one has.
+
 Where the agent cannot read a database, the menu says so and the agent can still write a query that you run.
 
 ## What an answer holds
+
+![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
 
 - **The text** is the model's.
   Studio does not check a number in it against the rows, so look at them where a number matters.
@@ -103,6 +116,8 @@ A sentence that limits an answer always stands under it and is never folded.
 
 ### A query the agent suggests
 
+![A suggested UPDATE in a card headed Changes data. Not run., with Open in new tab and Copy below it](../public/screenshots/agent-changes-data.png)
+
 A suggested query is a card of its own, and the agent has not run it.
 Its heading is **Query**, **Changes data. Not run.** or **May change data. Not run.**, as Studio's own check of the engine's language reads it.
 A part that says nothing by itself, such as a column name or a condition, is read as it would stand in your query.
@@ -110,6 +125,7 @@ That check looks at the kind of statement and not at the functions it calls, so 
 
 Under it stands what was checked.
 *"Names were compared with the schema"* covers the names of tables and not of columns, and names that were not found are listed.
+*"Studio cannot check this query"* means that nothing was compared.
 A database with a check of its own can refuse the query, and its reason is quoted.
 None of this says that the query is right or that your login may run it.
 
@@ -117,6 +133,8 @@ None of this says that the query is right or that your login may run it.
 It never replaces text you wrote.
 
 ### Replacing what you asked about
+
+![A query that failed on a misspelled column, with Fix with agent under the error; the panel holds the corrected query with Replace my query](../public/screenshots/agent-fix.png)
 
 When the answer holds one query, **Replace selection** or **Replace my query** writes it over what you asked about.
 It runs nothing, and one Undo brings the old text back.
@@ -129,21 +147,24 @@ Where an engine needs no `;` between statements, lines without one count as one 
 ## Conversations
 
 Each connection has its own open conversation.
-**New** starts another one, and so does a change of the connection; nothing else does.
+**New** starts another one; after a change of the connection the panel shows the one of that connection.
 After a reload the same conversation is there, also while an answer is being written.
 Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
+
+![The list of conversations in the panel, each with its first question, its connection, its number of questions and its time, under a box to find one](../public/screenshots/agent-history.png)
 
 **History** lists your conversations, newest first, and opens one to read it or to go on with it.
 A conversation about another connection offers to switch to it.
 Where it cannot be continued, the box says why.
-The server keeps the 50 newest conversations in the list; older ones are not listed.
+The list keeps the 50 newest conversations; older ones are not listed.
 The list is yours alone.
+The server keeps every question, attachment and answer; nothing in the panel deletes one.
 
 Questions you asked before Studio had this panel open the same way: the claims of a report are the text, and the statement of a plan is a query card.
 
 ## When there is no answer
 
-What was read stays under the sentence that says why the answer is missing, and one button says what to do.
+What was read stays under the sentence that says why the answer is missing, and where something can be pressed, one button does it.
 
 | Sentence | What to do |
 | --- | --- |
@@ -151,7 +172,8 @@ What was read stays under the sentence that says why the answer is missing, and 
 | *The model used all its steps before it had an answer.* | **Ask again**, or split the question. |
 | *This question and its data did not fit the model's context window.* | Ask for fewer rows or columns, or have the model served with a larger window. |
 | *... cannot read the database by itself. It can write queries.* | The model cannot call tools. The button changes the permission to **Only suggests queries**. |
-| *The model server did not answer.* and other failures of the model's server | An administrator finds the model, its address and what the server said under **Details**. Anyone else is sent to an administrator. |
+| *The model server did not answer.* | **Ask again**. An administrator sees what the server said under **Details**. |
+| *The model provider refused Studio's key.* or *No model is set up on this server.* | An administrator finds under **Details** the model and its address, or what is missing in the setup. Anyone else is sent to an administrator. |
 | A sentence about the login of the connection | The login has more rights than the agent may use, or lacks one it needs. A provider package's own words are quoted beside it. |
 
 An answer you stopped says that it was stopped and that nothing was changed.
@@ -175,9 +197,11 @@ To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the mod
 - **Each query is bounded** in rows and seconds.
   A read over a bound is refused and never cut without a word.
 - **Masked values reach the model as they are.** Masking is for the screen.
+  The rows of an answer are masked, and its text is not: the model can write such a value into it.
 - **It reads what your connection's login can read**, and no more.
 - **It opens a connection the server can open itself**: a seed connection, or one you keep in Studio's server storage where the operator allows it.
   For any other the panel says why.
-- **Stop waits for the database.** A query the database is already running is waited for, and so is a model that is still being loaded.
+- **Stop does not end a query that is already running.** The panel is free at once, and the database goes on with that query until it ends or meets its time limit.
+  A model that is still being loaded goes on loading as well.
 - **An answer whose server process died is taken up again later**, not at once.
 - **Long answers need a patient proxy.** The stream of an answer stays open until it ends; [AGENT.md](./AGENT.md#deployment) names the timeout to raise.

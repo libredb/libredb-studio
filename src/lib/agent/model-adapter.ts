@@ -121,9 +121,10 @@ export type AgentProviderOptions = Record<string, Record<string, string | boolea
  *
  * For the `openai` kind, which is OpenAI's Responses API:
  *
- *  - `store: false`, always: a run sends database schemas and rows, and OpenAI must not retain
- *    them. Stateless mode is also why each turn's reasoning comes back encrypted and is replayed
- *    with the next one; the SDK asks for that content itself once `store` is false.
+ *  - `store: false`, always: a run sends database schemas and rows, and OpenAI must keep no
+ *    response to read back; its abuse-monitoring logs still hold what is sent. Stateless mode is
+ *    also why each turn's reasoning comes back encrypted and is replayed with the next one; the
+ *    SDK asks for that content itself once `store` is false.
  *  - `reasoningSummary: null`, always: the SDK otherwise asks for a detailed summary whenever an
  *    effort is set. Nothing in a run reads it, and OpenAI may require organization verification
  *    before it serves one, which would turn a setting nobody asked for into a refused request.

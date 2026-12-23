@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
@@ -7,6 +10,7 @@ import type { AgentAnswerTextEntry } from "@/lib/agent/answer-text";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import { resetTuning } from "@/lib/agent/model-tuning";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -5150,9 +5154,19 @@ describe("a run that stops having read nothing is told to read it itself", () =>
   test("a profile that states false is still obeyed", async () => {
     /*
       The other half of the distinction, and the reason this is a second resolver rather than a
-      changed default. `qwen3:4b` states `retryUnreadStop: false` — a measurement, not an
-      absence — and a number somebody measured is not the drive's to overrule.
+      changed default. An operator's entry states `retryUnreadStop: false`, a measurement and not an
+      absence, and a value somebody measured is not the drive's to overrule.
     */
+    const folder = mkdtempSync(join(tmpdir(), "libredb-tuning-"));
+    process.env.AGENT_MODEL_TUNING_PATH = join(folder, "models.json");
+    writeFileSync(
+      process.env.AGENT_MODEL_TUNING_PATH,
+      JSON.stringify({
+        schemaVersion: 1,
+        models: [{ id: "qwen3:4b", measured: "m", settings: { retryUnreadStop: false } }],
+      }),
+    );
+    resetTuning();
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const script = scriptedModel(asksTheUser, answersProse("Understood."));
@@ -5161,6 +5175,10 @@ describe("a run that stops having read nothing is told to read it itself", () =>
       service: b.service,
       model: await modelOver(script.fetch, "https://api.openai.com/v1", "qwen3:4b"),
       resources: b.resources,
+    }).finally(() => {
+      delete process.env.AGENT_MODEL_TUNING_PATH;
+      resetTuning();
+      rmSync(folder, { recursive: true, force: true });
     });
 
     expect(script.turns.length).toBe(1);

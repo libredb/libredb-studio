@@ -89,17 +89,29 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Rules:** an admin adds, edits, enables and disables patterns in the Security tab; the settings are kept like Studio's other settings, in the browser and, with server storage, on the server.
 - **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
 - **Reveal:** a revealed cell shows its value for ten seconds.
-- **Exports:** files and clipboard copies carry the masked values while masking is on, and SQL INSERT is not offered then.
+- **Exports:** files and clipboard copies of the grid carry the masked values while masking is on, and SQL INSERT is not offered then.
+- **Answers of the agent:** their rows are masked, and their text is not, also when it is copied.
 - **Definitions and files:** an object's Source tab, and an object downloaded as a file, hold what the server stores, unmasked.
 - **Not server enforced:** the API still returns full values to a signed-in user.
 
 ## AI
 
+![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
+
 - **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables.
-- **No model configured:** the database agent is not drawn, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
-- **Database agent:** a read-only run that drafts statements, reads their results and answers with the evidence beside it ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+- **No model configured:** an administrator sees in the place of the database agent what is missing and everybody else sees no agent, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
+- **Database agent:** in a panel beside the editor you ask about the connected database in your own words, and ask on in the same conversation ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+  The answer is text, with the first rows it read in a card below it; all of them open in the results grid.
+  The line under an answer lists the queries that ran, and says when none did.
+- **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
+  Where the only reading an engine allows is what its server reports about itself, the choice is that one.
+  None of them lets it change anything.
+- **The agent's queries:** you open a query in a new editor tab, check it and run it.
+  One that changes data, or may, says so and was not run.
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
-- **Plan mode:** a model with no tools drafts a statement for you to run yourself.
+  What is attached is a copy of the text and, with a selection, of the tab around it, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
+  Your text is replaced only when you press the button for it, and nothing runs then.
+- **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
 - **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.

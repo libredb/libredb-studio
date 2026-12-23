@@ -7,7 +7,7 @@
     },
     {
       "id": 2,
-      "text": "five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server"
+      "text": "five tasks, five passes in a row for each, with a served window of at least 32,768 tokens that was read back from the model server"
     }
   ],
   "measuredAgainst": {
@@ -19,12 +19,8 @@
       },
       "unreportedCallCeiling": 12,
       "reportReminderLimit": 1,
-      "planStatementRetries": 0,
-      "presentReminderLimit": 1,
       "verdictHoldLimit": 2,
-      "compareHoldLimit": 1,
       "retryEmptyTurn": false,
-      "retryUnreadStop": false,
       "suppressPlanReasoning": false,
       "refusalExamples": false
     }
@@ -40,10 +36,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -58,19 +51,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "One plan run in five was asked, and wrote its statement only then. The other four fenced one unprompted.",
-          "So this number is load-bearing rather than nominal: at 0 the cell is 4/5 and the model is not supported. It was measured with the ask because it was driven with no entry of its own, and it is recorded with the ask for the same reason it passed."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "gemini-3.5-flash-lite",
@@ -82,10 +67,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": true,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -107,10 +89,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000,
@@ -131,7 +110,7 @@
     },
     {
       "id": "gemma4:26b",
-      "measured": "database-assessment, fifteen runs across three configurations: 4/5 at the defaults, 3/5 with an unreported-call ceiling of 9 (never fired, every run made 8 calls), 2/5 with two report reminders (calls rose from 8 to 11 and two runs hit the deadline). The losing runs gather evidence and then produce a turn with neither a call nor a report. The second reminder does reach the model and it goes back to reading rather than filing, so the cause is not a forgotten call or a shortage of turns. Call count does not separate winners from losers either: a run that reported in 26 seconds made 11 calls, as many as one that reported nothing. Its other five surfaces lock 5/5 at these defaults. Measured again at 4/5 once the stopping turn became readable: the losing run profiled nine tables, ran two queries, then returned an EMPTY completion — no call, no text — at eleven calls, one under the general ceiling. Its ceiling is 10 on that reading. With the call ceiling of 10 and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 1:02 · Assess 31s · Operate 26s · Analyze 46s · Plan 36s (medians of the passing runs).",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (slow on sample, server on app-500). llama.cpp b12407 served gemma-4-26B_q4_0-it.gguf of google at 32,768 tokens with reasoning off. It was asked 40 questions under a turn limit of 300 seconds, and none took longer than 6 seconds. Before that, with protocol 1: database-assessment, fifteen runs across three configurations: 4/5 at the defaults, 3/5 with an unreported-call ceiling of 9 (never fired, every run made 8 calls), 2/5 with two report reminders (calls rose from 8 to 11 and two runs hit the deadline). The losing runs gather evidence and then produce a turn with neither a call nor a report. The second reminder does reach the model and it goes back to reading rather than filing, so the cause is not a forgotten call or a shortage of turns. Call count does not separate winners from losers either: a run that reported in 26 seconds made 11 calls, as many as one that reported nothing. Its other five surfaces lock 5/5 at these defaults. Measured again at 4/5 once the stopping turn became readable: the losing run profiled nine tables, ran two queries, then returned an EMPTY completion — no call, no text — at eleven calls, one under the general ceiling. Its ceiling is 10 on that reading. With the call ceiling of 10 and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 1:02 · Assess 31s · Operate 26s · Analyze 46s · Plan 36s (medians of the passing runs).",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -139,10 +118,7 @@
         },
         "unreportedCallCeiling": 10,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": true,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -158,6 +134,59 @@
           "What the file above says is still unread — \"the text of the stopping turn\" — turned out to be the answer: there is none. The losing assessments carry no `model-stopped-saying` and no `closing-statement`, and both are written whenever the turn holds any text at all. Ten seconds pass between the reminder and the end of the run.",
           "So it is not declining to file and it is not out of turns. It returns an EMPTY completion, which the loop reads as a model that chose to stop. That is why both earlier fixes made it worse: a second reminder and a lower ceiling are answers to a model that keeps working, and this one had stopped answering."
         ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of six runs it added up every salary ever paid without saying so, in the other two the salaries that ended after a year it chose, and in all six it counted them in each department the person was ever in."
+        },
+        "cost on app-500": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary ever paid and not the present ones."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
       }
     },
     {
@@ -170,10 +199,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -199,10 +225,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 2,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -220,32 +243,20 @@
         "reportReminderLimit": [
           "Optimize sat at 4/5 across ten rolls, always losing exactly one run and always the same way: the model called inspect_schema, was reminded once to report, and answered the reminder by asking the user to paste the statement it had been sent to diagnose - then stopped.",
           "There is nobody on the other end of an agent run, so the question is the end of it, and one reminder was all the run had. With a second the cell closed on the third roll."
-        ],
-        "retryUnreadStop": [
-          "Stated rather than left absent because the losses this model's cells produce are stop-shaped: it ends turns on prose more often than it ends them on a tool call, and the sentence naming the instruments is the one that recovers those runs."
         ]
       }
     },
     {
       "id": "gpt-oss:20b",
-      "measured": "6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 0 of 7 tasks passed (none). llama.cpp b12407 served gpt-oss-20b-MXFP4.gguf of ggml-org at 32,768 tokens with reasoning effort medium. It was asked 48 questions under a turn limit of 300 seconds, and none took longer than 10 seconds. Three rounds of the server task were asked again because the machine ran on battery and the card at an eighth of its speed; those runs do not count. Its entry then held a sampling for `query-optimization`, which no run read and which is gone. Before that, with protocol 1: 6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
       "settings": {
         "sampling": {
           "temperature": 0,
           "topP": 1
         },
-        "perWorkflow": {
-          "query-optimization": {
-            "temperature": 0.8,
-            "topP": 0.9
-          }
-        },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "suppressAgentReasoning": true,
         "refusalExamples": false
@@ -254,14 +265,63 @@
         "suppressAgentReasoning": [
           "The illness this model has, named where it happens: it writes its thinking into the tool-call argument field. The endpoint reports `error parsing tool call` and hands the text back; the drive now answers that, but not having to is better than recovering from it.",
           "Three shipped models already carry it, and its assess cell - the one that meets the fault most - is the cell that moved."
-        ],
-        "perWorkflow": [
-          "Optimize only, and taken from `qwen3:8b`, which ships exactly this for exactly this surface. At the base sampling the cell read 3/5 three times over; at 0.8/0.9 it read 3/5, 4/5, 5/5.",
-          "It reaches no other surface - `samplingFor` applies a perWorkflow entry only under its own workflow id - so the five other locks were measured under the base sampling they state."
-        ],
-        "retryUnreadStop": [
-          "What it was driven with. Every run behind these numbers was taken where a model with no entry is sent the drive's own sentence for a stop that read nothing; the entry has to say so once the entry exists."
         ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 7,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it added up the salaries of all years without saying so, in the other three it took everybody's last salary, with the people who left, and in six of the seven it counted each person in every department they were ever in."
+        },
+        "cost on app-500": {
+          "runs": 7,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in three of seven runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 4,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all four runs its query ended with LIMIT 1, so the rows and the text held Engineering alone."
+        },
+        "slow on sample": {
+          "runs": 7,
+          "passed": 2,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it did not read the plan and blamed missing indexes and full scans that the plan does not have, and in one it read the plan and still said that an index was missing. The two runs that passed name a real cost and add a detail that the plan does not have."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query counts each person in every department they were ever in, and in five of six runs it averages their past salaries too."
+        },
+        "server on app-500": {
+          "runs": 8,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in three of eight runs it said that tables were never analyzed although the reading shows when they were, and in one it gave a wrong time for the last vacuum. One run that passed advised dropping five unused indexes that are primary keys."
+        }
       }
     },
     {
@@ -274,10 +334,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -293,10 +350,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -311,10 +365,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": true,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": true
       },
@@ -339,10 +390,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -357,10 +405,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -376,10 +421,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 2,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -387,9 +429,6 @@
         "reportReminderLimit": [
           "Its analyze cell read 2/5 and every loss was one run repeated: two or three readings taken, then the model stopping with prose rather than filing, scored no-report. Across five runs the drive issued only three reminders, so the bound of one was being reached rather than being generous.",
           "At two the cell read 5/5 on the first attempt. muse-glimmer ships the same number for the same shape - a model that narrates instead of filing - and the default stays one for everyone else, because a second reminder is a turn spent on every model that never needed it."
-        ],
-        "retryUnreadStop": [
-          "What it was driven with: the runs behind these numbers were taken where a model with no entry is sent the drive's own sentence for a stop that read nothing."
         ]
       }
     },
@@ -403,10 +442,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -421,10 +457,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -439,10 +472,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -457,10 +487,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 2,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -490,10 +517,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -515,10 +539,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -541,10 +562,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "refusalExamples": true
       },
@@ -552,11 +570,6 @@
         "refusalExamples": [
           "Three of its query-optimization losses are one refusal repeated until the run runs out of time: `claims: expected array`, the same sentence each time, the model never changing what it sends. Seven times in one run.",
           "That is the illness a worked example answers - the refusal names the field and never shows a call that would pass. The example is built from the run's own ledger, so the ids in it are real and a model that copies it verbatim gets a call that is accepted. Measured elsewhere collapsing a loop of twenty-eight identical refusals into one."
-        ],
-        "retryUnreadStop": [
-          "It stops and asks its user for the data. Twice: once \"after being held for a recommendation resting on no plan, asking for the SQL of the statement it was sent to diagnose\", and again ten seconds into a later run - zero tools invoked, closing with \"Could you please share the exact SQL statement you're running for the employee listing?\" while holding `inspect_schema` and `inspect_plan`.",
-          "So the question is not a clarification, it is a stop: a run has no user to answer it. The drive tells this model once, by name, which instrument would have found what it asked for, and gives the turn back.",
-          "Free to grant, which is why it is defensible at all: `compose_report` is one of the tools the drive counts, so a run that called nothing composed no report and has already earned `no-report`. The turn is spent on a run that has lost. The five runs after it were 5/5."
         ]
       }
     },
@@ -570,10 +583,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -588,10 +598,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false
       },
@@ -612,19 +619,12 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "suppressAgentReasoning": true
       },
       "rationale": {
-        "planStatementRetries": [
-          "One plan run in five was asked, and wrote its statement only then. The other four fenced one unprompted.",
-          "So the number is load-bearing rather than nominal: at 0 the cell is 4/5 and this size is not supported. It was measured with the ask because it was driven with no entry of its own, and it is recorded with the ask for the same reason it passed."
-        ],
         "suppressPlanReasoning": [
           "Its plan cell read 0/5 twice at the defaults, and the loss was the clock rather than the plan: the model spends the turn thinking and the deliverable never arrives.",
           "Quiet, it answers in 37 seconds. This is the setting that opened the cell, and it reaches plan turns only."
@@ -645,19 +645,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "Its last open cell, and the loss is `no-statement` twice over.",
-          "The closing prose is not a bad plan — it names all eight tables, their columns and their keys, correctly. What it never writes is a runnable statement or the explicit `NO STATEMENT:` refusal, and plan mode's bar is one of those two. `qwen3:14b` lost the same cell the same way and the extra turn won it."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "phi4-mini:3.8b",
@@ -669,10 +661,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -687,19 +676,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "Recorded as one because that is the configuration the thirty runs were taken under: driven with no entry of its own, the resolver answers one and every plan run had the ask available.",
-          "No run of its five spent it — its plans fence a statement unprompted — so the turn costs this model nothing and is recorded rather than removed. Writing 0 would describe a configuration nothing was measured in."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen2.5:14b",
@@ -711,10 +692,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -729,19 +707,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "One plan run in five was asked, and wrote its statement only then. The other four fenced one unprompted.",
-          "So this number is load-bearing rather than nominal: at 0 the cell is 4/5 and the model is not supported. It was measured with the ask because it was driven with no entry of its own, and it is recorded with the ask for the same reason it passed."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen2.5:7b",
@@ -753,19 +723,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "Recorded as one because that is the configuration the thirty runs were taken under: driven with no entry of its own, the resolver answers one and every plan run had the ask available.",
-          "No run of its five spent it — its plans fence a statement unprompted — so the turn costs this model nothing and is recorded rather than removed. Writing 0 would describe a configuration nothing was measured in."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen3-coder:30b",
@@ -777,19 +739,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "retryUnreadStop": [
-          "What it was driven with: every run behind these numbers was taken where a model with no entry is sent the drive's own sentence for a stop that read nothing, so the entry states it once the entry exists.",
-          "Nothing else here departs from the defaults, and the entry states them anyway - a shared value is what has twice cost this repository a cell it had already won."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen3.5:27b",
@@ -801,19 +755,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "retryUnreadStop": [
-          "Recorded as what it was driven with rather than as a preference. It was measured on a build where `answersUnreadStop` sends the drive's own sentence to a model with no entry, so the runs behind these numbers had it; stating it keeps the entry true after the entry itself exists.",
-          "Nothing else here departs from the defaults, and the entry states them anyway - a shared value is what has twice cost this repository a cell it had already won."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen3.5:35b",
@@ -825,10 +771,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false
       },
@@ -849,10 +792,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false
       },
@@ -874,10 +814,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": true,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false,
         "turnTimeoutMs": 150000
@@ -903,10 +840,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000,
@@ -929,7 +863,7 @@
     },
     {
       "id": "qwen3.6:35b",
-      "measured": "6/6 locked, 30/30, with the set its 27b sibling already ships. Investigate 8s, optimize 19s, assess 18s, operate 7s, analyze 13s, plan 2s (medians of the passing runs) - a 13-second median, six times faster than the 27b's 82s despite being five gigabytes larger, because a model that is not thinking through its turns finishes them. Its optimize cell was the whole of the work: it read 4/5, 3/5, 4/5, 3/5, 4/5 and 2/5 across three sweeps and four separate levers, every loss a model-timeout at 200 to 350 seconds with two or three tools already called. Raising the turn ceiling alone did not close it. The set below did, on the first reading, and the five cells that had locked without it were then read AGAIN under it rather than inherited - suppressAgentReasoning reaches all five agent surfaces, so not one of them had been measured under what ships.",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). llama.cpp b12407 served Qwen3.6-35B-A3B-Q4_K_M.gguf of ggml-org at 32,768 tokens with reasoning off. It was asked 47 questions under the 150-second turn limit of this entry, and none took longer than 12 seconds. Before that, with protocol 1: 6/6 locked, 30/30, with the set its 27b sibling already ships. Investigate 8s, optimize 19s, assess 18s, operate 7s, analyze 13s, plan 2s (medians of the passing runs) - a 13-second median, six times faster than the 27b's 82s despite being five gigabytes larger, because a model that is not thinking through its turns finishes them. Its optimize cell was the whole of the work: it read 4/5, 3/5, 4/5, 3/5, 4/5 and 2/5 across three sweeps and four separate levers, every loss a model-timeout at 200 to 350 seconds with two or three tools already called. Raising the turn ceiling alone did not close it. The set below did, on the first reading, and the five cells that had locked without it were then read AGAIN under it rather than inherited - suppressAgentReasoning reaches all five agent surfaces, so not one of them had been measured under what ships.",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -937,10 +871,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": true,
         "refusalExamples": false,
         "turnTimeoutMs": 150000,
@@ -959,12 +890,117 @@
         "turnTimeoutMs": [
           "Kept from the sibling's set, and it alone was measured insufficient here: with the ceiling at 150000 and the model still thinking, optimize read 4/5 then 2/5. It is what the passing runs were taken under, so it is what ships.",
           "The default stays 90000 for every model that does not ask for more, because it is a promise about how long a person waits."
-        ],
-        "retryUnreadStop": [
-          "Recorded as what it was driven with rather than as a preference. Every run behind these numbers was taken on a build where a model with no entry is sent the drive's own sentence for a stop that read nothing; once the model HAS an entry, the entry has to say so or the numbers stop describing the runs that produced them.",
-          "It changes nothing about this model's behaviour and is stated for the reason every default here is stated: a shared value is what has twice cost this repository a cell it had already won."
         ]
-      }
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 5,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in five of ten runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 5,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all five runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering. In one of them the sums also counted the people who left."
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
+      },
+      "largerWindows": [
+        {
+          "contextWindow": 131072,
+          "server": {
+            "name": "llama.cpp",
+            "version": "b12407"
+          },
+          "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f and the same model file, server and settings as at 32,768 tokens: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). It was asked 39 questions, and none took longer than 41 seconds. The question on app-500 took 16 seconds in the median, against 8 at 32,768 tokens.",
+          "tasks": {
+            "cost on sample": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+            },
+            "cost on app-500": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+            },
+            "large on sample": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "large on app-500": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "slow on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "suggest on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "server on app-500": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            }
+          }
+        }
+      ]
     },
     {
       "id": "qwen3.8:latest",
@@ -976,10 +1012,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -995,20 +1028,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 1,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "planStatementRetries": [
-          "What it never writes is the deliverable. Plan mode scores one of exactly two endings — a fenced statement this engine could run, or the explicit `NO STATEMENT:` refusal for a question the inventory cannot support — and this run wrote prose and stopped. Its other four runs fenced a statement, so the model can do it; on one run in five it answers the question and forgets what the answer is for.",
-          "Planning had no notice for that: the prose arrives, `conclude` files it as the closing statement, and the run is over. So the mechanism is new, and it is off by default — a plan run that produced prose has answered or it has not, and 24 models clear this bar unaided. One turn, offered to this model only, costing 15 seconds of a run that spends 15.",
-          "The notice offers the refusal as plainly as the statement. Asking only for SQL would push a model whose inventory cannot answer into inventing a table name to satisfy the bar, which is the failure the verifier accepts refusals to avoid."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwen3:30b",
@@ -1020,10 +1044,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -1038,10 +1059,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -1056,10 +1074,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -1075,29 +1090,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
-        "refusalExamples": false,
-        "perWorkflow": {
-          "query-optimization": {
-            "temperature": 0.8,
-            "topP": 0.9
-          }
-        }
+        "refusalExamples": false
       },
-      "rationale": {
-        "perWorkflow": [
-          "The loop set no temperature for a long time, so every run inherited Ollama's 0.8. Pinning it to 0 won five cells across the fleet — a cell locks only at 5/5 consecutive passes, so the bar is a variance test as much as a capability one — and it cost this model its `query-optimization` cell, 3/5 down to 0/5.",
-          "All fifteen of its ledgers on that surface were read. The opening move decides the run:",
-          "opened with `inspect_plan` → 3 of 3 answered opened with `inspect_schema` → 1 of 12 answered",
-          "At 0.8 it opened with `inspect_plan` on 3 of 5 runs and won all three. At 0 it opened with `inspect_schema` on 10 of 10 and lost every one, with near-identical timings (+7.7–9.8s, then +4.8–6.5s). Determinism did not make it worse at optimization; it pinned it to the losing branch instead of letting it wander into the winning one.",
-          "WHY THE LOSING BRANCH LOSES, which is the defect this profile works around rather than fixes: the workflow's first rule orders `inspect_schema` with `kind=\"indexes\"`, the sample database declares no secondary index anywhere, and the zero-row read is answered \"There is no object of that name in this database\" — false, since the object exists and simply has no indexes. Nothing is written to the ledger for it either, so the turn is invisible as well as wasted. 218 of 267 catalog calls across 133 optimization runs are that shape.",
-          "So this override is honest but temporary. When that refusal tells the truth, the losing branch stops being a trap and this file should be re-measured at the default before it is kept. That is written here rather than in a backlog because the next person to read it will be reading this file."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "qwq:32b",
@@ -1109,19 +1106,11 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": true,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
-      "rationale": {
-        "retryUnreadStop": [
-          "What it was driven with: every run behind these numbers was taken where a model with no entry is sent the drive's own sentence for a stop that read nothing, so the entry states it once the entry exists.",
-          "Nothing else departs from the defaults, and the entry states them anyway - a shared value is what has twice cost this repository a cell it had already won."
-        ]
-      }
+      "rationale": {}
     },
     {
       "id": "laguna-xs-2.1:latest",
@@ -1133,12 +1122,8 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "verdictHoldLimit": 5,
-        "compareHoldLimit": 5,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": true
       },
@@ -1154,10 +1139,6 @@
         "verdictHoldLimit": [
           "Its reports earn their own verifier's rejection rather than arriving malformed, so the hold that tells a run why is the one it can act on.",
           "Alone it read 2/5. The value is 5 because the hold is reachable only where a report already earning a shortfall is being submitted, so a run about to pass never meets it."
-        ],
-        "compareHoldLimit": [
-          "The loss that survived every other setting: runs holding four plans composed a report with no comparison between them, with the compare-before-report sentence delivered in every run of every roll.",
-          "The bound was the literal 1 in investigation.ts until this model was measured against it. At 1 the cell held 4/5 across five rolls; at 5 it read 5/5. The hold fires only on a run already earning no-plan-comparison, so raising it spends turns only on a run that has already lost."
         ]
       }
     },
@@ -1171,10 +1152,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       },
@@ -1195,14 +1173,10 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": true,
-        "verdictHoldLimit": 5,
-        "compareHoldLimit": 5
+        "verdictHoldLimit": 5
       },
       "rationale": {
         "sampling": [
@@ -1215,10 +1189,6 @@
         ],
         "verdictHoldLimit": [
           "Analyze at the defaults reads 1/5 with its losses earning a verifier shortfall rather than a malformed report, which is the state the hold exists to talk a run out of. Five is the value the hold is reachable at: a run about to pass never meets it.",
-          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
-        ],
-        "compareHoldLimit": [
-          "Carried for the same reason the field exists at all - a report filed over several plans without comparing them - and raised with the verdict hold because the two bound the same loop.",
           "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
         ]
       }
@@ -1233,14 +1203,10 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": true,
-        "verdictHoldLimit": 5,
-        "compareHoldLimit": 5
+        "verdictHoldLimit": 5
       },
       "rationale": {
         "sampling": [
@@ -1253,10 +1219,6 @@
         ],
         "verdictHoldLimit": [
           "Raised with the compare hold for the optimize cell, which reaches a verdict shortfall rather than a malformed report. Five is reachable only by a run already earning one.",
-          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
-        ],
-        "compareHoldLimit": [
-          "The optimize surface is where a run holds several plans and files a report without comparing them, and 1 is the bound that cell lost against.",
           "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
         ]
       }
@@ -1271,10 +1233,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": true,
         "suppressAgentReasoning": true
@@ -1300,10 +1259,7 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
       }
@@ -1318,12 +1274,79 @@
         },
         "unreportedCallCeiling": 12,
         "reportReminderLimit": 1,
-        "planStatementRetries": 0,
-        "presentReminderLimit": 1,
         "retryEmptyTurn": false,
-        "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
+      }
+    },
+    {
+      "id": "nemotron-3.5-bolt:74b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (cost on app-500, server on app-500). llama.cpp b12407 served NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf of nvidia at 32,768 tokens with reasoning off. It was asked 49 questions under a turn limit of 300 seconds, and none took longer than 12 seconds.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {},
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in two of six runs it gave an amount over all years and did not say so, and in the other four it took the last salary, with the people who left, and counted each person in every department they were ever in."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 10,
+          "inARow": 10,
+          "rowAtEnd": 10
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 10,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all ten runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering."
+        },
+        "slow on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it read the indexes and never the plan, and blamed missing indexes and full scans that the plan does not have."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary paid while the person was in the department and not the present one."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
       }
     }
   ]

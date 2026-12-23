@@ -51,11 +51,9 @@ export interface AgentModelProfile {
   /**
    * How many extra turns a PLAN run gets when its prose named no statement and no refusal.
    *
-   * Stated by every measured profile, and the number a profile states is what that model gets:
-   * 0 where the model was watched declining the ask, 1 where the extra turn is what closed the
-   * cell. `qwen3:14b` is the measured case for 1 — its losing plan describes all eight tables and
-   * every relation and then stops without the fenced statement or the explicit refusal that plan
-   * mode scores.
+   * The number a profile states is what that model gets. `qwen3:14b` was the measured case for 1:
+   * its losing plan describes all eight tables and every relation and then stops without the fenced
+   * statement or the explicit refusal that plan mode scored. No run that a question opens reads it.
    *
    * A model with no profile is a different question, and it is answered in `planStatementAsksFor`
    * rather than here: absence is not a measurement, so an unmeasured model is asked once.
@@ -103,9 +101,7 @@ export interface AgentModelProfile {
    * it, and overruling a measurement is twice how this repository has handed back cells it had
    * won. What is NOT obeyed is an absent entry, which is not a measurement: the drive asks
    * `answersUnreadStop`, which offers the turn to a model
-   * nobody has measured. All twenty-eight shipped entries stated this field when the two were
-   * split, so no shipped model's turn count moved then; thirty state it now, three of them `true`
-   * — which is a record of what their runs were driven with, not a preference.
+   * nobody has measured. No run that a question opens reads it, so no shipped entry states it.
    *
    * It SUBSUMES `retryEmptyTurn`, and that is a property of the gate rather than of the name.
    * The condition is "called nothing", with no test on what was said, so an empty completion
@@ -303,19 +299,6 @@ export const DEFAULT_UNREPORTED_CALL_CEILING = 12;
  */
 export const DEFAULT_REPORT_REMINDER_LIMIT = 1;
 
-/**
- * No extra turn, which is what every locked plan cell was measured against.
- *
- * A plan run that produced prose has answered or it has not, and the verifier reads that for
- * itself. This is the number a MEASURED profile falls back to when it states none, and every
- * profile that ships states one, so in practice it changes no measured model's run.
- *
- * It is not what an unmeasured model gets. That is `planStatementAsksFor`, which answers 1: a
- * model nobody has watched has not been watched declining the ask either, and refusing it a turn
- * on the strength of a missing measurement is the server deciding by silence.
- */
-export const DEFAULT_PLAN_STATEMENT_RETRIES = 0;
-
 /** Off, for the same reason, and on where a ledger showed the loop it ends. */
 export const DEFAULT_REFUSAL_EXAMPLES = false;
 
@@ -327,20 +310,6 @@ export const DEFAULT_REFUSAL_EXAMPLES = false;
  * the work already done earns the retry.
  */
 export const DEFAULT_RETRY_EMPTY_TURN = false;
-
-/**
- * A run that stops having called nothing keeps its ending, unless a model's ledger asked.
- *
- * Off, and it stays off for every model that states it: the sentence sent is read by the model
- * and acted on by it, so it is a measured value like every other and belongs to the models
- * measured with it rather than to all of them at once.
- *
- * This constant is what a STATED field falls back to, and every shipped entry states the field,
- * so nothing resolves through it today. It is not what a model with no entry gets — that is
- * `answersUnreadStop`, which offers the turn, because on a run already earning `no-report` a
- * default cannot protect a passing run and so protects nothing.
- */
-export const DEFAULT_RETRY_UNREAD_STOP = false;
 
 /**
  * Off, because every model but one was measured thinking and passing.

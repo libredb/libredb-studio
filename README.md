@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" alt="LibreDB Studio running a query and showing its results" width="100%" />
+  <img src="public/screenshots/hero-demo.gif" alt="The agent of LibreDB Studio answers how many people work in each department and what they earn on average; its query is then opened in a new tab and run, and its rows become a bar chart" width="100%" />
 </p>
 
 LibreDB Studio is a browser-based database IDE for teams, deployed next to your databases: as a container, a Helm chart, an OpenShift operator, a one-click template on your PaaS, or a library inside your own product.
@@ -45,7 +45,7 @@ LibreDB Studio is listed by the PostgreSQL project and in the documentation or e
 - A Monaco editor with schema-aware autocomplete, tabs and saved queries, and visual EXPLAIN plans where the engine supports them.
 - A virtualized results grid with column filters, a pivot table, charts and CSV, JSON or SQL export, plus inline editing where the engine supports it.
 - ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.
-- A read-only database agent that drafts queries, reads the results and answers with the evidence beside it, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
+- A database agent that you ask in your own words: it runs read-only queries, answers with the rows it read below the text, and shows a query you can open in a new tab and run, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
 - An MCP server, off by default, through which an AI client of your own reads schemas and runs read-only queries on the connections you opt in ([MCP](docs/MCP.md)).
 - Local accounts with two-factor codes and passkeys, or single sign-on through OpenID Connect or OpenShift, with admin and user roles and an audit log.
 - Monitoring and maintenance for admins where the engine supports them, and seed connections that give a team its databases at first sign-in ([seed connections](docs/SEED_CONNECTIONS.md)).

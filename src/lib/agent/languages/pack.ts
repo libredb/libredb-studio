@@ -396,20 +396,19 @@ export interface AgentLanguageExecutionPack {
 export type StatementBudgets = { readonly maxResultRows: number; readonly statementTimeoutMs: number };
 
 /**
- * What a language says of one arm of the safety strip's posture: the words, and nothing that ranks them.
+ * What a language says of the agent on its engines: the words, and nothing that ranks them.
  *
- * The tone and the headline are `posture.ts`'s, derived from the run's arm and the review record, so a pack cannot
- * set either: the two `never` members make writing one a compile error in every form a pack declares its facet in,
+ * A pack cannot set a tone or a headline: the two `never` members make writing one a compile error in every form a pack declares its facet in,
  * which the excess-property check alone does not (it passes an arrow checked by `satisfies` and a named function with
- * no return annotation). `posture.ts` then reads the three members by name, so a value cast past the compiler carries
- * nothing else to the strip.
+ * no return annotation). `agentRailOf` in `posture.ts` then reads the three members by name, so a value cast past the
+ * compiler carries nothing else into the engine's catalog entry.
  */
 export type AgentPostureCopy = {
-  /** Beside the pill, always visible: the half a compressed headline would drop. */
+  /** One line: what bounds the agent here. */
   readonly qualifier: string;
-  /** The popover's heading. */
+  /** The heading of the claim. */
   readonly title: string;
-  /** The popover's text, and the whole claim. */
+  /** The whole claim. */
   readonly body: string;
   readonly tone?: never;
   readonly headline?: never;
@@ -417,7 +416,7 @@ export type AgentPostureCopy = {
 
 /**
  * What a language contributes to the browser: data a client bundle may hold, with no server code behind it. A module
- * language's is reached in the browser through `languageClientPack` in `client.ts`, and its plan operation through
+ * language's is reached in the browser through `MODULE_CLIENT_PACKS` in `client.ts`, and its plan operation through
  * `AGENT_PLAN_ESTIMATE_OPERATION` in `agent-manifest.ts`; a language declared as data reaches the browser only as the
  * agent rail words its engine's catalog entry carries. The server reaches every one in its registry composed from the installed
  * catalog (`servedClientPacks` and `serverLanguageClientPack` in `server.ts`).
@@ -447,8 +446,8 @@ export interface AgentLanguageClientPack {
    */
   readonly readingWords?: ClientAgentReadingWords;
   /**
-   * The words `posture.ts` renders for an agent-mode run in this language, and for plan mode where the shared plan
-   * words are not true of it. Each arm answers an `AgentPostureCopy`; the tone and the headline are core's.
+   * The language's words for a run that reads the database, and for one that only suggests queries where the language
+   * states its own. `agentRailOf` in `posture.ts` puts a declared language's into its engines' catalog entries.
    */
   readonly posture: {
     /**
@@ -467,7 +466,7 @@ export interface AgentLanguageClientPack {
 
 /**
  * One statement language, whole. Each facet is reachable alone through its tier's accessor, which returns the very
- * object the pack holds: `languageClientPack` in `client.ts` for a module language's client facet, which the browser modules read (the
+ * object the pack holds: `MODULE_CLIENT_PACKS` in `client.ts` for a module language's client facet, which the browser modules read (the
  * server reads it through `serverLanguageClientPack` in `server.ts`),
  * `languageServerPack` in `server.ts` for the server facet, which `tools.ts` reads below the execution tier, and
  * `agentLanguagePack` in `index.ts` for the whole pack, which only the run loop reads.
