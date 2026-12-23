@@ -1,3 +1,4 @@
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import { describe, expect, test } from "bun:test";
 import {
   attachEditorText,
@@ -112,7 +113,7 @@ describe("the query of a plan", () => {
   const range = { startLine: 2, startColumn: 1, endLine: 3, endColumn: 11 };
 
   test("goes as the part of its tab that it is", () => {
-    expect(attached(attachPlanned(tab(), PLANNED))).toMatchObject({
+    expect(attached(attachPlanned(tab(), PLANNED, DEFAULT_SQL_GRAMMAR))).toMatchObject({
       kind: "editor-text",
       range,
       whole: false,
@@ -122,7 +123,9 @@ describe("the query of a plan", () => {
   });
 
   test("is the whole tab where the tab holds nothing else", () => {
-    expect(attached(attachPlanned(tab("SELECT 1\n"), { statement: "SELECT 1", text: "SELECT 1\n" }))).toMatchObject({
+    expect(
+      attached(attachPlanned(tab("SELECT 1\n"), { statement: "SELECT 1", text: "SELECT 1\n" }, DEFAULT_SQL_GRAMMAR)),
+    ).toMatchObject({
       whole: true,
       text: "SELECT 1\n",
     });
@@ -131,16 +134,27 @@ describe("the query of a plan", () => {
   test("has the place the run recorded where the tab holds the text twice", () => {
     const text = "SELECT 1;\nSELECT 1;";
     const second = rangeBetween(text, 10, 18);
-    expect(attached(attachPlanned(tab(text), { statement: "SELECT 1", text, range: second }))).toMatchObject({
+    expect(
+      attached(attachPlanned(tab(text), { statement: "SELECT 1", text, range: second }, DEFAULT_SQL_GRAMMAR)),
+    ).toMatchObject({
       range: second,
     });
   });
 
+  test.each([
+    ["was extended", "SELECT 1 WHERE id = 1", "SELECT 1 WHERE id = 10001", DEFAULT_SQL_GRAMMAR],
+    ["stands in a comment now", "SELECT 1", "SELECT 2; -- SELECT 1", DEFAULT_SQL_GRAMMAR],
+    ["stands there twice now", "SELECT 1", "SELECT 1; SELECT 1", DEFAULT_SQL_GRAMMAR],
+    ["is in a language whose queries nobody can tell apart", "SELECT 1", "SELECT 1; SELECT 2", null],
+  ])("is refused where it %s", (_name, statement, now, grammar) => {
+    expect(attachPlanned(tab(now), { statement, text: statement }, grammar)).toHaveProperty("refusal");
+  });
+
   test("is found where the typing moved it, and refused where it is gone", () => {
-    expect(attached(attachPlanned(tab(`-- why\n${TEXT}`), PLANNED))).toMatchObject({
+    expect(attached(attachPlanned(tab(`-- why\n${TEXT}`), PLANNED, DEFAULT_SQL_GRAMMAR))).toMatchObject({
       range: { ...range, startLine: 3, endLine: 4 },
     });
-    expect(attachPlanned(tab("SELECT 5;\nSELECT 6"), PLANNED)).toEqual({
+    expect(attachPlanned(tab("SELECT 5;\nSELECT 6"), PLANNED, DEFAULT_SQL_GRAMMAR)).toEqual({
       refusal: "Query 1 has changed since this plan was read. Explain the query again to ask about it.",
     });
   });
@@ -178,8 +192,7 @@ describe("a failed query", () => {
 
   test("a query and an error that are too long together are refused, and one without a message is none", () => {
     expect(attachFailedQuery(tab(), { ...FAILED, message: "y".repeat(16_000) })).toEqual({
-      refusal:
-        "The failed query and its error have 16,025 characters. At most 16,000 can be attached, so nothing was. Select the part you want to ask about.",
+      refusal: "The failed query and its error have 16,025 characters. At most 16,000 can be attached, so nothing was.",
     });
     expect(attachFailedQuery(tab(), { ...FAILED, message: " " })).toBeNull();
     expect(attachFailedQuery(tab(), { ...FAILED, statement: "" })).toBeNull();
@@ -191,8 +204,7 @@ describe("a result and an object", () => {
     expect(attached(attachResult(tab(), "SELECT 3"))).toEqual({ kind: "result", tab: held(), statement: "SELECT 3" });
     expect(attachResult(tab(), "")).toBeNull();
     expect(attachResult(tab(), "x".repeat(16_001))).toEqual({
-      refusal:
-        "The query of this result has 16,001 characters. At most 16,000 can be attached, so nothing was. Select the part you want to ask about.",
+      refusal: "The query of this result has 16,001 characters. At most 16,000 can be attached, so nothing was.",
     });
   });
 

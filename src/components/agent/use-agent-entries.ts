@@ -135,7 +135,8 @@ export function useAgentEntries({
     if (failedRun !== undefined) enter("fix-error", attachFailedQuery(textOf(currentTab), failedRun));
   });
   const makeFaster = useStableCallback(() => {
-    if (explainedRun !== undefined) enter("make-faster", attachPlanned(textOf(currentTab), explainedRun));
+    if (explainedRun !== undefined)
+      enter("make-faster", attachPlanned(textOf(currentTab), explainedRun, language?.grammar ?? null));
   });
   const askAboutResult = useStableCallback(() => {
     if (resultQuery !== undefined) enter("ask", attachResult(textOf(currentTab), resultQuery));

@@ -2,7 +2,9 @@
  * What a person attaches from each place in Studio that offers it (#3892), as the attachment that goes with the next
  * question. The text is taken here, once, and is never cut: one that is too long is not attached, and a sentence says so.
  */
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isSameRange, rangeBetween, wholeRange } from "@/lib/editor/text-range";
+import { splitCursorTargets } from "@/lib/sql/statement-splitter";
 import type { StatementAtRun } from "@/lib/types";
 import {
   AGENT_MAX_ATTACHED_CHARACTERS,
@@ -35,12 +37,12 @@ const isBlank = (text: string): boolean => text.trim() === "";
 const figure = (value: number): string => value.toLocaleString("en-US");
 const tabNow = ({ id, name, text }: TabText) => ({ id, name, textHash: tabTextHash(text) });
 
-/** `subject` is what is too long, with its verb: "Query 1 has". */
-const within = (size: number, subject: string, attachment: AgentAttachment): Attaching =>
+/** `subject` is what is too long, with its verb: "Query 1 has". `instead` is what the person can do about it. */
+const within = (size: number, subject: string, attachment: AgentAttachment, instead = ""): Attaching =>
   size <= AGENT_MAX_ATTACHED_CHARACTERS
     ? { attachment }
     : {
-        refusal: `${subject} ${figure(size)} characters. At most ${figure(AGENT_MAX_ATTACHED_CHARACTERS)} can be attached, so nothing was. Select the part you want to ask about.`,
+        refusal: `${subject} ${figure(size)} characters. At most ${figure(AGENT_MAX_ATTACHED_CHARACTERS)} can be attached, so nothing was.${instead}`,
       };
 
 /** The selection where it is a part of the tab that holds text. */
@@ -82,7 +84,8 @@ export function attachEditorText(tab: TabText, selection: SelectedText | null): 
     text: part?.text ?? tab.text,
     ...(part !== null && tab.text.length <= AGENT_MAX_ATTACHED_CHARACTERS ? { surrounding: tab.text } : {}),
   };
-  return within(attachment.text.length, `${attachmentPlace(attachment)} has`, attachment);
+  const subject = `${attachmentPlace(attachment)} has`;
+  return within(attachment.text.length, subject, attachment, " Select the part you want to ask about.");
 }
 
 /** Where `part` stands in `text`, where it stands there exactly once. */
@@ -109,13 +112,21 @@ export function attachFailedQuery(tab: TabText, failed: FailedQuery): Attaching 
   });
 }
 
+/** Where the tab has `statement` as one of its statements, where it has it exactly once. */
+function placeOfStatement(statement: string, text: string, grammar: SqlGrammar): TextRange | undefined {
+  const [found, another] = splitCursorTargets(text, grammar).filter(({ sql }) => sql === statement);
+  return found === undefined || another !== undefined ? undefined : rangeBetween(text, found.start, found.end);
+}
+
 /**
- * The query a plan is of, as the part of its tab that it is. A tab that was typed in since may hold it elsewhere or not at
- * all, and then the plan on the screen is of no text the person still has.
+ * The query a plan is of, as the part of its tab that it is. A tab that was typed in since may hold it elsewhere, longer
+ * than it was or not at all, and then the plan on the screen is of no text the person still has. `grammar` is null where
+ * the tab is not SQL, whose queries nobody here can tell apart.
  */
-export function attachPlanned(tab: TabText, planned: StatementAtRun): Attaching {
+export function attachPlanned(tab: TabText, planned: StatementAtRun, grammar: SqlGrammar | null): Attaching {
   if (tab.text.trim() === planned.statement.trim()) return attachEditorText(tab, null);
-  const range = placeNow(tab, planned) ?? onlyPlaceOf(planned.statement, tab.text);
+  const range =
+    placeNow(tab, planned) ?? (grammar === null ? undefined : placeOfStatement(planned.statement, tab.text, grammar));
   return range === undefined
     ? { refusal: `${tab.name} has changed since this plan was read. Explain the query again to ask about it.` }
     : attachEditorText(tab, { text: planned.statement, range });
