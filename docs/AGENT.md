@@ -367,7 +367,6 @@ Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX
 Reading a conversation or a run, following its stream, its rows and Stop are counted in the limit of the queries (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`).
 That limit bounds how often runs start, not what one run costs; the rows above bound a run.
 
-<!-- #3889 adds how a run ends in text, and what is still a report. #3891 changes the screen: every sentence here about the rail, Start and the last run. -->
 ## Handing the answer to the editor (auto-execute)
 
 A `data-analysis` run in Agent mode may hand its answer's statement to the editor.
