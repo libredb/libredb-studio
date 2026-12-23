@@ -267,7 +267,10 @@ export function TablesTab({
   // today's rendering. Those engines and a wholly unmeasurable catalog no longer reach
   // this heuristic at all: since 2026-08-25 they REJECT with their own sentence and land
   // on `tablesUnavailable` above, which is the reading this approximation exists for.
-  const statsAbsent = tablesUnavailable !== undefined || (tables.length === 0 && (data?.overview?.tableCount ?? 0) > 0);
+  //
+  // A list nobody has read is absent the same way: the dashboard hands no payload while the connection's
+  // declaration loads or after it failed, and "0 tables, 0 B" would then be a reading nobody took (#3865).
+  const statsAbsent = data?.tables === undefined || (tables.length === 0 && (data.overview?.tableCount ?? 0) > 0);
   const sizeAbsent = statsAbsent || !tables.every((t) => t.tableSizeBytes !== undefined);
   // The same gate for the row counts, which `rowCount` became optional for: an engine may list
   // its tables from a catalog whose `reltuples` it answers NULL, and summing those to "0 rows"
@@ -293,12 +296,14 @@ export function TablesTab({
   // or could not be read, which is not a denial, and that path keeps the card as it was.
   const vacuumSupported =
     capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
-  const bloatKnown =
-    data !== undefined && !statsAbsent && (tables.length === 0 || tables.some((t) => t.bloatRatio !== undefined));
+  // An engine that vacuums and measures no bloat has no count to give, so its card says N/A (#3865). One measured row
+  // is enough for the count, unlike the size and the row count: a table that was never analyzed may have no ratio.
+  const bloatMeasured = tables.some((t) => t.bloatRatio !== undefined);
+  const bloatKnown = !statsAbsent && (tables.length === 0 || bloatMeasured);
   const bloatCard =
     capabilities === undefined || vacuumSupported
       ? { title: "Vacuum", overNote: "Need" }
-      : tables.some((t) => t.bloatRatio !== undefined)
+      : bloatMeasured
         ? { title: "Bloat", overNote: "Over 10%" }
         : undefined;
 
@@ -358,8 +363,10 @@ export function TablesTab({
   // that takes ONE table, and this panel has no table to offer it on. `statsAbsent` covers
   // both readings of that absence - the refusal recorded under `errors.tables` and the empty
   // list an engine returns while its own overview counts tables - and is false for a database
-  // that genuinely holds none, where there is nothing to maintain and nothing to explain.
-  const maintenanceUnattachable = isAdmin && availableActions.length > 0 && statsAbsent;
+  // that genuinely holds none, where there is nothing to maintain and nothing to explain. A list
+  // nobody has read yet is neither, and the note would say the database published no statistics.
+  const listAnswered = data?.tables !== undefined || tablesUnavailable !== undefined;
+  const maintenanceUnattachable = isAdmin && availableActions.length > 0 && statsAbsent && listAnswered;
 
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">

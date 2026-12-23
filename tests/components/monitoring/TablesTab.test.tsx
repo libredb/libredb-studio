@@ -1193,7 +1193,7 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     expect(queryByText("Need")).toBeNull();
   });
 
-  test("vacuum card shows N/A without OK when rows carry no bloatRatio, keeps count if any row has one, and shows N/A when no data is loaded", () => {
+  test("vacuum card shows N/A without OK when rows carry no bloatRatio, and keeps the count if any row has one", () => {
     const vacuumCaps = makeCapabilities({ maintenanceOperations: ["vacuum"] });
 
     // Engine with vacuum and rows without any bloatRatio -> N/A, no OK note.
@@ -1212,11 +1212,25 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     expect(partialView.getByTestId("tables-stat-bloat").textContent).toBe("1");
     expect(partialView.queryByText("Need")).not.toBeNull();
     cleanup();
+  });
 
-    // No data and no declaration -> N/A, no OK note.
-    const noData = panel({ data: undefined, capabilities: undefined });
-    expect(noData.getByTestId("tables-stat-bloat").textContent).toBe("N/A");
-    expect(noData.queryByText("OK")).toBeNull();
+  test("no card states a figure while nothing has been read", () => {
+    // `null` is what the dashboard hands the tab while the connection's declaration loads or after it failed.
+    const { tables: _tables, ...notRequested } = makeData();
+    for (const data of [null, notRequested as MonitoringData]) {
+      for (const capabilities of [undefined, makeCapabilities()]) {
+        const unread = panel({ data, capabilities, isAdmin: true });
+        for (const card of ["count", "size", "bloat"]) {
+          expect(unread.getByTestId(`tables-stat-${card}`).textContent).toBe("N/A");
+        }
+        for (const note of ["OK", "Need", "Total", "0 rows", "No tables found."]) {
+          expect(unread.queryByText(note)).toBeNull();
+        }
+        // The note says what the database published, which nobody has asked it yet.
+        expect(unread.queryByTestId("tables-maintenance-unattachable")).toBeNull();
+        cleanup();
+      }
+    }
   });
 });
 
