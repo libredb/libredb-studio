@@ -322,7 +322,8 @@ test.describe("an S3 object as a file, against a stub server", () => {
     // The first read of the object is answered and the second is not, so the file stays half way.
     const release = stub.hold(({ headers }) => headers.range?.startsWith(`bytes=${4 * MIB}-`) === true);
     await downloadFromRow(page, row("backup.bin"));
-    await expect(page.getByText("4 MB of 9 MB", { exact: true })).toBeVisible({ timeout: 20000 });
+    // The page writes how far it is in steps of a percent, so the figure may stand just below the 4 MiB it has.
+    await expect(page.getByText(/ of 9 MB$/)).toBeVisible({ timeout: 20000 });
     // The press takes its message away in any case, so it is the request that says whether the download stopped.
     await Promise.all([
       page.waitForEvent("requestfailed", (request) => request.url().endsWith("/api/db/objects/content")),

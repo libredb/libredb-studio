@@ -3,9 +3,10 @@
  * and objects the spec hands it. In the documents and headers the S3 provider package reads, it answers ListBuckets,
  * ListObjectsV2 by prefix, delimiter, max-keys and continuation token, ListObjectVersions as a bucket that keeps none,
  * HeadObject, GetObject whole or by range, PutObject, and an upload in parts from its begin to its finish or abort. It
- * holds a read to its If-Match, a write to its If-Match or If-None-Match, and a body to the SHA-256 it was sent with,
- * and checks no signature. Any other request answers S3's error document and is kept in `unanswered`, so a failing spec
- * can say which one the stub lacks; every request is kept in `requests`.
+ * holds a read to its If-Match, a write to its If-Match or If-None-Match, a body to the SHA-256 it was sent with, and an
+ * upload in parts to the algorithm it was begun with and to its parts' checksums, and checks no signature. Any other
+ * request answers S3's error document and is kept in `unanswered`, so a failing spec can say which one the stub lacks;
+ * every request is kept in `requests`.
  */
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -43,6 +44,8 @@ interface Stored {
 interface Upload {
   readonly path: string;
   readonly type: string | undefined;
+  /** The algorithm it was begun with, the only one a part's checksum may be of. */
+  readonly algorithm: string | undefined;
   readonly parts: Map<number, Stored>;
 }
 
@@ -58,6 +61,7 @@ const WRITTEN = "2026-10-09T14:03:50.000Z";
 const NO_TYPE = "binary/octet-stream";
 
 const md5 = (bytes: Uint8Array) => createHash("md5").update(bytes);
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("base64");
 
 function stored(content: S3StubContent, etag?: string): Stored {
   const { bytes, type = NO_TYPE } = typeof content === "string" ? { bytes: Buffer.from(content) } : content;
@@ -158,14 +162,22 @@ export async function startS3Stub(initial: S3StubBuckets): Promise<S3Stub> {
   );
   const uploads = new Map<string, Upload>();
   let begun = 0;
-  const held = new Set<{ matches: (request: IncomingMessage) => boolean; released: Promise<void> }>();
+  const held = new Set<{
+    matches: (request: IncomingMessage) => boolean;
+    released: Promise<void>;
+    release: () => void;
+  }>();
 
   /** The object that the parts a finish names make, once they are the parts that were sent. */
   function finished({ type, parts }: Upload, document: string): Stored | undefined {
-    const named = [...document.matchAll(/<PartNumber>(\d+)<\/PartNumber><ETag>"(\w+)"<\/ETag>/g)];
-    const sent = named.map(([, number, etag]) => {
+    const named = [
+      ...document.matchAll(
+        /<PartNumber>(\d+)<\/PartNumber><ETag>"(\w+)"<\/ETag><ChecksumSHA256>([^<]+)<\/ChecksumSHA256>/g,
+      ),
+    ];
+    const sent = named.map(([, number, etag, sum]) => {
       const part = parts.get(Number(number));
-      return part?.etag === etag ? part.bytes : undefined;
+      return part?.etag === etag && sha256(part.bytes) === sum ? part.bytes : undefined;
     });
     if (sent.length === 0 || sent.length !== parts.size || !sent.every((bytes) => bytes !== undefined))
       return undefined;
@@ -184,7 +196,7 @@ export async function startS3Stub(initial: S3StubBuckets): Promise<S3Stub> {
     const { method, headers } = request;
     const type = headers["content-type"];
     const sum = headers["x-amz-checksum-sha256"];
-    if (sum !== undefined && sum !== createHash("sha256").update(body).digest("base64")) {
+    if (sum !== undefined && sum !== sha256(body)) {
       return refused(400, "BadDigest", "The SHA-256 of the request is not the one of its body.");
     }
     if (method === "PUT" && searchParams.size === 0) {
@@ -196,7 +208,8 @@ export async function startS3Stub(initial: S3StubBuckets): Promise<S3Stub> {
     }
     if (method === "POST" && searchParams.has("uploads")) {
       const id = `upload-${++begun}`;
-      uploads.set(id, { path: pathname, type, parts: new Map() });
+      const algorithm = headers["x-amz-checksum-algorithm"]?.toString();
+      uploads.set(id, { path: pathname, type, algorithm, parts: new Map() });
       return xml(200, `<InitiateMultipartUploadResult><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`);
     }
     const id = searchParams.get("uploadId");
@@ -204,6 +217,9 @@ export async function startS3Stub(initial: S3StubBuckets): Promise<S3Stub> {
     const upload = uploads.get(id);
     if (upload?.path !== pathname) return refused(404, "NoSuchUpload", "The upload does not exist.");
     if (method === "PUT" && searchParams.has("partNumber")) {
+      if (sum !== undefined && upload.algorithm !== "SHA256") {
+        return refused(400, "InvalidRequest", "The part's checksum is not of the algorithm the upload was begun with.");
+      }
       const part = stored({ bytes: body });
       upload.parts.set(Number(searchParams.get("partNumber")), part);
       return { status: 200, headers: { etag: `"${part.etag}"` } };
@@ -276,13 +292,17 @@ export async function startS3Stub(initial: S3StubBuckets): Promise<S3Stub> {
     openUploads: () => uploads.size,
     hold: (matches) => {
       const { promise, resolve } = Promise.withResolvers<void>();
-      const entry = { matches, released: promise };
+      const entry = { matches, released: promise, release: resolve };
       held.add(entry);
       return () => {
         held.delete(entry);
         resolve();
       };
     },
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => {
+      // A spec that failed before its own release leaves requests held, and the server closes only after them.
+      for (const { release } of held) release();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
   };
 }
