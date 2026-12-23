@@ -1,7 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
-import { deriveThreadContext } from "@/lib/agent/thread-context";
-import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import {
   type EvalRun,
   forgetEvalPostgres,
@@ -20,20 +18,16 @@ beforeAll(serveEvalPostgres);
 afterAll(forgetEvalPostgres);
 
 /**
- * The mechanism: a run continuing a conversation is handed the steps before it as
- * fenced context, before it does anything.
+ * The mechanism: a run continuing a conversation is handed the questions before it as what happened, before it does
+ * anything (#3888).
  *
- * The defect this closes was measured live on 2026-08-15: "and how many of those
- * employees are there in each group?" was answered about DEPARTMENTS, because a run
- * carried no referent for "those groups".
+ * The defect this closes was measured live on 2026-08-15: "and how many of those employees are there in each group?"
+ * was answered about DEPARTMENTS, because a run carried no referent for "those groups". The note that closed it then
+ * still held no statement, so a model counted from memory.
  *
- * What a SCRIPTED model establishes here, and what it cannot. That the conversation
- * reaches the transcript — fenced, before anything is done — is proven directly,
- * because the transcript is what the loop actually sent. That the model RESOLVED a
- * referent against it is NOT: the fixture hands the scripted model the SQL it then
- * asserts came back, so nothing in this path can distinguish a run that resolved the
- * referent from one that did not. That half belongs to a live measurement
- * (`tests/evals/real-model.ts`). These scenarios pin the transport, not the judgement.
+ * What a SCRIPTED model establishes here is that the exchanges reach the request. That a model RESOLVES a referent
+ * against them it cannot show: the script writes the SQL it then asserts came back. That half belongs to a live
+ * measurement (`tests/evals/real-model.ts`).
  */
 
 const runs: EvalRun[] = [];
@@ -53,22 +47,28 @@ async function open(options: Parameters<typeof openEvalRun>[0] = {}): Promise<Ev
   return run;
 }
 
-/**
- * The one fenced block this feature wrote, found by the operation that identifies it.
- *
- * Asserting the BEGIN marker alone would prove nothing: the context snapshot fences
- * the schema inventory into the same transcript, so a thread narrated in the server's
- * own voice would still leave a marker somewhere above. The operation id is what makes
- * the assertion about THIS block, and the slice is what makes it about its inside.
- */
-function threadBlockOf(transcript: string): string | null {
-  const header = transcript.indexOf("operation agent/thread");
-  if (header < 0) return null;
-  const begin = transcript.indexOf(UNTRUSTED_CONTENT_BEGIN, header);
-  const end = transcript.indexOf(UNTRUSTED_CONTENT_END, begin);
-  if (begin < 0 || end < 0) return null;
-  return transcript.slice(begin, end);
+interface SentMessage {
+  readonly role: string;
+  readonly content: unknown;
+  readonly tool_calls?: readonly { readonly function: { readonly name: string; readonly arguments: string } }[];
 }
+
+/** The first request's messages from the one that asks `question` to its end. */
+function sentFrom(transcripts: readonly string[], question: string): readonly SentMessage[] {
+  const messages = JSON.parse(transcripts[0] ?? "[]") as SentMessage[];
+  const at = messages.findIndex(({ role, content }) => role === "user" && content === question);
+  return at < 0 ? [] : messages.slice(at);
+}
+const statementOf = (message: SentMessage | undefined): unknown =>
+  JSON.parse(message?.tool_calls?.[0]?.function.arguments ?? "{}").sql;
+
+/** A report that cites this run's own result by its name, because the request also names those of earlier questions. */
+const reportCiting = (result: string, claim: string) =>
+  callsTool(
+    "compose_report",
+    { claims: [{ claim, evidence: [{ source: "artifact", correlationId: result }] }] },
+    "call_report",
+  );
 
 const FIRST_OBJECTIVE = "compare the average salary of employees hired before 1990 with those hired after";
 
@@ -77,7 +77,7 @@ const SALARY_SQL = "SELECT hire_year < 1990 AS before_1990, avg(salary) AS avg_s
 const GROUP_COUNT_SQL = "SELECT hire_year < 1990 AS before_1990, count(*) AS headcount FROM employees GROUP BY 1";
 
 describe("a run is told about the conversation it continues", () => {
-  test("the second run is handed the first step, inside its own fence, before it does anything", async () => {
+  test("the second run is handed the first question, its statement and its answer, before it does anything", async () => {
     const first = await open({ objective: FIRST_OBJECTIVE });
     const firstDrive = await first.drive([
       callsTool("run_read_query", { sql: SALARY_SQL, rationale: "one read answers the comparison" }),
@@ -85,29 +85,21 @@ describe("a run is told about the conversation it continues", () => {
     ]);
     expect(firstDrive.verdict.outcome).toBe("answered");
 
-    // Derived from the first run's own record, the way the route derives it, so the
-    // derivation itself runs here rather than being hand-written past it.
-    const thread = deriveThreadContext(await first.record());
-
     const second = await open({
       objective: "and how many of those employees are there in each group?",
-      thread,
+      continues: first,
     });
     const secondDrive = await second.drive([
       callsTool("run_read_query", { sql: GROUP_COUNT_SQL, rationale: "the groups are the two hire cohorts" }),
-      reportOn("The before-1990 group has 12 employees; the after group has 29."),
+      reportCiting("r2", "The before-1990 group has 12 employees; the after group has 29."),
     ]);
 
-    const transcript = secondDrive.transcripts.join("\n");
-    const block = threadBlockOf(transcript);
-
-    expect(block).not.toBeNull();
-    expect(block).toContain(`Step 1: ${FIRST_OBJECTIVE}`);
-    expect(block).toContain("Claim 1: Before 1990 averaged 41k");
-    // The server's instruction stands OUTSIDE the fence; only somebody else's words
-    // are inside it.
-    expect(block).not.toContain("This run continues a conversation.");
-    expect(transcript).toContain("This run continues a conversation.");
+    const sent = sentFrom(secondDrive.transcripts, FIRST_OBJECTIVE);
+    expect(sent.slice(0, 4).map(({ role }) => role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    expect(statementOf(sent[1])).toBe(SALARY_SQL);
+    expect(String(sent[2]?.content)).toContain("r1: 1 row, columns department, headcount.");
+    expect(sent[3]?.content).toBe("Before 1990 averaged 41k; after 1990 averaged 38k.");
+    expect(sent.at(-1)).toEqual({ role: "user", content: "and how many of those employees are there in each group?" });
 
     // The scripted model echoes the SQL it was handed, so these two assert the
     // pipeline ran to a cited answer — not that the model resolved the referent.
@@ -115,63 +107,55 @@ describe("a run is told about the conversation it continues", () => {
     expect(secondDrive.verdict.outcome).toBe("answered");
   });
 
-  test("a third step carries the first step's objective, which is what a middle step cannot pass on", async () => {
+  test("a third run is handed both questions before it with their answers, which a middle step cannot pass on", async () => {
     const first = await open({ objective: "count my employees by department" });
+    const COUNT_SQL = "SELECT department, count(*) FROM employees GROUP BY 1";
     await first.drive([
-      callsTool("run_read_query", {
-        sql: "SELECT department, count(*) FROM employees GROUP BY 1",
-        rationale: "one read",
-      }),
+      callsTool("run_read_query", { sql: COUNT_SQL, rationale: "one read" }),
       reportOn("There are nine departments."),
     ]);
 
-    const second = await open({ objective: "chart those", thread: deriveThreadContext(await first.record()) });
+    const second = await open({ objective: "chart those", continues: first });
     await second.drive([
-      callsTool("run_read_query", {
-        sql: "SELECT department, count(*) FROM employees GROUP BY 1",
-        rationale: "re-read to chart",
-      }),
-      reportOn("The nine departments are shown."),
+      callsTool("run_read_query", { sql: COUNT_SQL, rationale: "re-read to chart" }),
+      reportCiting("r2", "The nine departments are shown."),
     ]);
 
-    const third = await open({
-      objective: "show the highest paid of those",
-      thread: deriveThreadContext(await second.record()),
-    });
+    const third = await open({ objective: "show the highest paid of those", continues: second });
     const drive = await third.drive([
       callsTool("run_read_query", {
         sql: "SELECT * FROM employees ORDER BY salary DESC LIMIT 1",
         rationale: "one read",
       }),
-      reportOn("The highest paid employee is named."),
+      reportCiting("r3", "The highest paid employee is named."),
     ]);
 
-    const block = threadBlockOf(drive.transcripts.join("\n"));
-
-    // The plain statement of intent lives two steps back: the middle step's own
-    // objective is a pronoun, so a pairwise chain would have handed this run nothing
-    // but "chart those".
-    expect(block).toContain("Step 1: count my employees by department");
-    expect(block).toContain("Step 2: chart those");
-    expect(block).toContain("Claim 1: The nine departments are shown.");
-    // The middle step's report is carried; the FIRST step's is not, and the prompt
-    // says so outside the fence rather than letting the list imply otherwise.
-    expect(block).not.toContain("There are nine departments.");
+    const sent = sentFrom(drive.transcripts, "count my employees by department");
+    expect(sent.filter(({ role }) => role === "assistant" || role === "user").map(({ content }) => content)).toEqual(
+      expect.arrayContaining([
+        "count my employees by department",
+        "There are nine departments.",
+        "chart those",
+        "The nine departments are shown.",
+      ]),
+    );
+    expect(String(sent[2]?.content)).toContain("r1: ");
+    expect(String(sent[6]?.content)).toContain("r2: ");
+    expect(sent.at(-1)?.content).toBe("show the highest paid of those");
   });
 
-  test("a run that starts a conversation carries none of one into the prompt", async () => {
-    const run = await open({ objective: "and how many of those employees are there in each group?" });
+  test("a run that starts a conversation is handed no earlier question", async () => {
+    const question = "and how many of those employees are there in each group?";
+    const run = await open({ objective: question });
     const drive = await run.drive([
       callsTool("run_read_query", { sql: GROUP_COUNT_SQL, rationale: "count per cohort" }),
       reportOn(),
     ]);
-    const transcript = drive.transcripts.join("\n");
 
-    // Non-vacuous: the drive DID run and DID produce a transcript, so the absence
-    // below is about the conversation rather than about nothing having happened.
+    // Non-vacuous: the drive DID run and DID send a request, so the absence below is
+    // about the conversation rather than about nothing having happened.
     expect(drive.verdict.outcome).toBe("answered");
-    expect(transcript.length).toBeGreaterThan(0);
-    expect(threadBlockOf(transcript)).toBeNull();
-    expect(transcript).not.toContain("This run continues a conversation.");
+    expect(sentFrom(drive.transcripts, question)).toHaveLength(1);
+    expect(drive.transcripts[0]).not.toContain("not in this conversation");
   });
 });
