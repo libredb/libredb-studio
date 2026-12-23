@@ -138,6 +138,8 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/config` | GET | session | Whether this server runs agents. |
 | `/api/agent/window` | GET | session | How many tokens the configured model is served with, who said so, and under 32,768 how to raise it (`fix`). |
 | `/api/agent/classify` | POST | session | Names the workflow a run for an objective would open as. |
+| `/api/agent/conversations` | GET | session | Lists the session's conversations, newest first, one that is being answered included, each with its `state`: `working`, `answered`, `not-answered`, `failed` or `stopped`. Pages by `limit` and `cursor`, as the list of runs does. |
+| `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its state, what the run recorded and the answer's text. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. |
 | `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop. GET sends a schema capture as the stream does. |
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. |

@@ -1,0 +1,170 @@
+/**
+ * A person's conversations, put together from the history index and the ledgers of their runs (#3890).
+ *
+ * There is no conversation record: a conversation is its runs, and its id is the id of the first one. The index names
+ * them and each run's own ledger says what happened, so a finished question is listed from the index alone and only a
+ * question without an end has its ledger read.
+ */
+import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
+import { latestAtMs } from "./history";
+import { lastResultNumber, numberedEvents } from "./result-ids";
+import { type AgentQuestionStanding, stateOfEnding, stateOfRun } from "./run-state";
+import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
+import type { AgentRunEvent } from "./types";
+
+/** One conversation of the list. `state` is that of its last question. */
+export interface AgentConversationItem extends AgentQuestionStanding {
+  readonly id: string;
+  readonly connectionId: string;
+  /** The first question, which is the conversation's title. */
+  readonly question: string;
+  readonly questionCount: number;
+  readonly updatedAtMs: number;
+}
+
+export interface AgentConversationPage {
+  readonly conversations: readonly AgentConversationItem[];
+  readonly nextCursor: string | null;
+}
+
+/** One question of a conversation and everything the run recorded for it. */
+export interface AgentConversationTurn extends AgentQuestionStanding {
+  readonly runId: string;
+  readonly question: string;
+  readonly askedAtMs: number;
+  /** The run's entries, a capture's objects counted and not listed. */
+  readonly events: readonly AgentRunEvent[];
+  /** The answer in words, null where the run wrote none. */
+  readonly answerText: string | null;
+}
+
+export interface AgentConversationView {
+  readonly id: string;
+  readonly connectionId: string;
+  readonly catalog?: string;
+  readonly turns: readonly AgentConversationTurn[];
+}
+
+/** A run of the index as its ledger tells it: read, held by a Studio that has its vocabulary, or not there. */
+type LedgerReading =
+  | { readonly kind: "read"; readonly view: AgentRunLedgerView }
+  | { readonly kind: "unavailable"; readonly sentence: string }
+  | { readonly kind: "none" };
+
+/**
+ * The run's ledger, held to the actor its header names: the index is a list of pointers, and the ledger is what says
+ * whose run it is.
+ */
+async function readRun(store: AgentRunStore, sessionId: string, runId: string): Promise<LedgerReading> {
+  try {
+    const view = await store.readCounted(runId);
+    return view === null || view.record.actor.sessionId !== sessionId ? { kind: "none" } : { kind: "read", view };
+  } catch (error) {
+    if (!(error instanceof AgentRunUnavailableError)) throw error;
+    return error.actor.sessionId === sessionId
+      ? { kind: "unavailable", sentence: error.refusal.sentence }
+      : { kind: "none" };
+  }
+}
+
+/** Where an indexed question stands, null where it was indexed and its run was never opened. */
+async function standingOf(
+  store: AgentRunStore,
+  sessionId: string,
+  question: AgentIndexedQuestion,
+  nowMs: number,
+): Promise<AgentQuestionStanding | null> {
+  if (question.status !== null) return { state: stateOfEnding(question.status, question.answered) };
+  const run = await readRun(store, sessionId, question.runId);
+  if (run.kind === "none") return null;
+  return run.kind === "read" ? stateOfRun(run.view, nowMs) : { state: "failed", stateReason: run.sentence };
+}
+
+/** One page of the actor's conversations, newest first. */
+export async function listConversationStates(
+  store: AgentRunStore,
+  sessionId: string,
+  options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  nowMs: number,
+): Promise<AgentConversationPage> {
+  const page = await store.listIndexedConversations(sessionId, options);
+  const conversations: AgentConversationItem[] = [];
+  for (const conversation of page.conversations) {
+    const questions: { readonly question: AgentIndexedQuestion; readonly standing: AgentQuestionStanding }[] = [];
+    for (const question of conversation.steps) {
+      const standing = await standingOf(store, sessionId, question, nowMs);
+      if (standing !== null) questions.push({ question, standing });
+    }
+    const [first] = questions;
+    const last = questions.at(-1);
+    if (first === undefined || last === undefined) continue;
+    conversations.push({
+      id: conversation.threadId,
+      connectionId: first.question.connectionId,
+      ...last.standing,
+      question: first.question.objective,
+      questionCount: questions.length,
+      updatedAtMs: latestAtMs(conversation),
+    });
+  }
+  return { conversations, nextCursor: page.nextCursor };
+}
+
+/** What a run answered in words: the claims of its report, or else the text it closed with. */
+function answerTextOf(events: readonly AgentRunEvent[]): string | null {
+  const report = events.findLast((event) => event.kind === "report-composed");
+  if (report?.kind === "report-composed") return report.claims.map(({ claim }) => claim).join("\n\n");
+  const closing = events.findLast((event) => event.kind === "closing-statement");
+  return closing?.kind === "closing-statement" ? closing.text : null;
+}
+
+/**
+ * One conversation of the actor's with its turns, oldest first. Null where the actor has none of that id: the id of
+ * another person's conversation and an id nobody has are the same answer, because only the actor's own index is read.
+ */
+export async function readConversation(
+  store: AgentRunStore,
+  sessionId: string,
+  conversationId: string,
+  nowMs: number,
+): Promise<AgentConversationView | null> {
+  const indexed = await store.indexedConversation(sessionId, conversationId);
+  if (indexed === null) return null;
+
+  const turns: AgentConversationTurn[] = [];
+  let about: Pick<AgentConversationView, "connectionId" | "catalog"> | null = null;
+  // The highest result number up to and including each run, so a run is numbered after the one its header continues,
+  // as `AgentRunService` numbers it, without reading that one again.
+  const highest = new Map<string, number>();
+  for (const { runId, objective, createdAtMs, connectionId } of indexed.steps) {
+    const run = await readRun(store, sessionId, runId);
+    if (run.kind === "none") continue;
+    if (run.kind === "unavailable") {
+      about ??= { connectionId };
+      turns.push({
+        runId,
+        question: objective,
+        askedAtMs: createdAtMs,
+        state: "failed",
+        stateReason: run.sentence,
+        events: [],
+        answerText: null,
+      });
+      continue;
+    }
+    const { record } = run.view;
+    const before = highest.get(record.thread.steps.at(-1)?.runId ?? "") ?? 0;
+    const events = numberedEvents(record.events, before);
+    highest.set(runId, lastResultNumber(events) ?? before);
+    about ??= { connectionId, ...(record.catalog === undefined ? {} : { catalog: record.catalog }) };
+    turns.push({
+      runId,
+      question: record.objective,
+      askedAtMs: record.createdAtMs,
+      ...stateOfRun(run.view, nowMs),
+      events,
+      answerText: answerTextOf(events),
+    });
+  }
+  return about === null ? null : { id: conversationId, ...about, turns };
+}

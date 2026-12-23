@@ -382,6 +382,8 @@ The routes and the rail read the ledger, not process memory, so a run started by
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
+A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
+The state of a question without an end comes from its own ledger: `working` while a drive holds an unexpired claim on it, or for 60 seconds after it was opened or resumed when none has claimed it yet, `stopped` when Stop was asked for or it is paused, and otherwise `failed`, because Studio stopped while the answer was being written.
 
 Runs stored by the `local` backend of workflow 4 are not read after the upgrade to workflow 5.
 When the 5.x backend creates `world.db` in a directory that still holds them, it logs once that runs recorded by an earlier version are no longer read and that their files can be deleted.
@@ -415,6 +417,8 @@ Every route needs a signed-in session.
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
 | `/api/agent/classify` | POST | The workflow an objective would open as. |
+| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first. |
+| `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |
 | `/api/agent/runs/<runId>` | GET | The run's status and events, from the ledger, without the objects of a schema capture. |

@@ -391,13 +391,14 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "compares a window with the two sizes the agent knows and words the repair; pure, opens nothing",
     "@/lib/agent/model-window": `asks the model server for its context window, and it ${PROVIDER_NAMING_HELPER} (@/lib/llm/utils/config) to resolve the model id and the address; the route imports only modelWindowAnswer, which reads the server's model list and never loads or calls a model`,
     "@/lib/agent/model-tuning": "the per-model tuning table; data only",
-    "@/lib/agent/runtime": `the run loop, and it ${PROVIDER_NAMING_HELPER} - the artifacts route imports only readAgentArtifact (the in-process ExecutionArtifactStore), and agent/runs/[runId] imports driveAgentRun, which the resume action uses to drive the run`,
+    "@/lib/agent/runtime": `the run loop, and it ${PROVIDER_NAMING_HELPER} - the artifacts route imports only readAgentArtifact (the in-process ExecutionArtifactStore), the conversations routes import only getAgentRunService, which reads the run ledger, and agent/runs/[runId] imports driveAgentRun, which the resume action uses to drive the run`,
     "@/lib/agent/run-service": `the run lifecycle service (pause/unpause/cancel/status), and it ${PROVIDER_NAMING_HELPER} (@/lib/db/operations/execution) - but only for releaseExecutionRun, which releases the run's in-process budget and artifacts, never a database or model`,
     "@/lib/agent/streamed-entry":
       "shapes a recorded ledger entry for the stream, its inventory's objects counted; data only, imports types alone",
     "@/lib/api/account-response": "maps account-registry failures to HTTP responses; opens nothing",
     "@/lib/api/account-store-error":
       "error payload and message for account store read failures; data only, pure, opens no provider (#1942)",
+    "@/lib/api/agent-history-page": "reads a history page's limit and cursor from the request; opens nothing",
     "@/lib/api/agent-run-access": "resolves a run id to its ledger behind guardRoute; reads no provider",
     "@/lib/api/bounded-json": "reads a request body up to a byte limit; opens nothing",
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",
@@ -500,6 +501,7 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/seed/kubernetes-discovery-loader":
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
+    "@/lib/session-principal": "names the person a session belongs to; pure, opens nothing",
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
     "@/lib/storage/legacy-owner":
       "offers for and moves the rows earlier releases filed under an ID token's claims, in the app's own storage backend",

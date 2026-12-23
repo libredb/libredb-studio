@@ -65,6 +65,7 @@ const HANDLERS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const SEGMENT_VALUES: Readonly<Record<string, string>> = {
   runId: "arun_0123456789abcdef",
   correlationId: "corr_access_review_hold",
+  conversationId: "arun_access_review_hold",
 };
 
 /** One body every agent handler can read: a run to open, an objective to classify and an action to take. */

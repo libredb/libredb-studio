@@ -64,6 +64,12 @@ import type {
   AgentSettledStepEvent,
 } from "./run-store";
 import { isSameDatabase } from "./thread-context";
+import {
+  type AgentConversationPage,
+  type AgentConversationView,
+  listConversationStates,
+  readConversation,
+} from "./conversations";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
@@ -763,6 +769,19 @@ export class AgentRunService {
     options?: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
   ): Promise<AgentHistoryPage> {
     return this.store.listConversations(sessionId, options);
+  }
+
+  /** The actor's conversations with the state of each, those being answered included; see `conversations.ts`. */
+  async conversations(
+    sessionId: string,
+    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  ): Promise<AgentConversationPage> {
+    return listConversationStates(this.store, sessionId, options, this.clock());
+  }
+
+  /** One conversation of the actor's with its turns, null where the actor has none of that id. */
+  async conversation(sessionId: string, conversationId: string): Promise<AgentConversationView | null> {
+    return readConversation(this.store, sessionId, conversationId, this.clock());
   }
 
   /**

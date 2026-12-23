@@ -54,6 +54,13 @@ function finish(overrides: Partial<AgentHistoryEntry> = {}): Omit<AgentHistoryEn
   };
 }
 
+const OPENED = {
+  mode: "agent",
+  actor: { sessionId: "ada", role: "admin" },
+  connectionId: "seed:sales",
+  objective: "Why is checkout slow?",
+} as const;
+
 afterEach(async () => {
   expect(await releaseLedgerFolders()).toEqual([]);
 });
@@ -284,4 +291,82 @@ describe("AgentRunStore — the history index", () => {
     expect(page.conversations).toHaveLength(50);
     expect(elapsed).toBeLessThan(LISTING_BUDGET_MS);
   }, 240_000);
+
+  test("a run is indexed when it opens, before its ledger, and the finished list leaves it out until it ends", async () => {
+    const { store } = storeAt();
+    const { runId, createdAtMs } = await store.openRun(OPENED);
+
+    const indexed = (await store.listIndexedConversations("ada", {})).conversations;
+    expect(indexed).toEqual([
+      {
+        threadId: runId,
+        steps: [expect.objectContaining({ runId, status: null, createdAtMs, updatedAtMs: createdAtMs })],
+      },
+    ]);
+    // The list the panel shows is what it was: finished conversations only.
+    expect((await store.listConversations("ada")).conversations).toEqual([]);
+
+    await store.recordHistoryFinish(finish({ runId, threadId: runId, atMs: createdAtMs + 5 }));
+    expect((await store.listConversations("ada")).conversations).toHaveLength(1);
+    expect((await store.listIndexedConversations("ada", {})).conversations[0]?.steps).toEqual([
+      expect.objectContaining({ runId, status: "succeeded", updatedAtMs: createdAtMs + 5 }),
+    ]);
+  });
+
+  test("a run that continues a conversation is indexed under that conversation", async () => {
+    const { store } = storeAt();
+    const first = await store.openRun(OPENED);
+    const second = await store.openRun({
+      ...OPENED,
+      thread: { threadId: first.runId, steps: [{ runId: first.runId, objective: "before" }], text: "" },
+    });
+
+    const conversation = await store.indexedConversation("ada", first.runId);
+    expect(conversation?.steps.map(({ runId }) => runId)).toEqual([first.runId, second.runId]);
+    expect(await store.indexedConversation("grace", first.runId)).toBeNull();
+  });
+
+  test("a run whose index entry cannot be written is not opened", async () => {
+    const world = localWorldAt(freshDataDir());
+    const failing = {
+      streams: {
+        write: async (runId: string, name: string, chunk: string | Uint8Array) => {
+          if (name.startsWith("agent-history-")) throw new Error("the disk is full");
+          await world.streams.write(runId, name, chunk);
+        },
+        getChunks: world.streams.getChunks.bind(world.streams),
+        get: world.streams.get.bind(world.streams),
+        close: world.streams.close.bind(world.streams),
+      },
+    };
+    const store = new AgentRunStore({ world: failing });
+
+    await expect(store.openRun({ ...OPENED, runId: "arun_full" })).rejects.toThrow("the disk is full");
+    expect(await store.read("arun_full")).toBeNull();
+  });
+
+  test("a counted read answers what a whole read does, a capture's objects counted, over any chunk borders", async () => {
+    const world = localWorldAt(freshDataDir());
+    const store = new AgentRunStore({ world });
+    const { runId } = await store.openRun({ ...OPENED, objective: "Sipariş tablosu neden yavaş? \u{1F600}" });
+    const object = { name: "orders", kind: "table" };
+    const captured = {
+      kind: "event",
+      event: { kind: "context-captured", atMs: 5, snapshot: { objects: [object, object, object] } },
+    };
+    // A backend may split a line anywhere, inside a character of several bytes too, so this one goes byte by byte.
+    const said = { kind: "event", event: { kind: "closing-statement", atMs: 6, text: "Çok büyük \u{1F600}" } };
+    await world.streams.write(runId, `agent-ledger-${runId}`, `${JSON.stringify(captured)}\n`);
+    for (const byte of new TextEncoder().encode(`${JSON.stringify(said)}\n`)) {
+      await world.streams.write(runId, `agent-ledger-${runId}`, Uint8Array.of(byte));
+    }
+
+    const whole = await store.read(runId);
+    const counted = await store.readCounted(runId);
+    expect(counted?.record.objective).toBe("Sipariş tablosu neden yavaş? \u{1F600}");
+    expect(counted?.record.events[0]).toMatchObject({ snapshot: { objects: [], objectCount: 3 } });
+    expect(counted?.record.events[1]).toEqual(whole?.record.events[1] as never);
+    expect(counted?.record.events[1]).toMatchObject({ text: "Çok büyük \u{1F600}" });
+    expect(await store.readCounted("arun_nobody")).toBeNull();
+  });
 });

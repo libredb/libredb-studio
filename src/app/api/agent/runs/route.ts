@@ -4,12 +4,7 @@ import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manif
 import { admitAgentModel } from "@/lib/agent/capability-gate";
 import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
-import {
-  AGENT_HISTORY_PAGE_DEFAULT,
-  AGENT_HISTORY_PAGE_MAX,
-  AGENT_MAX_OBJECTIVE_LENGTH,
-} from "@/lib/agent/execution-policy";
-import { decodeHistoryCursor, type AgentHistoryCursor } from "@/lib/agent/history";
+import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
@@ -30,6 +25,7 @@ import {
   type AgentRunWorkflowType,
   type AgentThreadHeader,
 } from "@/lib/agent/types";
+import { historyPageRequest } from "@/lib/api/agent-history-page";
 import { createErrorResponse } from "@/lib/api/errors";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -164,37 +160,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
   }
 
-  const url = new URL(req.url);
-  const rawLimit = url.searchParams.get("limit");
-  let limit = AGENT_HISTORY_PAGE_DEFAULT;
-  if (rawLimit !== null) {
-    // A plain decimal spelling only: `Number.parseInt` would accept "1.5" as 1,
-    // and a value that is not the integer it claims to be must be refused rather
-    // than coerced into the page the caller happened to ask for.
-    if (!/^\d+$/.test(rawLimit)) {
-      return badRequest("limit must be a positive integer");
-    }
-    const parsed = Number(rawLimit);
-    if (parsed <= 0) {
-      return badRequest("limit must be a positive integer");
-    }
-    // Clamped rather than refused: a caller asking for a page larger than the
-    // bounded index is served the bounded page, and a refusal would teach it a
-    // number it does not need to know.
-    limit = Math.min(parsed, AGENT_HISTORY_PAGE_MAX);
-  }
-
-  const rawCursor = url.searchParams.get("cursor");
-  let cursor: AgentHistoryCursor | undefined;
-  if (rawCursor !== null) {
-    const decoded = decodeHistoryCursor(rawCursor);
-    if (decoded === null) return badRequest("cursor is not a valid history cursor");
-    cursor = decoded;
-  }
+  const wanted = historyPageRequest(req);
+  if ("refusal" in wanted) return badRequest(wanted.refusal);
 
   try {
     const service = await getAgentRunService();
-    const page = await service.listConversations(sessionPrincipal(guard.session), { limit, cursor });
+    const page = await service.listConversations(sessionPrincipal(guard.session), wanted);
     return NextResponse.json({ conversations: page.conversations, nextCursor: page.nextCursor });
   } catch (error) {
     return createErrorResponse(error, { route: "api/agent/runs" });

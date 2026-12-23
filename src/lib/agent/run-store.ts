@@ -66,7 +66,10 @@ import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
   type AgentHistoryCursor,
   type AgentHistoryEntry,
+  type AgentHistoryLine,
+  type AgentHistoryOpening,
   type AgentHistoryPage,
+  type AgentIndexedConversation,
   foldHistoryEntries,
   historyStreamName,
   paginateHistory,
@@ -77,6 +80,7 @@ import type { AgentGoalVerifierId } from "./goal-verifier";
 import { readFlatDeclaredEvidence } from "./languages/server";
 import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } from "./run-ledger-ids";
 import { assertPersistableState } from "./state-guard";
+import { streamedLedgerEntry } from "./streamed-entry";
 import {
   type AgentThreadHeader,
   type AgentRunActor,
@@ -585,6 +589,9 @@ const closedStreams = new Set<string>();
  */
 const STREAM_CHUNK_PAGE_SIZE = 1000;
 
+/** How many ledger entries `readCounted` holds as they were written: a capture of a large schema is over a megabyte. */
+const COUNTED_READ_PAGE_SIZE = 20;
+
 /**
  * The outcome of asking the ledger for the right to drive a run. The refusal
  * reasons are the store's, not the service's: the service maps them onto
@@ -614,7 +621,7 @@ export class AgentRunStore {
   /** Opens a run. The header is the ledger's first entry and is written once. */
   async openRun(input: AgentRunOpenInput): Promise<AgentRunRecord> {
     const runId = input.runId === undefined ? mintRunId() : assertRunId(input.runId);
-    const entry: AgentLedgerEntry = {
+    const entry = {
       kind: "run-opened",
       atMs: this.clock(),
       runId,
@@ -653,11 +660,24 @@ export class AgentRunStore {
       // Only on a server-level connection (#1530), so every other run writes the same bytes as before.
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
       objective: input.objective,
-    };
+    } satisfies AgentLedgerEntry;
     if ((await this.read(runId)) !== null) {
       throw new AgentRunStoreError("RUN_ALREADY_OPEN", `agent run "${runId}" already has a ledger`);
     }
     await this.world.streams.write(runId, AGENT_RUN_INDEX_STREAM, `${runId}\n`);
+    // Before the header for the reason the line above is: a run nobody can find is worse than an entry with no run,
+    // which the readers leave out.
+    await this.writeHistoryLine({
+      kind: "history-opened",
+      atMs: entry.atMs,
+      runId,
+      sessionId: input.actor.sessionId,
+      threadId: input.thread?.threadId ?? runId,
+      objective: input.objective,
+      workflowType: entry.workflowType,
+      mode: input.mode,
+      connectionId: input.connectionId,
+    });
     await this.append(runId, entry);
     return foldLedger(runId, [entry]).record;
   }
@@ -740,6 +760,24 @@ export class AgentRunStore {
   }
 
   /**
+   * The run as `read` answers it, except that a capture's objects are counted and not listed, as the browser is sent it
+   * (`streamedLedgerEntry`). The ledger is read a few entries at a time and each capture is let go as it is parsed, so
+   * a conversation of many questions on a large schema is never in memory whole.
+   */
+  async readCounted(runId: string): Promise<AgentRunLedgerView | null> {
+    const id = assertRunId(runId);
+    const entries: AgentLedgerEntry[] = [];
+    for await (const lines of this.streamLines(id, ledgerStreamName(id), COUNTED_READ_PAGE_SIZE)) {
+      for (const line of lines) {
+        const entry = parseEntry(id, line);
+        if (entries.length === 0 && entry.kind === "run-opened") assertReadableHeader(id, entry);
+        entries.push(streamedLedgerEntry(entry));
+      }
+    }
+    return entries.length === 0 ? null : foldLedger(id, entries);
+  }
+
+  /**
    * The run's entries, replayed from `startIndex` and then followed live. Ends
    * when the run is closed. Cancelling the returned stream releases the
    * backend's watcher, so a disconnected reader costs nothing. The header's ids
@@ -795,14 +833,16 @@ export class AgentRunStore {
    * Appends one finished run to the actor's history index (#830).
    *
    * Written by `run-service.ts`'s `finalize` — the single path every terminal
-   * run goes through — and never from `openRun`: a run that is still queued or
-   * running is the rail's live timeline, not history. The entry is inert and
-   * self-contained, so the listing below never opens the run's own ledger.
+   * run goes through. The entry is inert and self-contained, so the listing below
+   * never opens the run's own ledger.
    */
   async recordHistoryFinish(entry: Omit<AgentHistoryEntry, "kind">): Promise<void> {
+    await this.writeHistoryLine({ kind: "history-finished", ...entry });
+  }
+
+  private async writeHistoryLine(entry: AgentHistoryOpening | AgentHistoryEntry): Promise<void> {
     assertPersistableState(entry, "agent.history");
-    const line = `${JSON.stringify({ kind: "history-finished", ...entry })}\n`;
-    await this.world.streams.write(entry.runId, historyStreamName(entry.sessionId), line);
+    await this.world.streams.write(entry.runId, historyStreamName(entry.sessionId), `${JSON.stringify(entry)}\n`);
   }
 
   /**
@@ -815,12 +855,31 @@ export class AgentRunStore {
     sessionId: string,
     options?: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
   ): Promise<AgentHistoryPage> {
+    const entries = (await this.readHistory(sessionId)).filter((entry) => entry.kind === "history-finished");
+    return paginateHistory(foldHistoryEntries(entries), options ?? {});
+  }
+
+  /** The conversations of this actor, those being answered included, newest first (#3890). */
+  async listIndexedConversations(
+    sessionId: string,
+    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  ): Promise<AgentHistoryPage<AgentIndexedConversation>> {
+    return paginateHistory(foldHistoryEntries(await this.readHistory(sessionId)), options);
+  }
+
+  /**
+   * One conversation of this actor by its id, also one the list no longer shows; null where this actor has none of
+   * that id, whoever else may.
+   */
+  async indexedConversation(sessionId: string, threadId: string): Promise<AgentIndexedConversation | null> {
+    const entries = (await this.readHistory(sessionId)).filter((entry) => entry.threadId === threadId);
+    return foldHistoryEntries(entries)[0] ?? null;
+  }
+
+  private async readHistory(sessionId: string): Promise<readonly AgentHistoryLine[]> {
     // A history stream holds many runs' entries; neither world reads the run id on a read, so none is named.
     const lines = await this.readStreamLines("", historyStreamName(sessionId));
-    const entries = lines
-      .map((line) => parseHistoryEntry(line))
-      .filter((entry): entry is AgentHistoryEntry => entry !== null);
-    return paginateHistory(foldHistoryEntries(entries), options ?? {});
+    return lines.map((line) => parseHistoryEntry(line)).filter((entry) => entry !== null);
   }
 
   /**
@@ -870,29 +929,42 @@ export class AgentRunStore {
     return [head, ...rest.map((line) => parseEntry(runId, line))];
   }
 
-  /**
-   * Reads a stream back as whole lines, in chunk order.
-   *
-   * Decoded once over the concatenation: a multi-byte character may straddle a
-   * chunk boundary, so per-chunk decoding would corrupt an objective written in
-   * any non-ASCII script.
-   */
+  /** Reads a stream back as whole lines, in chunk order. */
   private async readStreamLines(runId: string, name: string): Promise<readonly string[]> {
-    const chunks: Uint8Array[] = [];
+    const all: string[] = [];
+    for await (const lines of this.streamLines(runId, name, STREAM_CHUNK_PAGE_SIZE)) {
+      for (const line of lines) all.push(line);
+    }
+    return all;
+  }
+
+  /**
+   * A stream's whole lines, one page of `pageSize` chunks at a time.
+   *
+   * One decoder runs over the whole stream: a multi-byte character may straddle a
+   * chunk boundary, so per-chunk decoding would corrupt an objective written in
+   * any non-ASCII script. A line that straddles a page waits for the next one, and
+   * a last line without its newline is yielded as it is.
+   */
+  private async *streamLines(runId: string, name: string, pageSize: number): AsyncGenerator<readonly string[]> {
+    const decoder = new TextDecoder();
+    let rest = "";
     let cursor: string | undefined;
     do {
       const page = await this.world.streams.getChunks(
         runId,
         name,
-        cursor === undefined ? { limit: STREAM_CHUNK_PAGE_SIZE } : { limit: STREAM_CHUNK_PAGE_SIZE, cursor },
+        cursor === undefined ? { limit: pageSize } : { limit: pageSize, cursor },
       );
-      for (const chunk of page.data) chunks.push(chunk.data);
+      const lines = (rest + page.data.map((chunk) => decoder.decode(chunk.data, { stream: true })).join("")).split(
+        "\n",
+      );
+      rest = lines.pop() ?? "";
+      yield lines.filter((line) => line.length > 0);
       cursor = page.hasMore && page.cursor !== null ? page.cursor : undefined;
     } while (cursor !== undefined);
-
-    const decoder = new TextDecoder();
-    const text = chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode();
-    return text.split("\n").filter((line) => line.length > 0);
+    rest += decoder.decode();
+    if (rest.length > 0) yield [rest];
   }
 }
 

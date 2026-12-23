@@ -532,9 +532,9 @@ export const AGENT_THREAD_STEP_OBJECTIVE_MAX_CHARS = 200;
 export const AGENT_THREAD_MAX_STEPS = 20;
 
 /**
- * How many finished conversations the run history retains, per user.
+ * How many conversations the run history lists, per user.
  *
- * The history index is append-only — one entry per finished run — so this is a READ
+ * The history index is append-only — one entry when a run opens and one when it ends — so this is a READ
  * bound, not a write bound: `foldHistoryEntries` keeps the newest conversations up
  * to this count and drops older ones from the listing. Nothing is deleted from the
  * index stream, because deleting from an append-only ledger would be a second kind
