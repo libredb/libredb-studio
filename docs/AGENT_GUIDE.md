@@ -245,7 +245,8 @@ Where a provider package refused in its own words, the rail quotes them.
 Under them, **What is counted**, **Ceilings** and **Report reserve** explain the figures.
 Every limit belongs to the run's workflow, read from the run's own record; [AGENT.md](./AGENT.md#what-bounds-a-run) has the numbers.
 Before a run opens under **Automatic** the meter states no limits, because no workflow has been chosen yet.
-When a run has ended, a line under the gauges says how much of the model's context window its last request took: "Used 21,400 of 32,768 tokens."
+When a run has ended by itself, a line under the gauges says how much of the model's context window its last request took: "Used 21,400 of 32,768 tokens."
+A run that was stopped or broke off has no such line, and where the model server does not state its window the line names only what was used.
 It is no gauge, because it does not add up over the run: [a request that grows too large is made smaller](./AGENT.md#how-a-request-is-built).
 
 Things the figures do not tell you at a glance:

@@ -89,7 +89,7 @@ An Agent-mode run also sends, for each call the model asked for:
    The model can ask for the other rows with `read_result`, also for those of an earlier question of the conversation while they are held.
 7. In the `operations` workflow, the rows of each curated reading the engine declares.
    A reading of the server's own sessions or slow statements can carry other users' statement text and user names.
-8. In place of older steps, and on a resumed run of everything the run did before, a line for each: the result's name, row count and column names, and the statement the model wrote (`progressLines` in `src/lib/agent/investigation.ts`).
+8. In place of older steps, and on a resumed run of everything the run did before, a line for each: the result's name and row count, the names of its first 12 columns, fenced, and the statement the model wrote (`progressLines` in `src/lib/agent/investigation.ts`).
    The rows are not sent again unless the model asks for them.
 
 Everything derived from the database is wrapped in an untrusted-content fence before it reaches a prompt (`src/lib/ai/untrusted-content.ts`), so a name or a value written into the database is never read as Studio's instruction.

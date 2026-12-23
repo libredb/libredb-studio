@@ -119,26 +119,30 @@ The parts stand in this order, what changes least first, so a model server can r
 6. The question.
 7. The steps of this question, and what Studio said to the model between them.
 
-Within one question a request grows at its end only, until its size passes the start of shortening.
+Within one question the messages of a request grow at their end only, until its size passes the start of shortening.
+The list of tools changes when the run is left with only the tools that finish it: that request is read from its beginning again, and it still holds `read_result`.
 Then it is made smaller, down to half of what this question may use where that can be reached:
 
 1. What Studio said between the steps is dropped, but for the last sentence, one that took tools away and one that answers a reply without a call.
-   The oldest results become one line, such as `r2: 200 rows, columns id, title, state. read_result shows them again.`
+   The oldest results become one line, such as `r2: 200 rows, 3 columns. read_result shows its rows again.`, with the names of their first 12 columns in the untrusted fence.
    The newest stay whole: one under 32,768 tokens, two from there and three from 100,000.
-   So does every answer the model has not read yet, and every error.
+   So does every error, and every answer the model has not read yet, unless the request would not fit the input with all of them: then only the last one is sure to stay.
 2. Where the size is still past the start of shortening, the oldest steps become one message, "Work so far in this question", with a line for each step from the run's own record.
    A resumed run starts with the same message for everything its earlier drives did.
 3. Where the rest is still larger than the input's share, the run ends with `context-overflow` and names the largest part, such as "The question itself is 31,000 tokens."
 
 No model writes a summary, and a call is never separated from its answer.
+What such a line says is written again for each request: it names only a tool the run holds at that moment, and a result whose rows are no longer held is told as that.
 
 The size of a request is what the model server reported for the last step, input and output, and the estimate of what came after it.
 The reported size divided by the estimate corrects the estimates that follow, between 0.7 and 1.5; before the first report it is 1.2.
+A size is never taken to be under 0.7 of its estimate, because some servers report only what they had not cached.
 Where a server reports nothing, the estimate stands.
 On a server that cuts silently each request also states how long the reply may be: the window less the request and 512.
 
 The server log has a line for each request with the size of each part and what was left out, and none of its text.
 The panel's run details say how much of the window the last request took, "Used 21,400 of 32,768 tokens.", which `run-finished.contextUse` holds.
+The window is named only where the server or the setting stated it, or a refusal did; otherwise the line is "Used 21,400 tokens."
 
 ### What the model sees of a schema
 
@@ -291,8 +295,11 @@ A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin
 
 A model request that breaks in transport is sent again, at most twice in a drive.
 A request the model server refuses as larger than its context window is never sent again as it was.
-The limit the server states becomes the window for the rest of the drive, or three quarters of the size that was sent where it states none, and one smaller request is sent.
+One smaller request is sent instead, and the two are one turn.
+A limit the server states becomes the window for the rest of the drive, and nothing larger is sent.
+Where the server does not also state the size it counted, or a request for that limit would be the same one or does not fit, at most three quarters of the size that was refused are filled, for the rest of the drive too.
 When that is refused too, or nothing smaller can be sent, the run ends as failed with the reason `context-overflow`, and `run-finished.modelWindow` holds the window and the size of the request, in tokens, where the model server stated them.
+A reply that is cut at the output limit is answered with one request to go on in agent mode; a cut plan ends the run as failed with the reason `model-output-limit`, and its text is kept but never read as a plan.
 The panel shows the two numbers when the server gave both.
 Studio recognises the refusal from the error's code, or from the known sentences of the common model servers (`src/lib/llm/context-overflow.ts`).
 
