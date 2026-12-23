@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import { getAgentRunService } from "@/lib/agent/runtime";
 import { createErrorResponse } from "@/lib/api/errors";
+import { noSuchConversation } from "@/lib/api/no-such-conversation";
 import { guardRoute } from "@/lib/api/require-session";
 import { sessionPrincipal } from "@/lib/session-principal";
 
@@ -27,9 +28,7 @@ export async function GET(req: Request, { params }: ConversationParams) {
     const conversation = isAgentRuntimeEnabled()
       ? await (await getAgentRunService()).conversation(sessionPrincipal(guard.session), conversationId)
       : null;
-    return conversation === null
-      ? NextResponse.json({ error: "No such conversation" }, { status: 404 })
-      : NextResponse.json(conversation);
+    return conversation === null ? noSuchConversation() : NextResponse.json(conversation);
   } catch (error) {
     return createErrorResponse(error, { route: "api/agent/conversations/[conversationId]" });
   }

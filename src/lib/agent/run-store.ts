@@ -87,6 +87,7 @@ import {
   type AgentThreadHeader,
   type AgentRunActor,
   type AgentRunEvent,
+  type AgentPermission,
   type AgentRunMode,
   type AgentRunRecord,
   type AgentRunStatus,
@@ -165,6 +166,8 @@ export type AgentLedgerEntry =
       readonly atMs: number;
       readonly runId: string;
       readonly mode: AgentRunMode;
+      /** Absent on a run that was opened by mode and workflow; see `AgentRunRecord.permission`. */
+      readonly permission?: AgentPermission;
       /**
        * Optional, and only on the READ side: `openRun` always writes one. A header
        * written before this field existed folds to
@@ -352,6 +355,8 @@ export interface AgentLedgerWorld {
 
 export interface AgentRunOpenInput {
   readonly mode: AgentRunMode;
+  /** The permission `mode` and `workflowType` come from; see `AgentRunRecord.permission`. */
+  readonly permission?: AgentPermission;
   /** Defaults to `DEFAULT_AGENT_WORKFLOW_TYPE`; see `AgentRunWorkflowType`. */
   readonly workflowType?: AgentRunWorkflowType;
   /** Defaults to `DEFAULT_AGENT_WORKFLOW_SOURCE`; see `AgentRunWorkflowSource`. */
@@ -548,6 +553,7 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
     record: {
       runId,
       mode: header.mode,
+      ...(header.permission === undefined ? {} : { permission: header.permission }),
       workflowType: header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE,
       workflowSource: header.workflowSource ?? DEFAULT_AGENT_WORKFLOW_SOURCE,
       workflowReading: header.workflowReading ?? DEFAULT_AGENT_WORKFLOW_READING,
@@ -642,6 +648,7 @@ export class AgentRunStore {
       atMs: this.clock(),
       runId,
       mode: input.mode,
+      ...(input.permission === undefined ? {} : { permission: input.permission }),
       // Written unconditionally, unlike the optional fields on `run-finished`: every
       // run HAS a workflow type, so there is no "ending that has neither" case whose
       // bytes an omission would keep identical. The compatibility is on the read side.

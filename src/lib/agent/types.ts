@@ -132,6 +132,12 @@ export type AgentRunTuningProvenance =
 export type AgentRunMode = "planning" | "agent";
 
 /**
+ * What a person lets a question do: read data, suggest a query and run none, or read what the server reports about
+ * itself (#3890). It decides the mode and the workflow (`AGENT_PERMISSIONS` in `permission.ts`).
+ */
+export type AgentPermission = "read-data" | "suggest-only" | "server-activity";
+
+/**
  * WHAT a run is for, which is a different axis from HOW it executes (#325, #330 T2).
  *
  * The epic pins three independent axes — `executionMode`, `workflowType`,
@@ -2071,6 +2077,8 @@ export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonl
 export interface AgentRunRecord {
   readonly runId: string;
   readonly mode: AgentRunMode;
+  /** The permission the run was opened with; absent on a run that was opened by mode and workflow. */
+  readonly permission?: AgentPermission;
   /**
    * Required HERE and optional on the ledger header, which is the whole
    * compatibility story in one sentence: the fold always produces a workflow type,

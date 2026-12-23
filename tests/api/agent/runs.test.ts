@@ -235,7 +235,7 @@ function installMocks(): void {
       start: mockStart,
       status: mockStatus,
       cancel: mockCancel,
-      stream: mockStream,
+      follow: mockStream,
       pause: mockPause,
       unpause: mockUnpause,
     })),

@@ -68,9 +68,11 @@ import { isSameDatabase } from "./thread-context";
 import { AnswerTextWriter } from "./answer-text";
 import {
   type AgentConversationPage,
+  type AgentConversationHead,
   type AgentConversationView,
   listConversationStates,
   readConversation,
+  readConversationHead,
 } from "./conversations";
 import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentOperationId, AgentToolName } from "./tools";
@@ -82,6 +84,7 @@ import type {
   AgentThreadHeader,
   AgentRunActor,
   AgentRunEvent,
+  AgentPermission,
   AgentRunMode,
   AgentRunRecord,
   AgentRunFailureReason,
@@ -209,6 +212,8 @@ export interface AgentRunResources {
 
 export interface AgentRunStartInput {
   readonly mode: AgentRunMode;
+  /** The permission `mode` and `workflowType` come from; see `AgentRunRecord.permission`. */
+  readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to `DEFAULT_AGENT_WORKFLOW_TYPE`. */
   readonly workflowType?: AgentRunWorkflowType;
   /** Whether the run may hand its answer to the editor to run. Defaults to `false`. */
@@ -807,6 +812,11 @@ export class AgentRunService {
   /** One conversation of the actor's with its turns, null where the actor has none of that id. */
   async conversation(sessionId: string, conversationId: string): Promise<AgentConversationView | null> {
     return readConversation(this.store, sessionId, conversationId, this.clock());
+  }
+
+  /** Where the next question of a conversation of the actor's stands, null where the actor has none of that id. */
+  async conversationHead(sessionId: string, conversationId: string): Promise<AgentConversationHead | null> {
+    return readConversationHead(this.store, sessionId, conversationId, this.clock());
   }
 
   /**

@@ -8,9 +8,9 @@
 import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
 import { latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
-import { type AgentQuestionStanding, stateOfEnding, stateOfRun } from "./run-state";
+import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
 import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
-import type { AgentRunEvent } from "./types";
+import type { AgentPermission, AgentRunEvent, AgentRunRecord } from "./types";
 
 /** One conversation of the list. `state` is that of its last question. */
 export interface AgentConversationItem extends AgentQuestionStanding {
@@ -31,6 +31,8 @@ export interface AgentConversationPage {
 export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly runId: string;
   readonly question: string;
+  /** Null where the question was opened by mode and workflow, or by a Studio whose run this one cannot read. */
+  readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
   /** The run's entries, a capture's objects counted and not listed. */
   readonly events: readonly AgentRunEvent[];
@@ -42,7 +44,19 @@ export interface AgentConversationView {
   readonly id: string;
   readonly connectionId: string;
   readonly catalog?: string;
+  /** The permission the last question was asked with. */
+  readonly permission: AgentPermission | null;
   readonly turns: readonly AgentConversationTurn[];
+}
+
+/** What a further question of a conversation is held to, and what it continues. */
+export interface AgentConversationHead {
+  readonly connectionId: string;
+  readonly catalog?: string;
+  /** The question that is still being answered. */
+  readonly workingRunId: string | null;
+  /** The last question's run, however it ended. Null where this Studio cannot read it. */
+  readonly last: AgentRunRecord | null;
 }
 
 /** A run of the index as its ledger tells it: read, held by a Studio that has its vocabulary, or not there. */
@@ -144,6 +158,7 @@ export async function readConversation(
       turns.push({
         runId,
         question: objective,
+        permission: null,
         askedAtMs: createdAtMs,
         state: "failed",
         stateReason: run.sentence,
@@ -160,11 +175,54 @@ export async function readConversation(
     turns.push({
       runId,
       question: record.objective,
+      permission: record.permission ?? null,
       askedAtMs: record.createdAtMs,
       ...stateOfRun(run.view, nowMs),
       events,
       answerText: answerTextOf(events),
     });
   }
-  return about === null ? null : { id: conversationId, ...about, turns };
+  const last = turns.at(-1);
+  return about === null || last === undefined
+    ? null
+    : { id: conversationId, ...about, permission: last.permission, turns };
+}
+
+/**
+ * Where the next question of a conversation of the actor's stands. Null as `readConversation` answers null, and for its
+ * reason. Read from the last question back, and only as far as an answer needs: a finished question can neither be
+ * working nor change what a later one says.
+ */
+export async function readConversationHead(
+  store: AgentRunStore,
+  sessionId: string,
+  conversationId: string,
+  nowMs: number,
+): Promise<AgentConversationHead | null> {
+  const indexed = await store.indexedConversation(sessionId, conversationId);
+  if (indexed === null) return null;
+
+  /** Undefined until a question with a run is met, null where this Studio cannot read that run. */
+  let last: AgentRunRecord | null | undefined;
+  /** The nearest question to the end that can be read, which says what database the conversation is about. */
+  let about: AgentRunRecord | null = null;
+  let workingRunId: string | null = null;
+  let connectionId = "";
+  for (const question of indexed.steps.toReversed()) {
+    if (question.status !== null && about !== null) continue;
+    const run = await readRun(store, sessionId, question.runId);
+    if (run.kind === "none") continue;
+    connectionId = question.connectionId;
+    const record = run.kind === "read" ? run.view.record : null;
+    if (last === undefined) last = record;
+    about ??= record;
+    if (run.kind === "read" && isWorking(run.view, nowMs)) workingRunId ??= question.runId;
+  }
+  if (last === undefined) return null;
+  return {
+    connectionId,
+    ...(about?.catalog === undefined ? {} : { catalog: about.catalog }),
+    workingRunId,
+    last,
+  };
 }

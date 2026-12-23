@@ -9,7 +9,9 @@ import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { runActorOf } from "@/lib/agent/run-actor";
-import type { AgentRunStatusReport } from "@/lib/agent/run-service";
+import { oneAtATime } from "@/lib/agent/one-at-a-time";
+import { AGENT_PERMISSIONS, isAgentPermission } from "@/lib/agent/permission";
+import type { AgentRunStartInput, AgentRunStatusReport } from "@/lib/agent/run-service";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { driveAgentRun, getAgentRunService } from "@/lib/agent/runtime";
 import { threadContextFor } from "@/lib/agent/thread-context";
@@ -19,7 +21,9 @@ import {
   AGENT_WORKFLOW_SENDS_STATEMENTS,
   DEFAULT_AGENT_WORKFLOW_TYPE,
   type AgentRunFailureReason,
+  type AgentPermission,
   type AgentRunMode,
+  type AgentRunRecord,
   type AgentRunWorkflowReading,
   type AgentRunWorkflowSource,
   type AgentRunWorkflowType,
@@ -27,6 +31,7 @@ import {
 } from "@/lib/agent/types";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
 import { createErrorResponse } from "@/lib/api/errors";
+import { noSuchConversation } from "@/lib/api/no-such-conversation";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-scope";
@@ -62,6 +67,9 @@ import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations
  *    investigation, which is what every run before the field was — and there is no
  *    other route that accepts it, so a run cannot change what it is for after it
  *    has been opened.
+ *  - **A permission stands in place of mode and workflow** (#3890): `AGENT_PERMISSIONS` says which of them it opens, and a
+ *    body that names it beside a field it decides is refused. It is written on the run, so a reader can tell a question
+ *    asked with a permission from a run opened by mode and workflow.
  *  - **The workflow source records how that workflow was decided**, not what it is:
  *    `"inferred"` when a classifier read it off the objective, `"chosen"` when the
  *    caller named it. Optional here — absent means the caller named it, which is what
@@ -140,6 +148,41 @@ const WORKFLOW_READINGS: ReadonlySet<string> = new Set<AgentRunWorkflowReading>(
  */
 type AgentStartRefusalCode = Extract<AgentRunFailureReason, "engine-unsupported" | "read-roots-required">;
 
+/** The fields of a body that `permission` decides, so a body that names both says two things about one run. */
+const DECIDED_BY_PERMISSION = ["mode", "workflowType", "workflowSource", "workflowReading", "autoExecute"] as const;
+
+/** The body with the mode and the workflow its permission opens, or why the two cannot be read together. */
+function permittedBody(
+  body: Record<string, unknown>,
+): { readonly fields: Record<string, unknown> } | { readonly refusal: string } {
+  const { permission } = body;
+  if (permission === undefined) return { fields: body };
+  if (!isAgentPermission(permission)) {
+    return { refusal: `permission must be one of ${Object.keys(AGENT_PERMISSIONS).join(", ")}` };
+  }
+  const beside = DECIDED_BY_PERMISSION.find((field) => body[field] !== undefined);
+  return beside === undefined
+    ? { fields: { ...body, ...AGENT_PERMISSIONS[permission] } }
+    : { refusal: `permission decides ${beside}, so the two are not sent together` };
+}
+
+/**
+ * The thread of a further question of a conversation. It stays the conversation's also where nothing of the earlier
+ * questions can be handed over, because the person asked in this conversation and reads the answer there.
+ */
+function continuedThread(
+  conversationId: string,
+  last: AgentRunRecord | null,
+  connectionIdentityOfRun: string,
+): AgentThreadHeader {
+  const alone = { threadId: conversationId, steps: [], text: "" };
+  if (!isThreadContextEnabled()) return { ...alone, declined: "disabled" };
+  // Opened by a Studio with an engine or a language this one does not have.
+  if (last === null) return { ...alone, declined: "error" };
+  const context = threadContextFor(last, connectionIdentityOfRun, threadContextMaxCharsFor(resolveConfig().model));
+  return { ...context, threadId: conversationId };
+}
+
 function badRequest(message: string, refused?: AgentStartRefusalCode): NextResponse {
   return NextResponse.json({ error: message, ...(refused === undefined ? {} : { refused }) }, { status: 400 });
 }
@@ -196,9 +239,12 @@ export async function POST(req: Request) {
       return badRequest("Request body must be JSON");
     }
 
+    const asked = permittedBody(body);
+    if ("refusal" in asked) return badRequest(asked.refusal);
     const { mode, workflowType, workflowSource, workflowReading, autoExecute, objective, connectionId, previousRunId } =
-      body;
-    const { catalog } = body;
+      asked.fields;
+    const { catalog, conversationId } = body;
+    const permission = body.permission as AgentPermission | undefined;
     if (typeof mode !== "string" || !MODES.has(mode)) {
       return badRequest('mode must be "planning" or "agent"');
     }
@@ -277,6 +323,12 @@ export async function POST(req: Request) {
     // into its own prompt.
     if (previousRunId !== undefined && (typeof previousRunId !== "string" || previousRunId.trim().length === 0)) {
       return badRequest("previousRunId must be a non-empty string when provided");
+    }
+    if (conversationId !== undefined && previousRunId !== undefined) {
+      return badRequest("conversationId and previousRunId are not sent together");
+    }
+    if (conversationId !== undefined && (typeof conversationId !== "string" || conversationId.trim().length === 0)) {
+      return badRequest("conversationId must be a non-empty string when provided");
     }
     if (catalog !== undefined && (typeof catalog !== "string" || catalog.trim().length === 0)) {
       return badRequest("catalog must be a non-empty string when provided");
@@ -533,8 +585,9 @@ export async function POST(req: Request) {
       }
     }
 
-    const record = await service.start({
+    const input: AgentRunStartInput = {
       mode: mode as AgentRunMode,
+      ...(permission === undefined ? {} : { permission }),
       // Spread rather than passed as `undefined`, so a body that named no workflow
       // reaches the store exactly as one written before the field did, and the
       // store's own default is the single place the answer is decided.
@@ -570,7 +623,38 @@ export async function POST(req: Request) {
       connectionIdentity: connectionIdentityOfRun,
       ...(catalog === undefined ? {} : { catalog }),
       objective,
-    });
+    };
+
+    /*
+      ONE QUESTION WORKS AT A TIME IN A CONVERSATION (#3890). Looking and opening are one step for each conversation of
+      a person, so of two questions that arrive together the second sees the run of the first. It is one step in this
+      process only: two replicas can let two questions pass, and both are then kept and shown in their order.
+    */
+    const opened =
+      conversationId === undefined
+        ? await service.start(input)
+        : await oneAtATime(JSON.stringify([input.actor.sessionId, conversationId]), async () => {
+            const head = await service.conversationHead(input.actor.sessionId, conversationId);
+            if (head === null) return noSuchConversation();
+            if (head.connectionId !== connection.id || head.catalog !== catalog) {
+              return badRequest("This conversation is about another connection or database: start a new one");
+            }
+            if (head.workingRunId !== null) {
+              return NextResponse.json(
+                {
+                  error: "A question of this conversation is still being answered",
+                  workingRunId: head.workingRunId,
+                },
+                { status: 409 },
+              );
+            }
+            return service.start({
+              ...input,
+              thread: continuedThread(conversationId, head.last, connectionIdentityOfRun),
+            });
+          });
+    if (opened instanceof NextResponse) return opened;
+    const record = opened;
 
     // Driven in this process rather than over a loopback hop back through this
     // same middleware. The run's durability does not depend on this call
@@ -590,6 +674,7 @@ export async function POST(req: Request) {
         runId: record.runId,
         status: record.status,
         mode: record.mode,
+        ...(record.permission === undefined ? {} : { permission: record.permission }),
         workflowType: record.workflowType,
         workflowSource: record.workflowSource,
         workflowReading: record.workflowReading,
