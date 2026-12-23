@@ -466,7 +466,7 @@ export default function Studio() {
    * gesture to answer, so `openHandedOver` below declines it and the rail says so at the run's entry.
    *
    * So the guard is bound to the handlers that OPEN AND ACTIVATE A TAB, and the message is one
-   * string for both: a gesture and its keyboard twin refusing on different words is the drift this
+   * string for all: a gesture and its keyboard twin refusing on different words is the drift this
    * helper exists to prevent.
    *
    * REFUSED IS NOT SWALLOWED, which is the cost of this shape and is paid rather than accepted.
