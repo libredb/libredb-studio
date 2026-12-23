@@ -6,7 +6,7 @@
  * A bundled package states its own grants and confirmation records in its manifest, and the grant census
  * (tests/unit/db/register-package-row-census.test.ts) holds each grant only to the digests of its own manifest, so a
  * self-consistent bump passes it. `distribution/bundled-review.json` is Studio's readable copy of every bundled engine's
- * composed grants and confirmation records (scripts/bundled-review.ts), written by `bun run bundled:review`; this file
+ * composed grants, confirmation records and write paths (scripts/bundled-review.ts), written by `bun run bundled:review`; this file
  * holds the installed set equal to it, so a bump that drops a confirmation record or widens a grant fails by package,
  * engine and record until the review is rewritten and committed in the same pull request, where its diff is what the
  * reviewer reads. A package's own confirmation function is code no record states, so each engine whose reader is its
@@ -106,7 +106,7 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     read: '{"read": "queues"}',
   },
   redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
-  s3: { write: "aws s3api delete-bucket --bucket sales", outcome: "refused", read: "aws s3api list-buckets" },
+  s3: { write: "aws s3 rm s3://sales/2026.csv", outcome: "asks", read: "aws s3api list-buckets" },
 };
 
 /**
@@ -129,6 +129,8 @@ interface EditedEngine {
   statementLanguageData?: { confirmation: { operations: unknown[]; reader: string } & Record<string, unknown> };
   grants?: { grants: Record<string, unknown> };
   editor?: { language?: { consoleData?: unknown } };
+  safeguards?: { writePaths?: Record<string, unknown> };
+  objects?: { objectKinds: ({ id: string } & Record<string, unknown>)[] };
 }
 
 /** One bundled package as the review reads it: its name and its parsed manifest. */
@@ -186,12 +188,12 @@ afterAll(() => {
 });
 
 describe("the bundled review", () => {
-  test("the installed set's grants and confirmation records are the committed review's", () => {
+  test("the installed set's grants, confirmation records and write paths are the committed review's", () => {
     const differences = reviewDifferences(HELD, readBundledReview(ROOT));
     if (differences.length > 0) {
       throw new Error(
         [
-          `The bundled set's grants or confirmation records differ from ${BUNDLED_REVIEW}:`,
+          `The bundled set's grants, confirmation records or write paths differ from ${BUNDLED_REVIEW}:`,
           ...differences,
           `Review each change, then run \`${REVIEW_COMMAND}\` and commit ${BUNDLED_REVIEW} in this pull request.`,
         ].join("\n"),
@@ -237,6 +239,29 @@ describe("the bundled review", () => {
         `${name} ${id}: grants.${member} is true, the review holds false`,
       ]);
     }
+  });
+
+  test("a bump that opens a write path or lets a kind take files fails by path and kind, though no digest moves", () => {
+    const set = installedSet();
+    const s3 = engineOf(set, "@libredb/provider-s3", "s3");
+    const { writePaths = {} } = s3.safeguards ?? {};
+    writePaths.objectUpload = { reach: "gated", gate: { module: "src/upload.ts", symbol: "refuseWrite" } };
+    writePaths.maintenance = { reach: "open" };
+    const [kind] = s3.objects?.objectKinds ?? [];
+    if (kind === undefined) throw new Error("the installed s3 states no object kind");
+    kind.takesUpload = { maxBytes: 1024 };
+    expect(reviewDifferences(HELD, bundledReview(set))).toEqual([
+      `@libredb/provider-s3 s3: writes.paths.maintenance is "open", the review holds "absent"`,
+      `@libredb/provider-s3 s3: writes.paths.objectUpload is "gated", the review holds "absent"`,
+      `@libredb/provider-s3 s3: writes.uploadKinds.${kind.id} is 1024, the review holds absent`,
+    ]);
+
+    // A record that states no paths is one Studio reads as open on every path.
+    const silent = installedSet();
+    delete engineOf(silent, "@libredb/provider-s3", "s3").safeguards?.writePaths;
+    expect(reviewDifferences(HELD, bundledReview(silent))).toEqual([
+      expect.stringContaining("@libredb/provider-s3 s3: writes.paths is null, the review holds {"),
+    ]);
   });
 
   test("a package or an engine added or gone, a part gone and a reordered record are each named", () => {

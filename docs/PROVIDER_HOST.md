@@ -1,7 +1,7 @@
 # Provider host
 
 Studio serves every database engine through a provider package.
-The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.8.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
+The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.9.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
 The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
 The SDK and the packages are released from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio takes a release by bumping its exact pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 
@@ -69,7 +69,7 @@ A lock refused as a whole, the bundled one or the operator's, a directory that i
 
 ## Claims and grants
 
-A manifest's policy, MCP, connection, agent mode and SQL text members are claims: requests, never facts Studio believes as stated.
+A manifest's policy, MCP, connection, agent and SQL text members are claims: requests, never facts Studio believes as stated.
 Each claim is granted as the more restrictive of the engine's request and Studio's grant row for it, and at its restrictive value where no row exists ([`claim-grants.ts`](../src/lib/db/claim-grants.ts)).
 Where a grant comes from depends on the directory a package was admitted from:
 

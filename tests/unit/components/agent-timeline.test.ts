@@ -15,10 +15,9 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
-import { type AgentRunTimeline, foldLedgerEntries, parseLedgerLine } from "@/components/agent/timeline";
+import { foldLedgerEntries, parseLedgerLine } from "@/components/agent/timeline";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
-import { enginesNamedIn } from "../../helpers/published-engines";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientAgentRail, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
@@ -42,9 +41,6 @@ const OPENED: AgentLedgerEntry = {
   connectionId: "seed:sales",
   objective: "why is checkout slow",
 };
-
-/** What the newest entry, a run's ending, says. */
-const endingOf = (view: AgentRunTimeline): string | undefined => view.items.at(-1)?.detail;
 
 function event(event: AgentLedgerEntry & { kind: "event" }): AgentLedgerEntry {
   return event;
@@ -187,103 +183,26 @@ describe("foldLedgerEntries", () => {
     expect(resumed.items.at(-1)?.headline).toBe("Resumed");
   });
 
-  test("a run that failed before it could start carries why, in the entry's own words", () => {
-    // The reason is the difference between a rail that says "failed" and one a user
-    // can act on: an unconfigured model provider and a transient fault look
-    // identical without it, and only one of them is worth fixing before retrying.
+  // The panel words a failure from its reason (failure-copy.ts), so the entry's own detail says nothing beside it.
+  test("a run that failed for a recorded reason is failed, and its entry words no reason", () => {
     const view = foldLedgerEntries([
       OPENED,
-      event({ kind: "event", event: { kind: "run-finished", atMs: 9, status: "failed", reason: "model-unavailable" } }),
+      event({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 9,
+          status: "failed",
+          reason: "model-unavailable",
+          stopReason: "model-stopped",
+          goalVerdict: { outcome: "unanswered", verifier: "agent-investigation.1", unmet: ["no-report"] },
+        },
+      } as AgentLedgerEntry & { kind: "event" }),
     ]);
 
     expect(view.status).toBe("failed");
-    expect(view.items.at(-1)?.detail).toBe("The model provider is not configured or could not be reached.");
+    expect(view.items.at(-1)?.detail).toBeUndefined();
   });
-
-  /*
-    The two causes of one profile refusal, each pinned to the sentence a user reads
-    (#459). Both used to render the engine sentence, so a PostgreSQL
-    run whose agent credential no longer decrypted was told its engine offers no
-    read-only execution profile.
-  */
-  test("an engine with no read-only profile is described as the engine's limit", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: { kind: "run-finished", atMs: 9, status: "failed", reason: "engine-unsupported" },
-      }),
-    ]);
-
-    expect(view.items.at(-1)?.detail).toBe(
-      "The agent cannot run on this database engine: it offers no read-only execution profile.",
-    );
-  });
-
-  test("a misconfigured agent credential is described as the credential, and says nothing about the engine", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: { kind: "run-finished", atMs: 9, status: "failed", reason: "agent-credential-unusable" },
-      }),
-    ]);
-
-    const detail = view.items.at(-1)?.detail ?? "";
-    expect(detail).toBe(
-      "This connection's agent credential cannot be used: check that it has the form its database takes (an agent user and password; an agent token or service-account key alone where the database takes one; an agent user other than the connection's own where it asks for one; none where it takes none), that the password still decrypts under the current secret key, and that no connection string is set beside it.",
-    );
-    // The whole point of the second reason: the sentence must not send the reader
-    // after their engine, which is not what refused the run.
-    expect(detail).not.toContain("engine");
-  });
-
-  /*
-    Every reason against the sentence the rail shows for it, total over the reason union, so a reason added to
-    `AgentRunFailureReason` does not compile here until its sentence is pinned. The four profile refusals each name
-    their own repair: a credential holding too much, a credential lacking a privilege, a server that enforces nothing,
-    and a target the profile is not measured against. One sentence for two of them could only ever give one repair.
-  */
-  const FAILURE_SENTENCE_OF = {
-    "model-unavailable": "The model provider is not configured or could not be reached.",
-    "model-rate-limited": "The model provider is limiting this key's requests. Waiting a minute usually clears it.",
-    "model-unauthorized": "The model provider rejected the configured credentials.",
-    "context-overflow":
-      "This question and its data did not fit the model's context window. Ask for fewer rows or columns, or serve the model with a larger window.",
-    "context-window-too-small":
-      "The model server gives this model fewer tokens than the agent needs. The agent starts at 16,384 and is tested from 32,768.",
-    "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
-    "agent-credential-unusable":
-      "This connection's agent credential cannot be used: check that it has the form its database takes (an agent user and password; an agent token or service-account key alone where the database takes one; an agent user other than the connection's own where it asks for one; none where it takes none), that the password still decrypts under the current secret key, and that no connection string is set beside it.",
-    "agent-principal-refused":
-      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it. Connect with a credential that holds only read privileges.",
-    "agent-principal-underprivileged":
-      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
-    "server-authorization-off":
-      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
-    "profile-target-unsupported":
-      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
-    "connection-unresolvable": "This run's database connection no longer resolves on the server.",
-    "connection-changed":
-      "This run's database connection was changed while the run was open: its address, its login or its connection string is not the one the run started on, so the run stopped before reading it. Start a new run to read the connection as it is now.",
-    "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
-    "read-roots-required":
-      "This connection declares no read roots, so agent mode cannot read it: an operator adds agentReadRoots to its seed entry. Plan mode still drafts requests for the editor.",
-    internal: "The server could not carry this run. The reason is in the server log.",
-  } as const satisfies Record<AgentRunFailureReason, string>;
-
-  const failureDetail = (reason: AgentRunFailureReason): string =>
-    foldLedgerEntries([
-      OPENED,
-      event({ kind: "event", event: { kind: "run-finished", atMs: 9, status: "failed", reason } }),
-    ]).items.at(-1)?.detail ?? "";
-
-  test.each(Object.entries(FAILURE_SENTENCE_OF) as [AgentRunFailureReason, string][])(
-    "a run that failed %s says so in its own sentence",
-    (reason, sentence) => {
-      expect(failureDetail(reason)).toBe(sentence);
-    },
-  );
 
   const overflowed = (modelWindow: unknown, reason: AgentRunFailureReason = "context-overflow") =>
     foldLedgerEntries([
@@ -294,12 +213,12 @@ describe("foldLedgerEntries", () => {
       }),
     ]);
 
-  test("an overflow is described with the two numbers the server gave, on the timeline and outside it", () => {
+  test("an overflow is described with the two numbers the server gave", () => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 40_012 });
     const sentence =
       "This question and its data did not fit the model's context window (40,012 of 32,768 tokens). Ask for fewer rows or columns, or serve the model with a larger window.";
 
-    expect(view.items.at(-1)?.detail).toBe(sentence);
+    expect(view.windowEnding).toBe(sentence);
   });
 
   // The ledger line is a wire value, so a number that is no token count is no number.
@@ -313,10 +232,10 @@ describe("foldLedgerEntries", () => {
     { limitTokens: "32768", requestedTokens: 40_012 },
     { limitTokens: 0, requestedTokens: 40_012 },
     { limitTokens: 32_768, requestedTokens: 1.5 },
-  ])("an overflow recorded with %p is described without numbers", (modelWindow) => {
+  ])("an overflow recorded with %p has no sentence with numbers", (modelWindow) => {
     const view = overflowed(modelWindow);
 
-    expect(view.items.at(-1)?.detail).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
+    expect(view.windowEnding).toBeNull();
   });
 
   test.each([
@@ -335,11 +254,11 @@ describe("foldLedgerEntries", () => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 35_000, largest: { part, tokens: 31_000 } });
     const whole = `This question and its data did not fit the model's context window of 32,768 tokens, which also holds the reply. ${sentence} ${repair}, or serve the model with a larger window.`;
 
-    expect(view.items.at(-1)?.detail).toBe(whole);
+    expect(view.windowEnding).toBe(whole);
   });
 
   test("an ending without a stated window names its largest part and no window", () => {
-    expect(endingOf(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } }))).toBe(
+    expect(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } }).windowEnding).toBe(
       "This question and its data did not fit the model's context window, which also holds the reply. The question itself is 31,000 tokens. Ask a shorter question, or serve the model with a larger window.",
     );
   });
@@ -347,7 +266,7 @@ describe("foldLedgerEntries", () => {
   test.each([null, {}, { part: "question" }, { part: "toString", tokens: 5 }, { part: "question", tokens: "5" }])(
     "a largest part recorded as %p is left out",
     (largest) => {
-      expect(endingOf(overflowed({ limitTokens: 32_768, requestedTokens: 40_012, largest }))).toContain(
+      expect(overflowed({ limitTokens: 32_768, requestedTokens: 40_012, largest }).windowEnding).toContain(
         "(40,012 of 32,768 tokens)",
       );
     },
@@ -385,64 +304,42 @@ describe("foldLedgerEntries", () => {
     const REST =
       "The agent starts at 16,384 and is tested from 32,768. With 4,096, part of your question can be lost without an error.";
 
-    test("is described with its size, on the timeline and outside it", () => {
+    test("is described with its size", () => {
       const view = refused({ total: 4_096, basis: "served", overflow: "silent" });
       const sentence = `The model server gives this model 4,096 tokens. ${REST}`;
 
-      expect(view.items.at(-1)?.detail).toBe(sentence);
+      expect(view.windowEnding).toBe(sentence);
     });
 
     test("names the setting where the drive recorded that it decided", () => {
       const view = refused({ total: 4_096, basis: "setting", overflow: "error" });
 
-      expect(endingOf(view)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
+      expect(view.windowEnding).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
     });
 
     test.each([undefined, null, "setting"])("claims no setting when the drive recorded %p", (window) => {
-      expect(endingOf(refused(window))).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
+      expect(refused(window).windowEnding).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
     });
 
     // The last drive is the one that refused. An earlier one started, so its window is not what ended the run.
     test("names what decided the window of the last drive, not of the one before it", () => {
       const setting = { total: 4_096, basis: "setting", overflow: "error" };
       const served = { total: 4_096, basis: "served", overflow: "silent" };
-      const ofTwo = (first: unknown, last: unknown) => endingOf(refused(last, { limitTokens: 4_096 }, [first]));
+      const ofTwo = (first: unknown, last: unknown) => refused(last, { limitTokens: 4_096 }, [first]).windowEnding;
 
       expect(ofTwo(served, setting)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
       expect(ofTwo(setting, served)).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
     });
 
-    test("without its size is described without a number of its own", () => {
-      expect(endingOf(refused(undefined, null))).toBe(FAILURE_SENTENCE_OF["context-window-too-small"]);
+    test("without its size has no sentence with numbers", () => {
+      expect(refused(undefined, null).windowEnding).toBeNull();
     });
   });
 
-  test("a window recorded beside another reason changes nothing about that reason's sentence", () => {
+  test("a window recorded beside another reason is not read", () => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 40_012 }, "model-unavailable");
 
-    expect(endingOf(view)).toBe(FAILURE_SENTENCE_OF["model-unavailable"]);
-  });
-
-  // A failure sentence is the repair any engine's user follows, so an engine's own spelling of that repair belongs to
-  // its package's refusal text, never to Studio's sentence.
-  test.each(Object.keys(FAILURE_SENTENCE_OF) as AgentRunFailureReason[])(
-    "the sentence a run that failed %s shows names no engine",
-    (reason) => {
-      expect(enginesNamedIn(failureDetail(reason))).toEqual([]);
-    },
-  );
-
-  test("no sentence a MongoDB run can reach names an agent credential or the plan that admits a statement", () => {
-    // Only the credential reason names an agent credential, which a MongoDB run reaches only on a seed that sets one,
-    // and every other sentence must give advice any MongoDB run can follow: no credential field and no SQL Server
-    // SHOWPLAN step, neither of which a MongoDB connection without an agent credential has.
-    const reachable = (Object.keys(FAILURE_SENTENCE_OF) as AgentRunFailureReason[]).filter(
-      (reason) => reason !== "agent-credential-unusable",
-    );
-    for (const reason of reachable) {
-      expect(failureDetail(reason), reason).not.toContain("agent credential");
-      expect(failureDetail(reason), reason).not.toContain("plan that admits");
-    }
+    expect(view.windowEnding).toBeNull();
   });
 
   /*
@@ -1058,27 +955,6 @@ describe("foldLedgerEntries", () => {
     ]);
 
     expect(view.items.at(-1)?.detail).toBeUndefined();
-  });
-
-  test("a drive that died outside the loop is described by that, not by the loop's exit", () => {
-    // Both can be present on a ledger written by a drive that failed after the loop
-    // had already recorded how it stopped. The drive failure is the more specific
-    // account of what happened, so it is the one a user reads.
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "run-finished",
-          atMs: 9,
-          status: "failed",
-          reason: "model-unavailable",
-          stopReason: "model-stopped",
-        },
-      }),
-    ]);
-
-    expect(view.items.at(-1)?.detail).toBe("The model provider is not configured or could not be reached.");
   });
 
   test("an ending with no reason claims none", () => {
@@ -2371,24 +2247,6 @@ describe("an ending says whether the run ANSWERED, not only how it stopped (B24)
     }
   });
 
-  test("a drive that died outside the loop still reports its reason, which is more specific", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "run-finished",
-          atMs: 9,
-          status: "failed",
-          reason: "model-rate-limited",
-          goalVerdict: { outcome: "unanswered", verifier: "agent-investigation.1", unmet: ["no-report"] },
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
-
-    expect(view.items[1]?.detail).toContain("limiting this key's requests");
-  });
-
   test("an older ending, with no verdict, reads exactly as it always did", () => {
     const view = foldLedgerEntries([OPENED, finished("succeeded", undefined, "model-stopped")]);
 
@@ -2868,88 +2726,30 @@ describe("an answer reads as the app's decision, with the model's caption quoted
 });
 
 describe("a provider package's own refusal of the read-only profile", () => {
-  /*
-    The heading each reason a package's refusal is recorded under is shown with, beside the package's sentence: what
-    the reason code states, and no repair and no example, so it cannot contradict the package's own words. Total over
-    the five reasons, so a sixth does not compile here until its heading is pinned.
-  */
-  const HEADING_OF = {
-    "engine-unsupported":
-      "This connection's provider package grants no read-only execution profile here, so agent mode cannot run on it.",
-    "profile-target-unsupported":
-      "Agent mode runs on this engine, but its provider package does not grant the read-only profile against this server or target.",
-    "agent-principal-refused":
-      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
-    "agent-principal-underprivileged":
-      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it.",
-    "server-authorization-off":
-      "This database server does not enforce what a read-only boundary needs, so no user is held read-only there and agent mode cannot run.",
-  } as const satisfies Partial<Record<AgentRunFailureReason, string>>;
-  type PackageReason = keyof typeof HEADING_OF;
-  const REASONS = Object.keys(HEADING_OF) as PackageReason[];
+  const REASONS: readonly AgentRunFailureReason[] = [
+    "engine-unsupported",
+    "profile-target-unsupported",
+    "agent-principal-refused",
+    "agent-principal-underprivileged",
+    "server-authorization-off",
+  ];
 
-  /** The full sentence each of the five reasons reads where no package sentence is recorded, as it always has. */
-  const FULL_SENTENCE_OF: Readonly<Record<PackageReason, string>> = {
-    "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
-    "profile-target-unsupported":
-      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
-    "agent-principal-refused":
-      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it. Connect with a credential that holds only read privileges.",
-    "agent-principal-underprivileged":
-      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
-    "server-authorization-off":
-      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
-  };
-
-  const LABEL = "The provider package's reason, in its own words:";
-
-  const refusedBy = (reason: string, packageSentence: unknown, before: readonly AgentLedgerEntry[] = []) =>
+  const refusedBy = (reason: string, packageSentence: unknown) =>
     foldLedgerEntries([
       OPENED,
-      ...before,
       event({
         kind: "event",
         event: { kind: "run-finished", atMs: 9, status: "failed", reason, packageSentence } as never,
       }),
     ]);
 
-  test.each(REASONS)(
-    "a failed run whose ending records a provider package's sentence is described by its reason's heading, and the sentence is folded beside it: %s",
-    (reason) => {
-      const words = `The read-only profile needs another server setting ${randomUUID()}.`;
-      const view = refusedBy(reason, words);
+  test.each(REASONS)("the ending's own sentence is folded beside its reason, and no entry repeats it: %s", (reason) => {
+    const words = `The read-only profile needs another server setting ${randomUUID()}.`;
+    const view = refusedBy(reason, words);
 
-      expect(endingOf(view)).toBe(`${HEADING_OF[reason]} The provider package's reason, in its own words:`);
-      expect(view.packageRefusal).toBe(words);
-      // A heading names no engine and holds no dash, as every sentence of the rail.
-      expect(enginesNamedIn(HEADING_OF[reason])).toEqual([]);
-      expect(/[\u2013\u2014]/.test(HEADING_OF[reason])).toBe(false);
-    },
-  );
-
-  test.each(REASONS)("an ending with no package sentence reads the sentence it always read: %s", (reason) => {
-    const view = refusedBy(reason, undefined);
-
-    expect(view.packageRefusal).toBeNull();
-    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF[reason]);
-    expect(view.items.at(-1)?.quoted).toBeUndefined();
-  });
-
-  test("the run-finished entry quotes the package's sentence under the heading and the label, a late stop's note before the label", () => {
-    const words = `Run, as an administrator, the grant this check names ${randomUUID()}.`;
-    const plain = refusedBy("agent-principal-refused", words).items.at(-1);
-    expect(plain?.detail).toBe(`${HEADING_OF["agent-principal-refused"]} ${LABEL}`);
-    expect(plain?.quoted).toBe(words);
-    // The package's words are quoted, never spliced into a sentence of Studio's.
-    expect(plain?.detail).not.toContain(words);
-
-    const stopped = refusedBy("agent-principal-refused", words, [
-      { kind: "cancellation-requested", atMs: 7, bySessionId: "ada" },
-    ]).items.at(-1);
-    expect(stopped?.detail).toBe(
-      `${HEADING_OF["agent-principal-refused"]} A stop was requested before this ending: the run took no further database step, and finished what it already had in hand. ${LABEL}`,
-    );
-    expect(stopped?.quoted).toBe(words);
+    expect(view.packageRefusal).toBe(words);
+    expect(JSON.stringify(view.items)).not.toContain(words);
+    expect(refusedBy(reason, undefined).packageRefusal).toBeNull();
   });
 
   test.each([
@@ -2957,21 +2757,13 @@ describe("a provider package's own refusal of the read-only profile", () => {
     ["an object", { words: "refused" }],
     ["an empty string", ""],
   ] as const)("a package sentence that is %s is not read", (_label, value) => {
-    const view = refusedBy("agent-principal-refused", value);
-
-    expect(view.packageRefusal).toBeNull();
-    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
-    expect(view.items.at(-1)?.quoted).toBeUndefined();
+    expect(refusedBy("agent-principal-refused", value).packageRefusal).toBeNull();
   });
 
   test("a package sentence beside a reason no package refusal is recorded under is not read", () => {
     // The server records one only for a package's profile refusal, whose reasons are the five above; a line holding
-    // one beside another reason is not that, so it reads as the reason alone.
-    const view = refusedBy("model-unavailable", `words ${randomUUID()}`);
-
-    expect(view.packageRefusal).toBeNull();
-    expect(endingOf(view)).toBe("The model provider is not configured or could not be reached.");
-    expect(view.items.at(-1)?.quoted).toBeUndefined();
+    // one beside another reason is not that.
+    expect(refusedBy("model-unavailable", `words ${randomUUID()}`).packageRefusal).toBeNull();
   });
 });
 

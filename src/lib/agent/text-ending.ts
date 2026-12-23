@@ -27,14 +27,18 @@ const FEW_ROWS = 10;
  * What a stored result says about itself to a run that ends in text, by how many rows it has (`rowCount`). A model
  * wants to say where the rows are, and a long result gives it the words: without them it wrote a marker into its
  * sentence, or all of the rows into the answer. At a short result the same words made it leave the values out, so they
- * are not said there. How to point is said from the second result on.
+ * are not said there. A long one says that the person sees all of its rows: the model itself is shown a part, and it told
+ * the person that the table holds that part. How to point is said from the second result on.
  */
 export function markerText(name: string, amongOthers: boolean, rowCount: number): string {
-  const below = `in a table below your answer${rowCount > FEW_ROWS ? ': call them "the rows below" and do not write them out.' : "."}`;
+  const long = rowCount > FEW_ROWS;
+  const below = `in a table below your answer${long ? ': call them "the rows below" and do not write them out.' : "."}`;
   if (amongOthers) {
-    return `This is result ${name}. The person sees the rows of one result ${below} If it is this result, end the answer with [${name}] alone on a last line.`;
+    return `This is result ${name}. The person sees ${long ? "all" : "the"} rows of one result ${below} If it is this result, end the answer with [${name}] alone on a last line.`;
   }
-  return rowCount === 0 ? resultNameText(name) : `This is result ${name}. The person sees its rows ${below}`;
+  return rowCount === 0
+    ? resultNameText(name)
+    : `This is result ${name}. The person sees ${long ? `all ${rowCount} of its rows` : "its rows"} ${below}`;
 }
 
 /** The same where several results are named at once, as `CITE_RESULT` says it to a run that files a report. */

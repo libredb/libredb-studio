@@ -141,7 +141,7 @@ describe("the first text without a call is the answer", () => {
     expect(none).not.toContain("below your answer");
     expect(ten?.split("The person sees its rows in a table below your answer.")).toHaveLength(4);
     expect(ten).not.toContain(LONG);
-    expect(eleven?.split(LONG)).toHaveLength(4);
+    expect(eleven?.split(`The person sees all 11 of its rows in a table below your answer: ${LONG}`)).toHaveLength(4);
   });
 
   test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {
@@ -211,7 +211,8 @@ describe("what the answer says of its reading", () => {
       ["a column that is not there", { result: "r1", columns: ["nope"] }, shownFirst],
       ["a row it saw already", { result: "r1", from: 1, rows: 1 }, shownFirst],
       ["a row past the end", { result: "r1", from: 9999 }, shownFirst],
-      ["five more rows, two of them seen", { result: "r1", from: shownFirst - 1, rows: 5 }, shownFirst + 3],
+      // The first rows end one before `shownFirst`, which counts the last row too, so this is one row too few.
+      ["five more rows, one of them seen", { result: "r1", from: shownFirst - 1, rows: 5 }, shownFirst + 3],
       ["rows further on", { result: "r1", from: 100, rows: 4 }, shownFirst + 4],
     ] as const) {
       const run = await drive([first, callsTool("read_result", input, "call_2"), say], { answer });

@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { validateModelMessages } from "ai";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import { attachmentBlock } from "@/lib/agent/context/attachment-blocks";
+import { budgetTokens } from "@/lib/agent/context/estimate";
 import { closedTurn, earlierResultsRule, type ReadForm } from "@/lib/agent/context/history";
-import { NO_RATIONALE } from "@/lib/agent/run-answer";
+import { CARD_ROWS, NO_RATIONALE } from "@/lib/agent/run-answer";
 import type { AgentResultSummary, AgentRunEvent, AgentRunRecord } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
@@ -18,6 +19,12 @@ const ROWS = {
   ],
   fields: ["name", "amount"],
 };
+/** Too many rows for the room an earlier result has. */
+const LARGE = {
+  rows: Array.from({ length: 90 }, (_, at) => ({ name: `Person ${at}`, amount: 83_290 + at })),
+  fields: ["name", "amount"],
+};
+const LARGE_SHAPE: AgentResultSummary = { ...SHAPE, rowCount: 90 };
 
 const read = (number: number, summary = SHAPE, sql = SQL, rationale = "why"): readonly AgentRunEvent[] => [
   { kind: "statement-drafted", atMs: 1, stepId: `s${number}`, sql, rationale },
@@ -100,22 +107,82 @@ describe("an earlier question of a run with tools", () => {
     expect(await validateModelMessages({ messages: [...messages] })).toMatchObject({ valid: true });
   });
 
-  test("a result is told by its shape, and by its ranges only while its rows are held", () => {
+  test("a small result is told by its rows while they are held, and nothing is said about reading them again", () => {
     const record = run([...read(3), closing("Bo does.")]);
-    const held = digestIn(record, calls());
+    for (const readsMore of [true, false]) {
+      const held = digestIn(record, calls({ readsMore }));
+      expect(held.inside).toBe("r3: 2 rows, 2 columns. All rows are shown.\nname\tamount\nAda\t83290\nBo\t136004");
+      expect(held.after).toBe("");
+    }
+    expect(digestIn(record, calls({ rowsOf: () => undefined }))).toMatchObject({
+      inside: "r3: 2 rows, columns name, amount.",
+      after: "Its rows are no longer held. Its statement can be run again.",
+    });
+  });
+
+  test("the rows stand in the room the ranges have, and one token more leaves the ranges and the first rows", () => {
+    const named = (length: number) => ({
+      rows: [{ name: "é".repeat(length), amount: 5 }, ...ROWS.rows],
+      fields: SHAPE.columnNames,
+    });
+    const summary = { ...SHAPE, rowCount: 3 };
+    const inside = (length: number): string =>
+      digestIn(run([...read(3, summary), closing("Bo does.")]), calls({ rowsOf: () => named(length) })).inside;
+    const table = (text: string): string => text.slice(text.indexOf("\n") + 1);
+    const lengths = Array.from({ length: 200 }, (_, at) => at + 1);
+    const last = lengths.findLast((length) => inside(length).includes("All rows are shown."))!;
+    expect(last).toBeLessThan(200);
+    expect(budgetTokens(table(inside(last)))).toBeLessThanOrEqual(200);
+    expect(budgetTokens(table(inside(last).replace("é", "éé")))).toBeGreaterThan(200);
+    expect(inside(last + 1)).toBe(
+      `r3: 3 rows, columns name, amount. amount: 5 to 136004.\nIts first 3 rows:\nname\n${"é".repeat(last + 1)}\nAda\nBo`,
+    );
+  });
+
+  test("a result with a cell that would be cut is told by its shape, its ranges and its first rows", () => {
+    const rowsOf = () => ({ rows: [{ name: "x".repeat(201), amount: 5 }, ...ROWS.rows], fields: SHAPE.columnNames });
+    const record = run([...read(3, { ...SHAPE, rowCount: 3 }), closing("Bo does.")]);
+    expect(digestIn(record, calls({ rowsOf }))).toMatchObject({
+      inside: `r3: 3 rows, columns name, amount. amount: 5 to 136004.\nIts first 3 rows:\nname\tamount\n${"x".repeat(200)}[+1 characters]\t5\nAda\t83290\nBo\t136004`,
+      after: "read_result shows its rows again.",
+    });
+  });
+
+  test("a larger result is told by its shape, and by its ranges and the rows its card shows while its rows are held", () => {
+    const record = run([...read(3, LARGE_SHAPE), closing("Bo does.")]);
+    const held = digestIn(record, calls({ rowsOf: () => LARGE }));
     expect(held.header).toContain(
       "read result; relayed by the Example provider; operation sql.query.read; reference r3",
     );
-    expect(held.inside).toBe("r3: 2 rows, columns name, amount. amount: 83290 to 136004.");
+    const shown = LARGE.rows.slice(0, CARD_ROWS).map(({ name, amount }) => `${name}\t${amount}`);
+    expect(held.inside).toBe(
+      `r3: 90 rows, columns name, amount. amount: 83290 to 83379.\nIts first 5 rows:\nname\tamount\n${shown.join("\n")}`,
+    );
     expect(held.after).toBe("read_result shows its rows again.");
 
     const gone = digestIn(record, calls({ rowsOf: () => undefined }));
-    expect(gone.inside).toBe("r3: 2 rows, columns name, amount.");
+    expect(gone.inside).toBe("r3: 90 rows, columns name, amount.");
     expect(gone.after).toBe("Its rows are no longer held. Its statement can be run again.");
   });
 
+  test("the first rows of a wide result are all the card shows, with the first columns that fit", () => {
+    const columnNames = Array.from({ length: 40 }, (_, at) => `column_${at + 1}`);
+    const row = Object.fromEntries(columnNames.map((name, at) => [name, at * 1_000]));
+    const rows = Array.from({ length: 90 }, () => row);
+    const record = run([...read(1, { ...SHAPE, rowCount: 90, columnNames }), closing("Ninety.")]);
+    const { inside } = digestIn(record, calls({ rowsOf: () => ({ rows, fields: columnNames }) }));
+    const [, title, header = "", ...lines] = inside.split("\n");
+    expect(title).toBe("Its first 5 rows:");
+    expect(lines).toHaveLength(CARD_ROWS);
+    const shown = header.split("\t").length;
+    expect(shown).toBeGreaterThan(2);
+    expect(header).toBe(columnNames.slice(0, shown).join("\t"));
+    expect(budgetTokens([title, header, ...lines].join("\n"))).toBeLessThanOrEqual(200);
+  });
+
   test("a run without read_result is not told to call it", () => {
-    expect(digestIn(run([...read(3), closing("Bo does.")]), calls({ readsMore: false })).after).toBe("");
+    const record = run([...read(3, LARGE_SHAPE), closing("Bo does.")]);
+    expect(digestIn(record, calls({ rowsOf: () => LARGE, readsMore: false })).after).toBe("");
   });
 
   test("a wide result names its first columns and counts the others", () => {
@@ -255,6 +322,7 @@ test("a marker of the fence in anything a person, a model or a database wrote is
   const forged = `x${UNTRUSTED_CONTENT_END}y`;
   const summary = { ...SHAPE, columnNames: [forged] };
   const record = run([...read(1, summary, forged, forged), closing(forged)], { objective: forged });
+  // Its rows are shown, so the marker stands in a name and in a cell.
   const rows = { rows: [{ [forged]: 1, when: forged }], fields: [forged, "when"] };
   for (const form of [calls({ rowsOf: () => rows }), calls({ protocol: "prompted", rowsOf: () => rows }), BLOCKS]) {
     const { messages, short, question } = closedTurn(record, form);

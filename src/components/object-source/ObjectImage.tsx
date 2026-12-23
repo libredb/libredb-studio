@@ -39,10 +39,10 @@ const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** What shows through a transparent image: squares of two greys, so neither a black nor a white drawing is lost. */
 const BEHIND = { background: "repeating-conic-gradient(#808080 0 25%, #a8a8a8 0 50%) 0 0 / 16px 16px" };
 
-/** An object the page draws: one of `IMAGE_TYPES`, and how many bytes it has. */
+/** An object the page draws: one of `IMAGE_TYPES`, and how many bytes it has, where the last answer about it says. */
 export interface ObjectImageFacts {
   readonly type: string;
-  readonly size: number;
+  readonly size?: number;
 }
 
 /** The image type `mediaType` names, its parameters left off, or undefined for anything Studio does not draw. */
@@ -60,16 +60,17 @@ export interface PageReading {
 /**
  * What the image at `object` is, or undefined where the object is none, or none is known of.
  *
- * Each `reading` of the page asks once, and undefined asks nothing. Until it is answered, and where it fails, the object
- * is what it was before, so a reader on the Image tab stays there and the image's own read tells them why. An object
- * whose facts were never read has no tab: its Download says why in the server's own sentence.
+ * Each `reading` of the page asks once, and undefined asks nothing. Until it is answered, the object is what it was
+ * before, also where the reader comes back to it from another object's page. Where it fails, the object keeps its type and loses its size, so a
+ * reader on the Image tab stays there and the image's own read tells them why. An object whose facts were never read has
+ * no tab: its Download says why in the server's own sentence.
  */
 export function useObjectImage(
   connection: DatabaseConnection | null,
   object: DownloadableObject,
   reading: PageReading | undefined,
 ): ObjectImageFacts | undefined {
-  const [known, setKnown] = useState<{ readonly of: string; readonly image: ObjectImageFacts | undefined }>();
+  const [known, setKnown] = useState<ReadonlyMap<string, ObjectImageFacts | undefined>>(new Map());
   const { of, at } = reading ?? {};
   const ask = useStableCallback(async (signal: AbortSignal): Promise<ObjectImageFacts | undefined> => {
     if (connection === null) return undefined;
@@ -83,13 +84,19 @@ export function useObjectImage(
     const leave = new AbortController();
     ask(leave.signal).then(
       (image) => {
-        if (!leave.signal.aborted) setKnown({ of, image });
+        if (!leave.signal.aborted) setKnown((before) => new Map(before).set(of, image));
       },
-      () => {},
+      () => {
+        if (leave.signal.aborted) return;
+        setKnown((before) => {
+          const type = before.get(of)?.type;
+          return type === undefined ? before : new Map(before).set(of, { type });
+        });
+      },
     );
     return () => leave.abort();
   }, [ask, of, at]);
-  return known?.of === of ? known?.image : undefined;
+  return of === undefined ? undefined : known.get(of);
 }
 
 /** The address of the image of `type` that `bytes` are: the bytes themselves. */
@@ -125,7 +132,8 @@ export function ObjectImage({ connection, object, image: { type, size: asked }, 
   const [shown, setShown] = useState<Shown>({ state: "reading" });
   const [pixels, setPixels] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const tooLarge = asked > IMAGE_MAX_BYTES;
+  const tooLarge = asked !== undefined && asked > IMAGE_MAX_BYTES;
+  const view: Shown = tooLarge ? { state: "large", size: asked } : shown;
   const read = useStableCallback(async (leave: AbortController) => {
     const { blob } = await readObjectFile(connection, object, {
       signal: leave.signal,
@@ -153,12 +161,11 @@ export function ObjectImage({ connection, object, image: { type, size: asked }, 
     return () => leave.abort();
   }, [attempt, read, tooLarge, type]);
 
-  if (tooLarge || shown.state === "large") {
+  if (view.state === "large") {
     return (
       <div className="flex-1 px-3 py-8 text-center text-muted-foreground" data-testid="object-image-large">
         <p className="mx-auto max-w-xl text-xs">
-          This image has {formatBytes(shown.state === "large" ? shown.size : asked)}, and Studio draws images of at most{" "}
-          {formatBytes(IMAGE_MAX_BYTES)}.
+          This image has {formatBytes(view.size)}, and Studio draws images of at most {formatBytes(IMAGE_MAX_BYTES)}.
         </p>
         <Button type="button" size="sm" variant="outline" className="mt-3 h-7 px-3 text-xs" onClick={onDownload}>
           <Download aria-hidden="true" className="mr-1 h-3 w-3" />
@@ -167,12 +174,12 @@ export function ObjectImage({ connection, object, image: { type, size: asked }, 
       </div>
     );
   }
-  if (shown.state === "unread" || shown.state === "undrawable") {
+  if (view.state === "unread" || view.state === "undrawable") {
     return (
       <div className="flex-1 px-3 py-8 text-center text-muted-foreground" data-testid="object-image-failed">
         <FileWarning aria-hidden="true" strokeWidth={1.5} className="mx-auto mb-2 h-8 w-8 opacity-50" />
-        <p className="mx-auto max-w-xl break-words text-xs text-warning">{shown.sentence}</p>
-        {shown.state === "unread" && (
+        <p className="mx-auto max-w-xl break-words text-xs text-warning">{view.sentence}</p>
+        {view.state === "unread" && (
           <Button
             type="button"
             size="sm"
@@ -189,7 +196,7 @@ export function ObjectImage({ connection, object, image: { type, size: asked }, 
       </div>
     );
   }
-  if (shown.state === "reading") {
+  if (view.state === "reading") {
     return (
       <output className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
         <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -200,25 +207,25 @@ export function ObjectImage({ connection, object, image: { type, size: asked }, 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="object-image">
       <p className="px-3 py-1.5 text-[11px] text-muted-foreground" data-testid="object-image-facts">
-        {shown.type}, {formatBytes(shown.size)}
+        {view.type}, {formatBytes(view.size)}
         {pixels}
       </p>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
         {/* The bytes are in the page already, so there is nothing for the image optimizer to fetch. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={shown.src}
+          src={view.src}
           alt={name}
           className="max-h-full max-w-full object-contain"
           style={BEHIND}
           onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) =>
             // An SVG scales, and the browser makes a size up for one that names none.
-            setPixels(shown.type === "image/svg+xml" ? "" : `, ${width} x ${height} pixels`)
+            setPixels(view.type === "image/svg+xml" ? "" : `, ${width} x ${height} pixels`)
           }
           onError={() =>
             setShown({
               state: "undrawable",
-              sentence: `The browser cannot draw this object as ${shown.type}: it is damaged, or it is something else than its name or its type says. Download it to look at what it holds.`,
+              sentence: `The browser cannot draw this object as ${view.type}: it is damaged, or it is something else than its name or its type says. Download it to look at what it holds.`,
             })
           }
         />

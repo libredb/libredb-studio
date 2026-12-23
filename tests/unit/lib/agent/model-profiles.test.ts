@@ -66,16 +66,6 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
     expect(samplingFor("qwen3:8b", "database-assessment")).toEqual({ temperature: 0, topP: 1 });
   });
 
-  test("qwen3:8b is sampled on query-optimization, and nowhere else", async () => {
-    /*
-      The measured exception, and the only one. Determinism pins this model to a losing
-      opening on this surface; on its other five surfaces it locks 5/5 deterministically, so
-      the override is scoped to the one cell that needs it rather than to the model.
-    */
-    expect(samplingFor("qwen3:8b", "query-optimization").temperature).toBeGreaterThan(0);
-    expect(samplingFor("qwen3:8b", "investigation")).toEqual({ temperature: 0, topP: 1 });
-  });
-
   test("samplingFor over an operator-supplied temperature-only entry resolves without topP", () => {
     // Verified against Anthropic/Claude endpoint compatibility: sending both temperature and topP
     // causes Claude models to reject with 400.
@@ -121,7 +111,8 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
       and it is a pin rather than a wish, so implementing tag matching turns this red and asks for
       the measurement that should come with it.
     */
-    expect(samplingFor("qwen3:8b", "query-optimization")).toEqual(samplingFor("QWEN3:8B", "query-optimization"));
+    expect(ceilingFor("GEMMA4:26B")).toBe(10);
+    expect(ceilingFor("gemma4:26b")).toBe(10);
     // Asserted on the REGISTER rather than on a resolved value: the first version of this line
     // compared two `samplingFor` answers, which are equal for this model because its entry states
     // no per-surface sampling — a pass that says nothing about tags. Presence in the register is
@@ -165,16 +156,21 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
     expect(reportReminderLimitFor("some-model-released-tomorrow:70b")).toBe(1);
   });
 
-  test("a stop that read nothing is answered for a model nobody has measured, and not against one who has", () => {
-    /*
-      The shipped document's thirty entries all state the field and three — `nemotron3:33b`,
-      `qwen3.5:27b` and `qwen3.6:35b` — state `true`; `answersUnreadStop` is what the drive asks, and it separates a stated `false`
-      from no entry at all. The gate behind it fires only where the run called no tool, so it is
-      reachable only on a run that has already earned `no-report` and cannot cost a pass.
-    */
-    expect(answersUnreadStop("nemotron3:33b")).toBe(true);
-    expect(answersUnreadStop("qwen3:8b")).toBe(false);
-    expect(answersUnreadStop("some-model-released-tomorrow:70b")).toBe(true);
+  test("a stop that read nothing is answered unless an operator's entry says no", () => {
+    // Studio's own entries state nothing here: no run that a question opens reaches the gate.
+    process.env.AGENT_MODEL_TUNING_PATH = writeDocument({
+      schemaVersion: 1,
+      models: [{ id: "quiet:7b", measured: "m", settings: { retryUnreadStop: false } }],
+    });
+    resetTuning();
+    try {
+      expect(answersUnreadStop("quiet:7b")).toBe(false);
+      expect(answersUnreadStop("qwen3:8b")).toBe(true);
+      expect(answersUnreadStop("some-model-released-tomorrow:70b")).toBe(true);
+    } finally {
+      delete process.env.AGENT_MODEL_TUNING_PATH;
+      resetTuning();
+    }
   });
 
   test("a model whose turn does not fit the shipped limit is given its own", () => {
@@ -271,15 +267,22 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
       earning `no-plan-comparison`. A run about to pass never reaches it. What a raised limit costs
       is turns on a run that has already lost.
 
-      One remains the default, so no model measured before this bound existed moves. The model that
-      asked for it carries five: at one its optimize cell held 4/5 across five rolls and the run it
-      lost was always the one that reported without comparing; at five it read 5/5.
+      One is the default. Only a query-optimization run holds the comparison, and no question opens
+      one, so the bound is an operator's to raise and Studio's own entries state none.
     */
-    for (const [modelId, profile] of Object.entries(activeTuning().models)) {
-      expect(compareHoldLimitFor(modelId)).toBe(profile.compareHoldLimit ?? 1);
+    process.env.AGENT_MODEL_TUNING_PATH = writeDocument({
+      schemaVersion: 1,
+      models: [{ id: "laguna-xs-2.1:latest", measured: "m", settings: { compareHoldLimit: 5 } }],
+    });
+    resetTuning();
+    try {
+      expect(compareHoldLimitFor("laguna-xs-2.1:latest")).toBe(5);
+      expect(compareHoldLimitFor("some-model-released-tomorrow:70b")).toBe(1);
+    } finally {
+      delete process.env.AGENT_MODEL_TUNING_PATH;
+      resetTuning();
     }
-    expect(compareHoldLimitFor("laguna-xs-2.1:latest")).toBe(5);
-    expect(compareHoldLimitFor("some-model-released-tomorrow:70b")).toBe(1);
+    for (const modelId of Object.keys(activeTuning().models)) expect(compareHoldLimitFor(modelId)).toBe(1);
   });
 
   test("every profile states what measured it", () => {

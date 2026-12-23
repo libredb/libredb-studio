@@ -106,6 +106,10 @@ mock.module("@/components/key-browser", () => ({
         "data-row-actions": JSON.stringify(props.rowActions ?? null),
         "data-has-row-action": String(props.onRowAction !== undefined),
         "data-has-download": String(props.onDownload !== undefined),
+        "data-has-upload": String(props.onUpload !== undefined),
+        "data-rewritten": props.rewritten === undefined ? undefined : JSON.stringify(props.rewritten),
+        onKeyDown: () =>
+          (props.onUpload as ((folder: string, written: () => void) => void) | undefined)?.("a/", () => {}),
         onDoubleClick: () => (props.onDownload as ((key: string) => void) | undefined)?.("a/b"),
         onClick: () => (props.onRowAction as ((key: string, id: string) => void) | undefined)?.("a/b", "describe"),
       },
@@ -1565,6 +1569,61 @@ describe("Sidebar", () => {
     const { panel } = panelFor({ metadata: metadataWith({ hasContent: true }), onDownloadObject });
     fireEvent.doubleClick(panel);
     expect(downloaded).toEqual([{ path: ["a/b"], kind: "entry", name: "a/b" }]);
+  });
+
+  test("hands the panel an upload only for keys whose kind takes a file, and asks for one in the folder it names", () => {
+    const walked = walkMetadata();
+    const metadataWith = (kind: Record<string, unknown>) =>
+      ({
+        ...walked,
+        capabilities: {
+          ...walked.capabilities,
+          objectKinds: [
+            { id: "entry", label: "E", labelPlural: "Es", role: "config", enumeratedBy: "key-browser", ...kind },
+          ],
+        },
+      }) as unknown as ProviderMetadata;
+    const takes = { takesUpload: { maxBytes: 1024 } };
+    const asked: unknown[] = [];
+    const onUploadObject = (upload: unknown) => asked.push(upload);
+    for (const [has, overrides] of [
+      ["false", { metadata: metadataWith({ hasContent: true }), onUploadObject }],
+      ["false", { metadata: metadataWith(takes) }],
+      ["true", { metadata: metadataWith(takes), onUploadObject }],
+    ] as const) {
+      const view = render(
+        <Sidebar {...createDefaultProps({ activeConnection: mockPostgresConnection, ...overrides })} />,
+      );
+      fireEvent.click(view.getByRole("tab", { name: "Keys" }));
+      const panel = view.getByTestId("key-browser");
+      expect(panel.getAttribute("data-has-upload")).toBe(has);
+      fireEvent.keyDown(panel, { key: "u" });
+      view.unmount();
+    }
+    expect(asked).toEqual([{ kind: "entry", target: { folder: "a/" }, onWritten: expect.any(Function) }]);
+  });
+
+  test("tells the panel of a replaced object only where it is a key", () => {
+    const walked = walkMetadata();
+    const metadata = {
+      ...walked,
+      capabilities: {
+        ...walked.capabilities,
+        objectKinds: [{ id: "entry", label: "E", labelPlural: "Es", role: "config", enumeratedBy: "key-browser" }],
+      },
+    } as unknown as ProviderMetadata;
+    const replaced = { connectionId: "c1", kind: "entry", path: ["a/b"] };
+    for (const [told, replacedObject] of [
+      [JSON.stringify({ connectionId: "c1", key: "a/b" }), replaced],
+      ["", { ...replaced, kind: "bucket" }],
+      ["", undefined],
+    ] as const) {
+      const props = createDefaultProps({ activeConnection: mockPostgresConnection, metadata, replacedObject });
+      const view = render(<Sidebar {...props} />);
+      fireEvent.click(view.getByRole("tab", { name: "Keys" }));
+      expect(view.getByTestId("key-browser").getAttribute("data-rewritten") ?? "").toBe(told);
+      view.unmount();
+    }
   });
 
   test("hands the panel the row actions declared for the keys' kind, and runs one on the key as an object", () => {

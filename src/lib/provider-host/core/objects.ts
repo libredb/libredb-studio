@@ -66,7 +66,18 @@
  * range among it, so nothing the package does to its memory afterwards reaches a file Studio hands over. A stop, a late
  * failure and a provider's error are answered as the tree's.
  *
- * The five calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
+ * `uploadCall` makes one `objects.upload` call, of any of its six actions, the same way: `checkCallStart`, then
+ * `checkObjectsFacet` a session that does not offer `objects.upload`, a calls object that leaves the facet out included,
+ * then `checkUploadRequest` a request naming a kind the session's object model does not state takes files, an action in
+ * parts for a kind whose files fit one part, an empty path, a path deeper than the model admits, or a value its action
+ * does not take, a part of another length than its number makes it among them, each refused as a record before the call.
+ * Its answer is read once with `checkUploadAnswer` and answered as an edit's is, the check's own copy; one off its form
+ * is refused as a record, `called` true, by the rule of its action, so that a caller can tell a write whose outcome is
+ * not known (`upload-write-answer-unreadable`, and `upload-begin-answer-unreadable` for an upload that may be left open)
+ * from a look, a part or an abort that failed (`upload-answer-unreadable`). A stop, a late failure and a provider's error
+ * are answered as the tree's.
+ *
+ * The six calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
  * `refusedBefore`, `stoppedBy`, `lateFailure`, `settledOf` and `startCall`, one definition for every call the core
  * makes. Like them they construct no class and keep no module state.
  */
@@ -86,6 +97,8 @@ import {
   checkSourceRequest,
   checkTreeAnswer,
   checkTreeRequest,
+  checkUploadAnswer,
+  checkUploadRequest,
   type ContentAnswer,
   type ContentAnswerOf,
   type ContentRequest,
@@ -101,6 +114,9 @@ import {
   type TreeAnswer,
   type TreeAnswerOf,
   type TreeRequest,
+  type UploadAnswer,
+  type UploadAnswerOf,
+  type UploadRequest,
 } from "@libredb/provider-sdk/calls";
 import type { ComposedCalls, ComposedObjectModel, KeyScanShape } from "@libredb/provider-sdk/manifest";
 import {
@@ -116,13 +132,14 @@ import {
 
 /**
  * One session as the host core calls its object facets: its calls, the object model its engine is read through, and its
- * tree, source, key scan, edit and content functions with the handle already bound.
+ * tree, source, key scan, edit, content and upload functions with the handle already bound.
  */
 export interface ObjectsSession {
   readonly calls: ComposedCalls;
   /**
-   * The engine's object model the session's tree, source, key scan, edit and content are read through; present where the
-   * session offers `objects.tree`, `objects.source`, `objects.keyScan`, `objects.edit` or `objects.content`.
+   * The engine's object model the session's tree, source, key scan, edit, content and upload are read through; present
+   * where the session offers `objects.tree`, `objects.source`, `objects.keyScan`, `objects.edit`, `objects.content` or
+   * `objects.upload`.
    */
   readonly objectModel?: ComposedObjectModel;
   /**
@@ -140,6 +157,8 @@ export interface ObjectsSession {
   edit?(request: EditRequest, ctx: CallContext): Promise<EditAnswer>;
   /** An object's stored bytes, a stat or one range; present exactly when the session offers `objects.content`. */
   content?(request: ContentRequest, ctx: CallContext): Promise<ContentAnswer>;
+  /** A file put under an object's name, of its six actions; present exactly when the session offers `objects.upload`. */
+  upload?(request: UploadRequest, ctx: CallContext): Promise<UploadAnswer>;
 }
 
 /** A tree call that answered: the session's own answer, by reference, in the form its request's action answers. */
@@ -180,7 +199,7 @@ function sessionSource(
  */
 function sessionObjectModel(
   session: ObjectsSession,
-  facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit" | "objects.content",
+  facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit" | "objects.content" | "objects.upload",
 ): ComposedObjectModel {
   if (session.objectModel === undefined) {
     throw new Error(`The session offers ${facet} and states no object model, a defect of the host's session.`);
@@ -472,6 +491,62 @@ export async function contentCall<R extends ContentRequest>(
   }
 }
 
+/** An upload call that answered: the frozen copy `checkUploadAnswer` built, in the form its request's action answers. */
+export interface AnsweredUpload<Answer extends UploadAnswer = UploadAnswer> {
+  readonly kind: "answered";
+  readonly answer: Answer;
+}
+
+/**
+ * How an upload call ended: answered, refused before the call or for what it answered, or stopped. `Answer` is the form
+ * its request's action answers.
+ */
+export type UploadRecord<Answer extends UploadAnswer = UploadAnswer> =
+  RefusedRecord | StoppedRecord | AnsweredUpload<Answer>;
+
+/** The upload function of `session`, a host defect when the session offers it and holds no function for it. */
+function sessionUpload(session: ObjectsSession, request: UploadRequest, ctx: CallContext): Promise<UploadAnswer> {
+  if (session.upload === undefined) {
+    throw new Error("The session offers objects.upload and has no upload function, a defect of the host's session.");
+  }
+  return session.upload(request, ctx);
+}
+
+/**
+ * One `objects.upload` call on `session`, of any of its actions: checked, the facet and the session's object model
+ * included, frozen but for the bytes it carries, waited for until `ctx.signal`, its answer read with `checkUploadAnswer`
+ * and answered as a record holding the copy that check built, or refused, `called` true, when it is not the form
+ * `request`'s action answers. A failure after the wait ended reaches `ports.late` once, and a later answer is dropped.
+ *
+ * @throws The provider's error by reference, or a host defect when the session offers the facet and states no object
+ * model or holds no function.
+ */
+export async function uploadCall<R extends UploadRequest>(
+  session: ObjectsSession,
+  request: R,
+  ctx: CallContext,
+  ports: Pick<HostCallPorts, "late">,
+): Promise<UploadRecord<UploadAnswerOf<R["action"]>>> {
+  const start = checkCallStart(ctx);
+  if (start.length > 0) return refusedBefore(start, ctx);
+  const facet = checkObjectsFacet(session.calls, "upload");
+  if (facet.length > 0) return refusedBefore(facet, ctx);
+  const unstated = checkUploadRequest(sessionObjectModel(session, "objects.upload"), request);
+  if (unstated.length > 0) return refusedBefore(unstated, ctx);
+  freezeContext(ctx);
+  freezeData(request);
+  const call = startCall(() => sessionUpload(session, request, ctx));
+  try {
+    const answer = await awaitWithin(call, ctx.signal, lateFailure(ctx, ports.late));
+    const check = checkUploadAnswer(request, answer);
+    if (check.kind === "refused") return { kind: "refused", called: true, refusals: check.refusals };
+    return { kind: "answered", answer: check.answer };
+  } catch (error) {
+    if (!stoppedBy(ctx, error)) throw error;
+    return { kind: "stopped", reason: error, settled: settledOf(call) };
+  }
+}
+
 /** The object calls one host core holds. */
 export interface ObjectsCalls {
   readonly treeCall: typeof treeCall;
@@ -479,4 +554,5 @@ export interface ObjectsCalls {
   readonly keyScanCall: typeof keyScanCall;
   readonly editCall: typeof editCall;
   readonly contentCall: typeof contentCall;
+  readonly uploadCall: typeof uploadCall;
 }

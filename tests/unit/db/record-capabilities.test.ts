@@ -597,6 +597,7 @@ describe("record capabilities", () => {
           hasSource: true,
           sourceLanguage: "json",
           hasContent: true,
+          takesUpload: { maxBytes: 4096 },
           enumeratedBy: "key-browser",
         },
       ],

@@ -33,7 +33,11 @@ describe("what the run is told", () => {
       [0, "This is result r1.", `${later}. ${point}`],
       [1, `${first}.`, `${later}. ${point}`],
       [10, `${first}.`, `${later}. ${point}`],
-      [11, `${first}: ${long}`, `${later}: ${long} ${point}`],
+      [
+        11,
+        `This is result r1. The person sees all 11 of its rows in a table below your answer: ${long}`,
+        `This is result r12. The person sees all rows of one result in a table below your answer: ${long} ${point}`,
+      ],
     ] as const) {
       expect(markerText("r1", false, rows)).toBe(alone);
       expect(markerText("r12", true, rows)).toBe(amongOthers);

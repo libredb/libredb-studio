@@ -1,10 +1,12 @@
 /**
- * An object's stored bytes leave Studio through one route.
+ * An object's stored bytes leave Studio through one route, and a file reaches a store through one other.
  *
  * `objectContent` (src/lib/api/object-content.ts) is the only caller of the host core's `contentCall`, and the content
  * route (`POST /api/db/objects/content`) is the only caller of `objectContent`. The agent and MCP have no way to the
- * bytes: a file is no answer of either, and what a file holds passes no masking. A new caller of either name fails here
- * by file, and is a decision to write down in the route's docblock.
+ * bytes: a file is no answer of either, and what a file holds passes no masking. `objectUpload`
+ * (src/lib/api/object-upload.ts), the core's `uploadCall` and the upload route (`POST /api/db/objects/upload`) stand the
+ * same way: the agent and MCP put no file anywhere. A new caller of any of the names fails here by file, and is a
+ * decision to write down in the route's docblock.
  *
  * Every identifier and every string literal spelled as one of the names is found with the TypeScript parser, so an alias
  * at an import, a destructured member and a bracketed name count, and a comment does not.
@@ -16,7 +18,7 @@ import * as ts from "typescript/ast";
 import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
-const NAMES = ["objectContent", "contentCall"] as const;
+const NAMES = ["objectContent", "contentCall", "objectUpload", "uploadCall"] as const;
 
 /** Every TypeScript source of Studio and its extension, by its path from the repository root with forward slashes. */
 function studioSources(): SourceText[] {
@@ -55,14 +57,21 @@ function names(node: ts.Node, name: string): boolean {
   return found;
 }
 
-describe("the callers of an object's content", () => {
-  test("the content route alone reads objectContent, and objectContent alone calls the host core", async () => {
+describe("the callers of an object's content and of its upload", () => {
+  test("each route alone reads its facade, and the facade alone calls the host core", async () => {
     const sources = studioSources();
     const found = await Promise.all(NAMES.map((name) => filesNaming(name, sources)));
     expect(Object.fromEntries(NAMES.map((name, index) => [name, found[index]]))).toEqual({
       objectContent: ["src/app/api/db/objects/content/route.ts", "src/lib/api/object-content.ts"],
       contentCall: [
         "src/lib/api/object-content.ts",
+        "src/lib/provider-host/core/host-core.ts",
+        "src/lib/provider-host/core/objects.ts",
+      ],
+      // src/lib/db/types.ts names the write path of the same spelling, and calls nothing.
+      objectUpload: ["src/app/api/db/objects/upload/route.ts", "src/lib/api/object-upload.ts", "src/lib/db/types.ts"],
+      uploadCall: [
+        "src/lib/api/object-upload.ts",
         "src/lib/provider-host/core/host-core.ts",
         "src/lib/provider-host/core/objects.ts",
       ],

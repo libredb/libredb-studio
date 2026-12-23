@@ -917,11 +917,12 @@ export type AgentCredentialForm = "token" | "service-account-key" | "dedicated-u
  * - `maintenance`: `POST /api/db/maintenance`, through `supportsMaintenance` and `maintenanceOperations`; a session
  *   kill and any other operation that changes what the next user of the engine sees counts as a write.
  * - `transaction`: `POST /api/db/transaction`, which keys on the four transaction methods being present.
+ * - `objectUpload`: a package's `objects.upload` call, which puts a file under an object's name. The upload route sends it.
  *
  * Schema Diff's migration DDL, plan mode, the agent and MCP, cancel and disconnect, and the object reads are not
  * write paths: none of them sends a write.
  */
-export type WritePath = "editor" | "objectEdit" | "maintenance" | "transaction";
+export type WritePath = "editor" | "objectEdit" | "maintenance" | "transaction" | "objectUpload";
 
 /** A named export that keeps a claim: the module path from the repository root and the export's name. */
 export type WriteProof = { readonly module: string; readonly symbol: string };
@@ -1362,14 +1363,17 @@ export interface ProviderCapabilities {
    * are derived in `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
    * A package's grant is its register row's summary of the same reach.
    *
-   * Absent means open on every path; every provider whose reach is not open declares all four paths. Optional for the
-   * same published-interface reason as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after
-   * the fact stops every external implementer compiling.
+   * Absent means open on every path; every provider whose reach is not open declares the four paths Studio writes on,
+   * and `objectUpload` where its package has code that sends an upload. Optional for the same published-interface reason
+   * as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after the fact stops every external
+   * implementer compiling, which is why `objectUpload` is optional beside the four.
    *
    * The engine declaration states it at `safeguards.writePaths`, every path open where it is absent, read back to this
    * declaration by the census.
    */
-  readonly writeReach?: Readonly<Record<WritePath, WritePathReach>>;
+  readonly writeReach?: Readonly<
+    Record<Exclude<WritePath, "objectUpload">, WritePathReach> & { objectUpload?: WritePathReach }
+  >;
   /**
    * How this engine takes the agent's own credential, one of the `AgentCredentialForm` forms; absent is the
    * user-and-password form. Studio never reads this declaration where it decides: every agent acquisition
@@ -3061,6 +3065,12 @@ export interface ObjectKindSpec {
    * session again.
    */
   readonly hasContent?: boolean;
+  /**
+   * The largest file a reader may put under the name of an object of this kind (#3874). Absent means that the kind takes
+   * none, and nothing to upload with is drawn. The route asks the session again, and its look answers what holds for one
+   * name.
+   */
+  readonly takesUpload?: { readonly maxBytes: number };
   /**
    * Whether an object of THIS KIND has COLUMNS a reader can be shown (#789, and the restoration
    * of what the flat explorer drew until 0.15.0).

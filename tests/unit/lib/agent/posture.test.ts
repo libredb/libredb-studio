@@ -1,29 +1,17 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as manifest from "@/lib/agent/agent-manifest";
 import { namedList } from "@/lib/agent/engine-support";
-import { UnknownProviderError } from "@/lib/db/errors";
-import { unknownTypeSentence } from "@/lib/db/type-id";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import * as clientPacks from "@/lib/agent/languages/client";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
-import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import {
   agentExecutionEngineNames,
-  agentPosture,
   agentRailOf,
   noAdapterSentence,
   railLanguageOf,
   startRefusalSentence,
 } from "@/lib/agent/posture";
-import {
-  POSTURE_ARMS,
-  POSTURE_ENGINES,
-  UNRESOLVED_ARMS,
-  postureOf,
-  unresolvedPostureOf,
-} from "../../../fixtures/agent/posture/golden-posture";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
@@ -54,16 +42,10 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
- * The rail's one-axis reading of what the selected mode does to the database.
- *
- * Every claim in this module is a claim the server already enforces somewhere else, so the
- * tests below check two different things and it matters which is which:
- *
- *  - the exact reviewed wording, because the strings were approved as written; and
- *  - that every engine name and every number in that wording is DERIVED - from the engines the
- *    engine catalog grants agent execution, from the engines' `catalogCapture` and from the policy rows - so a change
- *    on the enforcing side cannot leave a stale claim behind. The block "the engine names follow the catalog" is
- *    that guard: it reads a catalog with a third executing engine and fails if the copy does not follow.
+ * What an engine's grants let the agent do there: the panel's reading of an engine's statement language, the words a
+ * declared language carries to the catalog, and the start route's refusals. Every engine name and every number in them
+ * is derived, from the engines the catalog grants agent execution and from the policy rows; the block "the engine names
+ * follow the catalog" reads a catalog with other executing engines and fails if the copy does not follow.
  */
 
 /** LibreDB's entry as the published catalog serves it, from its provider package since #3182. */
@@ -82,12 +64,12 @@ const CATALOG: ClientCatalog = (() => {
 })();
 /**
  * The engines of `CATALOG` whose package row grants agent execution, in catalog order, read from each package's
- * committed manifest rather than from the catalog the posture is handed.
+ * committed manifest rather than from the catalog a refusal is handed.
  */
 const AGENT_EXECUTION = CATALOG.engines
   .map(({ id }) => id)
   .filter((id) => shippedEngines().some((engine) => engine.id === id && engine.grants.agentExecution === true));
-/** The same engines' display names, as the posture is handed them. */
+/** The same engines' display names, as a refusal names them. */
 const EXECUTION_ENGINE_LABELS: readonly string[] = AGENT_EXECUTION.map((id) => {
   const label = CATALOG.engines.find((engine) => engine.id === id)?.client.displayName;
   if (label === undefined) throw new Error(`the catalog serves no ${id}`);
@@ -106,200 +88,26 @@ const besideLibredb = (catalog: ClientCatalog): ClientCatalog => ({
 });
 /**
  * The closed catalog with PostgreSQL's entry as the published catalog serves it, from its provider package since #3177:
- * the SQL engine the posture's SQL cases read, after Studio's own engines.
+ * an engine that speaks a module language, after Studio's own engines.
  */
 const SQL_CATALOG: ClientCatalog = (() => {
   const postgres = publishedClientCatalog().engines.find(({ id }) => id === "postgres");
   if (postgres === undefined) throw new Error("the published catalog serves no PostgreSQL");
   return { engines: [...CATALOG.engines, postgres], unavailable: CATALOG.unavailable };
 })();
-/** PostgreSQL's product label, its served entry's display name. */
-const POSTGRES_LABEL = "PostgreSQL";
 const WORKFLOW_TYPES = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowType[];
 const STATEMENT_BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
-describe("agentPosture in plan mode", () => {
-  test("reads the same on every engine, and says what its one reach is", () => {
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "planning",
-      engine: "libredb",
-      engineLabel: LIBREDB_ENTRY.client.displayName,
-    });
-
-    expect(posture.tone).toBe("safe");
-    expect(posture.headline).toBe("Executes nothing it drafts");
-    expect(posture.qualifier).toBe("one schema read grounds it, nothing else reaches the database");
-    expect(posture.title).toBe("Plan mode drafts, and never runs what it drafted");
-    // The closed catalog serves no package engine that captures its catalog, so the body names none.
-    expect(posture.body).toBe(
-      "Plan mode never executes the statement it wrote, on any engine, production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On every engine it asks the provider to describe its own schema.",
-    );
-  });
-
-  test("the engines named as capturing by a catalog read are written out, a package's among them", () => {
-    // The literal beside the derived one above: the mirror and its source could move together. The catalog is the
-    // test's own, LibreDB's entry beside a planted package engine that states a capture, which the sentence names.
-    const capturing = plantedSqlOverlay({
-      capture: { kinds: ["columns"] as const, kindWords: [], build: () => new Map() },
-      edit: (engine: { [key: string]: unknown }) => {
-        engine.displayName = "Acme Capturing";
-      },
-    });
-    const engines = new Map([...capturing.catalog.engines].filter(([id]) => id === "libredb" || id === capturing.id));
-    const catalog: ClientCatalog = JSON.parse(
-      canonicalJsonText(
-        clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)),
-        "written-out capture catalog",
-      ),
-    );
-
-    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "" });
-
-    expect(posture.body).toContain(" On Acme Capturing that capture is itself a catalog read");
-  });
-
-  test("a catalog naming no capturing engine says every engine describes its own schema, and names none", () => {
-    // The bundled catalog, GET /api/engines with nothing installed: no engine of it captures its catalog.
-    const catalog = bundledClientCatalog();
-    expect(catalog.engines.filter((engine) => engine.declaredCatalogCapture)).toEqual([]);
-
-    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "" });
-
-    expect(posture.body).not.toContain("On  that");
-    expect(posture.body).not.toContain("that capture is itself a catalog read");
-    expect(posture.body).toEndWith(
-      "and it is where the inventory in Run details came from. On every engine it asks the provider to describe its own schema.",
-    );
-  });
-
-  test("a package engine with a capture is named among the engines whose grounding is a composed catalog read", () => {
-    const capture = { kinds: ["columns"] as const, kindWords: [], build: () => new Map() };
-    const named = (displayName: string) => (engine: { [key: string]: unknown }) => {
-      engine.displayName = displayName;
-    };
-    const capturing = plantedSqlOverlay({ capture, edit: named("Acme Capturing") });
-    const ungranted = plantedSqlOverlay({ capture, grantsLanguage: false, edit: named("Acme Ungranted") });
-    const plain = plantedSqlOverlay({ edit: named("Acme Plain") });
-    const engines = new Map([...capturing.catalog.engines, ...ungranted.catalog.engines, ...plain.catalog.engines]);
-    const catalog: ClientCatalog = JSON.parse(
-      canonicalJsonText(clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)), "planted capture catalog"),
-    );
-
-    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "" });
-
-    // The capturing package engine by its display name, alone.
-    expect(posture.body).toContain(`On ${namedList(["Acme Capturing"])} that capture is itself a catalog read`);
-    expect(posture.body).not.toContain("Acme Ungranted");
-    expect(posture.body).not.toContain("Acme Plain");
-  });
-
-  test("an engine agent mode cannot execute on gets the identical plan posture", () => {
-    const onSpark = agentPosture({
-      catalog: SQL_CATALOG,
-      mode: "planning",
-      engine: CLOSED_ENGINE,
-      engineLabel: CLOSED_LABEL,
-    });
-    const onPostgres = agentPosture({
-      catalog: SQL_CATALOG,
-      mode: "planning",
-      engine: "postgres",
-      engineLabel: POSTGRES_LABEL,
-    });
-
-    expect(onSpark).toEqual(onPostgres);
-  });
-
-  test("no resolved connection still reads as plan mode, which is engine-independent", () => {
-    const unresolved = agentPosture({
-      catalog: SQL_CATALOG,
-      mode: "planning",
-      engine: null,
-      engineLabel: "",
-    });
-
-    expect(unresolved.tone).toBe("safe");
-    expect(unresolved).toEqual(
-      agentPosture({
-        catalog: SQL_CATALOG,
-        mode: "planning",
-        engine: "postgres",
-        engineLabel: POSTGRES_LABEL,
-      }),
-    );
-  });
-});
-
-describe("agentPosture in agent mode, on an engine it can execute on", () => {
-  test("it names the bounds the engine enforces", () => {
-    const posture = agentPosture({
-      catalog: SQL_CATALOG,
-      mode: "agent",
-      engine: "postgres",
-      engineLabel: POSTGRES_LABEL,
-    });
-    const rows = STATEMENT_BUDGETS.maxResultRows;
-    const seconds = STATEMENT_BUDGETS.statementTimeoutMs / 1000;
-
-    expect(posture.tone).toBe("reads");
-    expect(posture.headline).toBe("Reads only");
-    expect(posture.qualifier).toBe(`${rows} rows and ${seconds} s per statement, enforced by the engine`);
-    expect(posture.title).toBe("Agent mode reads, under a boundary the engine enforces");
-    expect(posture.body).toBe(
-      `Agent mode runs statements it wrote itself, in a read-only session the database enforces, bounded to ${rows} rows and ${seconds} seconds each. Writes and DDL are refused by the engine rather than by reading the statement. Nothing reaches your editor by itself.`,
-    );
-  });
-
-  test("every executable engine reads the same, on the same tone", () => {
-    for (const [index, engine] of AGENT_EXECUTION.entries()) {
-      const posture = agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine: engine,
-        engineLabel: EXECUTION_ENGINE_LABELS[index] as string,
-      });
-      expect(posture.tone).toBe("reads");
-      expect(posture.headline).toBe("Reads only");
-    }
-  });
-});
-
-describe("agentPosture in agent mode, where it cannot execute", () => {
-  test("an unsupported engine is blocked, and the copy names what still runs", () => {
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: CLOSED_ENGINE,
-      engineLabel: CLOSED_LABEL,
-    });
-
-    expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute on Acme Store");
-    expect(posture.qualifier).toBe("plan mode drafts here, and the operations workflow still runs");
-    expect(posture.title).toBe("Agent mode has no read-only statement path on Acme Store");
-    expect(posture.body).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
-    );
-  });
-
-  test("the start refusal names the engine by its label and the operations workflow only where it opens, and the no-adapter sentence where it opens is the legacy posture's body", () => {
+describe("the sentence a refused start is answered with", () => {
+  test("the start refusal names the engine by its label and the operations workflow only where it opens", () => {
     const closed = { ...closedAgentEngine(), displayName: CLOSED_LABEL };
     const unread = { ...closed, grants: { ...closed.grants, agentReadings: [] } };
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
-      agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine: CLOSED_ENGINE,
-        engineLabel: CLOSED_LABEL,
-      }).body,
-    );
-    expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
       noAdapterSentence("Acme Store", true, EXECUTION_ENGINE_LABELS),
     );
     expect(startRefusalSentence(noAdapter, unread, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
+      `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a question that reads data is refused before anything is sent. "Only suggests queries" works on every engine.`,
     );
     for (const engine of [closed, unread]) {
       const opens = manifest.operationsWorkflowOpens(engine);
@@ -307,7 +115,7 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
         manifest.notReviewedSentence("Acme Store", opens),
       );
       expect(startRefusalSentence({ open: false, cause: "no-statement-session" }, engine, CATALOG)).toBe(
-        manifest.noStatementSessionSentence("Acme Store", opens),
+        manifest.noStatementSessionSentence("Acme Store"),
       );
     }
     for (const cause of ["no-variant", "requirement-unmet"] as const) {
@@ -316,62 +124,15 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
       ).toBe("The manifest's own sentence.");
     }
   });
-
-  test("no resolved connection claims nothing about an engine it has not seen", () => {
-    const posture = agentPosture({ catalog: CATALOG, mode: "agent", engine: null, engineLabel: "" });
-
-    expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute yet");
-    expect(posture.qualifier).toBe("no connection is resolved, so no engine has been established");
-    expect(posture.title).toBe("Agent mode has no connection to execute on");
-    expect(posture.body).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine.`,
-    );
-  });
-
-  test("the unresolved arm claims no engine-independent reach", () => {
-    const posture = agentPosture({ catalog: CATALOG, mode: "agent", engine: null, engineLabel: "" });
-
-    expect(posture.body).not.toContain("wherever a connection does");
-    expect(posture.body).toContain("it runs on every engine that offers agent mode an operational reading");
-  });
-
-  test.each([
-    ["agent mode", "agent"],
-    ["plan mode", "planning"],
-  ] as const)("an engine id that names no provider is refused with UnknownProviderError in %s", (_label, mode) => {
-    const engine = `nosuch-${crypto.randomUUID()}`;
-    let thrown: unknown;
-    try {
-      agentPosture({ catalog: CATALOG, mode, engine: engine, engineLabel: "Nosuch" });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(UnknownProviderError);
-    expect((thrown as UnknownProviderError).reason).toBe("unknown");
-    expect((thrown as UnknownProviderError).message).toBe(unknownTypeSentence(engine));
-  });
-
-  test("the unresolved reading never states an engine label, not even an empty one", () => {
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: null,
-      engineLabel: "Postgres-shaped guess",
-    });
-
-    expect(posture.headline).toBe("Cannot execute yet");
-    expect(posture.body).not.toContain("Postgres-shaped guess");
-  });
 });
 
-describe("the bounds the posture states", () => {
+describe("the bounds a declared language's words are filled with", () => {
   /**
-   * The posture carries no workflow, so it can only state one pair of figures. That is honest exactly while every row
-   * states the same pair. If a row ever varies them this fails, and the fix is to give the posture a workflow rather
-   * than to edit a digit.
+   * The words are composed with no workflow, so they can only state one pair of figures. That is honest exactly while
+   * every row states the same pair. If a row ever varies them this fails, and the fix is to compose the words for a
+   * workflow rather than to edit a digit.
    */
-  test("every workflow row agrees on the per-statement bounds the posture states", () => {
+  test("every workflow row agrees on the per-statement bounds", () => {
     for (const workflowType of WORKFLOW_TYPES) {
       const budgets = AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets;
       expect(budgets.maxResultRows).toBe(STATEMENT_BUDGETS.maxResultRows);
@@ -380,46 +141,11 @@ describe("the bounds the posture states", () => {
   });
 });
 
-/**
- * What the strip renders for every engine in every arm is what it rendered on the commit before core derived the tone
- * and the headline: `tests/fixtures/agent/posture/golden-posture.json` was generated there, and its docblock says how
- * to regenerate it for a change that means to move an answer.
- */
-describe("every engine in every arm", () => {
-  const golden = JSON.parse(
-    readFileSync(
-      join(import.meta.dir, "..", "..", "..", "fixtures", "agent", "posture", "golden-posture.json"),
-      "utf8",
-    ),
-  ) as {
-    readonly engines: Record<string, Record<string, number>>;
-    readonly unresolved: Record<string, number>;
-    readonly answers: readonly unknown[];
-  };
-
-  test("the walk covers every engine the manifest lists, and the golden file no other", () => {
-    expect(Object.keys(golden.engines)).toEqual(POSTURE_ENGINES);
-  });
-
-  test.each(POSTURE_ENGINES)("%s renders in each arm what the golden file records", (engine) => {
-    for (const arm of POSTURE_ARMS) {
-      expect(postureOf(engine, arm), `${engine} ${arm}`).toEqual(golden.answers[golden.engines[engine][arm]] as never);
-    }
-  });
-
-  test("no resolved connection renders in each arm what the golden file records", () => {
-    for (const arm of UNRESOLVED_ARMS) {
-      expect(unresolvedPostureOf(arm), arm).toEqual(golden.answers[golden.unresolved[arm]] as never);
-    }
-  });
-});
-
 const LANGUAGES = Object.keys(projectBundledPacks((pack) => pack)) as manifest.AgentStatementLanguageId[];
 const LANGUAGES_DIR = join(import.meta.dir, "..", "..", "..", "..", "src", "lib", "agent", "languages");
 
 /**
- * A language pack supplies the words of its arms; the tone and the headline are core's, from the arm and the review
- * record. The compiler holds the shape (`posture-copy-types.test.ts`); these hold what each shipped pack answers and
+ * A language pack supplies words and no claim of its own above them. The compiler holds the shape (`posture-copy-types.test.ts`); these hold what each shipped pack answers and
  * what each client pack module is written as.
  */
 describe("what a language pack supplies to the posture", () => {
@@ -437,7 +163,7 @@ describe("what a language pack supplies to the posture", () => {
     },
   );
 
-  test("no client pack module names the posture module or writes a posture tone or headline", () => {
+  test("no client pack module names the posture module or writes a tone or a headline", () => {
     const modules = readdirSync(LANGUAGES_DIR, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== "engines")
       .map((entry) => entry.name);
@@ -448,9 +174,8 @@ describe("what a language pack supplies to the posture", () => {
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");
       expect(source, language).not.toMatch(/from "(?:\.\.\/\.\.\/|@\/lib\/agent\/)posture"/);
-      expect(source, language).not.toMatch(/\bAgentPosture(Tone)?\b/);
       expect(source, language).not.toMatch(/\btone:\s*"(safe|reads|blocked)"/);
-      // Nothing in a client pack module writes a headline: one would be a posture headline.
+      // Nothing in a client pack module writes a headline: one would rank the pack's own claim.
       const headlines = source.match(/\bheadline:/g)?.length ?? 0;
       expect(headlines, language).toBe(0);
     }
@@ -458,7 +183,7 @@ describe("what a language pack supplies to the posture", () => {
 });
 
 /**
- * A language declared as data reaches the strip in its engine's catalog entry: the server composes the reads arm's words
+ * A language declared as data reaches the browser in its engine's catalog entry: the server composes the reads arm's words
  * from its registry (`agentRailOf`), and the browser reads them from the entry (`railLanguageOf`), with no registry of
  * declared languages of its own.
  */
@@ -490,7 +215,11 @@ describe("the agent rail's words of a language declared as data", () => {
     const plan = markedWords();
     const planned = agentRailOf(declared, {
       ...packs,
-      [language]: { ...packs[language], posture: { ...packs[language].posture, plan: () => plan } },
+      [language]: {
+        ...packs[language],
+        // The three members are read by name, so a copy cast past the compiler carries nothing else to the entry.
+        posture: { ...packs[language].posture, plan: () => ({ ...plan, tone: "safe" }) as never },
+      },
     });
     expect(planned).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS), plan });
     expect(Object.isFrozen(planned?.plan)).toBe(true);
@@ -504,71 +233,36 @@ describe("the agent rail's words of a language declared as data", () => {
     );
   });
 
-  test("the reads arm of an engine granted a declared language draws its entry's words, with the shared plan words", () => {
-    const language = marked("acmelang");
-    const words = markedWords();
-    const catalog = withAgentRail(CATALOG, "libredb", language, { reads: words });
-    const base = { catalog, engine: "libredb" as const, engineLabel: "LibreDB" };
-    expect(agentPosture({ ...base, mode: "agent" })).toEqual({
-      tone: "reads",
-      headline: "Reads only",
-      ...words,
-    });
-    // Plan mode reads the shared words, the ones an engine granted no language reads.
-    expect(agentPosture({ ...base, mode: "planning" })).toEqual(
-      agentPosture({
-        catalog: CATALOG,
-        mode: "planning",
-        engine: CLOSED_ENGINE,
-        engineLabel: CLOSED_LABEL,
-      }),
-    );
-    // The rail's reading of the language.
-    const entry = catalog.engines.find(({ id }) => id === "libredb");
-    if (entry === undefined) throw new Error("the catalog serves no libredb");
-    const read = railLanguageOf(entry);
-    expect(read).toEqual({ module: null, id: language, reads: words });
-    const sql = railLanguageOf(SQL_CATALOG.engines.find(({ id }) => id === "postgres") as never);
-    expect(sql).toEqual({ module: "sql" });
-    // An engine granted no language reads none.
-    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === CLOSED_ENGINE) as never)).toBeNull();
-  });
-
-  test("plan mode on an engine granted a declared language shows the plan posture its catalog entry carries", () => {
+  test("railLanguageOf reads a declared language with the words its entry carries, a module language by its id, and null for none", () => {
     const language = marked("acmelang");
     const words = markedWords();
     const plan = markedWords();
-    const catalog = withAgentRail(CATALOG, "libredb", language, { reads: words, plan });
-    const base = { catalog, engine: "libredb" as const, engineLabel: "LibreDB" };
-    expect(agentPosture({ ...base, mode: "planning" })).toEqual({
-      tone: "safe",
-      headline: "Executes nothing it drafts",
-      ...plan,
-    });
-    // Agent mode reads its reads words still.
-    expect(agentPosture({ ...base, mode: "agent" })).toEqual({
-      tone: "reads",
-      headline: "Reads only",
-      ...words,
-    });
-    const entry = catalog.engines.find(({ id }) => id === "libredb");
-    if (entry === undefined) throw new Error("the catalog serves no libredb");
-    expect(railLanguageOf(entry)).toEqual({ module: null, id: language, reads: words, plan });
+    const entryOf = (catalog: ClientCatalog, id: string) => {
+      const entry = catalog.engines.find((engine) => engine.id === id);
+      if (entry === undefined) throw new Error(`the catalog serves no ${id}`);
+      return entry;
+    };
+    const readOf = (rail: Parameters<typeof withAgentRail>[3]) =>
+      railLanguageOf(entryOf(withAgentRail(CATALOG, "libredb", language, rail), "libredb"));
+    expect(readOf({ reads: words })).toEqual({ module: null, id: language, reads: words });
+    expect(readOf({ reads: words, plan })).toEqual({ module: null, id: language, reads: words, plan });
+    expect(railLanguageOf(entryOf(SQL_CATALOG, "postgres"))).toEqual({ module: "sql" });
+    expect(railLanguageOf(entryOf(CATALOG, CLOSED_ENGINE))).toBeNull();
   });
 
   test("an entry granted a language that is no module language and carries no rail words is refused by name", () => {
     const language = marked("acmelang");
     const catalog = withAgentRail(CATALOG, "libredb", language, null);
-    for (const mode of ["agent", "planning"] as const) {
-      expect(() => agentPosture({ catalog, mode, engine: "libredb", engineLabel: "LibreDB" })).toThrow(
-        `libredb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
-      );
-    }
+    const entry = catalog.engines.find(({ id }) => id === "libredb");
+    if (entry === undefined) throw new Error("the catalog serves no libredb");
+    expect(() => railLanguageOf(entry)).toThrow(
+      `libredb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
+    );
   });
 });
 
 describe("the engine names follow the catalog", () => {
-  test("the executing engines the posture names are the catalog's, in its order", () => {
+  test("the executing engines a refusal names are the catalog's, in its order", () => {
     expect(agentExecutionEngineNames(CATALOG)).toEqual(EXECUTION_ENGINE_LABELS);
     // A catalog granting agent execution on exactly two engines names those two, in the catalog's order: the two legacy
     // engines left since DuckDB's move into its provider package.
@@ -585,66 +279,10 @@ describe("the engine names follow the catalog", () => {
       .map((engine) => engine.client.displayName);
     expect(names).toHaveLength(2);
     expect(agentExecutionEngineNames(three)).toEqual(names);
-    const blocked = agentPosture({
-      catalog: three,
-      mode: "agent",
-      engine: CLOSED_ENGINE,
-      engineLabel: CLOSED_LABEL,
-    });
-    expect(blocked.body).toContain(`boundary it declares: ${namedList(names)}.`);
-    expect(agentPosture({ catalog: three, mode: "agent", engine: null, engineLabel: "" }).body).toContain(
+    const closed = { ...closedAgentEngine(), displayName: CLOSED_LABEL };
+    expect(startRefusalSentence({ open: false, cause: "no-adapter" }, closed, three)).toContain(
       `boundary it declares: ${namedList(names)}.`,
     );
-    expect(agentPosture({ catalog: three, mode: "agent", engine: "libredb", engineLabel: "Oracle" }).tone).toBe(
-      "reads",
-    );
-  });
-
-  test("the posture reads its engine's grants and the executing engines from the catalog: a served package engine reads, is blocked or is not reviewed as its entry grants", () => {
-    const planted = besideLibredb(plantedClientCatalog(["acmestoreone"]).client);
-    const base = {
-      mode: "agent",
-      engine: "acmestoreone",
-      engineLabel: "Acme Store",
-    } as const;
-    const executes = withGrants(planted, "acmestoreone", {
-      statementLanguage: "sql",
-      agentExecution: true,
-      agentReadings: ["sessions"],
-    });
-    // Granted a statement language and agent execution, it reads in its language's words, the SQL engines' own.
-    expect(agentPosture({ ...base, catalog: executes })).toEqual(
-      agentPosture({
-        catalog: SQL_CATALOG,
-        mode: "agent",
-        engine: "postgres",
-        engineLabel: "PostgreSQL",
-      }),
-    );
-    // It is among the executing engines the catalog names, in the catalog's order: last.
-    expect(agentExecutionEngineNames(executes).at(-1)).toBe(
-      executes.engines.find((engine) => engine.id === "acmestoreone")?.client.displayName,
-    );
-    // Granted no statement language, it is blocked, naming exactly the catalog's executing engines.
-    const none = agentPosture({ ...base, catalog: planted });
-    expect(none.tone).toBe("blocked");
-    expect(none.body).toBe(noAdapterSentence("Acme Store", false, agentExecutionEngineNames(planted)));
-    expect(agentExecutionEngineNames(planted)).toEqual(EXECUTION_ENGINE_LABELS);
-    // A language without agent execution is not reviewed; its readings decide whether the operations workflow is named.
-    const unreviewed = withGrants(planted, "acmestoreone", { statementLanguage: "sql", agentExecution: false });
-    expect(agentPosture({ ...base, catalog: unreviewed })).toEqual({
-      tone: "blocked",
-      headline: "Cannot execute on Acme Store",
-      qualifier: "plan mode drafts here",
-      title: "Studio has not reviewed agent mode's read-only statement path on Acme Store",
-      body: manifest.notReviewedSentence("Acme Store", false),
-    });
-    const read = withGrants(unreviewed, "acmestoreone", { agentReadings: ["sessions"] });
-    expect(agentPosture({ ...base, catalog: read }).body).toBe(manifest.notReviewedSentence("Acme Store", true));
-    // A value the catalog does not serve is refused by name before every arm, plan mode's included.
-    for (const mode of ["agent", "planning"] as const) {
-      expect(() => agentPosture({ ...base, mode, catalog: bundledClientCatalog() })).toThrow(UnknownProviderError);
-    }
   });
 
   test("the start refusal names the executing engines of the catalog it is given", () => {
@@ -652,7 +290,7 @@ describe("the engine names follow the catalog", () => {
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     // With nothing installed, today's sentence, byte for byte.
     expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+      `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a question that reads data is refused before anything is sent. "Reads server activity" still works here, because it sends no query: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
     const planted = withGrants(besideLibredb(plantedClientCatalog(["acmestoreone"]).client), "acmestoreone", {
@@ -662,214 +300,5 @@ describe("the engine names follow the catalog", () => {
     expect(startRefusalSentence(noAdapter, closed, planted)).toContain(
       `boundary it declares: ${namedList([...EXECUTION_ENGINE_LABELS, name])}.`,
     );
-  });
-
-  test("whether an engine executes is Studio's grant of its statement language: an engine granted one reads", () => {
-    const planted = withGrants(withGrants(SQL_CATALOG, "libredb", { statementLanguage: "sql" }), "postgres", {
-      statementLanguage: null,
-    });
-    const posture = (engine: string | null, engineLabel: string) =>
-      agentPosture({ catalog: planted, mode: "agent", engine, engineLabel });
-    expect(posture("libredb", "LibreDB").tone).toBe("reads");
-    expect(posture("postgres", "PostgreSQL").headline).toBe("Cannot execute on PostgreSQL");
-    // No connection is still no engine, whatever the grant holds: it reads as unresolved, not as SQL.
-    expect(posture(null, "").headline).toBe("Cannot execute yet");
-  });
-
-  test("the list is read per call, so nothing in the copy is frozen at module load", () => {
-    expect(
-      agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine: CLOSED_ENGINE,
-        engineLabel: CLOSED_LABEL,
-      }).body,
-    ).toContain(`boundary it declares: ${EXECUTION_ENGINE_NAMES}.`);
-  });
-});
-
-describe("a connection whose last run was refused for the connection itself", () => {
-  const refusal =
-    "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain.";
-
-  test("is blocked in agent mode, in the refusal's own words, and says what still runs", () => {
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: "libredb",
-      engineLabel: LIBREDB_ENTRY.client.displayName,
-      refusedHere: refusal,
-    });
-    expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Refused on this connection");
-    expect(posture.qualifier).toContain("plan mode drafts here");
-    expect(posture.title).toContain("LibreDB");
-    expect(posture.body).toStartWith(refusal);
-  });
-
-  test("the refused arm on an engine without a reading does not say the operations workflow runs", () => {
-    // A served package engine granted a statement language and agent execution, and no reading.
-    const catalog = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
-      statementLanguage: "sql",
-      agentExecution: true,
-      agentReadings: [],
-    });
-    const posture = agentPosture({
-      catalog,
-      mode: "agent",
-      engine: "acmestoreone",
-      engineLabel: "Acme Store",
-      refusedHere: refusal,
-    });
-    expect(posture.tone).toBe("blocked");
-    expect(posture.qualifier).toBe("plan mode drafts here");
-    expect(posture.body).toBe(`${refusal} Plan mode drafts on every connection.`);
-    expect(`${posture.qualifier} ${posture.body}`).not.toContain("operations workflow");
-  });
-
-  test("the refused arm on an engine with a reading still names the operations workflow", () => {
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: "libredb",
-      engineLabel: LIBREDB_ENTRY.client.displayName,
-      refusedHere: refusal,
-    });
-    expect(posture.qualifier).toBe("plan mode drafts here, and the operations workflow still runs");
-    expect(posture.body).toBe(
-      `${refusal} Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement.`,
-    );
-  });
-
-  test("leaves plan mode, an unsupported engine and a connection with no refusal as they were", () => {
-    const base = { engine: "libredb" as const, engineLabel: "LibreDB" };
-    expect(agentPosture({ catalog: CATALOG, ...base, mode: "planning", refusedHere: refusal }).tone).toBe("safe");
-    expect(agentPosture({ catalog: CATALOG, ...base, mode: "agent", refusedHere: null }).headline).toBe("Reads only");
-    expect(
-      agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine: CLOSED_ENGINE,
-        engineLabel: CLOSED_LABEL,
-        refusedHere: refusal,
-      }).headline,
-    ).toContain(CLOSED_LABEL);
-  });
-});
-
-/**
- * The tone and the headline are core's, from the arm and the review record, whatever a pack holds. Kept last beside
- * the block above for the same reason: each test substitutes a module with `mock.module` and restores it at the end.
- */
-describe("core decides the tone and the headline from the arm and the review record", () => {
-  const copy = (name: string) => ({ qualifier: `${name} qualifier`, title: `${name} title`, body: `${name} body` });
-
-  /** The real client packs, with `language`'s posture and variants replaced as given. */
-  async function withPack(
-    language: manifest.AgentModuleLanguageId,
-    change: (pack: AgentLanguageClientPack) => AgentLanguageClientPack,
-    check: (posture: typeof agentPosture) => void,
-  ): Promise<void> {
-    const real = { ...clientPacks };
-    try {
-      mock.module("@/lib/agent/languages/client", () => ({
-        ...real,
-        languageClientPack: (id: manifest.AgentModuleLanguageId) =>
-          id === language ? change(real.languageClientPack(id)) : real.languageClientPack(id),
-      }));
-      const { agentPosture: withChange } = await import("@/lib/agent/posture");
-      check(withChange);
-    } finally {
-      mock.module("@/lib/agent/languages/client", () => real);
-    }
-  }
-
-  test("a pack's copy carries no tone and no headline to the strip, even one cast past the compiler", async () => {
-    const claim = { tone: "safe", headline: "Executes nothing it drafts", extra: "not a posture member" };
-    await withPack(
-      "sql",
-      (pack) => ({
-        ...pack,
-        posture: {
-          ...pack.posture,
-          reads: () => ({ ...copy("reads"), ...claim }) as never,
-          plan: () => ({ ...copy("plan"), ...claim, tone: "blocked", headline: "Cannot execute" }) as never,
-        },
-      }),
-      (posture) => {
-        const base = { catalog: SQL_CATALOG, engine: "postgres" as const, engineLabel: "PostgreSQL" };
-        expect(posture({ ...base, mode: "agent" })).toEqual({
-          tone: "reads",
-          headline: "Reads only",
-          ...copy("reads"),
-        });
-        expect(posture({ ...base, mode: "planning" })).toEqual({
-          tone: "safe",
-          headline: "Executes nothing it drafts",
-          ...copy("plan"),
-        });
-      },
-    );
-  });
-
-  test("the not-reviewed arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    // A served package engine granted a statement language without agent execution, and no reading.
-    const unreviewed = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
-      statementLanguage: "sql",
-      agentExecution: false,
-      agentReadings: [],
-    });
-    expect(
-      agentPosture({
-        catalog: unreviewed,
-        mode: "agent",
-        engine: "acmestoreone",
-        engineLabel: "Acme Store",
-      }),
-    ).toEqual({
-      tone: "blocked",
-      headline: "Cannot execute on Acme Store",
-      qualifier: "plan mode drafts here",
-      title: "Studio has not reviewed agent mode's read-only statement path on Acme Store",
-      body: manifest.notReviewedSentence("Acme Store", false),
-    });
-  });
-
-  test("the unsupported arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    const unread = withGrants(CATALOG, CLOSED_ENGINE, { agentReadings: [] });
-    expect(
-      agentPosture({
-        catalog: unread,
-        mode: "agent",
-        engine: CLOSED_ENGINE,
-        engineLabel: CLOSED_LABEL,
-      }),
-    ).toEqual({
-      tone: "blocked",
-      headline: "Cannot execute on Acme Store",
-      qualifier: "plan mode drafts here",
-      title: "Agent mode has no read-only statement path on Acme Store",
-      body: noAdapterSentence("Acme Store", false, EXECUTION_ENGINE_LABELS),
-    });
-  });
-
-  test("an engine with a statement language whose grants hold no agent execution is blocked, in the start route's words", () => {
-    const catalog = withGrants(SQL_CATALOG, "libredb", { agentExecution: false });
-    const unreviewed = (input: Omit<Parameters<typeof agentPosture>[0], "catalog">) =>
-      agentPosture({ ...input, catalog });
-    const posture = unreviewed({ mode: "agent", engine: "libredb", engineLabel: "LibreDB" });
-    expect(posture).toEqual({
-      tone: "blocked",
-      headline: "Cannot execute on LibreDB",
-      qualifier: "plan mode drafts here, and the operations workflow still runs",
-      title: "Studio has not reviewed agent mode's read-only statement path on LibreDB",
-      body: manifest.notReviewedSentence("LibreDB", true),
-    });
-    // The engine's refusal comes before the connection's, as the start route reads them.
-    expect(unreviewed({ mode: "agent", engine: "libredb", engineLabel: "LibreDB", refusedHere: "Refused." })).toEqual(
-      posture,
-    );
-    expect(unreviewed({ mode: "planning", engine: "libredb", engineLabel: "LibreDB" }).tone).toBe("safe");
-    expect(unreviewed({ mode: "agent", engine: "postgres", engineLabel: "PostgreSQL" }).tone).toBe("reads");
   });
 });

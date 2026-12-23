@@ -55,6 +55,13 @@ export type AuditEventType =
    * docs/SECURITY_CONTROLS.md rests on.
    */
   | "object_edit"
+  /**
+   * A file put under an object's name (`POST /api/db/objects/upload`): one PLAN decision event before each write, a
+   * whole file, the begin of an upload in parts and its finish, and one outcome event after it (PUT, BEGIN, FINISH), and
+   * one ABORT for an upload given up, all of one upload joined by one correlationId. Never records the bytes, a token,
+   * or the provider's own text for the upload.
+   */
+  | "object_upload"
   // Phase 1 auth events
   | "login_success"
   | "login_failure"
@@ -363,6 +370,14 @@ export type AuditReason =
   | "object_edit_guard_refused"
   | "object_edit_interrupted"
   | "object_edit_plan_invalid"
+  // The upload path (`POST /api/db/objects/upload`): another file stands there than the one the person was shown, so
+  // nothing was written; the write was sent and its outcome is not known; the provider refused or failed it, so nothing
+  // was written; the connection is in read-only mode; and the token of a look or an upload does not verify.
+  | "object_upload_changed"
+  | "object_upload_unconfirmed"
+  | "object_upload_failed"
+  | "object_upload_refused"
+  | "object_upload_token_invalid"
   // `POST /api/db/maintenance` when the provider's `runMaintenance` THREW (#1091 review, R04 G8).
   // Kept apart from the reasonless failure row an engine's own `success: false` writes: a thrown
   // run may have reached the engine before it failed, so its disposition is not the engine's

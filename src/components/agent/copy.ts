@@ -207,7 +207,8 @@ export function modelLine({ id, used }: AgentTurnModel): string {
 /** The name of a step's Show, which many steps of one fold have. */
 export const showName = (line: string): string => `${BUTTONS.show}: ${line}`;
 
-export const EARLIER_ROWS = "The model has the earlier questions, answers and queries, not their rows.";
+export const EARLIER_ROWS =
+  "The model has the earlier questions, answers and queries, and may have rows of their results.";
 export const EARLIER_NOT_SENT = "Earlier questions are not sent to the model on this server.";
 export const EARLIER_OTHER_DATABASE =
   "The connection reads another database now, so the model did not get the earlier questions.";

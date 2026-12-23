@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio 执行一条查询并显示结果" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio 的 Agent 回答每个部门有多少人以及他们的平均工资；随后在新标签页中打开并运行它的查询，并把结果行显示为柱状图" width="100%" />
 </p>
 
 > 本 README 是英文 README 的翻译，内容可能落后于英文版。
@@ -48,7 +48,7 @@ LibreDB Studio 已被 PostgreSQL 项目收录，也出现在 Oracle、MySQL、Re
 - Monaco 编辑器，提供感知 schema 的自动补全、标签页和已保存的查询，并在引擎支持时提供可视化的 EXPLAIN 执行计划。
 - 虚拟化的结果表格，支持列筛选、数据透视表、图表以及 CSV、JSON 或 SQL 导出，在引擎支持时还可以直接在表格中编辑。
 - 在引擎支持时提供 ER 图、附带迁移 DDL 的 schema 差异对比，以及快照时间线。
-- 只读的数据库 Agent：起草查询、读取结果，并写出一份每条结论都引用这些结果的报告，可搭配 Gemini、OpenAI、Ollama 或任何兼容 OpenAI 的模型（[Agent 指南](../AGENT_GUIDE.md)）。
+- 用自己的话提问的数据库 Agent：它运行只读查询，回答时在文字下方显示读取到的行，并给出可在新标签页中打开并运行的查询，可搭配 Gemini、OpenAI、Ollama 或任何兼容 OpenAI 的模型（[Agent 指南](../AGENT_GUIDE.md)）。
 - MCP 服务器，默认关闭：你自己的 AI 客户端可以通过它读取 schema，并在你选择开放的连接上执行只读查询（[MCP](../MCP.md)）。
 - 本地账户，支持双因素验证码和通行密钥，也可以通过 OpenID Connect 或 OpenShift 单点登录，并提供管理员和普通用户两种角色以及审计日志。
 - 在引擎支持时为管理员提供监控和维护功能，种子连接让团队在首次登录时就能拿到自己的数据库（[种子连接](../SEED_CONNECTIONS.md)）。

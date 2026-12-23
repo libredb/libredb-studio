@@ -192,6 +192,29 @@ describe("which question comes next", () => {
     expect(tallies(runs)).toMatchObject({ "cost on app-500": [10, 10, 10], "large on app-500": [10, 9, 5] });
   });
 
+  test("a run that a person counts late leaves a question its first ten, and the last one out with its follow-up", () => {
+    const isEarly = (round: number) => [2, 3, 4, 5, 7].includes(round);
+    const runs = whole((pair, round) =>
+      pair !== "cost on app-500" ? "pass" : round === 1 ? "cut" : isEarly(round) ? "fail" : "pass",
+    );
+    const [first, ...others] = runs.filter(({ task, database }) => task === "cost" && database === "app-500");
+    const last = others.at(-1) as KeptRun;
+    expect(others).toHaveLength(10);
+    expect(tallies(runs)).toMatchObject({ "cost on app-500": [10, 5, 4], "large on app-500": [5, 5, 5] });
+
+    const verdicts = new Map<number, Verdict>([[first.number, { kind: "fail", why: "the model's fault" }]]);
+    expect(tallies(runs, verdicts)).toMatchObject({ "cost on app-500": [10, 4, 3], "large on app-500": [4, 4, 4] });
+    expect(next(runs, verdicts)).toBeNull();
+    const text = tableOf({ ...SERVED, server: "llama.cpp b1" }, key, runs, verdicts);
+    expect(text).toContain("| cost on app-500 | no | 4 of 10 | 3 | 1 |");
+    expect(text).toContain(
+      `- ${last.number}. cost on app-500, round 11: not counted; ${last.number * 10} s; the question has its 10 runs without it\n`,
+    );
+    expect(text).toContain(
+      `- ${last.number + 1}. large on app-500, round 11: not counted; ${last.number * 10 + 10} s; run ${last.number}, which it follows, is not a pass that counts`,
+    );
+  });
+
   test("one question has one follow-up that counts, also when a person fails the one that was cut", () => {
     const runs = [
       kept(1, "cost on sample", 1, "pass"),
@@ -435,7 +458,7 @@ describe("the table", () => {
     expect(tableOf(model, key, runs, verdicts)).toContain("| cost on sample | yes | 5 of 5 |");
     const first = new Map<number, Verdict>([[1, { kind: "fail", why: "Sales" }]]);
     expect(tableOf(model, key, runs, first)).toContain(
-      "2. large on sample, round 1: not counted; 20 s; run 1, which it follows, did not pass",
+      "2. large on sample, round 1: not counted; 20 s; run 1, which it follows, is not a pass that counts",
     );
   });
 });

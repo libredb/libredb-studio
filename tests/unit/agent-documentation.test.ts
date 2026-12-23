@@ -376,9 +376,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     );
   });
 
-  test(".env.example states it, and says plan mode is grounded on every engine", () => {
+  test(".env.example states it, and says a question that only suggests queries is grounded on every engine", () => {
     const env = prose(".env.example");
-    expect(env).toContain(`AGENT MODE EXECUTES STATEMENTS ON ${list.toUpperCase()} ONLY.`);
+    expect(env).toContain(`THE AGENT EXECUTES STATEMENTS ON ${list.toUpperCase()} ONLY.`);
     expect(env).toContain("grounded on every engine");
     expect(env).not.toContain("POSTGRESQL AND SQLITE ONLY");
   });

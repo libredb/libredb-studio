@@ -921,7 +921,8 @@ export type ObjectRead =
   | "object edit plan"
   | "object edit current read"
   | "object edit apply"
-  | "content read";
+  | "content read"
+  | "upload";
 
 /**
  * What `recordingRaised` records a raised value by: the read of the session's member that raised it, or the open of a
@@ -939,7 +940,8 @@ const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
 /**
  * `target` with each function its session holds, the tree read where the session offers `objects.tree`, the source read
  * where it offers `objects.source`, the key scan where it offers `objects.keyScan`, the edit where it offers
- * `objects.edit` and the content read where it offers `objects.content`, recording in `raised` each value
+ * `objects.edit`, the content read where it offers `objects.content` and the upload where it offers `objects.upload`,
+ * recording in `raised` each value
  * it threw or rejected with by the read of the member that raised it, passed on as the same value, so a caller answers
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
@@ -952,7 +954,7 @@ export function recordingRaised<
   Target extends SessionTarget<ObjectsSession> & { readonly catalogs?: CatalogRoute<SessionTarget<ObjectsSession>> },
 >(target: Target, raised: Map<unknown, RaisedBy>): Target {
   const { session, catalogs } = target;
-  const { tree, source, keyScan, edit, content } = session;
+  const { tree, source, keyScan, edit, content, upload } = session;
   const recorded =
     <Request, Answer>(call: (request: Request, ctx: CallContext) => Promise<Answer>, read: ObjectRead) =>
     async (request: Request, ctx: CallContext): Promise<Answer> => {
@@ -979,6 +981,7 @@ export function recordingRaised<
             edit: (request: EditRequest, ctx: CallContext) => recorded(edit, EDIT_READS[request.action])(request, ctx),
           }),
       ...(content === undefined ? {} : { content: recorded(content, "content read") }),
+      ...(upload === undefined ? {} : { upload: recorded(upload, "upload") }),
     },
   };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Editor from "@monaco-editor/react";
-import { Download, FileWarning, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { Download, FileWarning, Info, LoaderCircle, RefreshCw, TriangleAlert, Upload } from "lucide-react";
 import type * as Monaco from "monaco-editor";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApplyPreviewDialog, type ApplyPreviewState } from "./ApplyPreviewDialog";
@@ -177,6 +177,8 @@ export interface ObjectSourceViewProps {
    * then the page shows no image either (#3856), whose bytes come the same way.
    */
   readonly onDownload?: () => void;
+  /** Asks for a file to put in the object's place (#3874). Absent where its kind takes none or the shell sends none. */
+  readonly onReplace?: () => void;
 }
 
 /** The Image tab's id in `activePartId`, beside the parts' own: it begins with a NUL, which no engine's word does. */
@@ -1511,6 +1513,22 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
             onClick={props.onDownload}
           >
             <Download aria-hidden="true" className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {/* Not while an edit is open here: the file would take the place of what is being edited. */}
+        {props.onReplace !== undefined && connection !== null && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="shrink-0"
+            data-testid="object-source-replace"
+            aria-label="Replace with a file"
+            title="Replace with a file"
+            disabled={props.dirty === true}
+            onClick={props.onReplace}
+          >
+            <Upload aria-hidden="true" className="h-3.5 w-3.5" />
           </Button>
         )}
         {/*

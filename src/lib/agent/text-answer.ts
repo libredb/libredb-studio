@@ -99,6 +99,9 @@ export async function composeTextAnswer(input: TextAnswerInput): Promise<AgentTe
     const { rowCount } = artifact.summary;
     if (rowCount >= rowLimit) facts.push({ kind: "row-limit", rowCount });
     if (rowsShown !== undefined) {
+      // A read shown in part shows its first rows and its last one, and the ledger holds only their number, so they are
+      // counted as if they all stood at the start. Beside a further part that can be one row too few, or one too many
+      // where the model passed over the first row it was not shown. It is right once it read on to the end.
       const shown = rowsIn([{ from: 1, rows: rowsShown }, ...(readAgain.get(resultId) ?? [])]);
       if (shown < rowCount) facts.push({ kind: "part-read", shown, rowCount });
     }

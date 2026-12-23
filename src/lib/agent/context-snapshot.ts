@@ -24,8 +24,7 @@
  *    This one has all four: `db.schema.read` is a canonical R0 descriptor, the call
  *    is admitted by the run deadline, costs a statement out of `maxStatementsPerRun`,
  *    is denied or allowed by the same policy as every other reach, and lands on the
- *    audit stream under its own operation id — which an operator can deny on its own
- *    without denying any other agent read. So a snapshot still costs the run
+ *    audit stream under its own operation id. So a snapshot still costs the run
  *    something, is still refusable, and there is still no seam for a faster path.
  *
  *    The two paths are a real asymmetry rather than a transitional state, and the
@@ -434,7 +433,7 @@ export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentC
 
 /** The detail of a capture on an engine whose read-only sessions withhold its inventory from agent mode. */
 function withheldInventorySentence(type: string): string {
-  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from the agent, so nothing is listed.`;
 }
 
 /**
@@ -949,7 +948,7 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
     "This engine's provider implements no read-only statement path, so the profile cannot be granted on it at all.",
   // Its own sentence: the provider may implement the path, so "implements no read-only statement path" would be false.
   PROFILE_ENGINE_NOT_REVIEWED:
-    "Studio has not reviewed this engine's read-only statement path, so the profile is not granted on it, whatever its provider implements. Plan mode drafts here, and the operations workflow still runs.",
+    'Studio has not reviewed this engine\'s read-only statement path, so the profile is not granted on it, whatever its provider implements. "Only suggests queries" works here, and so does "Reads server activity" where the engine gives the agent a reading.',
   // One code for several targets on several engines, so it says what the target is and names none of them.
   PROFILE_UNSUPPORTED_TARGET:
     "This engine can grant the profile, but not against this target: a server on the engine's wire protocol that is not, or does not identify itself as, the server its read-only enforcement was measured on, or an in-memory database, where a read-only handle has nothing to read. Point the connection at the measured engine itself, or at a database file.",
@@ -963,7 +962,7 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
   AGENT_CREDENTIAL_REQUIRED:
     "This engine is read only under an agent credential of the connection's own, and its seed entry sets none, so nothing was sent to the database. Set agentUser and agentPassword on the seed entry to a read credential.",
   READ_ROOTS_REQUIRED:
-    "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
+    'This connection declares no read roots, so the agent cannot read it. An operator adds agentReadRoots to its seed entry; "Only suggests queries" still writes requests for the editor.',
 });
 
 /**

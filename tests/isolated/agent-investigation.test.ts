@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
@@ -7,6 +10,7 @@ import type { AgentAnswerTextEntry } from "@/lib/agent/answer-text";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import { resetTuning } from "@/lib/agent/model-tuning";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -5150,9 +5154,19 @@ describe("a run that stops having read nothing is told to read it itself", () =>
   test("a profile that states false is still obeyed", async () => {
     /*
       The other half of the distinction, and the reason this is a second resolver rather than a
-      changed default. `qwen3:4b` states `retryUnreadStop: false` — a measurement, not an
-      absence — and a number somebody measured is not the drive's to overrule.
+      changed default. An operator's entry states `retryUnreadStop: false`, a measurement and not an
+      absence, and a value somebody measured is not the drive's to overrule.
     */
+    const folder = mkdtempSync(join(tmpdir(), "libredb-tuning-"));
+    process.env.AGENT_MODEL_TUNING_PATH = join(folder, "models.json");
+    writeFileSync(
+      process.env.AGENT_MODEL_TUNING_PATH,
+      JSON.stringify({
+        schemaVersion: 1,
+        models: [{ id: "qwen3:4b", measured: "m", settings: { retryUnreadStop: false } }],
+      }),
+    );
+    resetTuning();
     const b = boot(freshDataDir());
     const run = await startRun(b);
     const script = scriptedModel(asksTheUser, answersProse("Understood."));
@@ -5161,6 +5175,10 @@ describe("a run that stops having read nothing is told to read it itself", () =>
       service: b.service,
       model: await modelOver(script.fetch, "https://api.openai.com/v1", "qwen3:4b"),
       resources: b.resources,
+    }).finally(() => {
+      delete process.env.AGENT_MODEL_TUNING_PATH;
+      resetTuning();
+      rmSync(folder, { recursive: true, force: true });
     });
 
     expect(script.turns.length).toBe(1);
@@ -8087,6 +8105,24 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(budgetTokens(first)).toBeLessThanOrEqual(contextBudget(32_768).result);
   });
 
+  test("a read that is shown in part shows its last row, also when it is asked again", async () => {
+    const wordy = manyRows(200);
+    const rows = wordy.rows.map((row) => ({ ...row, note: "a note of some length ".repeat(5) }));
+    const b = boot(freshDataDir(), { answer: async () => ({ ...wordy, rows, fields: ["n", "word", "note"] }) });
+    const { runId } = await startRun(b);
+    const again = read("SELECT 1", "call_2");
+    const { script, events } = await drive(b, runId, read("SELECT 1"), again, ...done);
+
+    const completed = events.find((event) => event.kind === "tool-completed");
+    const shown = completed?.kind === "tool-completed" ? completed.rowsShown! : 0;
+    expect(completed).toMatchObject({ resultId: "r1" });
+    expect(answerTo(script.turns[1])).toStartWith(
+      `r1: 200 rows, 3 columns. Rows 1 to ${shown - 1} and row 200 are shown.`,
+    );
+    expect(answerTo(script.turns[1])).toContain(`\n(rows ${shown} to 199 are not shown)\n200\tword number 200\t`);
+    expect(answerTo(script.turns[2])).toBe(answerTo(script.turns[1]));
+  });
+
   test("read_result pages through every row once, sends nothing and records no step", async () => {
     const b = boot(freshDataDir(), { answer: async () => manyRows(200) });
     const { runId } = await startRun(b);
@@ -8102,8 +8138,8 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(sent(b, "SELECT 1")).toBe(1);
     expect(events.filter((event) => event.kind === "tool-invoked")).toHaveLength(1);
     const completed = events.find((event) => event.kind === "tool-completed");
-    const shown = completed?.kind === "tool-completed" ? completed.rowsShown : undefined;
-    expect(answerTo(script.turns[1])).toContain(shown === 200 ? "All rows are shown" : `Rows 1 to ${shown} are shown`);
+    const shown = completed?.kind === "tool-completed" ? completed.rowsShown! : 0;
+    expect(answerTo(script.turns[1])).toContain(`Rows 1 to ${shown - 1} and row 200 are shown`);
     expect(answerTo(script.turns[2])).toContain("Rows 90 to 149 are shown");
     expect(answerTo(script.turns[2])).toContain("\n149\tword number 149");
     expect(answerTo(script.turns[2])).not.toContain("word number 150\n");
