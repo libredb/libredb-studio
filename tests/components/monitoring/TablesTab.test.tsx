@@ -1192,6 +1192,32 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
   });
+
+  test("vacuum card shows N/A without OK when rows carry no bloatRatio, keeps count if any row has one, and shows N/A when no data is loaded", () => {
+    const vacuumCaps = makeCapabilities({ maintenanceOperations: ["vacuum"] });
+
+    // Engine with vacuum and rows without any bloatRatio -> N/A, no OK note.
+    const unmeasured = panel({ data: withoutBloat(), capabilities: vacuumCaps });
+    expect(unmeasured.getByTestId("tables-stat-bloat").textContent).toBe("N/A");
+    expect(unmeasured.queryByText("OK")).toBeNull();
+    cleanup();
+
+    // At least one row has a bloatRatio -> keeps the measured count.
+    const base = makeData();
+    const partial: MonitoringData = {
+      ...base,
+      tables: base.tables?.map((t, i) => (i === 0 ? { ...t, bloatRatio: 25 } : { ...t, bloatRatio: undefined })),
+    };
+    const partialView = panel({ data: partial, capabilities: vacuumCaps });
+    expect(partialView.getByTestId("tables-stat-bloat").textContent).toBe("1");
+    expect(partialView.queryByText("Need")).not.toBeNull();
+    cleanup();
+
+    // No data and no declaration -> N/A, no OK note.
+    const noData = panel({ data: undefined, capabilities: undefined });
+    expect(noData.getByTestId("tables-stat-bloat").textContent).toBe("N/A");
+    expect(noData.queryByText("OK")).toBeNull();
+  });
 });
 
 describe("declared per-row operations, the typed target and the preview (spec 3.11)", () => {

@@ -293,6 +293,10 @@ export function TablesTab({
   // or could not be read, which is not a denial, and that path keeps the card as it was.
   const vacuumSupported =
     capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
+  const bloatKnown =
+    data !== undefined &&
+    !statsAbsent &&
+    (tables.length === 0 || tables.some((t) => t.bloatRatio !== undefined));
   const bloatCard =
     capabilities === undefined || vacuumSupported
       ? { title: "Vacuum", overNote: "Need" }
@@ -410,13 +414,13 @@ export function TablesTab({
           <Card className="p-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 p-2 sm:p-4 pb-1 sm:pb-2">
               <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">{bloatCard.title}</CardTitle>
-              <TriangleAlert className={`h-3 w-3 sm:h-4 sm:w-4 ${bloatIconClass(!statsAbsent, bloatedTables)}`} />
+              <TriangleAlert className={`h-3 w-3 sm:h-4 sm:w-4 ${bloatIconClass(bloatKnown, bloatedTables)}`} />
             </CardHeader>
             <CardContent className="p-2 sm:p-4 pt-0">
               <div className="text-lg sm:text-2xl font-medium" data-testid="tables-stat-bloat">
-                {statsAbsent ? "N/A" : bloatedTables}
+                {bloatKnown ? bloatedTables : "N/A"}
               </div>
-              <BloatNote stateKnown={!statsAbsent} bloated={bloatedTables} overNote={bloatCard.overNote} />
+              <BloatNote stateKnown={bloatKnown} bloated={bloatedTables} overNote={bloatCard.overNote} />
             </CardContent>
           </Card>
         )}
