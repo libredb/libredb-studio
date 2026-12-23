@@ -70,6 +70,9 @@ function contentOf(
   return { content, asked, offsets: () => asked.map(({ offset }) => offset) };
 }
 
+/** The most bytes handed to the browser at once. */
+const PIECE = 256 * 1024;
+
 const TEN = Uint8Array.from({ length: 10 }, (_, index) => index);
 
 describe("the operator's limit", () => {
@@ -195,6 +198,32 @@ describe("the body of a file", () => {
     expect(await why).toBeInstanceOf(QueryCancelledError);
   });
 
+  test("is handed over in pieces, so a slow browser that goes on taking them is never stopped", async () => {
+    // A Buffer, whose own slice() would be a view of the whole range.
+    const bytes = Buffer.from(new Uint8Array(2 * PIECE + 5).map((_, index) => index % 251));
+    const fx = contentOf(bytes, bytes.byteLength);
+    jest.useFakeTimers();
+    try {
+      const { response, ended } = await startDownload(fx.content, statedOf(bytes.byteLength), 2 ** 30, waiting());
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      const taken: Uint8Array[] = [];
+      for (;;) {
+        jest.advanceTimersByTime(STALLED_DOWNLOAD_MS - 1);
+        const { done, value } = await reader.read();
+        if (done) break;
+        taken.push(value);
+      }
+      await ended;
+      expect(taken.map(({ byteLength }) => byteLength)).toEqual([PIECE, PIECE, 5]);
+      expect(Buffer.concat(taken).equals(bytes)).toBe(true);
+      // A piece still waiting for its reader holds itself in memory, not the range it came from.
+      expect(taken.map(({ buffer }) => buffer.byteLength)).toEqual([PIECE, PIECE, 5]);
+      expect(fx.offsets()).toEqual([0]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("is stopped as cancelled once the browser took nothing for a while, counted from the range before", async () => {
     jest.useFakeTimers();
     try {
@@ -211,7 +240,7 @@ describe("the body of a file", () => {
       jest.advanceTimersByTime(STALLED_DOWNLOAD_MS);
       expect(await why).toMatchObject({
         name: "QueryCancelledError",
-        message: "The download was stopped: the browser took nothing of it for 5 minutes.",
+        message: "The download was stopped: the browser took less than 256 KiB of it in 5 minutes.",
       });
       expect(await failure(() => reader.read())).toEqual(new Error("The download broke off before its end."));
     } finally {

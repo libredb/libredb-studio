@@ -203,6 +203,13 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
 
 const twoChunks = randomBytes(CONTENT_CHUNK_MAX_BYTES + 7);
 
+/** Takes the next `length` bytes of a body, which come in pieces smaller than a range. */
+async function take(reader: ReadableStreamDefaultReader<Uint8Array>, length: number): Promise<void> {
+  let taken = 0;
+  while (taken < length) taken += (await reader.read()).value?.byteLength ?? Number.NaN;
+  expect(taken).toBe(length);
+}
+
 describe("a download", () => {
   test("is the object byte for byte: none, one byte, exactly one range, and a hundred MiB, with its size and one event", async () => {
     for (const size of [0, 1, CONTENT_CHUNK_MAX_BYTES, 100 * 1024 * 1024]) {
@@ -286,9 +293,9 @@ describe("a download", () => {
     const reads = () => calls.filter(({ name }) => name === "read").length;
     // The first range was read before the response was answered, so a refusal of it is still an error page.
     expect(reads()).toBe(1);
-    expect((await reader.read()).value?.length).toBe(CONTENT_CHUNK_MAX_BYTES);
+    await take(reader, CONTENT_CHUNK_MAX_BYTES);
     expect(reads()).toBe(1);
-    expect((await reader.read()).value?.length).toBe(7);
+    await take(reader, 7);
     expect(reads()).toBe(2);
     expect((await reader.read()).done).toBe(true);
   });
@@ -355,7 +362,7 @@ describe("a download", () => {
       const caller = new AbortController();
       const response = await download(connectionOf(FILES), {}, caller.signal);
       const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-      await reader.read();
+      await take(reader, CONTENT_CHUNK_MAX_BYTES);
       if (leaves === "between ranges") {
         caller.abort();
       } else {
@@ -408,9 +415,9 @@ describe("a download", () => {
       hooksFor(FILES, holding(twoChunks));
       const response = await download(connectionOf(FILES));
       const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-      await reader.read();
+      await take(reader, CONTENT_CHUNK_MAX_BYTES);
       expect(await factory.evictIdleProviders(0)).toBe(0);
-      await reader.read();
+      await take(reader, 7);
       expect(await factory.evictIdleProviders(0)).toBe(0);
       expect((await reader.read()).done).toBe(true);
       await recorded.promise;

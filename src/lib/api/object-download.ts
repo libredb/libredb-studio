@@ -16,11 +16,11 @@ import { QueryCancelledError } from "@/lib/db/errors";
  *   refused before its first byte, and 0 turns downloads off;
  * - a third download of one account at once is refused (`takeDownloadSlot`), since a download's ranges run on the
  *   session the person's own browsing runs on. The count is this process's, as the rate limiter's is (./rate-limit);
- * - the body reads one range each time the browser takes one, so a slow browser holds one range
- *   (`CONTENT_CHUNK_MAX_BYTES`) in memory and never the file. The download runs until the last range was taken too, and
- *   one whose browser takes nothing for `STALLED_DOWNLOAD_MS` is stopped, so none keeps its place and its session, and
- *   goes unrecorded, for as long as somebody holds a connection open. The connection itself closes only once the
- *   browser took the range it was handed, or left, so that one range stays in memory until then.
+ * - the body reads a range (`CONTENT_CHUNK_MAX_BYTES`) once the browser took the one before, so a slow browser holds
+ *   one range in memory and never the file. The download runs until its last bytes were taken, which is until the
+ *   system took them to send, and one whose browser takes less than a piece (`PIECE_BYTES`) in `STALLED_DOWNLOAD_MS` is
+ *   stopped, so none keeps its place and its session, and goes unrecorded, for as long as somebody holds a connection
+ *   open. The connection itself closes only once the browser took the piece it was handed, or left.
  *
  * WHAT IT PROMISES. A file is one revision's bytes, whole, or it is not a file. The first range is read before the
  * response is answered, so a refusal the engine makes only when the bytes are asked for is an error the page can show.
@@ -47,7 +47,14 @@ export const DOWNLOADS_PER_ACCOUNT = 2;
 /** The most UTF-8 bytes of a file name: what the common file systems hold, and a header every proxy passes on. */
 const FILE_NAME_MAX_BYTES = 255;
 
-/** How long the browser may leave a download standing, one range handed over and none asked for, before it is stopped. */
+/**
+ * The most bytes handed to the browser at once. A range is handed over in pieces, since the framework asks for more only
+ * once the last bytes went out: a slow connection that moves shows it piece by piece, and one that stopped holds a piece
+ * in memory and not a range.
+ */
+const PIECE_BYTES = 256 * 1024;
+
+/** How long the browser may take over one piece before its download is stopped. */
 export const STALLED_DOWNLOAD_MS = 5 * 60 * 1000;
 
 /** The name of a file whose object states none that a file could take. */
@@ -58,7 +65,7 @@ const DOWNLOADS_OFF = "Downloads are turned off on this server: its administrato
 const OBJECT_REPLACED =
   "The object was replaced or deleted while it was being read, so Studio stopped: the rest would come from another version. Download it again.";
 
-const STALLED = "The download was stopped: the browser took nothing of it for 5 minutes.";
+const STALLED = `The download was stopped: the browser took less than ${PIECE_BYTES / 1024} KiB of it in ${STALLED_DOWNLOAD_MS / 60_000} minutes.`;
 
 const BROKEN_OFF = "The download broke off before its end.";
 
@@ -172,8 +179,8 @@ export function attachmentDisposition(name: string): string {
 export interface ObjectDownload {
   readonly response: Response;
   /**
-   * Resolves once the browser took the last range; rejects with what ended it before: the failure the body was broken
-   * off for, or `QueryCancelledError` once the browser left or took nothing for `STALLED_DOWNLOAD_MS`.
+   * Resolves once the last bytes were taken; rejects with what ended it before: the failure the body was broken off
+   * for, or `QueryCancelledError` once the browser left or took less than a piece in `STALLED_DOWNLOAD_MS`.
    */
   readonly ended: Promise<void>;
 }
@@ -237,10 +244,11 @@ export async function startDownload(
             ended.resolve();
             return;
           }
-          const bytes = held ?? (await rangeAt(content, stated, offset, left));
-          held = undefined;
-          offset += bytes.byteLength;
-          controller.enqueue(bytes);
+          const range = held ?? (await rangeAt(content, stated, offset, left));
+          const piece = new Uint8Array(range.subarray(0, PIECE_BYTES));
+          held = piece.byteLength < range.byteLength ? range.subarray(piece.byteLength) : undefined;
+          offset += piece.byteLength;
+          controller.enqueue(piece);
           standsFrom(controller);
         } catch (error) {
           ended.reject(error);
