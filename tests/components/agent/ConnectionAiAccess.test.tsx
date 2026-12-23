@@ -311,7 +311,7 @@ describe("ConnectionAiAccess", () => {
     expect([latestForm?.agentColumnValues, box.checked]).toEqual([true, true]);
     expect(
       screen.getByText(
-        "With Can read data, the agent's model is sent the values of text columns that hold few different ones, such as an order's statuses, so it can compare with them as they are stored. A value that repeats is sent whatever it is, a person's name among them. Masked columns are left out.",
+        "With Can read data, the agent's model is sent the values of text columns that hold few different ones, such as an order's statuses, so it can compare with them as they are stored. A value that repeats can be sent whatever it is, a person's name among them. Masked columns are left out.",
       ),
     ).toBeTruthy();
     expect(screen.queryByTestId("connection-ai-access-column-values-refusal")).toBeNull();

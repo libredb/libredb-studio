@@ -119,8 +119,8 @@ function ColumnValues({
           </label>
           <p className="text-xs text-fg-muted">
             With Can read data, the agent&apos;s model is sent the values of text columns that hold few different ones,
-            such as an order&apos;s statuses, so it can compare with them as they are stored. A value that repeats is
-            sent whatever it is, a person&apos;s name among them. Masked columns are left out.
+            such as an order&apos;s statuses, so it can compare with them as they are stored. A value that repeats can
+            be sent whatever it is, a person&apos;s name among them. Masked columns are left out.
           </p>
         </>
       )}
