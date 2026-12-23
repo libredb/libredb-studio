@@ -112,6 +112,7 @@ A run reads the schema once, before the first turn, and the model is sent it in 
    Names that do not fit are written as counts of the names that begin alike, such as `ci_* (63 tables)`, the most expensive ones first.
 3. The rest of the share holds the lines of the tables closest to the question, the closest first.
    The ranking compares the words of the question with the names of tables and columns, and follows foreign keys from the tables it found (`src/lib/agent/context/rank.ts`).
+   The words of the question before it in the conversation count half.
    It compares spelling and does not translate, so a question in another language than the schema's names finds less.
 4. A last sentence says how many tables there are and how many are described.
 
@@ -124,11 +125,13 @@ An Agent run that captured at least one object gets two tools over the same inve
 
 | Tool | What it answers |
 | --- | --- |
-| `search_schema` | The tables whose names or columns match the given words, the best match first, with the names of their columns. |
+| `search_schema` | Up to 20 tables whose names or columns match the given words, at most 30, the best match first, with the names of their columns. |
 | `describe_tables` | The columns, keys and indexes of up to 20 tables by name, or the nearest names where one does not exist. |
 
 They send nothing to the database, need no approval and spend none of the run's statements, so a call of them is not a step in the run's record.
 What they answer is as old as the inventory.
+A table too wide for one answer is cut, and its line counts the columns left out.
+Where the inventory is not complete, both say so and call no table missing from the database.
 A run whose schema could not be read has neither tool, and is told to read the engine's own catalog with a statement.
 Plan mode gets the same schema and no tools.
 
