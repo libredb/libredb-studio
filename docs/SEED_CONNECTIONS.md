@@ -118,7 +118,7 @@ connections:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `version` | Yes | `"1"` |
-| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
+| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `agentColumnValues`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
 | `connections` | Yes | At least one connection |
 | `id` | Yes | `[a-z0-9-]`, 1 to 64 characters, unique in the file; the browser names the connection `seed:<id>` |
 | `name` | Yes | Display name, at most 128 characters |
@@ -132,6 +132,7 @@ connections:
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
 | `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
+| `agentColumnValues` | No | `true` sends the values of columns with few different values to the agent's model ([Column values for the agent](#column-values-for-the-agent)) |
 | `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |
 | `agentReadRoots` | No | Where the agent and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
 | Any other field | No | A connection field the engine's provider package declares, such as `host`, `port`, `database`, `user`, `password` or `connectionString`: the "Connection fields" row of its engine in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) |
@@ -161,7 +162,7 @@ connections:
     roles: ["admin"]
 ```
 
-Only `id`, `name`, `roles`, `environment`, `group`, `color` and `mcp` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
+Only `id`, `name`, `roles`, `environment`, `group`, `color`, `mcp` and `agentColumnValues` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
 Once a provider for the type is installed, the entry is checked whole at the next read.
 It is listed for the roles it names, after the file's other connections, managed whatever the file says, and shown Unavailable with the reason, as [STORAGE.md](./STORAGE.md#connections-whose-type-this-studio-has-no-provider-for) describes for a stored connection.
 Every request that names it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
@@ -175,6 +176,15 @@ No built-in sample carries it.
 Whether MCP may use an engine at all is the "Exposed to MCP clients" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md); on an engine Studio does not offer, the file loads and `list_connections` shows the connection as unavailable with a sentence that tells the operator to remove `mcp`.
 On an engine whose grant lets MCP read only under an agent credential or beneath read roots, an MCP tool refuses a connection that lacks them.
 A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections) describes.
+
+### Column values for the agent
+
+With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
+Without it no values are sent with the schema.
+It has an effect only on an engine whose provider package declares how to read those values; there AI access in the connection dialog says whether it is on.
+Columns a masking rule names are left out.
+For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
+`defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.
 
 ### An agent credential
 
