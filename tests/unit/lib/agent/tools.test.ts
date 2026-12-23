@@ -4025,6 +4025,28 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     expect(outcome.artifact.operationId).toBe("sql.query.read");
   });
 
+  test("a catalog read that matched no object is refused, so there is no empty artifact to cite", async () => {
+    const h = harness({}, async () => queryResult({ rows: [], rowCount: 0 }));
+
+    const outcome = await inspectSchemaTool(h.context, { table: "employee_listing" });
+
+    if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
+    expect(outcome.reasonCode).toBe("CATALOG_MATCHED_NOTHING");
+    expect(outcome.modelText).toContain("no object of that name");
+  });
+
+  test("an empty inventory of indexes or relations says there is none, and does not deny the object", async () => {
+    for (const kind of ["indexes", "relations"] as const) {
+      const h = harness({}, async () => queryResult({ rows: [], rowCount: 0 }));
+
+      const outcome = await inspectSchemaTool(h.context, { kind });
+
+      if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
+      expect(outcome.reasonCode).toBe("CATALOG_INVENTORY_EMPTY");
+      expect(outcome.modelText).not.toContain("no object of that name");
+    }
+  });
+
   test("a schema selector is carried into the policy target, so a scope allowlist bounds it", async () => {
     const h = harness({ scope: createTargetScope("conn-1", { schemas: ["public"] }) });
 
