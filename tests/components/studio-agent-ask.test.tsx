@@ -9,7 +9,7 @@ import React from "react";
 import type { SelectedText } from "@/lib/agent/attach";
 import { offsetsOf, rangeBetween } from "@/lib/editor/text-range";
 import type { QueryTab } from "@/lib/types";
-import { AgentConversationServer, closing, DRIVER, ended, json } from "../helpers/agent-conversation-server";
+import { AgentConversationServer, closing, DRIVER, ended, event, json } from "../helpers/agent-conversation-server";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 
 /**
@@ -634,6 +634,25 @@ describe("back into the editor", () => {
     expect(said()).toEqual(["Replaced in Query 1. Undo brings the old text back."]);
     expect(focusedEditor).toBe(1);
     expect(view.replaceButton()).toBeNull();
+  });
+
+  test("nothing is offered while the answer is still being written", async () => {
+    const drafted = event({
+      kind: "plan-statement-drafted",
+      sql: FIXED,
+      dialect: "postgres",
+      language: "sql",
+      readOnly: true,
+      guardApplicable: true,
+      identifiers: { kind: "checked", unknownTables: [] },
+    });
+    const view = await asked(QUERY);
+    await act(async () => server.record("arun_1", DRIVER, closing(fenced(FIXED)), drafted));
+    await waitFor(() => expect(view.getByTestId("agent-query-card")).toBeTruthy());
+    expect(view.getByTestId("agent-turn").textContent).toContain("Try this:");
+    expect(view.replaceButton()).toBeNull();
+    await act(async () => server.record("arun_1", ended()));
+    await waitFor(() => expect(view.replaceButton()).not.toBeNull());
   });
 
   test("the button goes after one keystroke and comes back after undo", async () => {
