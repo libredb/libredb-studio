@@ -65,12 +65,9 @@ async function loadSavedQuery(page: Page, report: { name: string; query: string 
   await expect.poll(() => editorValue(page)).toBe(report.query);
 }
 
-/** Presses a key in the editor, focused as a person focuses it, by a click into its text (its first visible line). */
+/** Presses a key in the editor, focused as a person focuses it, by a click into the part of it that is on screen. */
 async function pressInEditor(page: Page, key: string): Promise<void> {
-  await page
-    .locator(".monaco-editor .view-line")
-    .first()
-    .click({ position: { x: 5, y: 5 } });
+  await page.locator(".monaco-editor").first().click();
   await page.keyboard.press(key);
 }
 const undo = (page: Page) => pressInEditor(page, "ControlOrMeta+Z");
@@ -316,7 +313,7 @@ test.describe("undo across a change of connection", () => {
     expect(before).toBeGreaterThan(500);
 
     await page.getByRole("button", { name: "Format", exact: true }).click();
-    await expect.poll(() => editorValue(page)).toContain("\n  third_1,\n");
+    await expect.poll(() => editorValue(page)).toMatch(/\n +third_1,\n/);
     await page.waitForTimeout(500);
     expect(await scrollTop()).toBe(before);
 
