@@ -367,7 +367,8 @@ A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin
 
 A model request that breaks in transport is sent again, at most twice in a drive.
 A request the model server refuses for its size is followed by [one smaller request](#how-a-request-is-built), and the two are one turn.
-A reply that writes the same passage for the fourth time is stopped, and the model is asked once more; the second time in a drive ends the run as failed with the reason `model-output-limit`.
+A reply of 4,000 characters or more that writes the same passage for the fourth time is stopped, and the model is told why and asked again.
+That happens once in a drive, in agent mode, and only while a turn and the time for it are left; what the model writes then is taken as it comes.
 A reply that is cut at the output limit is answered with one request to go on where the model reads; a cut plan ends the run as failed with the reason `model-output-limit`, and its text is kept but never read as a plan.
 
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.

@@ -226,6 +226,20 @@ const eventOfKind = <K extends AgentRunEvent["kind"]>(
 ): Extract<AgentRunEvent, { kind: K }> | undefined =>
   drive.events.find((entry): entry is Extract<AgentRunEvent, { kind: K }> => entry.kind === kind);
 
+describe("a plan is one reply, so none is stopped on the way", () => {
+  test("a statement with many equal rows is kept whole", async () => {
+    // To the rule that stops a reply that writes in circles it looks like one (`writesInCircles`).
+    const statement = `INSERT INTO engineering (name, level) VALUES\n${Array(300).fill("  ('default', false)").join(",\n")};`;
+    const run = await openPlan("postgres");
+
+    const drive = await run.drive([answersProse(...`Run this:\n\`\`\`sql\n${statement}\n\`\`\``.split(/(?<=\n)/))]);
+
+    expect(drive.kinds).not.toContain("guidance-issued");
+    expect(eventOfKind(drive, "plan-statement-drafted")?.sql).toBe(statement);
+    expect(drive.status).toBe("succeeded");
+  });
+});
+
 describe("a refused capture records why it was refused", () => {
   test("postgres: the row budget refusal carries both numbers and no fabricated count", async () => {
     // The shape the provider raises when a read overruns its row budget (B52's

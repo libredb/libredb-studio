@@ -669,7 +669,7 @@ describe("a run that is resumed", () => {
   });
 
   test("what a step paged through is a line of the work so far, so it is not read again", async () => {
-    const thinking = Array.from({ length: 60 }, (_, at) => `I compare title ${at} with those I have seen. `).join("");
+    const thinking = "I compare the titles I have seen so far. ".repeat(60);
     const page = (from: number) => ({
       text: `${from} ${thinking}`,
       toolCalls: [{ name: "read_result", arguments: { result: "r1", from, rows: 5 } }],

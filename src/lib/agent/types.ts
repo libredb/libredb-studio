@@ -1176,9 +1176,9 @@ export type AgentGuidanceNotice =
    */
   | "turn-cut-off"
   /**
-   * A reply this server stopped because it wrote the same passage for the fourth time
-   * (`writesInCircles`). Delivered as a `user` message and the turn is taken again; once per drive,
-   * together with `turn-cut-off`, because both are one call that would not have ended by itself.
+   * A reply this server stopped because it wrote in circles (`writesInCircles`). Delivered as a
+   * `user` message and the turn is taken again; once per drive, and only where there is a turn and
+   * the time for that, so a reply that only looked like it is taken when it comes again.
    */
   | "reply-repeats"
   /**

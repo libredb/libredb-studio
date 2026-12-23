@@ -43,7 +43,7 @@ export const BASELINE_NOTICES: AgentNotices = Object.freeze({
     CITATION_RULE,
   ].join(" "),
   replyRepeats: [
-    "Your last turn wrote the same sentences over and over, so it was stopped, and nothing from it was kept.",
+    "Your last turn wrote the same passage over and over, so it was stopped, and nothing from it was kept.",
     "Do not work it out again. Act in ONE short move now: if you already know what you would say, call compose_report with what this conversation established, and say what could not be found out; otherwise make one tool call and nothing else.",
     CITATION_RULE,
   ].join(" "),

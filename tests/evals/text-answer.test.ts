@@ -562,25 +562,37 @@ describe("a turn that is no answer yet", () => {
     }
   });
 
-  test("a reply that writes in circles is stopped, and asked for once more", async () => {
-    const passage =
-      "But without a history table, I cannot determine this. Let me try to run a query to see if there is any table that tracks segment changes. " +
-      "I will search for tables with that word in the name before I answer the question. ";
-    const circles = answersProse(...Array.from({ length: 60 }, () => passage));
+  /** What Qwen3.6 wrote until the time for one reply was over. */
+  const CIRCLES = (
+    "But without a history table, I cannot determine this. Let me try to run a query to see if there is any table that tracks segment changes. " +
+    "I will search for tables with that word in the name before I answer the question. "
+  ).repeat(60);
+  /** An answer that looks the same and is none. */
+  const EQUAL_ROWS = `| status |\n| --- |\n${"| delivered |\n".repeat(400)}`.trim();
+
+  test("a reply that writes in circles is stopped, and asked for again", async () => {
+    const circles = answersProse(...(CIRCLES.match(/[^ ]* /g) ?? []));
     const run = await drive([circles, answersProse("No table keeps the history of a segment.")]);
 
     expect(run).toMatchObject({ status: "succeeded", stopReason: "answered-in-text", turns: 2 });
     expect(noticesOf(run.events)).toEqual(["reply-repeats"]);
     expect(endingOf(run.events).answerText).toBe("No table keeps the history of a segment.");
     const asked = promptText(run.sent[1] as Turn);
-    expect(asked).toContain("wrote the same sentences over and over");
+    expect(asked).toContain("wrote the same passage over and over");
     expect(asked).not.toContain("any table that tracks segment changes");
     // The model server stops writing only when its request is ended.
     expect(run.sent.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
+  });
 
-    const again = await drive([circles, circles]);
-    expect(again).toMatchObject({ status: "failed", stopReason: "model-output-limit" });
+  test("a reply that only looks like it is taken whole when it comes again, and where no turn is left to ask in", async () => {
+    const rows = answersProse(...(EQUAL_ROWS.match(/[^\n]*\n?/g) ?? []));
+    const again = await drive([rows, rows]);
     expect(noticesOf(again.events)).toEqual(["reply-repeats"]);
+    expect(again.verdict).toEqual(ANSWERED);
+    expect(endingOf(again.events).answerText).toBe(EQUAL_ROWS);
+    const last = await drive([rows], {}, { maxTurns: 1 });
+    expect(noticesOf(last.events)).not.toContain("reply-repeats");
+    expect(endingOf(last.events).answerText).toBe(EQUAL_ROWS);
   });
 
   test("a run that files a report keeps its own words in the last turns", async () => {

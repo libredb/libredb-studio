@@ -54,7 +54,7 @@ export const TEXT_ANSWER_NOTICES = Object.freeze({
   turnCutOff:
     "Your last turn was cut off at this server's time limit for one reply, and nothing from it was kept. Do not work it out again. If you can answer already, answer now in one to four short sentences. Otherwise make one tool call and nothing else.",
   replyRepeats:
-    "Your last turn wrote the same sentences over and over, so it was stopped, and nothing from it was kept. Do not work it out again. If you can answer already, answer now in one to four short sentences, and say what could not be found out. Otherwise make one tool call and nothing else.",
+    "Your last turn wrote the same passage over and over, so it was stopped, and nothing from it was kept. Do not work it out again. If you can answer already, answer now in one to four short sentences, and say what could not be found out. Otherwise make one tool call and nothing else.",
   outputLimit:
     "Your last turn was stopped at the model server's length limit for one reply, and nothing from it was kept. Write less this time. If you can answer already, answer now in one to four short sentences. Otherwise make one tool call and nothing else.",
   emptyTurn:
