@@ -1019,7 +1019,7 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  * Three properties are what make that safe rather than merely cheap:
  *
  *  - **Nothing here ever reads a database.** Entries arrive only from
- *    `captureContextSnapshot`, which goes through the T6 catalog tool; this module
+ *    `captureContextSnapshot`, which goes through the grounding reads of `tools.ts`; this module
  *    adds no second path to an engine.
  *  - **An entry is refused unless its identity is the one its own inventory
  *    produces**, exactly as `reusableSnapshot` refuses a ledger entry. A snapshot
@@ -1523,7 +1523,7 @@ export function packOperationsInventory(
     return `${lead}${fenceUntrustedContent([header, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
   }
 
-  // Names no tool, in either mode: an operations agent run holds no `inspect_schema`
+  // Names no tool, in either mode: an operations agent run holds no schema tool
   // and a plan run holds nothing at all, so a way out named here would be a way out
   // neither reader has (#350).
   const close = (body: string, omitted: number): string =>

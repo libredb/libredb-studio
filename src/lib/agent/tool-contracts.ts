@@ -217,22 +217,6 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
   // the kind asked for and those readings, so the sentence itself names neither.
   READING_NOT_OFFERED:
     "This engine does not offer that reading to agent mode, so nothing was read and nothing was spent. Take one of the readings this tool offers here, named in the parentheses after this sentence, or report with what you have already read.",
-  /*
-    The true sentence for an inventory that exists and is empty.
-
-    Split from `CATALOG_MATCHED_NOTHING` because that one denies the OBJECT, and here the
-    objects are present and simply carry nothing. "No secondary index" answers an optimization
-    question; it is not a missing name. The old sentence sent 79 of 133 measured optimization
-    runs looking for a misspelling on their opening turn.
-
-    It also closes the door rather than leaving it ajar: the run is told the inventory it was
-    already handed carries the same fact, so there is nothing further to read and no reason to
-    ask again with a different spelling.
-  */
-  CATALOG_INVENTORY_EMPTY:
-    "That inventory is empty: the objects exist and declare none of these, so nothing was inspected. This database has no secondary index and no declared foreign key beyond what the schema inventory in this conversation already shows — reading it again with another spelling will return the same nothing. Treat the absence as a finding: it is an answer about how this database is built, and you may state it in a claim citing that inventory.",
-  CATALOG_MATCHED_NOTHING:
-    "There is no object of that name in this database, so nothing was inspected. Check the inventory this run was given and inspect a name it lists — a name from the objective may be the name of a query or a report rather than of a table.",
   UNVERIFIABLE_EVIDENCE: `At least one evidence reference does not match anything this run produced. Cite an artifact this run actually read, or the schema snapshot it captured. ${AGENT_EVIDENCE_CONTRACT}`,
   UNVERIFIABLE_PLAN:
     "At least one of those references is not an estimated plan this run produced. Inspect the plan of each statement first, then compare the two artifacts those inspections returned.",
@@ -252,9 +236,9 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
   */
   TABLE_NOT_INVENTORIED:
     "That table is not in the schema inventory this run captured, so nothing was profiled. Profile one the inventory lists, spelled the way it spells it.",
-  // Names no tool, for the reason the two refusals around it name none: a held run has been
-  // narrowed out of `inspect_schema`, and this one does not need it anyway, since the objects
-  // are already inventoried. What it needs is the spellings, and they arrive as the `detail`
+  // Names no tool, for the reason the two refusals around it name none: a held run may have
+  // been narrowed out of any it would name, and this one needs none, since the objects are
+  // already inventoried. What it needs is the spellings, and they arrive as the `detail`
   // because they are this inventory's own addresses and this sentence may not invent them.
   // One that is not a plain name arrives quoted (`nameForPrompt`), and `resolveProfileTarget`
   // takes it back quoted as well, so "spelled in full" holds for the copy as the model reads it,
@@ -263,8 +247,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "More than one object in this run's inventory is spelled that way, so nothing was profiled: this run cannot say which one you meant. Call profile_table again with one of the addresses below, spelled in full.",
   // Says what to change, which is the whole of it: the call this replaces was repeated
   // verbatim three times because the sentence it got named nothing that could be edited.
-  // It also may not send the model to `inspect_schema` — a held run has been narrowed out
-  // of holding it, and the fix does not need it, since the table is already inventoried.
+  // It also may not send the model to a schema tool: a held run has been narrowed out of
+  // holding one, and the fix does not need it, since the table is already inventoried.
   // Confirms the object and refuses the profile, and names neither a tool nor a kind: the
   // kind is the engine's own word and arrives as the refusal's `detail`, since a sentence
   // that hardcoded "view or table" would be wrong on the engines whose relation kinds this

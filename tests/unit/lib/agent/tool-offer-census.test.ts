@@ -101,7 +101,7 @@ describe("the tools a run is offered", () => {
       const arms: Partial<Record<Exclude<AgentToolName, AgentDeclaredToolName>, unknown>> =
         languageToolArms()[language];
       for (const { workflow, variant } of variantsOf(language)) {
-        for (const tool of ["inspect_schema", "inspect_plan", "profile_table"] as const) {
+        for (const tool of ["inspect_plan", "profile_table"] as const) {
           if (!variant.tools.includes(tool)) continue;
           expect(arms[tool], `${language} ${workflow} offers ${tool}`).toBeDefined();
         }

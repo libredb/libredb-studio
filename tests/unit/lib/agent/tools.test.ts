@@ -21,7 +21,6 @@ import {
   executeAgentOperation,
   inspectOperationsTool,
   inspectPlanTool,
-  inspectSchemaTool,
   planTableProfile,
   presentAnswerTool,
   profileTableTool,
@@ -803,7 +802,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
     // A run that read the SCHEMA only: nothing here is a data read, so `present_answer` has nothing
     // it can accept - which is the shape the 188 refusals were measured on.
-    const schema = await inspectSchemaTool(h.context, {});
+    const schema = await readCatalogForGrounding(h.context, {});
     if (schema.kind !== "completed") throw new Error(`expected a completed inspect, got ${schema.kind}`);
     const events: AgentRunEvent[] = [{ kind: "tool-completed", atMs: 1, stepId: "step_1", artifact: schema.artifact }];
 
@@ -2924,7 +2923,7 @@ describe("control 3.4: runReadQueryTool, a policy denial is not a syntax error",
     const shape = await runReadQueryTool(harness().context, { sql: "SELECT copy FROM ads" });
 
     const targetH = harness({ scope: createTargetScope("conn-1", { schemas: ["public"] }) });
-    const target = await inspectSchemaTool(targetH.context, { schema: "secrets" });
+    const target = await readCatalogForGrounding(targetH.context, { schema: "secrets" });
 
     const absoluteH = harness();
     for (let i = 0; i < AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxStatementsPerRun; i++) {
@@ -3095,7 +3094,6 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
 
     const outcomes = [
       await runReadQueryTool(h.context, { sql: "SELECT 1" }),
-      await inspectSchemaTool(h.context, {}),
       await inspectPlanTool(h.context, { sql: "SELECT 1" }),
     ];
 
@@ -4004,11 +4002,11 @@ describe("the run deadline gates every call", () => {
   });
 });
 
-describe("control 3.43: inspectSchemaTool, the server composes the catalog statement", () => {
-  test("the model supplies a selector and the server supplies the SQL", async () => {
+describe("control 3.43: readCatalogForGrounding, the server composes the catalog statement", () => {
+  test("the caller supplies a selector and the server supplies the SQL", async () => {
     const h = harness();
 
-    const outcome = await inspectSchemaTool(h.context, { schema: "public" });
+    const outcome = await readCatalogForGrounding(h.context, { schema: "public" });
 
     expect(outcome.kind).toBe("completed");
     const sql = h.queryReadOnly.mock.calls[0][0] as string;
@@ -4019,39 +4017,17 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
   test("it runs as the canonical bounded read, so it is audited like every other reach", async () => {
     const h = harness();
 
-    const outcome = await inspectSchemaTool(h.context, {});
+    const outcome = await readCatalogForGrounding(h.context, {});
 
     if (outcome.kind !== "completed") throw new Error("expected completed");
     expect(outcome.artifact.operationId).toBe("sql.query.read");
   });
 
-  test("a catalog read that matched no object is refused, so there is no empty artifact to cite", async () => {
-    const h = harness({}, async () => queryResult({ rows: [], rowCount: 0 }));
-
-    const outcome = await inspectSchemaTool(h.context, { table: "employee_listing" });
-
-    if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
-    expect(outcome.reasonCode).toBe("CATALOG_MATCHED_NOTHING");
-    expect(outcome.modelText).toContain("no object of that name");
-  });
-
-  test("an empty inventory of indexes or relations says there is none, and does not deny the object", async () => {
-    for (const kind of ["indexes", "relations"] as const) {
-      const h = harness({}, async () => queryResult({ rows: [], rowCount: 0 }));
-
-      const outcome = await inspectSchemaTool(h.context, { kind });
-
-      if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
-      expect(outcome.reasonCode).toBe("CATALOG_INVENTORY_EMPTY");
-      expect(outcome.modelText).not.toContain("no object of that name");
-    }
-  });
-
   test("a schema selector is carried into the policy target, so a scope allowlist bounds it", async () => {
     const h = harness({ scope: createTargetScope("conn-1", { schemas: ["public"] }) });
 
-    const allowed = await inspectSchemaTool(h.context, { schema: "public" });
-    const refused = await inspectSchemaTool(h.context, { schema: "secrets" });
+    const allowed = await readCatalogForGrounding(h.context, { schema: "public" });
+    const refused = await readCatalogForGrounding(h.context, { schema: "secrets" });
 
     expect(allowed.kind).toBe("completed");
     if (refused.kind !== "refused") throw new Error("expected refused");
@@ -4070,7 +4046,7 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     await withPlanted(planted.catalog, async () => {
       const outcomeUnder = async (schemas: string[]) => {
         const run = plantedOverlayRun(planted, { mode: "agent", statementLanguage: "sql" });
-        return inspectSchemaTool(
+        return readCatalogForGrounding(
           { ...run.context, scope: createTargetScope("conn-1", { schemas }) },
           { schema: "MAIN" },
         );
@@ -4091,7 +4067,7 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     const h = harness();
 
     // A backslash is refused by the composer rather than quoted (composed-sql.test.ts).
-    const outcome = await inspectSchemaTool(h.context, { schema: "sales\\" });
+    const outcome = await readCatalogForGrounding(h.context, { schema: "sales\\" });
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -4102,7 +4078,7 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     const planted = plantedSqlEngine();
     const h = harness({ connection: { ...connection, type: planted.record.id } });
 
-    const outcome = await withPlanted(planted.server, () => inspectSchemaTool(h.context, {}));
+    const outcome = await withPlanted(planted.server, () => readCatalogForGrounding(h.context, {}));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -4122,7 +4098,7 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
   test("a PostgreSQL schema selector is declared exactly as supplied, case included", async () => {
     const admitted = harness({ scope: createTargetScope("conn-1", { schemas: ["Sales"] }) });
 
-    const allowed = await inspectSchemaTool(admitted.context, { schema: "Sales" });
+    const allowed = await readCatalogForGrounding(admitted.context, { schema: "Sales" });
 
     expect(allowed.kind).toBe("completed");
     expect(admitted.queryReadOnly.mock.calls[0][0]).toContain("table_schema = 'Sales'");
@@ -4131,7 +4107,7 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     // selector, because the statement would read `Sales`, which it does not name.
     const denied = harness({ scope: createTargetScope("conn-1", { schemas: ["sales"] }) });
 
-    const refused = await inspectSchemaTool(denied.context, { schema: "Sales" });
+    const refused = await readCatalogForGrounding(denied.context, { schema: "Sales" });
 
     if (refused.kind !== "refused") throw new Error(`expected refused, got ${refused.kind}`);
     expect(refused.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
@@ -4155,8 +4131,8 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
       scope: createTargetScope("conn-1", { schemas: [schema.toLowerCase()] }),
     });
 
-    const allowed = await inspectSchemaTool(admitted.context, { schema });
-    const refused = await inspectSchemaTool(denied.context, { schema });
+    const allowed = await readCatalogForGrounding(admitted.context, { schema });
+    const refused = await readCatalogForGrounding(denied.context, { schema });
 
     expect(allowed.kind).toBe("completed");
     if (refused.kind !== "refused") throw new Error(`expected refused, got ${refused.kind}`);
@@ -4170,8 +4146,8 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     const h = harness();
 
     const outcomes = [
-      await inspectSchemaTool(h.context, { schema: 42 } as unknown as { schema?: string }),
-      await inspectSchemaTool(h.context, { unexpected: "x" } as unknown as { schema?: string }),
+      await readCatalogForGrounding(h.context, { schema: 42 } as unknown as { schema?: string }),
+      await readCatalogForGrounding(h.context, { unexpected: "x" } as unknown as { schema?: string }),
       await runReadQueryTool(h.context, { sql: 7 }),
       await runReadQueryTool(h.context, {}),
       await inspectPlanTool(h.context, { sql: null } as unknown as { sql: string }),
@@ -4192,10 +4168,10 @@ describe("control 3.43: inspectSchemaTool, the server composes the catalog state
     expect(h.queryReadOnly.mock.calls[0][0]).toBe("SELECT 1");
   });
 
-  test("the model never sees the composed statement echoed back as its own", async () => {
+  test("the answer's text is fenced under the inventory's own name", async () => {
     const h = harness();
 
-    const outcome = await inspectSchemaTool(h.context, {});
+    const outcome = await readCatalogForGrounding(h.context, {});
 
     expect(outcome.modelText).toContain(UNTRUSTED_CONTENT_BEGIN);
     expect(outcome.modelText).toContain("schema inventory");
@@ -4224,28 +4200,13 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
     expect(h.queryReadOnly.mock.calls[0][0]).toContain("information_schema.columns");
   });
 
-  test("the model-facing tool is still refused in the same mode, which is the whole boundary", async () => {
-    const h = harness({ mode: "planning" });
-
-    const outcome = await inspectSchemaTool(h.context, { kind: "columns" });
-
-    if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
-    expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-  });
-
-  test("the statistics inventory is composable by the server and is not a kind the model may ask for", async () => {
+  test("the statistics inventory is composable by the server", async () => {
     const grounded = harness();
-    const asked = harness();
 
     const groundedOutcome = await readCatalogForGrounding(grounded.context, { kind: "statistics" });
-    const askedOutcome = await inspectSchemaTool(asked.context, { kind: "statistics" });
 
     expect(groundedOutcome.kind).toBe("completed");
     expect(grounded.queryReadOnly.mock.calls[0][0]).toContain("reltuples");
-    // Not a policy denial and not a database error: the argument is one the model's
-    // own tool schema does not offer, so it never becomes a statement.
-    if (askedOutcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${askedOutcome.kind}`);
-    expect(askedOutcome.reasonCode).toBe("INVALID_TOOL_INPUT");
   });
 
   test("a grounding statement the server composed runs in planning mode too", async () => {
@@ -4271,7 +4232,7 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
   });
 });
 
-describe("readCatalog — the extension-ownership fallback retry", () => {
+describe("readCatalogForGrounding, the extension-ownership fallback retry", () => {
   // PostgreSQL's retry moved into its provider package (#3177) with its cases: its functions are held by the package's
   // overlay tests (libredb-studio-plugins/providers/postgres/tests/unit/overlay.test.ts), and a package's retry, its single attempt
   // and its rewrite meeting the fence by tests/unit/lib/agent/package-sql-overlay.test.ts; a statement no engine
@@ -8522,7 +8483,7 @@ describe("a statement path on a provider package's engine", () => {
       const h = harness({ connection: { ...connection, type: "acmeagentdefect" } });
       const unsupported = { kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT", detail: "UNSUPPORTED_DIALECT" };
       expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
-      expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
+      expect(await readCatalogForGrounding(h.context, { kind: "columns" })).toMatchObject(unsupported);
       // The engine has no register row, so the review record does not list it, and the statistics read refuses it on
       // that before anything is composed.
       const refused = await readStatisticsForGrounding(h.context, "estimates").then(

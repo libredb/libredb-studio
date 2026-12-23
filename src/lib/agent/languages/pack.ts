@@ -314,12 +314,6 @@ export interface AgentModuleLanguagePack extends Omit<AgentLanguagePack, "server
   readonly server: AgentModuleServerPack;
 }
 
-/** A catalog arm: the selector it parses, and the read. `snapshot` is the inventory this run captured, or null. */
-export interface InspectSchemaArm {
-  readonly inputSchema: z.ZodType<unknown>;
-  run(context: AgentToolContext, input: unknown, snapshot: AgentContextSnapshot | null): Promise<AgentToolOutcome>;
-}
-
 /** A plan arm: the statement it parses, and the estimating plan of it. */
 export interface InspectPlanArm {
   readonly inputSchema: z.ZodType<unknown>;
@@ -354,7 +348,7 @@ export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
 
 /**
  * What a statement language does when a run calls one of the tools whose execution differs by language:
- * `inspect_schema`, `inspect_plan` and `profile_table`.
+ * `inspect_plan` and `profile_table`.
  *
  * The execution half of what a pack's `toolOverrides` is for the offer, keyed the same way, by language: a run is
  * offered a language's definition of a tool and executed by that language's arm of it, so the two cannot come to
@@ -370,7 +364,6 @@ export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
  * SQL's.
  */
 export interface LanguageToolArms {
-  readonly inspect_schema?: InspectSchemaArm;
   readonly inspect_plan?: InspectPlanArm;
   readonly profile_table?: ProfileArm;
 }
@@ -530,7 +523,7 @@ export interface AgentServerProfileComposition extends AgentProfileComposition {
  * member, so an engine that composes nothing has to say so.
  */
 export interface SqlServerDialect {
-  /** The catalog read (`composeCatalogRead` in `composed-sql.ts`, `readCatalog` in `tools.ts`). */
+  /** The catalog read (`composeCatalogRead` in `composed-sql.ts`, `readCatalogForGrounding` in `tools.ts`). */
   readonly catalogRead: AgentCatalogRead | Unsupported;
   /** The estimating plan request (`composeEstimatingExplain` in `composed-sql.ts`). */
   readonly planEstimate: AgentPlanEstimate | Unsupported;

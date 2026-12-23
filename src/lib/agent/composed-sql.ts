@@ -87,7 +87,7 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * kind, and every SQL engine's overlay has to supply them or declare the member
  * `"unsupported"`: the registry is total over the engines whose granted statement language
  * is SQL, so a fifth one does not compile until it says which. An engine that reaches the
- * factory's read-only gate but no composer is an engine on which `inspect_schema`,
+ * factory's read-only gate but no composer is an engine on which the schema capture,
  * `profile_table` and `inspect_plan` can only ever refuse - which is how one embedded engine shipped
  * into `AGENT_EXECUTION_ENGINES`: `POST /api/agent/runs` accepted the
  * `query-optimization` and `database-assessment` workflows on it and no run could

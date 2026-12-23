@@ -74,8 +74,6 @@ const UNAVAILABLE_CODES: Readonly<Record<AgentToolUnavailableCode, true>> = {
   TABLE_NOT_INVENTORIED: true,
   TABLE_SPELLING_AMBIGUOUS: true,
   OBJECT_NOT_PROFILABLE: true,
-  CATALOG_MATCHED_NOTHING: true,
-  CATALOG_INVENTORY_EMPTY: true,
   PROFILE_UNREADABLE: true,
   NO_COLUMNS_AT_OFFSET: true,
   IDENTICAL_PLANS: true,
@@ -441,5 +439,5 @@ const MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES = {
   headlines: [],
   definitions: [],
   notices: [],
-  arms: ["inspect_schema,inspect_plan,profile_table"],
+  arms: ["inspect_plan,profile_table"],
 };

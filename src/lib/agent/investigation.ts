@@ -276,8 +276,10 @@ export type AgentInvestigationResult =
  * Exclusion rather than enumeration, and that matters: the dispatch is a total record,
  * so a new database tool stops this file compiling until it names its handler. Adding a
  * tool means deciding, here, which side it is on.
+ *
+ * `inspect_schema` is on neither side: it is defined and offered to no run (`offeredTools`), so nothing executes it.
  */
-type DatabaseToolName = Exclude<AgentCoreToolName, LedgerOnlyToolName>;
+type DatabaseToolName = Exclude<AgentCoreToolName, LedgerOnlyToolName | "inspect_schema">;
 
 /**
  * Tools that do NOT go through `invokeDatabaseTool`.
@@ -561,9 +563,9 @@ function planningEngine(context: AgentToolContext): PlanningEngine {
  *
  * The middle one is read from the ledger the way `present_answer` reads it, and the
  * join is the whole of it: a completed `sql.query.read` whose STEP also drafted a
- * statement. The operation id alone admits `inspect_schema`, which is a catalog read
- * under that same id — real evidence, and nothing an answer can hand to an editor,
- * because the statement behind it is the server's. A run whose only reading is a
+ * statement. The operation id alone admits the catalog read of an older run, which
+ * `inspect_schema` took under that same id: real evidence, and nothing an answer can hand
+ * to an editor, because the statement behind it is the server's. A run whose only reading is a
  * catalog inspection would be told to present something the tool refuses every time,
  * and would then neither present nor report: measured, the run lost the report it was
  * about to compose.
@@ -2300,12 +2302,12 @@ function missingArm(context: AgentToolContext, tool: AgentToolName): never {
  * schema it declares, so the unchecked shape here becomes a typed `INVALID_TOOL_INPUT`
  * outcome rather than a throw.
  *
- * The two tools whose execution differs by language run their language's arm
+ * `inspect_plan`, whose execution differs by language, runs its language's arm
  * (`agentLanguagePack`), chosen by the run's own persisted language, never by
  * connection type: the same key the tool definitions are offered by
  * (`agentToolDefinition`), so the offer and the execution cannot disagree about which
- * arm serves a call. `snapshot` is the inventory the run captured, which a catalog arm
- * resolves a spelling against.
+ * arm serves a call. `snapshot` is the inventory the run captured, which a statement is
+ * checked against.
  */
 export const DATABASE_TOOL_HANDLERS: Readonly<
   Record<
@@ -2313,11 +2315,6 @@ export const DATABASE_TOOL_HANDLERS: Readonly<
     (context: AgentToolContext, input: unknown, snapshot: AgentContextSnapshot | null) => Promise<AgentToolOutcome>
   >
 > = Object.freeze({
-  inspect_schema: (context, input, snapshot) =>
-    (
-      agentLanguagePack(statementFamilyOf(context.statementLanguage)).execution.arms.inspect_schema ??
-      missingArm(context, "inspect_schema")
-    ).run(context, input, snapshot),
   run_read_query: (context, input, snapshot) => runReadQueryTool(context, input, snapshot),
   inspect_plan: (context, input, snapshot) =>
     (
@@ -2451,8 +2448,8 @@ function narrowedToolNames(
     The tool a narrowed analysis must not lose.
 
     `present_answer` is the instrument this surface's verdict needs, and keeping it is right for a
-    run that HAS something to present. A run whose every call was `inspect_schema` has nothing:
-    that tool refuses a catalog artifact, because the statement behind one is the server's. So the
+    run that HAS something to present. A run that drafted no read has nothing: that tool takes
+    only the result of a statement the run drafted. So the
     narrowing would hand such a run `compose_report` plus a tool it cannot use, and take away the
     only one that could still change the outcome.
 
@@ -4315,9 +4312,9 @@ export async function runInvestigation(
         ) {
           const { record: sofar } = await service.resume(context.runId);
           // The reading `present_answer` will ACCEPT, joined the way that tool joins it.
-          // The operation id alone is not the question: `inspect_schema` is a catalog read
-          // under that very id, and its statement is the SERVER's — so `statementBehind`
-          // finds none and the tool refuses every artifact such a run holds. A run told to
+          // The operation id alone is not the question: a run recorded while `inspect_schema`
+          // was offered holds catalog reads under that very id, and their statement is the
+          // SERVER's, so `statementBehind` finds none and the tool refuses every one. A run told to
           // present one would be told to do the impossible, which is the condition this
           // check exists to be.
           const drafted = new Set(
@@ -4670,7 +4667,7 @@ async function handleCall(input: {
   const stepId = deriveStepId(name, identifyingInput(call.input, language));
   const draft = draftedStatement(call.input, language);
   // The run as its ledger stands NOW. `record` was read before this drive captured its
-  // inventory, so the snapshot a catalog arm resolves a spelling against is read here,
+  // inventory, so the snapshot a statement is checked against is read here,
   // and the same read answers whether the run was paused meanwhile.
   const live = await service.status(record.runId);
   // The draft is narrated before the invocation it describes, and only for a step

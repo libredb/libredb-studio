@@ -15,7 +15,7 @@
  *  - **The model names a table; the server chooses the columns.** They come from the
  *    run's own captured inventory, so a profile cannot be aimed at a column the run
  *    never established exists, and the statement is composed rather than supplied —
- *    the same rule `inspect_schema` follows.
+ *    the same rule the catalog read follows.
  *  - **The findings are derived from the numbers, not asserted by the model.** Every
  *    one is a mechanical predicate over counts with a stated threshold. A model may
  *    interpret them; it cannot invent them.

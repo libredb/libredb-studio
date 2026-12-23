@@ -5,7 +5,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { inventoryGaps } from "@/lib/agent/inventory-objects";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
 import { findUnindexedForeignKeys } from "@/lib/agent/table-profile";
-import { type AgentToolContext, inspectSchemaTool, readCatalogForGrounding } from "@/lib/agent/tools";
+import { type AgentToolContext, readCatalogForGrounding } from "@/lib/agent/tools";
 import type { AgentContextSnapshot } from "@/lib/agent/types";
 import { QueryError } from "@/lib/db/errors";
 import { CATALOG_READ_MAX_BYTES, CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
@@ -402,13 +402,15 @@ describe("the limits themselves", () => {
     );
   });
 
-  test("inspect_schema still refuses 201 rows, because its answer goes to the model", async () => {
-    const outcome = await inspectSchemaTool(runOn("postgres", { columns: pgTables(201) }).context, {});
+  test("a catalog read that names no limits is still refused at 201 rows", async () => {
+    const outcome = await readCatalogForGrounding(runOn("postgres", { columns: pgTables(201) }).context, {});
 
     expect(outcome).toMatchObject({
       kind: "refused",
       refusal: { class: "database-error", message: rowBudgetSentence(201, 200) },
     });
-    expect((await inspectSchemaTool(runOn("postgres", { columns: pgTables(200) }).context, {})).kind).toBe("completed");
+    expect((await readCatalogForGrounding(runOn("postgres", { columns: pgTables(200) }).context, {})).kind).toBe(
+      "completed",
+    );
   });
 });
