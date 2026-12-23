@@ -75,6 +75,20 @@ describe("an index a constraint owns", () => {
     ]);
   });
 
+  test("a key's index listed on both sides is no change where only one reading states its owner", () => {
+    const unowned: IndexSchema = { name: idKey.name, columns: ["id"], unique: true };
+    const [before, after] = [products("p", [unowned]), products("p", [idKey])];
+    expect(diffSchemas([before], [after]).hasChanges).toBe(false);
+    expect(diffSchemas([after], [before]).hasChanges).toBe(false);
+  });
+
+  test("one key is one key, whatever order the readings list its columns in", () => {
+    const key = ["id", "sku"];
+    const table = products("p", [], key);
+    const turned = { ...products("p", [{ ...idKey, columns: key }], key), columns: [...table.columns].reverse() };
+    expect(diffSchemas([table], [turned]).hasChanges).toBe(false);
+  });
+
   test("an engine that declines a new table's key says so once, whatever index the key had", () => {
     const written = generateMigrationSQL(diffSchemas([], [products("p", [idKey])]), "trino");
     expect(written.split("\n").filter((line) => /primary key/i.test(line))).toEqual([
@@ -105,8 +119,8 @@ describe("an index a constraint owns", () => {
     expect(lines([products("p", [wide], ["id", "sku"])], [unindexed])).toEqual([
       '-- The primary key on (id, sku) of p is not removed: the engine keeps its index "sqlite_autoindex_p_1" itself, with no index statement for it. Remove the constraint by hand.',
     ]);
-    // The same columns in another order are another key, which only the two indexes tell.
-    const turned: IndexSchema = { ...idKey, columns: ["sku", "id"] };
+    // The same columns in another order are another key, which only the two indexes tell, whatever each is called.
+    const turned: IndexSchema = { ...idKey, name: "sqlite_autoindex_p_2", columns: ["sku", "id"] };
     expect(
       lines([products("p", [wide], ["id", "sku"])], [products("p", [turned], ["id", "sku"])]).map((line) =>
         line.slice(0, line.indexOf(":")),

@@ -156,9 +156,10 @@ function differingIndexes(
   sameKey: boolean,
 ): IndexSchema[] {
   const keyAlone = sameKey && !others.some((other) => other.constraint === "primary-key");
-  return indexes.filter(
-    (idx) => !(keyAlone && idx.constraint === "primary-key") && !others.some((other) => ofOneConstraint(idx, other)),
-  );
+  // The other reading can list the same index and not say what owns it: then both are compared by name, below.
+  const isKeyAlone = (idx: IndexSchema) =>
+    keyAlone && idx.constraint === "primary-key" && !others.some((other) => other.name === idx.name);
+  return indexes.filter((idx) => !isKeyAlone(idx) && !others.some((other) => ofOneConstraint(idx, other)));
 }
 
 /** The names of the columns of `table`'s primary key, sorted, as one text. */
