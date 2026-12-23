@@ -30,6 +30,7 @@ export const failureOfCause = (cause: AgentFailureCause, sentence: string | null
   tokens: null,
   sentence,
   packageSentence: null,
+  modelError: null,
 });
 
 /** The characters of an attachment that the server holds against its bound (`lib/agent/attachment-request.ts`). */

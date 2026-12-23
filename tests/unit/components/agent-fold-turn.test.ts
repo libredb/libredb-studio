@@ -612,7 +612,7 @@ describe("a question that was not answered", () => {
       state: "failed",
       text: "Emma",
       opened: { correlationId: "a" },
-      failure: { cause: "model-rate-limited", tokens: null, sentence: null, packageSentence: null },
+      failure: { cause: "model-rate-limited", tokens: null, sentence: null, packageSentence: null, modelError: null },
       facts: [],
     });
   });
@@ -676,7 +676,13 @@ describe("a question that was not answered", () => {
 
   test("an ending without a reason does not name one", () => {
     const { failure } = fold([driver, event({ kind: "run-finished", status: "failed" })]);
-    expect(failure).toEqual({ cause: "unexplained", tokens: null, sentence: null, packageSentence: null });
+    expect(failure).toEqual({
+      cause: "unexplained",
+      tokens: null,
+      sentence: null,
+      packageSentence: null,
+      modelError: null,
+    });
   });
 
   test("an answer Studio was stopped in says what the server says of it", () => {

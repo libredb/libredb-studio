@@ -140,6 +140,11 @@ export function connectionTextScrub(
   return { type, forms: secretForms(values) };
 }
 
+/** The scrub of secrets that belong to no connection, such as the key of the model's server. */
+export function secretsTextScrub(secrets: readonly string[]): ProviderTextScrub {
+  return { type: undefined, forms: secretForms(secrets) };
+}
+
 /** The text itself, or `PROVIDER_TEXT_WITHHELD` when it holds any form of the connection's credential. */
 export function scrubProviderText(scrub: ProviderTextScrub, text: string): string {
   return holdsSecretForm(text, scrub.forms) ? PROVIDER_TEXT_WITHHELD : text;

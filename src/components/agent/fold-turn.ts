@@ -304,6 +304,7 @@ function failureOf(
       cause === "context-overflow" && requested !== undefined && limit !== undefined ? { requested, limit } : null,
     sentence: saysWindow ? windowEnding : cause === "unexplained" ? (stateReason ?? null) : null,
     packageSentence: packageRefusal,
+    modelError: ending?.modelError ?? null,
   };
 }
 

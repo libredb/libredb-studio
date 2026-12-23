@@ -453,7 +453,23 @@ describe("a drive that fails before the loop", () => {
     expect(await finishedEvent("arun_badkey")).toMatchObject({
       status: "failed",
       reason: "model-unauthorized",
+      modelError: { message: "API key not valid" },
     });
+  });
+
+  test("a key the model server repeats is on no line of the ledger", async () => {
+    const key = `sk-${crypto.randomUUID()}`;
+    process.env.LLM_API_KEY = key;
+    await openRun("arun_repeatedkey");
+    mockCreateAgentModel.mockImplementationOnce(async () => {
+      throw new LLMAuthError(`Incorrect key ${key}`, "gemini");
+    });
+
+    await expect(driveAgentRun("arun_repeatedkey")).rejects.toThrow(LLMAuthError);
+
+    expect(await finishedEvent("arun_repeatedkey")).toMatchObject({ reason: "model-unauthorized" });
+    const report = await (await getAgentRunService()).status("arun_repeatedkey");
+    expect(JSON.stringify(report)).not.toContain(key);
   });
 
   test("records an engine the agent cannot execute on read-only", async () => {

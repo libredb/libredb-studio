@@ -13,6 +13,7 @@ const failure = (over: Partial<AgentTurnFailure> = {}): AgentTurnFailure => ({
   tokens: null,
   sentence: null,
   packageSentence: null,
+  modelError: null,
   ...over,
 });
 const notice = (over: Partial<React.ComponentProps<typeof Notice>> = {}) =>
@@ -65,6 +66,30 @@ describe("a question that was not answered", () => {
     expect(notice({ failure: failed }).container.textContent).toContain(
       "An administrator can check the model settings.",
     );
+  });
+
+  test("the model server's error stands in Details, quoted, whatever can be done about the failure", () => {
+    const said = { status: 401, code: "invalid_api_key", message: "Incorrect <b>key</b>." };
+    const admin = notice({
+      failure: failure({ cause: "model-unauthorized", modelError: said }),
+      details: "Studio asks m at http://m:1.",
+    });
+    fireEvent.click(admin.getByRole("button", { name: "Details" }));
+    expect(admin.container.textContent).toContain("Studio asks m at http://m:1.");
+    expect(admin.container.textContent).toContain("The model server said (401, invalid_api_key):");
+    expect(admin.container.querySelector("blockquote")?.textContent).toBe("Incorrect <b>key</b>.");
+    cleanup();
+
+    const unreachable = failure({ cause: "model-unreachable", modelError: { message: "connect ECONNREFUSED" } });
+    const view = notice({ failure: unreachable, actions: { "ask-again": () => {} } });
+    expect(view.getByRole("button", { name: "Ask again" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Details" }));
+    expect(view.container.textContent).toContain("The error:");
+    expect(view.container.textContent).toContain("connect ECONNREFUSED");
+    cleanup();
+
+    const other = notice({ failure: failure({ cause: "model-unreachable" }), details: "Studio asks m." });
+    expect(other.queryByRole("button", { name: "Details" })).toBeNull();
   });
 
   test("a package's own words are quoted under their label", () => {

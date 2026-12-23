@@ -390,6 +390,14 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 /** The parts of a request to the model, as `context/assemble.ts` counts them (#3887). */
 export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "attachments" | "question" | "steps";
 
+/** What the model's server said of its own failure, each part only where it stated one. */
+export interface AgentModelError {
+  readonly status?: number;
+  /** The server's own name for the error, as `invalid_api_key`. */
+  readonly code?: string;
+  readonly message: string;
+}
+
 /**
  * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
  * stated: an absent one is unknown, never zero.
@@ -1976,6 +1984,12 @@ export type AgentRunEvent =
        * and when nothing was stated.
        */
       readonly modelWindow?: AgentModelWindow;
+      /**
+       * What the model's server said when it ended the run by failing, scrubbed and bounded (`modelErrorOf`). For an
+       * administrator: the routes leave it out for anyone else (`readerEvent`). Absent on every other ending and on
+       * every ledger written before it existed.
+       */
+      readonly modelError?: AgentModelError;
       /**
        * What the last request took of the model's window. Written where the drive itself ended the run after a request
        * was answered, and absent on every other ending and on every ledger written before it existed.

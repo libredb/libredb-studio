@@ -3,6 +3,7 @@
  * (#3891). What a provider package said of a refused connection stands beside it, quoted by the component.
  */
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import type { AgentModelError } from "@/lib/agent/types";
 import { figure, readsUnavailable, REPLY_CUT, WRITES_AND_YOU_RUN } from "./copy";
 import type { AgentFailureCause, AgentTurnFailure } from "./turn";
 
@@ -20,6 +21,12 @@ export const KEPT_BELOW = "What it read so far is kept below.";
 export const HOW_TO_FIX = "How to fix it";
 export const ASK_ADMINISTRATOR = "An administrator can check the model settings.";
 export const PACKAGE_WORDS = "The provider package says:";
+
+/** The heading over the words of the model's server: its status and its name for the error, where it gave them. */
+export function modelErrorHeading({ status, code }: AgentModelError): string {
+  const stated = [status, code].filter((part) => part !== undefined);
+  return stated.length === 0 ? "The error:" : `The model server said (${stated.join(", ")}):`;
+}
 
 export interface AgentFailureContext {
   readonly connection: string;

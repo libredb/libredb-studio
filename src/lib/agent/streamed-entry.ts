@@ -15,7 +15,7 @@
 import type { InventoryReading } from "./inventory-objects";
 import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentLedgerEntry } from "./run-store";
-import type { AgentContextSnapshot, AgentRunEvent } from "./types";
+import type { AgentContextSnapshot, AgentRunEvent, AgentRunRecord } from "./types";
 
 /**
  * `event` as the browser is sent it: itself, except a capture that carries its inventory.
@@ -43,3 +43,23 @@ export function streamedLedgerEntry(entry: AgentFollowedEntry): AgentFollowedEnt
 export function streamedLedgerEntry(entry: AgentFollowedEntry): AgentFollowedEntry {
   return entry.kind === "event" ? { ...entry, event: streamedEvent(entry.event) } : entry;
 }
+
+/**
+ * `event` as this reader may see it. What the model's server said is for an administrator: it can name the operator's
+ * server or account, and nobody else can act on it. For anyone else the field is not there, as if none was recorded.
+ */
+export function readerEvent(event: AgentRunEvent, role: string): AgentRunEvent {
+  if (role === "admin" || event.kind !== "run-finished" || event.modelError === undefined) return event;
+  const { modelError: _, ...others } = event;
+  return others;
+}
+
+/** `record` with each of its events as this reader may see it. */
+export const readerRecord = (record: AgentRunRecord, role: string): AgentRunRecord => ({
+  ...record,
+  events: record.events.map((event) => readerEvent(event, role)),
+});
+
+/** `entry` as this reader may see it. */
+export const readerEntry = (entry: AgentFollowedEntry, role: string): AgentFollowedEntry =>
+  entry.kind === "event" ? { ...entry, event: readerEvent(entry.event, role) } : entry;

@@ -51,6 +51,7 @@ import { deriveDriveCeilings } from "./drive-budget";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import { type AgentInvestigationResult, runInvestigation } from "./investigation";
 import { createAgentModel } from "./model-adapter";
+import { modelErrorOf } from "./model-error";
 import { windowForQuestion } from "./model-window";
 import { AgentRepairLedger } from "./repair-ledger";
 import { runActorIdentity } from "./run-actor";
@@ -338,7 +339,7 @@ async function recordUnlessDrivenElsewhere(
  *
  * Beside the reason it records the provider package's own sentence for a profile refusal the package raised, where
  * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
- * name the category of.
+ * name the category of. A failure of the model's server records what that server said (`modelErrorOf`).
  *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
@@ -355,11 +356,13 @@ async function recordDriveFailure(
   const reason = classifyDriveFailure(error);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
   const modelWindow = modelWindowOf(error);
+  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub);
   try {
     await service.finish(runId, "failed", {
       reason,
       ...(sentence === undefined ? {} : { packageSentence: sentence }),
       ...(modelWindow === undefined ? {} : { modelWindow }),
+      ...(modelError === undefined ? {} : { modelError }),
     });
   } catch (recordingError) {
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });

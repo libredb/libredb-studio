@@ -26,6 +26,14 @@ export interface EndpointRefusal {
   readonly body?: unknown;
 }
 
+/** What an endpoint says of its own failure, each part present only where it stated one. */
+export interface EndpointStatement {
+  readonly status?: number;
+  /** The name it gives the error, as `invalid_api_key`. */
+  readonly code?: string;
+  readonly message?: string;
+}
+
 /** The value of `code` or `type` that names an overflow. */
 const OVERFLOW_CODES: ReadonlySet<unknown> = new Set([
   "context_length_exceeded",
@@ -149,6 +157,21 @@ function errorsIn(body: unknown): readonly unknown[] {
   return bodies
     .filter(isFields)
     .flatMap((fields) => [fields.error, isFields(fields.response) ? fields.response.error : undefined, fields]);
+}
+
+const isStated = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/** What a refusal's body says of the error, and the status it came with. */
+export function readEndpointStatement({ status, body }: Omit<EndpointRefusal, "message">): EndpointStatement {
+  const errors = errorsIn(parsedBody(body));
+  const fields = errors.filter(isFields);
+  const code = fields.flatMap((error) => [error.code, error.status, error.type]).find(isStated);
+  const message = [...fields.map((error) => error.message), ...errors].find(isStated);
+  return {
+    ...(status === undefined ? {} : { status }),
+    ...(code === undefined ? {} : { code }),
+    ...(message === undefined ? {} : { message }),
+  };
 }
 
 /**

@@ -394,7 +394,7 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/agent/runtime": `the run loop, and it ${PROVIDER_NAMING_HELPER} - the artifacts route imports only readAgentArtifact (the in-process ExecutionArtifactStore), the conversations routes import only getAgentRunService, which reads the run ledger, and agent/runs/[runId] imports driveAgentRun, which the resume action uses to drive the run`,
     "@/lib/agent/run-service": `the run lifecycle service (pause/unpause/cancel/status), and it ${PROVIDER_NAMING_HELPER} (@/lib/db/operations/execution) - but only for releaseExecutionRun, which releases the run's in-process budget and artifacts, never a database or model`,
     "@/lib/agent/streamed-entry":
-      "shapes a recorded ledger entry for the stream, its inventory's objects counted; data only, imports types alone",
+      "shapes a recorded ledger entry for its reader: an inventory's objects counted, the model server's error for an administrator only; data only, imports types alone",
     "@/lib/api/account-response": "maps account-registry failures to HTTP responses; opens nothing",
     "@/lib/api/account-store-error":
       "error payload and message for account store read failures; data only, pure, opens no provider (#1942)",

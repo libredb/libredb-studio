@@ -339,8 +339,7 @@ export function dayName(atMs: number, nowMs: number): string {
 }
 
 /** Where the model is asked, for an administrator. */
-export const askedAt = (model: string, address: string): string =>
-  `Studio asks ${model} at ${address}. The server log has the error.`;
+export const askedAt = (model: string, address: string): string => `Studio asks ${model} at ${address}.`;
 
 export const HISTORY = Object.freeze({
   title: "Conversations",

@@ -363,6 +363,7 @@ const failure = (cause: AgentFailureCause) => ({
   tokens: cause === "context-overflow" ? { requested: 40_000, limit: 32_768 } : null,
   sentence: null,
   packageSentence: null,
+  modelError: null,
 });
 
 describe("a question that was not answered", () => {

@@ -5,7 +5,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { oneAtATime } from "@/lib/agent/one-at-a-time";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { driveAgentRun } from "@/lib/agent/runtime";
-import { streamedEvent } from "@/lib/agent/streamed-entry";
+import { readerRecord, streamedEvent } from "@/lib/agent/streamed-entry";
 import { logger } from "@/lib/logger";
 
 /**
@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: RunParams) {
   if ("response" in access) return access.response;
 
   // A capture's inventory goes counted and not listed, as on the stream: the panel reads this answer on every page load.
-  const { record } = access.report;
+  const record = readerRecord(access.report.record, access.session.role);
   return NextResponse.json({ ...access.report, record: { ...record, events: record.events.map(streamedEvent) } });
 }
 
@@ -47,7 +47,8 @@ export async function DELETE(req: Request, { params }: RunParams) {
 
   try {
     const actor = access.report.record.actor;
-    return NextResponse.json(await access.service.cancel(runId, actor));
+    const report = await access.service.cancel(runId, actor);
+    return NextResponse.json({ ...report, record: readerRecord(report.record, access.session.role) });
   } catch (error) {
     return createErrorResponse(error, { route: "api/agent/runs/[runId]" });
   }
@@ -75,7 +76,9 @@ export async function PATCH(req: Request, { params }: RunParams) {
   }
 
   try {
-    if (action === "pause") return NextResponse.json(await access.service.pause(runId));
+    if (action === "pause") {
+      return NextResponse.json(readerRecord(await access.service.pause(runId), access.session.role));
+    }
     if (action === "resume") {
       // One question works at a time in a conversation, and a resumed one is asked again: the same step and the same
       // answer as asking has (`POST /api/agent/runs`).
@@ -106,7 +109,7 @@ export async function PATCH(req: Request, { params }: RunParams) {
           });
         });
       }
-      return NextResponse.json(record);
+      return NextResponse.json(readerRecord(record, access.session.role));
     }
     return NextResponse.json({ error: `Unknown action: ${String(action)}` }, { status: 400 });
   } catch (error) {

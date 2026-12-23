@@ -478,17 +478,28 @@ describe("the panel as a sheet, and asked from outside", () => {
 describe("for an administrator", () => {
   const REFUSED_KEY = ended({ status: "failed", reason: "model-unauthorized" });
 
-  test("Details name the model and its address, and nobody else gets them", async () => {
+  test("Details name the model, its address and what the server said", async () => {
     server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW, { asked: { address: "http://model.test/v1" } }));
     const view = await panel();
     await ask(view, "Who?");
-    await act(async () => server.record("arun_1", DRIVER, REFUSED_KEY));
+    await act(async () =>
+      server.record(
+        "arun_1",
+        DRIVER,
+        ended({ status: "failed", reason: "model-unauthorized", modelError: { status: 401, message: "Bad key." } }),
+      ),
+    );
     await press(view, "Details");
     expect(view.getByText(/http:\/\/model\.test\/v1/)).toBeTruthy();
-    server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW));
-    await ask(view, "Again?");
-    await act(async () => server.record("arun_2", DRIVER, REFUSED_KEY));
-    await waitFor(() => expect(view.queryByRole("button", { name: "Details" })).toBeNull());
+    expect(view.getByText("Bad key.")).toBeTruthy();
+  });
+
+  test("anyone else is sent to an administrator, without Details", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_1", DRIVER, REFUSED_KEY));
+    await waitFor(() => expect(view.getByText("An administrator can check the model settings.")).toBeTruthy());
+    expect(view.queryByRole("button", { name: "Details" })).toBeNull();
   });
 
   test("without a model the panel says so, with the server's reason in Details", async () => {

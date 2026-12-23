@@ -9,6 +9,7 @@ import {
   describeFailure,
   HOW_TO_FIX,
   KEPT_BELOW,
+  modelErrorHeading,
   PACKAGE_WORDS,
 } from "./failure-copy";
 import { Fold } from "./Fold";
@@ -94,6 +95,9 @@ export function Notice({
   readonly actions: AgentActions;
 }) {
   const { sentence, action } = describeFailure(failure, { connection, model });
+  // The address belongs to a failure of the settings; the error to every failure the model's server caused.
+  const address = action === "details" ? details : undefined;
+  const { modelError } = failure;
   const onPress = action === null || action === "details" ? undefined : actions[action];
   return (
     <div className="space-y-1.5" data-testid="agent-notice">
@@ -110,12 +114,20 @@ export function Notice({
         </div>
       )}
       {keeps && <p className="text-xs text-fg-secondary">{KEPT_BELOW}</p>}
-      {action === "details" && details === undefined && (
+      {action === "details" && address === undefined && modelError === null && (
         <p className="text-xs text-fg-secondary">{ASK_ADMINISTRATOR}</p>
       )}
-      {action === "details" && details !== undefined && (
+      {(address !== undefined || modelError !== null) && (
         <Fold label={ACTIONS.details}>
-          <p className="break-words text-xs text-fg-secondary">{details}</p>
+          <div className="space-y-1 break-words text-xs text-fg-secondary">
+            {address !== undefined && <p>{address}</p>}
+            {modelError !== null && (
+              <div>
+                {modelErrorHeading(modelError)}
+                <Quoted>{modelError.message}</Quoted>
+              </div>
+            )}
+          </div>
         </Fold>
       )}
       {fix !== undefined && (

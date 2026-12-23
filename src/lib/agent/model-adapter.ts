@@ -14,7 +14,7 @@
  */
 
 import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError, type TypeValidationError } from "ai";
-import { readContextOverflow } from "@/lib/llm/context-overflow";
+import { type EndpointRefusal, readContextOverflow, readEndpointStatement } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -346,20 +346,24 @@ function withTransportCause(error: APICallError): string {
 }
 
 /**
- * The overflow an SDK failure states, or null.
+ * An SDK failure as the endpoint's refusal.
  *
  * The body is read and not only the message: the SDK keeps a refusal's sentence only where the body has the shape its
  * schema expects, and never the fields beside it. Where the body is depends on how it arrived: `responseBody` for an
  * answer, `data` for an error frame inside a stream, and `value` for a frame the schema refused, as LM Studio's is,
  * whose `error` is a text. The SDK exports no one class that has them all, so each is read by name.
  */
-function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
-  if (!(error instanceof Error)) return null;
+function refusalOf(error: Error): EndpointRefusal {
   const { statusCode, responseBody, data, value } = error as Partial<
     Pick<APICallError, "statusCode" | "responseBody" | "data"> & Pick<TypeValidationError, "value">
   >;
-  const body = responseBody ?? data ?? value;
-  const overflow = readContextOverflow({ status: statusCode, message: error.message, body });
+  return { status: statusCode, message: error.message, body: responseBody ?? data ?? value };
+}
+
+/** The overflow an SDK failure states, or null. */
+function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
+  if (!(error instanceof Error)) return null;
+  const overflow = readContextOverflow(refusalOf(error));
   return overflow === null ? null : new LLMContextLengthError(overflow.sentence, provider, overflow);
 }
 
@@ -370,7 +374,12 @@ function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLength
  */
 export function mapAgentModelError(error: unknown, provider: LLMProviderType): LLMError {
   if (error instanceof LLMError) return error;
+  const mapped = classOfFailure(error, provider);
+  if (error instanceof Error) mapped.stated = readEndpointStatement(refusalOf(error));
+  return mapped;
+}
 
+function classOfFailure(error: unknown, provider: LLMProviderType): LLMError {
   // Marker-based checks, not instanceof: they hold across duplicate copies of
   // the SDK in a dependency tree, which instanceof does not.
   if (LoadAPIKeyError.isInstance(error)) return new LLMConfigError(error.message, provider);

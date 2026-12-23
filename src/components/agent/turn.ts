@@ -7,6 +7,7 @@ import type { AgentQuestionState } from "@/lib/agent/run-state";
 import type {
   AgentChartSpec,
   AgentContextUse,
+  AgentModelError,
   AgentPermission,
   AgentRunFailureReason,
   AgentRunStopReason,
@@ -135,6 +136,8 @@ export interface AgentTurnFailure {
   readonly sentence: string | null;
   /** The provider package's words about a refused connection, quoted and never mixed into Studio's. */
   readonly packageSentence: string | null;
+  /** What the model's server said. The server sends it to an administrator only. */
+  readonly modelError: AgentModelError | null;
 }
 
 export interface AgentTurnModel {
