@@ -6,8 +6,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describeFailure } from "@/components/agent/failure-copy";
-import { foldConversationTurn, foldTurn, type TurnEntry, type TurnReading } from "@/components/agent/fold-turn";
+import { foldTurn, type TurnReading } from "@/components/agent/fold-turn";
 import { parseLedgerLine } from "@/components/agent/timeline";
+import { servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import { INTERRUPTED_ANSWER } from "@/lib/agent/run-state";
@@ -24,6 +25,9 @@ const ASKED = 1_000;
 type Written = { readonly kind: string; readonly atMs?: number } & Readonly<Record<string, unknown>>;
 const event = (written: Written): TurnEntry =>
   ({ kind: "event", event: { atMs: ASKED + 500, ...written } }) as unknown as TurnEntry;
+
+/** A note beside the ledger, whose time is that of the entries around it or the one given. */
+const note = (written: Written): TurnEntry => ({ atMs: ASKED + 501, ...written }) as unknown as TurnEntry;
 
 const driver = event({ kind: "driver-resolved", modelId: "qwen3.6:35b", provider: "ollama", tuning: {} });
 const captured = event({
@@ -76,11 +80,15 @@ const finished = (over: Record<string, unknown> = {}): TurnEntry =>
 const failed = (reason: string, over: Record<string, unknown> = {}): TurnEntry =>
   event({ kind: "run-finished", atMs: ASKED + 14_000, status: "failed", reason, ...over });
 const lookedUp = (tables: readonly string[]): TurnEntry =>
-  event({ kind: "schema-looked-up", tool: "describe_tables", tables, found: 9 });
-const saidBefore = (text: string): TurnEntry => event({ kind: "text-before-call", text });
-const shortened = event({ kind: "request-shortened", results: 2, steps: 0 });
+  note({ kind: "schema-looked-up", tool: "describe_tables", tables, found: 9 });
+const saidBefore = (text: string): TurnEntry => note({ kind: "text-before-call", text });
+const shortened = note({ kind: "request-shortened", results: 2, steps: 0 });
 const says = (turn: number, text: string): TurnEntry => ({ kind: "answer-text", turn, text });
 const saidNoAnswer = (turn: number): TurnEntry => ({ kind: "answer-text-end", turn, final: false });
+
+/** A question as the server serves it with its conversation. */
+const foldConversationTurn = (turn: AgentConversationTurn, reading: TurnReading = {}) =>
+  foldTurn({ ...turn, entries: servedEntries(turn) }, reading);
 
 const fold = (
   entries: readonly TurnEntry[],
@@ -128,7 +136,9 @@ describe("a question that is being answered", () => {
       ...writing,
       saidNoAnswer(1),
       saidBefore("Let me look."),
-      ...query("a", "select 1", 1),
+      drafted("a", "select 1"),
+      event({ kind: "tool-invoked", stepId: "a", tool: "run_read_query", atMs: ASKED + 502 }),
+      completed("a", 1, { atMs: ASKED + 503 }),
       says(2, "Emma."),
     ]);
     expect(called.text).toBe("Emma.");
@@ -275,13 +285,15 @@ describe("a question that was answered", () => {
     expect(fold([...asked, finished()], {}, {}).tables).toBeNull();
   });
 
-  test("the window's use comes from the ending, and shortened messages from their own entry", () => {
+  test("the window's use and the shortened questions come from the ending, and older steps sent short are no such question", () => {
     const contextUse = { usedTokens: 9_840, windowTokens: 32_768, measured: true };
     expect(fold([...asked, finished({ contextUse })])).toMatchObject({
       model: { id: "qwen3.6:35b", used: contextUse },
       earlierShortened: false,
     });
-    expect(fold([...asked, shortened, finished()])).toMatchObject({ model: { used: null }, earlierShortened: true });
+    const some = finished({ contextUse: { ...contextUse, earlierShortened: 2 } });
+    expect(fold([...asked, some]).earlierShortened).toBe(true);
+    expect(fold([...asked, shortened, finished()])).toMatchObject({ model: { used: null }, earlierShortened: false });
   });
 });
 
@@ -736,6 +748,7 @@ function ledger(name: string): { entries: readonly AgentLedgerEntry[]; turn: Age
       permission: null,
       askedAtMs: opened.atMs,
       events: entries.flatMap((entry) => (entry.kind === "event" ? [entry.event] : [])),
+      notes: [],
       answerText: null,
       state: "failed",
     },

@@ -10,9 +10,9 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
 import { refusedWithStatus } from "./failure-copy";
-import type { TurnEntry } from "./fold-turn";
 import { parseLedgerLine } from "./timeline";
 import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import { isNoteLine, type TurnEntry } from "./turn-notes";
 
 /** The database a conversation is about: a connection the server opens, and the one of its databases where it has many. */
 export interface ConversationPlace {
@@ -199,7 +199,9 @@ function parseLine(line: string): TurnEntry | null {
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || typeof parsed.turn !== "number") return null;
+  if (!isRecord(parsed)) return null;
+  if (isNoteLine(parsed)) return parsed as TurnEntry;
+  if (typeof parsed.turn !== "number") return null;
   if (parsed.kind === "answer-text" && typeof parsed.text === "string") return parsed as TurnEntry;
   return parsed.kind === "answer-text-end" ? (parsed as TurnEntry) : null;
 }

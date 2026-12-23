@@ -3,7 +3,8 @@ import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentTurn, AgentTurnFailure } from "./turn";
 import type { ConversationPlace } from "./conversation-wire";
-import { foldTurn, type TurnEntry, type TurnReading } from "./fold-turn";
+import { foldTurn, type TurnReading } from "./fold-turn";
+import { servedEntries, type TurnEntry } from "./turn-notes";
 
 /**
  * What the model was given of the questions before this one. `unknown` is a question that was read again, because the
@@ -51,7 +52,7 @@ export const NOTHING_SHOWN: ConversationShown = Object.freeze({
   trouble: null,
 });
 
-/** How many events a list of entries holds, and how many lines beside them, which the server's conversation leaves out. */
+/** How many events a list of entries holds, and how many lines beside them, which are the notes and the answer's text. */
 function measure(entries: readonly TurnEntry[]): { readonly events: number; readonly beside: number } {
   const events = entries.filter(({ kind }) => kind === "event").length;
   return { events, beside: entries.length - events };
@@ -76,7 +77,7 @@ function earlierIn(entries: readonly TurnEntry[]): EarlierQuestions | null {
 /** One question, whose entries grow while it is answered. */
 export class HeldTurn {
   readonly startedAtMs: number;
-  private readonly source: Omit<AgentConversationTurn, "events">;
+  private readonly source: AgentConversationTurn;
   private readonly first: boolean;
   /** The entries that are shown, and those of the stream that is being read, which begins at the run's first one. */
   private known: readonly TurnEntry[];
@@ -86,10 +87,9 @@ export class HeldTurn {
   private shown: ShownTurn | null = null;
 
   constructor(served: AgentConversationTurn, first: boolean, nowMs: number) {
-    const { events, ...source } = served;
-    this.source = source;
+    this.source = served;
     this.first = first;
-    this.known = events.map((event) => ({ kind: "event", event }));
+    this.known = servedEntries(served);
     // The server's clock can be ahead of this one, and a question has not been asked in the future.
     this.startedAtMs = Math.min(served.askedAtMs, nowMs);
     this.newsAtMs = nowMs;

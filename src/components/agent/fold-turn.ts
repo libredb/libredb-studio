@@ -6,12 +6,10 @@
  * recorded, and it builds on `timeline.ts`, which knows how each entry of every release is worded.
  */
 import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
-import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
-import type { AgentFollowedEntry } from "@/lib/agent/run-follow";
-import type { AgentArtifactReference, AgentPermission, AgentRunEvent } from "@/lib/agent/types";
+import type { AgentArtifactReference, AgentPermission, AgentRunEvent, AgentRunNote } from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
 import type {
@@ -23,10 +21,9 @@ import type {
   AgentTurnQuery,
   AgentTurnResult,
 } from "./turn";
+import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
 import { plannedQuery, recommendedQuery, sameQuery, type SuggestedQuery, suggestedQuery } from "./turn-queries";
 import { resultOf, TurnSteps } from "./turn-steps";
-
-export type TurnEntry = AgentFollowedEntry;
 
 /** What a run's ending records of the answer itself, each absent on a run of a release that did not write it. */
 interface RecordedAnswer {
@@ -79,8 +76,22 @@ interface Gathered {
   /** Text that nothing has said is no answer, by the model's turn. */
   readonly writing: Map<number, string>;
   modelId: string | null;
-  earlierShortened: boolean;
   lastNewsAtMs: number;
+}
+
+function takeNote(found: Gathered, note: AgentRunNote): void {
+  const { steps } = found;
+  switch (note.kind) {
+    case "schema-looked-up":
+      steps.lookedUp(note);
+      break;
+    case "text-before-call":
+      steps.list.push({ kind: "text", text: note.text });
+      break;
+    case "request-shortened":
+      steps.working = { kind: "shortening" };
+      break;
+  }
 }
 
 function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
@@ -95,7 +106,6 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
     lastWords: null,
     writing: new Map(),
     modelId: null,
-    earlierShortened: false,
     lastNewsAtMs: askedAtMs,
   };
   let recorded = 0;
@@ -109,6 +119,11 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
       // Where it was said before a tool, the run records it, and the step comes from there also after a reload.
       found.writing.delete(entry.turn);
       steps.working = { kind: "waiting" };
+      continue;
+    }
+    if (isNote(entry)) {
+      found.lastNewsAtMs = Math.max(found.lastNewsAtMs, entry.atMs);
+      takeNote(found, entry);
       continue;
     }
     const item = timeline.items[recorded++];
@@ -131,16 +146,6 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         break;
       case "context-unavailable":
         steps.schemaUnread();
-        break;
-      case "schema-looked-up":
-        steps.lookedUp(event);
-        break;
-      case "text-before-call":
-        steps.list.push({ kind: "text", text: event.text });
-        break;
-      case "request-shortened":
-        found.earlierShortened = true;
-        steps.working = { kind: "shortening" };
         break;
       case "statement-drafted":
         steps.drafted(event);
@@ -322,11 +327,12 @@ function tablesIn(statements: readonly string[], tablesOf: (statement: string) =
   return [...tables.values()];
 }
 
-export function foldTurn(source: TurnSource, { words, tablesOf }: TurnReading = {}): AgentTurn {
-  const timeline = foldLedgerEntries(
-    source.entries.filter((entry) => entry.kind !== "answer-text" && entry.kind !== "answer-text-end"),
-    words,
+export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {}): AgentTurn {
+  const source = { ...asked, entries: inTheirPlace(asked.entries) };
+  const recorded = source.entries.flatMap((entry) =>
+    isNote(entry) || entry.kind === "answer-text" || entry.kind === "answer-text-end" ? [] : [entry],
   );
+  const timeline = foldLedgerEntries(recorded, words);
   const found = gather(source, timeline, words);
   const { steps, ending } = found;
   const state = stateOf(source, timeline, ending);
@@ -373,13 +379,7 @@ export function foldTurn(source: TurnSource, { words, tablesOf }: TurnReading = 
     durationMs: ending === null ? null : Math.max(0, ending.atMs - source.askedAtMs),
     lastNewsAtMs: found.lastNewsAtMs,
     model: modelOf(found),
-    earlierShortened: found.earlierShortened,
+    earlierShortened: (ending?.contextUse?.earlierShortened ?? 0) > 0,
     noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
   };
-}
-
-/** A question as the server serves it with its conversation. */
-export function foldConversationTurn(turn: AgentConversationTurn, reading: TurnReading = {}): AgentTurn {
-  const { events, ...source } = turn;
-  return foldTurn({ ...source, entries: events.map((event) => ({ kind: "event", event })) }, reading);
 }

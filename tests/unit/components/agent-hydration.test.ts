@@ -274,6 +274,7 @@ describe("the agent rail's module boundary", () => {
     "rail-parts.tsx",
     "timeline.ts",
     "turn-attachments.ts",
+    "turn-notes.ts",
     "turn-queries.ts",
     "turn-steps.ts",
     "turn.ts",

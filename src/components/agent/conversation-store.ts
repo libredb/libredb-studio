@@ -272,6 +272,7 @@ export class ConversationStore {
           askedAtMs: nowMs,
           state: "working",
           events: [],
+          notes: [],
           answerText: null,
         },
         conversationId === null,

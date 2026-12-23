@@ -1,6 +1,12 @@
 /** The steps of a turn, one from each recorded reading (#3891). Every entry changes the list by one rule below. */
 import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
-import type { AgentArtifactReference, AgentInventoryGaps, AgentRunEvent, AgentToolRefusal } from "@/lib/agent/types";
+import type {
+  AgentArtifactReference,
+  AgentInventoryGaps,
+  AgentRunEvent,
+  AgentRunNote,
+  AgentToolRefusal,
+} from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { AgentTimelineItem } from "./timeline";
 import type { AgentTurnFact, AgentTurnResult, AgentTurnResultKind, AgentTurnStep, AgentWorkingStep } from "./turn";
@@ -116,7 +122,7 @@ export class TurnSteps {
     this.working = { kind: "waiting" };
   }
 
-  lookedUp({ tables }: EventOf<"schema-looked-up">): void {
+  lookedUp({ tables }: Extract<AgentRunNote, { kind: "schema-looked-up" }>): void {
     this.list.push({ kind: "looked-up", tables: tables.length, total: this.objectCount });
     this.working = { kind: "looking-up", table: tables.length === 1 ? tables[0] : null };
   }

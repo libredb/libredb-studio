@@ -376,6 +376,29 @@ describe("a question the server refuses", () => {
 });
 
 describe("while an answer is written", () => {
+  test("a note beside the ledger is a step at its time, and one without its fields costs only itself", async () => {
+    const { store } = page();
+    const lines = [
+      closing("Emma."),
+      { kind: "schema-looked-up", atMs: 1, tool: "describe_tables", tables: ["orders"], found: 1 },
+      { kind: "text-before-call", atMs: 2, text: "I look first." },
+      { kind: "request-shortened", atMs: 3, results: 1, steps: 0 },
+      { kind: "schema-looked-up", atMs: 4 },
+      { kind: "text-before-call", atMs: 4 },
+      { kind: "request-shortened" },
+      ended(),
+    ];
+    server.instead.set(
+      "GET /api/agent/runs/arun_1/stream",
+      () => new Response(lines.map((line) => JSON.stringify(line)).join("\n")),
+    );
+    await ask(store, "One");
+    await settled(store);
+    const [turn] = turns(store);
+    expect(turn.steps.map(({ kind }) => kind)).toEqual(["looked-up", "text"]);
+    expect(turn.earlierShortened).toBe(false);
+  });
+
   test("a split line is one entry, and an unreadable line costs only itself", async () => {
     const { store } = page();
     const line = `${JSON.stringify(closing("Ünïcode"))}\n`;

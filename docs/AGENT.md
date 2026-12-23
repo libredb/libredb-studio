@@ -551,7 +551,7 @@ When a turn's text holds a secret, Studio's sentence takes the place of the rest
 
 The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`) and that older messages are sent short from here on (`request-shortened`).
 They are no ledger events, because an older release refuses a ledger with a kind it does not know, and none of them reaches the model or counts as evidence.
-A note stands before a ledger entry of the same time or a later one.
+A note stands after a step that ended at that very time (`tool-completed`, `tool-refused`), and before every other entry of that time and every entry of a later one.
 
 ## Operations and the audit stream
 

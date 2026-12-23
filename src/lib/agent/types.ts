@@ -1286,7 +1286,8 @@ export type AgentRunReadsSpent = number;
  * its ledger, because an older release refuses a ledger with a kind it does not know. None of them goes into a request
  * to the model or counts as evidence.
  *
- * Its place among the ledger's entries is its time: a note stands before an entry of the same time or a later one.
+ * Its place among the ledger's entries is its time: a note stands after a step that ended at that very time
+ * (`tool-completed`, `tool-refused`), and before every other entry of that time and every entry of a later one.
  */
 export type AgentRunNote = AgentRunEventBase &
   (
