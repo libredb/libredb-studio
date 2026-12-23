@@ -252,6 +252,13 @@ describe("a row that is wider than the share", () => {
     expect(header).toMatch(/^在{50,}\[\+\d+ characters\]$/);
     expect(cell).toMatch(/^庫{50,}\[\+\d+ characters\]$/);
   });
+
+  test("where not even one name fits beside them, the columns left out are counted", () => {
+    const row = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`${"在".repeat(120)}${at}`, "庫"]));
+    const { body, rowsShown } = digest(stored([row, row]), { share: contextBudget(8_192).result });
+    expect(rowsShown).toBeGreaterThan(0);
+    expect(body).toContain("Columns not shown: 299.");
+  });
 });
 
 test("random results stay within the share, and every row is reached", () => {

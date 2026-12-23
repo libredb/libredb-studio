@@ -613,8 +613,8 @@ export interface AgentResultSummary {
 
 /**
  * A pointer to a result the run produced. The rows themselves stay in the
- * run-scoped artifact store (`src/lib/db/operations/artifacts.ts`, process
- * memory, released with the run); `correlationId` is the same audit join key the
+ * artifact store (`src/lib/db/operations/artifacts.ts`, process memory, for up to
+ * an hour after the run); `correlationId` is the same audit join key the
  * execution layer minted, so a reference is also how an operator finds the audit
  * line for the statement that produced it.
  */

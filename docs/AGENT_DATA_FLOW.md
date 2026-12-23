@@ -83,10 +83,13 @@ A run sends these messages, in either mode and on any engine:
 An Agent-mode run also sends, for each call the model asked for:
 
 5. More of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
-6. The rows it returned, at most 200 rows and 256 KiB per read, fenced, or the engine's error text, or the server's refusal.
+6. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
+   The facts hold the smallest and largest value of each column of numbers or dates.
+   A plan or a profile may take twice that.
+   The model can ask for the other rows with `read_result`, also for those of an earlier question of the conversation while they are held.
 7. In the `operations` workflow, the rows of each curated reading the engine declares.
    A reading of the server's own sessions or slow statements can carry other users' statement text and user names.
-8. On a resumed run, the reads the run already made are named by id and row count and not sent again (`describeSettled` in `src/lib/agent/investigation.ts`).
+8. On a resumed run, the reads the run already made are named by result and row count and not sent again unless the model asks for them (`describeSettled` in `src/lib/agent/investigation.ts`).
 
 Everything derived from the database is wrapped in an untrusted-content fence before it reaches a prompt (`src/lib/ai/untrusted-content.ts`), so a name or a value written into the database is never read as Studio's instruction.
 A model's own earlier messages are sent back defanged the same way.
@@ -98,15 +101,15 @@ The frozen execution policies bound one run's egress (`AGENT_WORKFLOW_BUDGETS` i
 
 | Bound | Value | What it caps |
 | --- | --- | --- |
-| `maxResultRows` and `maxResultBytes` | 200 rows and 256 KiB | One read, and so one tool result. |
+| `maxResultRows` and `maxResultBytes` | 200 rows and 256 KiB | One read. The model is shown the part of it that fits. |
 | `maxStatementsPerRun` | 18-45, by workflow | Reads per run across its drives, grounding reads and repairs included. |
-| `contextBudget` | 20% and 5% of the window, at most 24,000 and 8,000 tokens | The schema inventory, and one answer from it. |
+| `contextBudget` | 20% and 5% of the window, at most 24,000 and 8,000 tokens | The schema inventory, and one answer from it or one result. |
 | `OPERATIONS_INVENTORY_MAX_CHARS` | 6000 | The names an `operations` run is sent. |
 | `AGENT_MAX_OBJECTIVE_LENGTH` | 4000 | The objective. |
 | `maxModelTurns` | 20-60, by workflow | Model calls per drive. |
 
 The server's own catalog reads may answer up to 50,000 rows and 16 MiB each; their rows stay on the server, and what the model gets of them is the schema inventory above.
-A read over a bound is refused, not truncated, so a result that reaches the model is whole.
+A read over a bound is refused, not truncated, so a stored result is whole, and the model is told which part of it it sees.
 The rows are counted after the driver returned them, so an oversized read is still paid for at the database.
 Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyRows` in `src/lib/db/operations/read-only-statement.ts`).
 

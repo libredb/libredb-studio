@@ -191,7 +191,7 @@ The controls under an entry:
 
 - **Apply to editor** puts a statement into your editor and runs nothing.
 - **Show result** opens a stored result in the bottom panel: the grid, the plan view or a chart, as the run recorded it, with a badge naming the run.
-  It works only while the run is live, because a run's stored rows are released when it ends.
+  It works for up to one hour after the run ends, unless newer results needed the room or Studio was restarted.
 - **Copy all** copies the model's whole prose.
 
 An Analyze answer opens in the bottom panel on its own as it arrives, since a chart described in a sentence is not an answer.

@@ -101,8 +101,8 @@ A window that nobody stated is worked with as 32,768 tokens.
 | One result | 5% of `W`, at most 8,000 | 819 | 1,638 | 6,553 |
 | Earlier questions | 10% of `W`, at most 16,000 | 1,638 | 3,276 | 13,107 |
 
-Today the schema, its names and each answer of the two schema tools are held to their shares.
-The other rows are computed and hold nothing yet: rows of a query and earlier questions have the fixed limits under [What bounds a run](#what-bounds-a-run).
+Today the schema, its names, each answer of the two schema tools and each result are held to their shares.
+The other rows are computed and hold nothing yet: earlier questions have the fixed limits under [The conversation a run belongs to](#the-conversation-a-run-belongs-to).
 Tokens are estimated from the text, with a margin of 20%, because the model's tokenizer is not known (`src/lib/agent/context/estimate.ts`).
 
 ### What the model sees of a schema
@@ -136,6 +136,46 @@ A table too wide for one answer is cut, and its line counts the columns left out
 Where the inventory is not complete, both say so and call no table missing from the database.
 A run whose schema could not be read has neither tool, and is told to read the engine's own catalog with a statement.
 Plan mode gets the same schema and no tools.
+
+### What the model sees of a result
+
+A result is stored whole or refused.
+The model sees a stated part of a whole stored result, and is told how much it does not see.
+
+Every completed call that stored rows has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
+The name is on the ledger's `tool-completed` event as `resultId`, beside `rowsShown`, the number of rows the model was first shown.
+A run recorded before these fields has the same numbers, by the order of its events (`src/lib/agent/result-ids.ts`).
+Every tool that takes a result takes its name; the ledger keeps the correlation id.
+
+A data read is written in at most one result's share (`src/lib/agent/context/digest.ts`):
+
+- The first lines say how many rows and columns there are and which rows are shown, that a part is not to be counted, summed or ranked, and how to read on.
+- Facts over all stored rows come next: for each column the smallest and largest number or date, or else how many different values it has, and how many rows are empty in it.
+- Then the column names and the rows, tab-separated, as many as fit.
+  A cell ends after 200 characters with the number of characters left out, such as `[+1,840 characters]`.
+  A binary value is its size and its first 16 bytes.
+  Where not even one row fits, the columns that fit are shown and the others are named.
+- At 200 rows a sentence says that a read returns no more and there may be more.
+
+Plans, profiles, curated readings and server activity keep their JSON form, in at most twice that share, and are cut at a line or a key with the number of characters not shown.
+Facts, cells and column names are database content and stay inside the fence.
+
+Every run in Agent mode has one more tool:
+
+| Tool | What it answers |
+| --- | --- |
+| `read_result` | Another part of a stored result of this conversation: from a row, a number of rows, or some of the columns. |
+
+It sends nothing to the database, spends no statement and records no step.
+It finds results of this conversation only, so a result of another person or another conversation is answered as one that does not exist.
+A result of an earlier question can be read but not cited, because a report cites what its own run read.
+
+An identical statement in the same run sends nothing while its rows are held: the model gets the stored result again.
+Where the rows are gone, the statement runs once more as a new step with a new name, and is charged like any other.
+
+The rows are in the memory of the Studio process, for up to one hour after the run ends, and 180 results at most.
+At that number the results of ended runs go first, the oldest first, and then the oldest of the run that is storing.
+A restart drops them all, and the ledger keeps what was read but not the rows.
 
 ## Plan mode and Agent mode
 
@@ -201,7 +241,7 @@ Every statement in every workflow runs one at a time and is held to 10 seconds, 
 The catalog statements that build a run's schema inventory are held to 50,000 rows and 16 MiB each instead, because their answer goes to the server and not to the model (`src/lib/db/inventory-bounds.ts`).
 The policy of such a read is the workflow's own under the name `<version>.catalog`.
 Where an engine's provider wires no interrupt, the time bound is checked when the statement returns, and a result past it is refused rather than served.
-A read that would pass a bound is refused, never truncated, so a cited result is always the whole result.
+A read that would pass a bound is refused, never truncated, so a cited result is always the whole result; [the model may be shown a part of it](#what-the-model-sees-of-a-result).
 The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
 The statement count covers the whole run across its drives, grounding reads and repairs included.
 A run keeps its last turns back for its report: when 2 turns or 20 seconds of the wall clock are left, the model is told to compose its report with what it has.

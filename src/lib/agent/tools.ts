@@ -5334,11 +5334,10 @@ function chartColumnRefusal(
  * column it names is a column the artifact actually has, and every value column holds
  * numbers in the rows that were delivered.
  *
- * The numeric half needs the ROWS, so it can only run while the run is live: the
- * artifact store is process memory released when the run ends, and `answer-composed`
- * is written during the run, which is why the rows are there to read. One instant
- * later they are not — and then the honest answer is `ANSWER_RESULT_RELEASED`, never
- * a spec that passed because there was nothing left to check it against.
+ * The numeric half needs the ROWS, and the artifact store is process memory that may
+ * have dropped them, to make room or with an earlier process. Then the honest answer is
+ * `ANSWER_RESULT_RELEASED`, never a spec that passed because there was nothing left to
+ * check it against.
  */
 function refuseChartSpec(
   context: AgentToolContext,
