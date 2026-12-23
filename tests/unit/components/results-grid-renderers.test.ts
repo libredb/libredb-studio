@@ -293,6 +293,54 @@ describe("renderDetail", () => {
       '{\n  "quote": "she said \\"hi\\""\n}',
     );
   });
+
+  test("jsonRenderer keeps the stored text for deeply nested JSON strings", () => {
+    for (const depth of [1000, 3000, 5000]) {
+      const deepArray = "[".repeat(depth) + "]".repeat(depth);
+      const detail = jsonRenderer.renderDetail(deepArray);
+      expect(detail.text.length <= deepArray.length).toBe(true);
+      expect(detail.text === deepArray).toBe(true);
+      expect(detail.preserveWhitespace).toBe(true);
+    }
+
+    let deepObj = "1";
+    for (let i = 0; i < 1000; i++) deepObj = `{"a":${deepObj}}`;
+    const withLeadingSpace = `  \n${deepObj}`;
+    const objDetail = jsonRenderer.renderDetail(withLeadingSpace);
+    expect(objDetail.text === withLeadingSpace).toBe(true);
+  });
+
+  test("jsonRenderer keeps the stored text when formatted output would exceed the size limit", () => {
+    const wideAndDeep = "[".repeat(200) + "0" + ",0".repeat(9999) + "]".repeat(200);
+    const detail = jsonRenderer.renderDetail(wideAndDeep);
+    expect(detail.text.length <= 1_000_000).toBe(true);
+    expect(detail.text === wideAndDeep).toBe(true);
+  });
+
+  test("jsonRenderer renders an object value compact when its indented print would exceed the size limit", () => {
+    let val: unknown = [0];
+    const leaf = val as number[];
+    for (let i = 1; i < 10_000; i++) leaf.push(0);
+    for (let i = 0; i < 200; i++) val = [val];
+
+    const detail = jsonRenderer.renderDetail(val);
+    expect(detail.text.length <= 1_000_000).toBe(true);
+    expect(detail.text === JSON.stringify(val)).toBe(true);
+  });
+
+  test("brackets inside JSON string literals do not count toward nesting depth", () => {
+    const bracketsInString = JSON.stringify({ text: "[".repeat(500) + "]".repeat(500) });
+    const detail = jsonRenderer.renderDetail(bracketsInString);
+    expect(detail.text).toBe(`{\n  "text": "${"[".repeat(500)}${"]".repeat(500)}"\n}`);
+  });
+
+  test("jsonRenderer enforces the depth limit at the 256 boundary", () => {
+    const atLimit = "[".repeat(256) + "1" + "]".repeat(256);
+    expect(jsonRenderer.renderDetail(atLimit).text === JSON.stringify(JSON.parse(atLimit), null, 2)).toBe(true);
+
+    const pastLimit = "[".repeat(257) + "1" + "]".repeat(257);
+    expect(jsonRenderer.renderDetail(pastLimit).text === pastLimit).toBe(true);
+  });
 });
 
 // =============================================================================
