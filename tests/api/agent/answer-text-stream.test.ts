@@ -189,10 +189,38 @@ describe("the text of an answer on the run's stream", () => {
     expect(await replay(runId)).toEqual(["run-opened", "run-started", "run-finished"]);
   });
 
-  test("a line of the text that cannot be read breaks the response by name", async () => {
+  test("a line of a kind that a later release added is left out, and the rest is read", async () => {
     const runId = await running();
-    await world.streams.write(runId, `agent-text-${runId}`, `{"kind":"who-knows"}\n`);
-    await expect(replay(runId)).rejects.toThrow('unknown kind "who-knows"');
+    const { next } = await follower(runId);
+    expect([await next(), await next()]).toEqual(["run-opened", "run-started"]);
+    await say(runId, 1, "Orders ");
+    await world.streams.write(runId, `agent-text-${runId}`, `{"kind":"something-new","turn":1}\n`);
+    await say(runId, 1, "and customers.");
+    expect([await next(), await next()]).toEqual(["1: Orders ", "1: and customers."]);
+    await service.recordNote(runId, { kind: "text-before-call", text: "I look first." });
+    expect((await store.readNotes(runId)).map(({ kind }) => kind)).toEqual(["text-before-call"]);
+
+    // The next drive ends the text the last one left open, also with a line it does not know after that text.
+    await world.streams.write(runId, `agent-text-${runId}`, `{"kind":"something-new","turn":9}\n`);
+    await service.openAnswerText(runId, { type: undefined, forms: [] });
+    await service.finish(runId, "succeeded", { stopReason: "model-stopped" });
+    const rest = ["text-before-call", "answer-text-end", "run-finished"];
+    expect([await next(), await next(), await next(), await next()]).toEqual([...rest, null]);
+    const lines = await replay(runId);
+    expect(lines.filter((line) => !line.startsWith("run-"))).toEqual([
+      "1: Orders ",
+      "1: and customers.",
+      "text-before-call",
+      "answer-text-end",
+    ]);
+    expect(lines.at(-1)).toBe("run-finished");
+  });
+
+  test.each([`"text"`, "null", "[]", "{}", `{"kind":7}`, "{"])("the line %s breaks the response", async (line) => {
+    const runId = await running();
+    await world.streams.write(runId, `agent-text-${runId}`, `${line}\n`);
+    await expect(replay(runId)).rejects.toThrow("a line of its answer's text is not an object with a kind");
+    await expect(store.readNotes(runId)).rejects.toMatchObject({ reasonCode: "MALFORMED_LEDGER" });
   });
 
   test("another person follows nothing, and learns nothing", async () => {

@@ -505,12 +505,18 @@ const TEXT_STREAM_KINDS: ReadonlySet<unknown> = new Set(
   } satisfies Record<AgentTextStreamLine["kind"], true>),
 );
 
-/** Reads one line of the answer's text back, held to the kinds there are, as a ledger line is. */
-function parseAnswerText(runId: string, line: string): AgentTextStreamLine {
-  const parsed: unknown = JSON.parse(line);
-  if (isRecord(parsed) && TEXT_STREAM_KINDS.has(parsed.kind)) return parsed as unknown as AgentTextStreamLine;
-  const kind = isRecord(parsed) ? String(parsed.kind) : typeof parsed;
-  throw malformed(runId, `a line of its answer's text carries the unknown kind "${kind}"`);
+/** Reads one line of the answer's text back, null where a later release wrote a kind this one does not know. */
+function parseAnswerText(runId: string, line: string): AgentTextStreamLine | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    throw malformed(runId, "a line of its answer's text is not an object with a kind: it is not valid JSON");
+  }
+  if (!isRecord(parsed) || typeof parsed.kind !== "string") {
+    throw malformed(runId, "a line of its answer's text is not an object with a kind");
+  }
+  return TEXT_STREAM_KINDS.has(parsed.kind) ? (parsed as unknown as AgentTextStreamLine) : null;
 }
 
 function entryAtMs(entry: AgentLedgerEntry): number {
@@ -841,7 +847,8 @@ export class AgentRunStore {
   /** Every line of the run's answer text so far, its notes too; none where the run wrote none. */
   async readAnswerText(runId: string): Promise<readonly AgentTextStreamLine[]> {
     const id = assertRunId(runId);
-    return (await this.readStreamLines(id, answerTextStreamName(id))).map((line) => parseAnswerText(id, line));
+    const lines = await this.readStreamLines(id, answerTextStreamName(id));
+    return lines.map((line) => parseAnswerText(id, line)).filter((line) => line !== null);
   }
 
   /** What the run said about its work so far, in the order it was written. */
@@ -860,12 +867,15 @@ export class AgentRunStore {
     await this.world.streams.write(id, answerTextStreamName(id), `${JSON.stringify(entry)}\n`);
   }
 
-  /** A stream's lines, replayed from `startIndex` and then followed live until the stream is closed. */
+  /**
+   * A stream's lines, replayed from `startIndex` and then followed live until the stream is closed. A line that `parse`
+   * answers null for is left out.
+   */
   private async followLines<Entry>(
     runId: string,
     name: string,
     startIndex: number,
-    parse: (line: string) => Entry,
+    parse: (line: string) => Entry | null,
   ): Promise<ReadableStream<Entry>> {
     const source = await this.world.streams.get(runId, name, startIndex);
     const reader = source.getReader();
@@ -879,7 +889,9 @@ export class AgentRunStore {
           if (newline >= 0) {
             const line = buffered.slice(0, newline);
             buffered = buffered.slice(newline + 1);
-            controller.enqueue(parse(line));
+            const entry = parse(line);
+            if (entry === null) continue;
+            controller.enqueue(entry);
             return;
           }
           const next = await reader.read();

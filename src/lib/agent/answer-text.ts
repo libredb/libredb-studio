@@ -28,7 +28,7 @@ export type AgentAnswerTextEntry =
   | { readonly kind: "answer-text"; readonly turn: number; readonly text: string }
   | { readonly kind: "answer-text-end"; readonly turn: number; readonly final: false };
 
-/** One line of the stream. */
+/** One line of the stream. A later release may add a kind; a reader leaves out what it does not know. */
 export type AgentTextStreamLine = AgentAnswerTextEntry | AgentRunNote;
 
 export function isAnswerText(line: AgentTextStreamLine): line is AgentAnswerTextEntry {
