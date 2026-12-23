@@ -140,6 +140,7 @@ describe("served client catalog", () => {
         "agentRail",
         "client",
         "declaredCatalogCapture",
+        "declaredColumnValues",
         "grants",
         "id",
         "presentation",
@@ -215,6 +216,24 @@ describe("served client catalog", () => {
         )?.declaredCatalogCapture,
     );
     expect(declaring).toEqual([true, false, false]);
+  });
+
+  test("an entry states that column values are declared exactly where the granted dialect declares their reading", () => {
+    const { engines, unavailable } = publishedServerCatalog();
+    const statedOf = (records: typeof engines) =>
+      clientCatalogOf(records, unavailable, () => null).engines.filter((entry) => entry.declaredColumnValues);
+    const declaring = [...engines.values()].filter(
+      ({ declaration }) => declaration.agent?.overlay?.dialect?.columnValues !== undefined,
+    );
+    expect(declaring.length).toBeGreaterThan(0);
+    expect(declaring.length).toBeLessThan(engines.size);
+    expect(statedOf(engines).map(({ id }) => id)).toEqual(declaring.map(({ id }) => id as string));
+    // A dialect no register row grants is read by nobody, so its reading counts for nothing.
+    const ungranted = declaring.map((record): [string, EngineRecord] => [
+      record.id as string,
+      { ...record, grants: { ...record.grants, statementLanguage: null } },
+    ]);
+    expect(statedOf(new Map(ungranted))).toEqual([]);
   });
 
   test("the client catalog composes each engine's rail words from the server's registry of client facets", () => {

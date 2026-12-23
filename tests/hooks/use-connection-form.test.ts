@@ -238,7 +238,12 @@ mock.module("@/lib/db-ui-config", () => ({
   },
 }));
 
-import { CONNECTION_FORM_DEFAULTS, readOnlyControl, useConnectionForm } from "@/hooks/use-connection-form";
+import {
+  CONNECTION_FORM_DEFAULTS,
+  type ConnectionForm,
+  readOnlyControl,
+  useConnectionForm,
+} from "@/hooks/use-connection-form";
 import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { ENVIRONMENT_LABELS, type DatabaseConnection } from "@/lib/types";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
@@ -1414,6 +1419,50 @@ describe("useConnectionForm", () => {
       const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: ownConnection }));
       act(() => result.current.setType(OPEN_OTHER_THAN_POSTGRES));
       expect([result.current.agentUser, result.current.agentPassword, result.current.mcp]).toEqual(["", "", true]);
+    });
+  });
+
+  describe("the column values setting", () => {
+    const ticked: DatabaseConnection = {
+      id: "own-values",
+      name: "Own",
+      type: "postgres",
+      host: "db.example.com",
+      port: 5432,
+      user: "app",
+      database: "app",
+      agentColumnValues: true,
+      createdAt: new Date(0),
+    };
+    const saved = async (edit: DatabaseConnection, change: (form: ConnectionForm) => void = () => {}) => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const { result } = renderHook(() =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: edit,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      );
+      act(() => change(result.current));
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      return onConnect.mock.calls[0][0];
+    };
+
+    test("loads from the edited connection, and is saved only while it is on", async () => {
+      expect((await saved(ticked)).agentColumnValues).toBe(true);
+      expect("agentColumnValues" in (await saved(ticked, (form) => form.setAgentColumnValues(false)))).toBe(false);
+      const { agentColumnValues: _on, ...off } = ticked;
+      expect("agentColumnValues" in (await saved(off))).toBe(false);
+      expect((await saved(off, (form) => form.setAgentColumnValues(true))).agentColumnValues).toBe(true);
+    });
+
+    test("is not saved for an engine that declares no such reading, which draws no tick to take it back", () => {
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: ticked }));
+      act(() => result.current.setType(OPEN_OTHER_THAN_POSTGRES));
+      expect("agentColumnValues" in result.current.buildConnection()).toBe(false);
     });
   });
 

@@ -8,7 +8,8 @@
  *   record (`ClientEngineGrants` in ./client-catalog), its declared SQL text and explain reading where the record's
  *   grant says a register row reviewed its grammar (`ClientSqlText`), its declared relatives and presentation as
  *   its record holds them (`EngineRecord.relatives` and `EngineRecord.presentation`, declared data), and whether its
- *   package declares a catalog capture on the dialect its register row grants (`ClientEngine.declaredCatalogCapture`);
+ *   package declares a catalog capture and a reading of its columns' values on the dialect its register row grants
+ *   (`ClientEngine.declaredCatalogCapture`, `ClientEngine.declaredColumnValues`);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
  *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan

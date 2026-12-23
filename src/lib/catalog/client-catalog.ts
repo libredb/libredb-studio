@@ -175,7 +175,7 @@ export interface ClientSqlText {
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
  * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
- * presentation and whether its package declares a catalog capture.
+ * presentation and whether its package declares a catalog capture and a reading of its columns' values.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -202,6 +202,11 @@ export interface ClientEngine {
    * grounding as a composed catalog read. No browser module of Studio reads it.
    */
   readonly declaredCatalogCapture: boolean;
+  /**
+   * Whether that dialect declares a reading of the values of columns with few different values (declared data): the AI
+   * access panel draws the setting only where it does.
+   */
+  readonly declaredColumnValues: boolean;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every

@@ -203,6 +203,15 @@ describe("the MCP opt-in", () => {
   });
 });
 
+describe("the column values setting", () => {
+  servingLibreDB();
+  it("is carried through to the managed connection and never merged from defaults", () => {
+    expect(filterByRoles([{ ...baseConn, agentColumnValues: true }], ["admin"])[0].agentColumnValues).toBe(true);
+    expect(filterByRoles([{ ...baseConn }], ["admin"])[0].agentColumnValues).toBeUndefined();
+    expect(mergeDefaults({ ...baseConn }, { managed: true }).agentColumnValues).toBeUndefined();
+  });
+});
+
 describe("filterByRoles: engine-specific fields", () => {
   it("carries a Cassandra connection's data centre through to the managed connection", () => {
     // The one field `cassandra-driver` refuses to start without. Dropped here, a
@@ -727,6 +736,7 @@ describe("projectUnavailableSeed and filterUnavailableByRoles", () => {
     group: "Shop",
     color: "#112233",
     mcp: true,
+    agentColumnValues: true,
   };
 
   beforeAll(() => {
@@ -746,6 +756,7 @@ describe("projectUnavailableSeed and filterUnavailableByRoles", () => {
       group: "Shop",
       color: "#112233",
       mcp: true,
+      agentColumnValues: true,
       createdAt: new Date("2026-11-20T10:00:00.000Z"),
       managed: true,
       roles: ["user"],
