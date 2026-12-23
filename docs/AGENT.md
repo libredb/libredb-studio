@@ -332,10 +332,10 @@ A number in the text is not checked against the rows.
 
 An empty turn is asked for the answer twice.
 A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
-A text that ends in a fenced block of nothing but the arguments of a tool its request offered announces a call too.
+A text that ends in a fenced block of nothing but the arguments of a tool its request offered announces a call too, unless the words before it end with a question.
 Each is the answer when it comes again, except a reply that is nothing but such arguments: that is a call no tool was named for, and the run ends as not answered.
-Where only one offered tool takes them, the call is made once; the same arguments again are asked about as any other JSON.
-Bare arguments inside a longer text are not run; a call that names its tool is made wherever it stands.
+Where only one offered tool takes them, the call is made; the same arguments again, with no other call between, are asked about as any other JSON.
+Bare arguments inside a longer text are not run; a JSON call that names its tool is made wherever it stands.
 A run that ends without a text ends as not answered.
 In its last turns the model is asked for the answer and for no call, also after an empty turn or one that was cut.
 A model at its tool-call ceiling is asked for the answer and keeps only `read_result`.

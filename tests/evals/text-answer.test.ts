@@ -395,6 +395,42 @@ describe("a turn that is no answer yet", () => {
     expect(run.sent.at(-1)?.transcript).toContain("If the person asked for JSON, give it again in a fenced block.");
   });
 
+  test("bare arguments are made again after another call, for a query and for a page of a result", async () => {
+    const page = (from: number) => answersProse(JSON.stringify({ result: "r1", from, rows: 3 }));
+    const query = (sql: string) => answersProse(JSON.stringify({ sql, rationale: "list" }));
+    const ran = (run: { readonly sent: readonly Turn[] }, tool: string) =>
+      (run.sent.at(-1)?.transcript ?? "").split(`The server ran ${tool}`).length - 1;
+    const pages = await drive([reads(), page(1), page(4), page(1), answersProse("Listed.")]);
+    expect(ran(pages, "read_result")).toBe(3);
+    const queries = await drive([query("SELECT 1"), query("SELECT 2"), query("SELECT 1"), answersProse("Listed.")]);
+    expect(ran(queries, "run_read_query")).toBe(3);
+    // A call through the tool channel stands between them as well.
+    const native = await drive([query("SELECT 1"), reads(), query("SELECT 1"), answersProse("Listed.")]);
+    expect(ran(native, "run_read_query")).toBe(2);
+    for (const run of [pages, queries, native]) {
+      expect(noticesOf(run.events)).toEqual([]);
+      expect(endingOf(run.events).answerText).toBe("Listed.");
+    }
+  });
+
+  test("a run that files a report makes the same bare arguments every time", async () => {
+    const query = answersProse('{"sql": "SELECT 1", "rationale": "list"}');
+    const run = await drive(
+      [query, query, answersProse("One.")],
+      { verifier: "agent-investigation.1" },
+      { maxTurns: 3 },
+    );
+    expect((run.sent.at(-1)?.transcript ?? "").split("The server ran run_read_query")).toHaveLength(3);
+  });
+
+  test("a question before the arguments is an answer: the person decides", async () => {
+    const asks = 'Shall I run this for you?\n```json\n{"sql": "SELECT 1", "rationale": "list"}\n```';
+    const run = await drive([answersProse(asks)]);
+    expect(run.modelStatements).toEqual([]);
+    expect(noticesOf(run.events)).toEqual([]);
+    expect(endingOf(run.events).answerText).toBe(asks);
+  });
+
   test("a tool the request did not offer takes no arguments out of a reply", async () => {
     const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
     const reply = '{"tables": ["employees"]}';
@@ -402,6 +438,10 @@ describe("a turn that is no answer yet", () => {
     expect(toolsOf(run.sent.at(-1))).toEqual(["read_result"]);
     expect(noticesOf(run.events)).toEqual(["answer-due", "json-reply"]);
     expect(endingOf(run.events).answerText).toBe(reply);
+    const behindWords = `These hold people:\n\`\`\`json\n${reply}\n\`\`\``;
+    const shown = await drive([...twelve, answersProse(behindWords)]);
+    expect(noticesOf(shown.events)).toEqual(["answer-due"]);
+    expect(endingOf(shown.events).answerText).toBe(behindWords);
   });
 
   test("JSON in the shape of a call that no tool can be named for is never the answer", async () => {
@@ -440,6 +480,9 @@ describe("a turn that is no answer yet", () => {
     const unreadable = (): never => {
       throw new LLMStreamError("error parsing tool call: raw='Now {', err=invalid character 'N'", "openai");
     };
+    const args = await drive([answersProse('{"sql": "SELECT 1"}'), done], {}, { maxTurns: 2 });
+    expect(noticesOf(args.events)).toEqual(["report-reserve", "json-reply"]);
+    expect(promptText(args.sent.at(-1) as Turn)).not.toContain("give it again");
     // In a run of two turns the first is in the reserve already.
     const callAsText = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
     for (const [notice, reply] of [

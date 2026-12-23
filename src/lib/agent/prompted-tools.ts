@@ -422,11 +422,15 @@ export function isOnlyArguments(reply: string, tools: readonly AgentToolDefiniti
   return object !== null && toolsTaking(parseTolerantly(object), tools).length > 0;
 }
 
-/** Whether the last thing in a reply is a fenced block that holds nothing but such arguments. */
+/**
+ * Whether the last thing in a reply is a fenced block that holds nothing but such arguments. Behind a question they
+ * are not meant as a call: the person is asked first.
+ */
 export function endsInArguments(reply: string, tools: readonly AgentToolDefinition[]): boolean {
   const text = reply.trimEnd();
   const opened = text.endsWith("```") ? text.slice(0, -3).lastIndexOf("```") : -1;
-  return opened >= 0 && isOnlyArguments(text.slice(opened), tools);
+  if (opened < 0 || text.slice(0, opened).trimEnd().endsWith("?")) return false;
+  return isOnlyArguments(text.slice(opened), tools);
 }
 
 /**

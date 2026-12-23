@@ -4192,16 +4192,16 @@ export async function runInvestigation(
       return narrowed ? TEXT_ANSWER_NOTICES.enoughRead : null;
     };
 
-    /** The bare arguments this drive made a call of in a run that ends in text, as the model wrote them. */
-    const argumentsMade = new Set<string>();
+    /** The bare arguments the last call of a run that ends in text was made of, as the model wrote them; else null. */
+    let lastMade: string | null = null;
     type ReplyForm = "arguments" | "json" | "announced" | "text";
     /**
-     * What a reply without a call is, read from what the model wrote without its result markers. Arguments a call was
-     * already made of are JSON like any other when they come again: a person may have asked for just that.
+     * What a reply without a call is, read from what the model wrote without its result markers. The arguments the last
+     * call was made of are JSON like any other when they come again: a person may have asked for just that.
      */
     const formOf = (reply: string, requestTools: readonly AgentToolDefinition[]): ReplyForm => {
       if (isOnlyArguments(reply, requestTools)) {
-        return argumentsMade.has(onlyObjectIn(reply) ?? "") ? "json" : "arguments";
+        return onlyObjectIn(reply) === lastMade ? "json" : "arguments";
       }
       if (isOnlyJson(reply)) return "json";
       return announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools) ? "announced" : "text";
@@ -4566,13 +4566,9 @@ export async function runInvestigation(
       */
       const payloadText = inText ? onlyObjectIn(turn.text) : turn.text;
       const writtenPayload =
-        promptedAction === null &&
-        turn.toolCalls.length === 0 &&
-        payloadText !== null &&
-        !argumentsMade.has(payloadText)
+        promptedAction === null && turn.toolCalls.length === 0 && payloadText !== null && payloadText !== lastMade
           ? readPromptedPayload(payloadText, inText ? requestTools : offer)
           : null;
-      if (inText && writtenPayload !== null && payloadText !== null) argumentsMade.add(payloadText);
       const recovered = promptedAction ?? writtenPayload;
       // Said here, because a report ends the run and the loop then says nothing of this turn.
       if (recovered !== null) await answerText.notTheAnswer();
@@ -4580,6 +4576,7 @@ export async function runInvestigation(
         recovered === null
           ? turn.toolCalls
           : [{ toolCallId: `prompted_${turns}`, toolName: recovered.name, input: recovered.input }];
+      if (inText && calls.length > 0) lastMade = writtenPayload === null ? null : payloadText;
 
       if (calls.length === 0) {
         // A run that used its tools and then narrated is one call short of a report;
