@@ -25,7 +25,7 @@ What gets mailed is `pcsc-listing.html` beside this file, not the sections below
 > **Accuracy gate: AI wording.** Natural-language-to-SQL was removed from the product, so no listing may say the assistant writes SQL from a plain-English question.
 > What ships is AI query *explanation*, and it is **not** available on every connection: the write-up is derived from the engine's own `EXPLAIN` plan, and `src/components/studio/BottomPanel.tsx` drops the Explain tab unless the provider declares `explainFormat`.
 > So the copy says "on every engine that returns one", never "on any connection".
-> The read-only agent executes statements only on an engine whose provider grants agent execution, under that engine's read-only boundary (`docs/AGENT.md`, "Plan mode and Agent mode").
+> The read-only agent executes statements only on an engine whose provider grants agent execution, under that engine's read-only boundary (`docs/AGENT.md`, "Reading data and only suggesting queries").
 > Do NOT write that the database itself refuses the write: on some engines Studio's request allowlist, the identity's permissions or the connection's user proven at open are the boundary.
 > Do NOT write "in a read-only session": not every engine has one.
 > "Never writes" is engine-independent and is the sentence to use.

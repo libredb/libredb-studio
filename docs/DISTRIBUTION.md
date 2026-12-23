@@ -327,7 +327,7 @@ What it sets up and what you set before the first start:
 | Cosmos | Generated `JWT_SECRET` and passwords, SQLite, a route behind SmartShield | The app's URL | [`deploy/cosmos/README.md`](../deploy/cosmos/README.md) |
 | Kubero | SQLite, `AUTH_COOKIE_SECURE=false`, empty secrets that the first start generates | Nothing | [`deploy/kubero/README.md`](../deploy/kubero/README.md) |
 
-With storage in the browser (Koyeb, Render, ZopDay), connections live in each user's browser and the agent cannot use them ([AGENT.md](AGENT.md#plan-mode-and-agent-mode)).
+With storage in the browser (Koyeb, Render, ZopDay), connections live in each user's browser and the agent cannot use them ([AGENT.md](AGENT.md#reading-data-and-only-suggesting-queries)).
 `AUTH_COOKIE_SECURE=false` sends the session cookie in cleartext until Studio is behind HTTPS; remove it then.
 Most templates pin an image tag, so a new release reaches them when the template is bumped; Koyeb, ZopDay and Cosmos pull `latest`, and Render builds from source.
 

@@ -65,7 +65,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 2. The objective, verbatim, at most 4,000 characters.
    What the person attached to it goes with it, fenced: at most four texts, errors, table names or statements, of at most 16,000 characters each and 16,000 more for the tab around a selection ([What a person attaches to a question](./AGENT.md#what-a-person-attaches-to-a-question)).
    The rows of a result are never attached.
-3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([The conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to)).
+3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([A conversation and its questions](./AGENT.md#a-conversation-and-its-questions)).
    Each is the question, what the person attached to it, the queries its answer rests on, a fenced digest of each result and the answer.
    Only a question asked with **Can read data** is sent the digests; the others get the queries without them.
    A digest holds the row count and the column names.
