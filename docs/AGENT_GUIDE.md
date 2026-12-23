@@ -120,7 +120,7 @@ When the answer holds one query, **Replace selection** or **Replace my query** w
 It runs nothing, and one Undo brings the old text back.
 The button is there only while the tab still holds the text you asked about.
 It is not there when you attached two texts of the editor, because nothing says which of them the answer is for.
-It is also not there when the query would not fit: when you selected a part of a quoted text or of a comment, or when the answer leaves a comment or a quoted text open.
+In an SQL tab it is also not there when the query would not fit: when you selected a part of a quoted text or of a comment, when the answer leaves one of them open, or when a statement beside it would change.
 
 ## Conversations
 
