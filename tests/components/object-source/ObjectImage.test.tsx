@@ -231,6 +231,31 @@ describe("the Image tab", () => {
     expect(sourceOf(await screen.findByRole("img"))).toBe(addressOf("image/png"));
   });
 
+  test("an object that was too large is not called that once the server no longer says what it is", async () => {
+    facts = { size: 11 * MIB, mediaType: "image/png" };
+    const { rerender } = await openImage();
+    await screen.findByTestId("object-image-large");
+    facts = "fails";
+    rerender(<Shell readAt={2} />);
+    expect(sourceOf(await screen.findByRole("img"))).toBe(addressOf("image/png"));
+
+    bytes = () => Response.json({ error: "No answer." }, { status: 502 });
+    rerender(<Shell readAt={3} />);
+    await waitFor(() => expect(screen.getByTestId("object-image-failed").textContent).toContain("No answer."));
+  });
+
+  test("coming back to an object the server no longer answers for keeps its tab, which tells the reader why", async () => {
+    const { rerender } = await openImage("a.png");
+    await screen.findByRole("img", { name: "a.png" });
+    rerender(<Shell name="b.png" />);
+    await screen.findByRole("img", { name: "b.png" });
+    facts = "fails";
+    bytes = () => Response.json({ error: "No answer." }, { status: 502 });
+    rerender(<Shell name="a.png" />);
+    await waitFor(() => expect(screen.getByTestId("object-image-failed").textContent).toContain("No answer."));
+    expect(tabs()).toEqual(["Image", "Preview", "Metadata"]);
+  });
+
   test("leaving it while the bytes arrive stops the read, and nothing is made of what comes after", async () => {
     let answer: (response: Response) => void = () => {};
     globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
@@ -268,8 +293,9 @@ describe("the Image tab", () => {
 
   test("an image of 10 MiB is drawn, and a larger one is offered as a file with nothing read", async () => {
     facts = { size: 10 * MIB, mediaType: "image/png" };
+    bytes = () => file(new Uint8Array(10 * MIB));
     await openImage();
-    await screen.findByRole("img");
+    expect((await screen.findByTestId("object-image-facts")).textContent).toStartWith("image/png, 10 MB");
     cleanup();
     asked = [];
     facts = { size: 10 * MIB + 1, mediaType: "image/png" };
