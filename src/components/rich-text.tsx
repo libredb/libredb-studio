@@ -4,6 +4,7 @@ import { CopyButton } from "@/components/copy-button";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
+import { cn } from "@/lib/utils";
 
 /**
  * Renders the inline markup an LLM emits — `**bold**` and `` `code` `` — as React nodes.
@@ -108,6 +109,17 @@ export interface ProseOptions {
    * this rendering of it, so nothing here narrows what a user can carry away.
    */
   readonly cardedStatement?: string;
+  /**
+   * What the application says of a block's statement: a sentence under the block, and a part of its control's
+   * accessible name, because a control that puts a change into the editor may not say less than the block does.
+   */
+  readonly blockNote?: (statement: string) => BlockNote | undefined;
+}
+
+export interface BlockNote {
+  readonly text: string;
+  /** Whether the reader is warned: the statement changes data, or may. */
+  readonly warns: boolean;
 }
 
 /**
@@ -121,10 +133,12 @@ export interface ProseOptions {
 function CodeBlock({
   code,
   tag,
+  note,
   onApplySql,
 }: {
   readonly code: string;
   readonly tag: string | undefined;
+  readonly note: BlockNote | undefined;
   readonly onApplySql: ((sql: string) => void) | undefined;
 }) {
   return (
@@ -137,8 +151,16 @@ function CodeBlock({
       <pre className="overflow-x-auto rounded bg-sunken p-1.5 font-mono text-[0.625rem] text-fg-secondary whitespace-pre">
         {code}
       </pre>
+      {note !== undefined && (
+        <p
+          data-testid="prose-code-note"
+          className={cn("mt-0.5 text-[0.625rem]", note.warns ? "text-warning-bright" : "text-fg-subtle")}
+        >
+          {note.text}
+        </p>
+      )}
       <div className="mt-0.5 flex items-center gap-1">
-        {onApplySql !== undefined && <ApplyControl code={code} tag={tag} onApplySql={onApplySql} />}
+        {onApplySql !== undefined && <ApplyControl code={code} tag={tag} note={note} onApplySql={onApplySql} />}
         <CopyButton text={code} testId="prose-code-copy" />
       </div>
     </div>
@@ -154,10 +176,12 @@ function CodeBlock({
 function ApplyControl({
   code,
   tag,
+  note,
   onApplySql,
 }: {
   readonly code: string;
   readonly tag: string | undefined;
+  readonly note: BlockNote | undefined;
   readonly onApplySql: (sql: string) => void;
 }) {
   const catalog = useEngineCatalog();
@@ -166,6 +190,7 @@ function ApplyControl({
     <button
       type="button"
       data-testid="prose-code-apply"
+      aria-label={note === undefined ? undefined : `Apply to editor. ${note.text}`}
       onClick={() => onApplySql(code)}
       className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
     >
@@ -246,7 +271,15 @@ export function renderProse(text: string, options: ProseOptions = {}): ReactNode
     // copy of nothing. And the one block the caller is already showing verbatim is not
     // printed either — see `cardedStatement`.
     if (statement.length > 0 && statement !== carded) {
-      blocks.push(<CodeBlock key={key} code={code} tag={fence.tag} onApplySql={options.onApplySql} />);
+      blocks.push(
+        <CodeBlock
+          key={key}
+          code={code}
+          tag={fence.tag}
+          note={options.blockNote?.(statement)}
+          onApplySql={options.onApplySql}
+        />,
+      );
       key += 1;
     }
     fence = null;

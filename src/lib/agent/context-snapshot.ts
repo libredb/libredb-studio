@@ -252,7 +252,7 @@ export type AgentContextCapture =
     };
 
 const FALLBACK_ADVICE =
-  "No schema inventory was captured for this run, so nothing about the schema has been established for you, and no tool here lists it. Read the names you need from this engine's own catalog with a bounded statement before you draft one about the data, and say so in your report if that is refused.";
+  "No schema inventory was captured for this run, so nothing about the schema has been established for you, and no tool here lists it. Read the names you need from this engine's own catalog with a bounded statement before you draft one about the data, and say so in your answer if that is refused.";
 
 function composedKindResolver(
   context: AgentToolContext,

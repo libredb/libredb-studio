@@ -22,8 +22,10 @@ export const NO_RATIONALE = "(none given)";
 /** How many reads stand for an answer that names none. */
 const READS_WITHOUT_CITATION = 2;
 
-/** The claims of the report the run filed, else what the model wrote at the end, else null. */
+/** The answer in text, else the claims of the report the run filed, else what the model wrote at the end, else null. */
 export function answerTextOf(events: readonly AgentRunEvent[]): string | null {
+  const ended = events.findLast((event) => event.kind === "run-finished");
+  if (ended?.kind === "run-finished" && ended.answerText !== undefined) return ended.answerText;
   const report = events.findLast((event) => event.kind === "report-composed");
   if (report?.kind === "report-composed") return report.claims.map(({ claim }) => claim).join("\n\n");
   const closing = events.findLast((event) => event.kind === "closing-statement");
@@ -60,10 +62,21 @@ function namedResults(events: readonly AgentRunEvent[]): ReadonlySet<string> {
   );
 }
 
-/** The completed reads the answer rests on, in their order: those the run named, else its last two. */
+/**
+ * The completed reads the answer rests on, in their order: those the run named, else its last two. An answer in text
+ * opens with one result, which stands beside its last two: the ending does not say whether the model named it.
+ */
 export function readsOfAnswer(events: readonly AgentRunEvent[]): readonly CompletedRead[] {
   const reads = completedReads(events);
   const named = namedResults(events);
   const cited = reads.filter(({ artifact }) => named.has(artifact.correlationId));
-  return cited.length > 0 ? cited : reads.slice(-READS_WITHOUT_CITATION);
+  if (cited.length > 0) return cited;
+  const opened = events.flatMap((event) =>
+    event.kind === "run-finished" && event.answerResult !== undefined
+      ? [event.answerResult.artifact.correlationId]
+      : [],
+  );
+  return reads.filter(
+    ({ artifact }, at) => at >= reads.length - READS_WITHOUT_CITATION || opened.includes(artifact.correlationId),
+  );
 }

@@ -45,7 +45,7 @@ LibreDB Studio is listed by the PostgreSQL project and in the documentation or e
 - A Monaco editor with schema-aware autocomplete, tabs and saved queries, and visual EXPLAIN plans where the engine supports them.
 - A virtualized results grid with column filters, a pivot table, charts and CSV, JSON or SQL export, plus inline editing where the engine supports it.
 - ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.
-- A read-only database agent that drafts queries, reads the results and writes a report whose claims cite them, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
+- A read-only database agent that drafts queries, reads the results and answers with the evidence beside it, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
 - An MCP server, off by default, through which an AI client of your own reads schemas and runs read-only queries on the connections you opt in ([MCP](docs/MCP.md)).
 - Local accounts with two-factor codes and passkeys, or single sign-on through OpenID Connect or OpenShift, with admin and user roles and an audit log.
 - Monitoring and maintenance for admins where the engine supports them, and seed connections that give a team its databases at first sign-in ([seed connections](docs/SEED_CONNECTIONS.md)).

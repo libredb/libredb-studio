@@ -12,13 +12,19 @@ import type { AgentCoreToolName, AgentToolName } from "./tools";
 type AgentCoreWorkflowVariant = AgentWorkflowVariant & { readonly tools: readonly AgentCoreToolName[] };
 
 /**
- * The read-class four every SQL statement workflow starts from. `inspect_schema` is in the list because the SDK's
- * vocabulary names it, and `offeredTools` in `tools.ts` offers it to no run.
+ * The tools that read, and all a workflow holds that ends when the model answers in text (#3889): a run of such a
+ * workflow under an older rule still gets `compose_report`, from `selectAgentTools`. `inspect_schema` is in the list
+ * because the SDK's vocabulary names it, and `offeredTools` in `tools.ts` offers it to no run.
  */
-export const READ_CLASS_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
+export const READ_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
   "inspect_schema",
   "run_read_query",
   "inspect_plan",
+]);
+
+/** The read-class four every SQL statement workflow that files a report starts from. */
+export const READ_CLASS_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
+  ...READ_TOOLS,
   "compose_report",
 ]);
 

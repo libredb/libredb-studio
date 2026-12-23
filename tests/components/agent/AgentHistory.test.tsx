@@ -104,11 +104,19 @@ afterEach(() => {
 describe("reportOf", () => {
   test("extracts claims, the answer statement and the closing words", () => {
     expect(reportOf(reportRecord())).toEqual({
+      answerText: null,
       claims: ["The checkout query scans the whole orders table."],
       closing: ["Checkout reads too many rows."],
       answerSql: ["SELECT * FROM orders;"],
       planSql: [],
     });
+  });
+
+  test("extracts the answer of a run that ended in text", () => {
+    const answered = recordWith([
+      { kind: "run-finished", atMs: 1, status: "succeeded", stopReason: "answered-in-text", answerText: "Five." },
+    ]);
+    expect(reportOf(answered)).toEqual({ answerText: "Five.", claims: [], closing: [], answerSql: [], planSql: [] });
   });
 
   test("extracts the drafted statement of a plan run", () => {
@@ -376,6 +384,20 @@ describe("AgentHistory", () => {
     fireEvent.click(await screen.findByText("Why is checkout slow?"));
     const report = await screen.findByTestId("agent-history-report");
     expect(report.textContent).toBe("SELECT id FROM orders;");
+  });
+
+  test("a run that ended in text shows its answer", async () => {
+    const events = [{ kind: "run-finished", atMs: 1, status: "succeeded", answerText: "**Sales** leads." }];
+    mockGlobalFetch({
+      "/api/agent/runs/arun_t_1": json({ record: recordWith(events), cancellationRequested: false }),
+      "/api/agent/runs": json(conversationPayload),
+    });
+    render(<AgentHistory />);
+
+    fireEvent.click(await screen.findByText("Why is checkout slow?"));
+    const report = await screen.findByTestId("agent-history-report");
+    expect(report.textContent).toBe("Sales leads.");
+    expect(report.querySelector("strong")?.textContent).toBe("Sales");
   });
 
   test("a run that recorded nothing to report says so", async () => {

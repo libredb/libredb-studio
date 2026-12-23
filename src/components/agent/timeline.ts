@@ -1,5 +1,6 @@
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW, windowRangeSentence } from "@/lib/agent/context/window/ranges";
+import { PLAN_ESTIMATE_OPERATIONS } from "@/lib/agent/agent-manifest";
 import type { AgentContextCharge } from "@/lib/agent/context-snapshot";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -16,6 +17,7 @@ import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
+  type AgentAnswerFact,
   type AgentChartSpec,
   type AgentEvidenceReference,
   type AgentReadingDenyCode,
@@ -29,6 +31,7 @@ import {
   type AgentRunWorkflowReading,
   type AgentRunWorkflowSource,
   type AgentRunWorkflowType,
+  type AgentSuggestedQuery,
   type AgentToolRefusal,
   DEFAULT_AGENT_WORKFLOW_READING,
   DEFAULT_AGENT_WORKFLOW_SOURCE,
@@ -66,7 +69,8 @@ import {
  * ledger written before the noun existed must fold to the word it was written under,
  * and spelling "table"/"tables" a second time here is exactly the drift that default
  * exists to prevent; `isPlanRefusal` from `plan-draft.ts`, because the rail must
- * read a plan run's refusal with the scan the server reads its deliverable with; and
+ * read a plan run's refusal with the scan the server reads its deliverable with;
+ * `PLAN_ESTIMATE_OPERATIONS` from `agent-manifest.ts`, the one record of what a plan is; and
  * `languages/client.ts`, the packs' client tier, for the refusal headlines and shortfall
  * sentences a language pack declares, so the rail names none of their codes.
  *
@@ -109,6 +113,10 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   "tool-call-as-text": "Wrote a tool call as text; asked to make it properly",
   "unread-stop": "Asked to read the database itself",
   "tool-call-unreadable": "Told its tool call could not be read",
+  "answer-due": "Asked for its answer",
+  "announced-call": "Announced a tool call; asked to make it",
+  "query-not-run": "Wrote a query without running it; asked to run it",
+  "json-reply": "Replied with JSON only; asked for its answer",
   /*
     The three notices delivered INSTEAD of running a call. They reach a reader through the
     `call-held` entry that records the hold, which is where the rail shows them — one entry
@@ -219,6 +227,12 @@ export interface AgentTimelineItem {
    * names the entry rather than leaving the browser to infer it.
    */
   readonly isAnswer?: true;
+  /**
+   * The run whose result `artifactId` is, on the ending of a run that answered in text: such an answer can open with a
+   * result of an earlier question, which is read under the run that recorded it. Absent on every other entry, whose
+   * result is this run's own.
+   */
+  readonly artifactRunId?: string;
   /**
    * What the RUN already did with this entry's statement, when the entry is an
    * answer the run handed to the editor (see the "Handing the answer to the editor
@@ -356,6 +370,32 @@ export interface AgentRunReport {
   readonly claims: readonly AgentReportClaimView[];
 }
 
+/** One query behind an answer in text, with the facts the server recorded of it. */
+export interface AgentAnswerRead {
+  readonly id: string;
+  /** What the run calls the result, `r3`. */
+  readonly resultId: string;
+  /** The statement the model wrote. */
+  readonly sql: string;
+  /** What reading it answered. Null for a plan: its statement was never run, and a plan's lines are no rows. */
+  readonly answered: {
+    readonly rows: number;
+    /** Whether the row count equals the most one read may answer, so there may be more. */
+    readonly limitReached: boolean;
+  } | null;
+}
+
+/** The answer of a run that ended in text (#3889), and the evidence the server recorded beside it. */
+export interface AgentTextAnswerView {
+  /** The model's own words, with every result marker taken out. */
+  readonly text: string;
+  /** Studio's sentences about the answer, each present only where it is true. */
+  readonly facts: readonly string[];
+  /** The queries inside the text, as they stand in it, with what each would do. None was run. */
+  readonly suggestions: readonly AgentSuggestedQuery[];
+  readonly reads: readonly AgentAnswerRead[];
+}
+
 /**
  * What the run's LAST schema capture covered, for the surfaces that state the
  * provenance of an answer rather than the chronology of the run.
@@ -483,6 +523,8 @@ export interface AgentRunTimeline {
   readonly report: AgentRunReport | null;
   /** What the run's schema capture covered, or null for a run that captured nothing. */
   readonly capture: AgentCaptureView | null;
+  /** The answer in text, for a run that ended in one; null on every other run. */
+  readonly textAnswer: AgentTextAnswerView | null;
 }
 
 const LEDGER_KINDS: ReadonlySet<string> = new Set<AgentLedgerEntry["kind"]>([
@@ -1032,6 +1074,8 @@ const TURN_LIMIT_SENTENCE = "The run reached its step limit before it finished."
  */
 const AGENT_STOP_SENTENCES = {
   "report-composed": null,
+  // The answer itself is what is shown.
+  "answered-in-text": null,
   "model-stopped": "The model stopped without composing a cited report.",
   cancelled: "Stopped because it was cancelled.",
   "deadline-exceeded": "The run reached its time limit before it finished.",
@@ -1196,8 +1240,7 @@ const CORE_SHORTFALL_SENTENCES: Readonly<Record<CoreShortfall, string>> = {
   // naming what is in it. `no-table-profile` below keeps its word on purpose.
   "no-reading":
     "The report rests only on the schema inventory this run read, and on no reading of what the engine is doing, so nothing it says was measured on this server.",
-  "no-answer":
-    "The run reported what it found but never produced an answer to show, so there is nothing to put in front of you.",
+  "no-answer": "The run never produced an answer to show, so there is nothing to put in front of you.",
   "answer-uncited":
     "The run presented one result as the answer and its report rests on other evidence entirely, so the claims and the picture are not about the same thing.",
   cancelled: "The run was stopped before it could finish.",
@@ -1782,6 +1825,14 @@ function describeEvent(
           packageSentenceOf(event),
           windowEnding,
         ),
+        // The result an answer in text opens with, shown as it arrives like the answer of every other run.
+        ...(event.answerResult === undefined
+          ? {}
+          : {
+              isAnswer: true,
+              artifactId: event.answerResult.artifact.correlationId,
+              artifactRunId: event.answerResult.artifact.runId,
+            }),
       };
   }
 }
@@ -1933,6 +1984,46 @@ function reportOf(claims: readonly AgentReportClaim[], index: LedgerIndex): Agen
   };
 }
 
+/** The answer in text a run's ending holds, with every statement the run read, or read the plan of, as its evidence. */
+function textAnswerOf(
+  ending: Extract<AgentRunEvent, { kind: "run-finished" }> | null,
+  reads: readonly Extract<AgentRunEvent, { kind: "tool-completed" }>[],
+  statements: ReadonlyMap<string, string>,
+  rowLimit: number,
+): AgentTextAnswerView | null {
+  if (ending?.answerText === undefined) return null;
+  return {
+    text: ending.answerText,
+    facts: (ending.answerFacts ?? []).map(answerFactSentence),
+    suggestions: ending.suggestedQueries ?? [],
+    reads: reads.flatMap(({ stepId, resultId, artifact }) => {
+      const sql = statements.get(stepId);
+      if (sql === undefined) return [];
+      const rows = artifact.summary.rowCount;
+      const answered = PLAN_ESTIMATE_OPERATIONS.has(artifact.operationId)
+        ? null
+        : { rows, limitReached: rows >= rowLimit };
+      return [{ id: stepId, resultId: resultId ?? artifact.correlationId, sql, answered }];
+    }),
+  };
+}
+
+/** What a fact beside an answer in text says. */
+function answerFactSentence(fact: AgentAnswerFact): string {
+  switch (fact.kind) {
+    case "no-query":
+      return "No query was run for this answer.";
+    case "row-limit":
+      return `${fact.rowCount} rows is the most the agent reads at once. There may be more.`;
+    case "part-read":
+      return `The model read ${fact.shown} of these ${fact.rowCount} rows.`;
+    case "unknown-result":
+      return "The answer names a result that does not exist.";
+    case "reply-cut":
+      return "The answer was cut at the model's limit.";
+  }
+}
+
 /**
  * Folds a ledger into what the rail renders. The status comes from the ledger and
  * nowhere else — the same rule the routes follow, so a run reported here says the
@@ -2025,6 +2116,10 @@ export function foldLedgerEntries(
     statements += charged.statements;
     databaseMs += charged.elapsedMs;
   };
+
+  /** The answer in text the run ended with, and the reads behind it, gathered as they settle. */
+  let ending: Extract<AgentRunEvent, { kind: "run-finished" }> | null = null;
+  const settled: Extract<AgentRunEvent, { kind: "tool-completed" }>[] = [];
 
   const artifacts = new Map<string, CitedArtifact>();
   const statementsByStep = new Map<string, string>();
@@ -2141,6 +2236,7 @@ export function foldLedgerEntries(
         contextUse = contextUseOf(event);
         earlierShortened = (event.contextUse?.earlierShortened ?? 0) > 0;
         stopReason = event.stopReason ?? null;
+        ending = event;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
       else if (event.kind === "context-captured") {
@@ -2170,6 +2266,7 @@ export function foldLedgerEntries(
       else if (event.kind === "tool-completed") {
         statements += 1;
         databaseMs += event.artifact.summary.elapsedMs;
+        settled.push(event);
         artifacts.set(event.artifact.correlationId, {
           operationId: event.artifact.operationId,
           rowCount: event.artifact.summary.rowCount,
@@ -2243,6 +2340,7 @@ export function foldLedgerEntries(
 
   const budgets = AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets;
   return {
+    textAnswer: textAnswerOf(ending, settled, statementsByStep, budgets.maxResultRows),
     items,
     status,
     stopRequested,

@@ -880,14 +880,14 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
     expect(mockStart).toHaveBeenCalledTimes(2);
   });
 
-  test("a Postgres run is opened with its engine and no statement language or verifier, which absence reads as", async () => {
+  test("a Postgres run is opened with its engine and no statement language, which absence reads as, and an agent run with its rule", async () => {
     for (const mode of ["agent", "planning"]) {
       mockStart.mockClear();
       const res = await POST(startRequest({ ...VALID_BODY, mode, workflowType: "query-optimization" }));
       expect(res.status, mode).toBe(202);
       const input = mockStart.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(Object.hasOwn(input, "statementLanguage"), mode).toBe(false);
-      expect(Object.hasOwn(input, "verifier"), mode).toBe(false);
+      expect(input.verifier, mode).toBe(mode === "agent" ? "agent-query-optimization.3" : undefined);
       expect(input.engine, mode).toBe("postgres");
     }
   });
@@ -1028,6 +1028,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1047,6 +1048,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-query-optimization.3",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1080,6 +1082,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-data-analysis.1",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1133,6 +1136,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1179,6 +1183,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1198,6 +1203,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1238,6 +1244,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1262,6 +1269,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
       actor: { sessionId: "ada", role: "user" },
       connectionId: "seed:sales",
       engine: "postgres",
+      verifier: "agent-investigation.2",
       // The database behind that record, fingerprinted by the route (B68). Asserted as a
       // presence here and by value in the re-pointing test below.
       connectionIdentity: expect.any(String),
@@ -1980,7 +1988,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     expect(operations.status).toBe(202);
     expect(operations.persisted?.engine).toBe(AGENT_PACKAGE_LANGUAGE);
     expect(operations.persisted?.statementLanguage).toBe("acmeread");
-    expect(operations.persisted).not.toHaveProperty("verifier");
+    expect(operations.persisted?.verifier).toBe("agent-operations.2");
   });
 
   test("a run on a package engine granted its own declared language opens its investigation in agent mode where its package honours readOnly, persisting the language", async () => {
@@ -1989,7 +1997,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     expect(opened.status).toBe(202);
     if (!opened.availability.open) throw new Error("the investigation is closed under the catalog");
     expect(opened.persisted).toMatchObject({
-      ...realManifest.persistedRunFacts("agent", "investigation", AGENT_PACKAGE_LANGUAGE, opened.availability),
+      ...realManifest.persistedRunFacts("agent", AGENT_PACKAGE_LANGUAGE, opened.availability),
       connectionId: "seed:acme",
       mode: "agent",
       workflowType: "investigation",

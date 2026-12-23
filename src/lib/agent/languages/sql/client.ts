@@ -6,7 +6,7 @@ import type { AgentVariantRequirement, AgentWorkflowVariant } from "../../agent-
 import { AGENT_HANDOVER_BUDGET } from "../../execution-policy";
 import type { AgentCoreToolName, AgentToolName } from "../../tools";
 import type { AgentRunWorkflowType } from "../../types";
-import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "../../workflow-tool-sets";
+import { OPERATIONS_VARIANT, READ_CLASS_TOOLS, READ_TOOLS } from "../../workflow-tool-sets";
 import type { AgentLanguageClientPack, AgentPostureCopy, StatementBudgets } from "../pack";
 
 /** The SQL consent sentence: the database's own read-only session bounds both paths. */
@@ -47,14 +47,14 @@ export const SQL_CLIENT_PACK = Object.freeze({
   }),
   variants: Object.freeze({
     investigation: Object.freeze({
-      tools: Object.freeze([...READ_CLASS_TOOLS]),
+      tools: READ_TOOLS,
       narrowedExtras: Object.freeze<AgentToolName[]>([]),
       classifierDescription: "a question about the database that is answered from what the run establishes",
       objective: "Your objective is a question about this database. Answer it from what you establish.",
       planDeliverable: Object.freeze({ kind: "statement", noun: "the statement that answers the question" }),
       canAutoExecute: false,
       requires: Object.freeze<AgentVariantRequirement[]>(["sql-catalog"]),
-      verifier: "agent-investigation.1",
+      verifier: "agent-investigation.2",
     }),
     /**
      * The optimization template's own two tools on top of the read-class four, offered to this workflow alone, which

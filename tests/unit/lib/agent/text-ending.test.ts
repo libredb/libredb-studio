@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import {
+  announcesACall,
+  markerText,
+  OUT_OF_TIME,
+  POINT_AT_RESULT,
+  TEXT_ANSWER_NOTICES,
+  TEXT_ANSWER_RULES,
+} from "@/lib/agent/text-ending";
+import { readAnswerText } from "@/lib/agent/text-answer";
+
+/** The words of a run that ends in text (#3889). */
+
+describe("what the run is told", () => {
+  test("the four instructions, as they were measured", () => {
+    for (const sentence of [
+      "Answer in one to four short sentences, the answer first. No tables and no lists of rows: Studio shows the rows itself.",
+      "Answer in the language of the question.",
+      "Every number you state must be in a result of this conversation.",
+      "For a change to data, write the statement in a fenced block and say that the person has to run it.",
+    ]) {
+      expect(TEXT_ANSWER_RULES).toContain(sentence);
+    }
+  });
+
+  test("the marker only where there is a result to choose, and then the one the server reads", () => {
+    expect(TEXT_ANSWER_RULES).not.toMatch(/\[r\d/);
+    const first = "This is result r1. The person sees its rows in a table below your answer";
+    const later = "This is result r12. The person sees the rows of one result in a table below your answer";
+    const point = "If it is this result, end the answer with [r12] alone on a last line.";
+    const long = 'call them "the rows below" and do not write them out.';
+    for (const [rows, alone, amongOthers] of [
+      [0, "This is result r1.", `${later}. ${point}`],
+      [1, `${first}.`, `${later}. ${point}`],
+      [10, `${first}.`, `${later}. ${point}`],
+      [11, `${first}: ${long}`, `${later}: ${long} ${point}`],
+    ] as const) {
+      expect(markerText("r1", false, rows)).toBe(alone);
+      expect(markerText("r12", true, rows)).toBe(amongOthers);
+    }
+    expect(readAnswerText(markerText("r1", false, 11)).named).toEqual([]);
+    expect(readAnswerText(markerText("r12", true, 11)).named).toEqual(["r12"]);
+  });
+
+  test("the marker alone on the last line leaves the sentences before it whole", () => {
+    expect(readAnswerText("Sales has the most people, 74.\n\n[r2]")).toEqual({
+      text: "Sales has the most people, 74.",
+      named: ["r2"],
+    });
+  });
+
+  test("nothing sends it to a report", () => {
+    const said = [
+      TEXT_ANSWER_RULES,
+      ...Object.values(TEXT_ANSWER_NOTICES),
+      ...Object.values(OUT_OF_TIME),
+      POINT_AT_RESULT,
+    ];
+    for (const text of said) expect(text).not.toMatch(/report|compose|cite|claim/i);
+  });
+});
+
+describe("a turn that announces a call and stops", () => {
+  const holds = (name: string) => name === "run_read_query";
+
+  test("is recognised by its last sentence", () => {
+    for (const text of [
+      "Let me look at the salaries.",
+      "The schema has an employee table. Now I'll count them.",
+      "I\u2019ll check the plan next",
+      "Bir sonraki adım run_read_query ile saymak.",
+      "Önce tabloları okuyorum:",
+      "First, I need to read the table.",
+    ]) {
+      expect({ text, announces: announcesACall(text, holds) }).toEqual({ text, announces: true });
+    }
+  });
+
+  test("is no answer, no closing courtesy, no question and no suggested query", () => {
+    for (const text of [
+      "Sales has the most people, 74.",
+      "Sales leads. Let me know if you want the names.",
+      "Which query do you mean?",
+      "Let me see first. Sales leads.",
+      "You have to run this:\n```sql\nUPDATE t SET a = 1\n```",
+      "The column first_name is empty in 3 rows.",
+      "",
+    ]) {
+      expect({ text, announces: announcesACall(text, holds) }).toEqual({ text, announces: false });
+    }
+  });
+});

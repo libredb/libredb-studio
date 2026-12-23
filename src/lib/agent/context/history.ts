@@ -100,7 +100,7 @@ function callMessages(read: CompletedRead, form: Extract<ReadForm, { kind: "call
     ],
     answers: [{ callId, tool: toolName, text: digestOf(read, form) }],
   } satisfies Pick<OpenStep, "assistant" | "answers">;
-  return stepMessages(step, { offered: new Set(), held: new Set(), relayedBy: form.relayedBy });
+  return stepMessages(step, { offered: new Set(), held: new Set(), relayedBy: form.relayedBy, citation: null });
 }
 
 const blockOf = ({ statement }: CompletedRead, tag: string): string =>

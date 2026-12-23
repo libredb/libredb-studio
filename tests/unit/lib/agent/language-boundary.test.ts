@@ -239,7 +239,6 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/plan-statement.ts#validatePlanStatement: R5a "sql"`]: 1,
   [`${AGENT}/agent-manifest.ts#inherited: R5c DEFAULT_STATEMENT_LANGUAGE`]: 1,
   [`${AGENT}/agent-manifest.ts#planObjectiveOf: R5c DEFAULT_STATEMENT_LANGUAGE`]: 1,
-  [`${AGENT}/agent-manifest.ts#sqlVerifier: R5c DEFAULT_STATEMENT_LANGUAGE`]: 1,
   [`${AGENT}/agent-manifest.ts#persistedRunFacts: R5c DEFAULT_STATEMENT_LANGUAGE`]: 1,
   // The reference variant record read for the workflows' order, which the classifier lists them in (F2).
   [`${AGENT}/agent-manifest.ts#order: R5c DEFAULT_STATEMENT_LANGUAGE`]: 1,

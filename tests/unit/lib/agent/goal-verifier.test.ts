@@ -990,7 +990,7 @@ describe("a data-analysis run answers when it also produced something to show", 
   });
 });
 
-/** The rule each workflow's SQL variant names, one per workflow type, so a new workflow cannot inherit another one's bar. */
+/** The rule each workflow is judged by where its header names none, one per workflow type, so a new workflow cannot inherit another one's bar. */
 const WORKFLOW_VERIFIERS: Readonly<Record<AgentRunWorkflowType, AgentGoalVerifierId>> = {
   investigation: "agent-investigation.1",
   "query-optimization": "agent-query-optimization.3",

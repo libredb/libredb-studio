@@ -295,7 +295,7 @@ async function planRun(connection: EngineConnection, closing: string): Promise<r
     workflowType: "investigation",
     actor: { sessionId: "sess_1", role: "user" as const },
     connectionId: connection.id,
-    ...persistedRunFacts("planning", "investigation", connection.type, availability),
+    ...persistedRunFacts("planning", connection.type, availability),
     objective: "Which collections hold the orders?",
   });
   const { capabilities, labels } = agentEngineDeclarations(engine);

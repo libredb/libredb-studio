@@ -15,7 +15,6 @@
 import { asSchema, type ModelMessage, type ToolSet } from "ai";
 import { fenceUntrustedContent } from "@/lib/ai/untrusted-content";
 import { columnNames, COLUMNS_NAMED, resultLine, rowsAgain, type StoredResult } from "../result-ids";
-import { citeArtifact } from "../tool-contracts";
 import type { AgentContextSnapshot, RequestPart } from "../types";
 import { RequestTooLargeError } from "../window-errors";
 import { contextBudget } from "./budget";
@@ -111,6 +110,11 @@ export interface RequestInput {
   readonly conversation: readonly ClosedTurn[];
   /** What the person attached to the question, one message each (`attachmentBlock`). Never shortened. */
   readonly attachments: readonly string[];
+  /**
+   * How this run points at a result, said once above the lines on old steps: `CITE_RESULT` or `POINT_AT_RESULT`. Null
+   * where there is nothing to choose, which is an answer in text with fewer than two results.
+   */
+  readonly citation: string | null;
   readonly question: string;
   readonly openSteps: readonly OpenStep[];
   readonly notices: readonly StepNotice[];
@@ -207,7 +211,7 @@ const user = (content: string): ModelMessage => ({ role: "user", content });
 const isFolded = (step: OpenStep): boolean => step.assistant.length === 0 && step.answers.length === 0;
 
 /** What the lines on old steps are written with. */
-type Now = Pick<RequestInput, "offered" | "held" | "relayedBy">;
+type Now = Pick<RequestInput, "offered" | "held" | "relayedBy" | "citation">;
 
 function howAgain({ correlationId, tool }: StoredResult, { offered, held }: Now): string {
   const again = rowsAgain({
@@ -284,7 +288,7 @@ function workSoFar(steps: readonly OpenStep[], now: Now): readonly ModelMessage[
   const readable = now.offered.has("read_result") && results.some(({ correlationId }) => now.held.has(correlationId));
   const named = results.filter(({ summary }) => summary.columnNames.length > 0);
   const lines = [
-    `Work so far in this question. None of it will be done again. Cite a result by its name, r1 for example as ${citeArtifact("r1")}.${readable ? " read_result shows the rows of a result again." : ""}`,
+    `Work so far in this question. None of it will be done again.${now.citation === null ? "" : ` ${now.citation}`}${readable ? " read_result shows the rows of a result again." : ""}`,
     ...progress.map((line) => {
       if (typeof line === "string") return line;
       const { result, statement } = line;

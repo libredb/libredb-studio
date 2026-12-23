@@ -84,6 +84,7 @@ const LIVE_LANGUAGES: Readonly<Record<string, true>> = {
 /** The verifiers a run can still be judged by: every id with a rule. */
 const JUDGED_VERIFIERS: readonly AgentGoalVerifierId[] = [
   "agent-investigation.1",
+  "agent-investigation.2",
   "agent-query-optimization.3",
   "agent-database-assessment.1",
   "agent-operations.2",
@@ -128,8 +129,8 @@ const PERSISTED_STATEMENT_LANGUAGES: readonly string[] = [
 ];
 
 /**
- * Every goal verifier a header has ever been able to carry, measured the same way (the SQL workflow's verifier is
- * persisted as absence). Frozen for the same reason: a persisted verifier keeps its rule, and a changed rule takes a
+ * Every goal verifier a header has ever been able to carry, measured the same way. Every agent run's is written
+ * since #3889; before it, a rule the workflow's SQL variant named was left out. Frozen for the same reason: a persisted verifier keeps its rule, and a changed rule takes a
  * new id, appended here.
  */
 const PERSISTED_GOAL_VERIFIERS: readonly string[] = [
@@ -138,6 +139,12 @@ const PERSISTED_GOAL_VERIFIERS: readonly string[] = [
   "agent-query-optimization-mongo.1",
   "agent-query-optimization-mongo.2",
   "agent-database-assessment-mongo.1",
+  "agent-investigation.1",
+  "agent-investigation.2",
+  "agent-query-optimization.3",
+  "agent-database-assessment.1",
+  "agent-operations.2",
+  "agent-data-analysis.1",
 ];
 
 /**
@@ -240,7 +247,7 @@ function persistableIds(): {
       for (const workflow of workflows) {
         const availability = workflowAvailability(mode, workflow, engine, tables);
         if (!availability.open) continue;
-        const facts = persistedRunFacts(mode, workflow, record.id, availability);
+        const facts = persistedRunFacts(mode, record.id, availability);
         if (facts.statementLanguage !== undefined) languages.add(facts.statementLanguage);
         if (facts.verifier !== undefined) verifiers.add(facts.verifier);
         if (mode === "agent") agentPairs.add(pairKey(facts.statementLanguage ?? "sql", workflow));

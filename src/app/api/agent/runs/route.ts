@@ -612,9 +612,8 @@ export async function POST(req: Request) {
       // the request that predates the field, so a run that starts its own conversation
       // writes the same bytes a run opened before conversations existed did.
       ...(thread === undefined ? {} : { thread }),
-      // The connection's engine, and the language and the verifier the run was opened under,
-      // the last two written only where they differ from what their absence reads as.
-      ...persistedRunFacts(mode as AgentRunMode, requestedWorkflow, connection.type, availability),
+      // The connection's engine, the language the run was opened under where it is not SQL, and the rule it is judged by.
+      ...persistedRunFacts(mode as AgentRunMode, connection.type, availability),
       actor: runActorOf(guard.session),
       connectionId: connection.id,
       // The database this run is ACTUALLY reading, written unconditionally - including

@@ -166,7 +166,7 @@ async function drive(
   const started = await service.start({
     mode: "agent",
     workflowType,
-    ...persistedRunFacts("agent", workflowType, engine.id, availability),
+    ...persistedRunFacts("agent", engine.id, availability),
     actor: { sessionId: "sess_1", role: "user" },
     connectionId: connection.id,
     objective: "Which customers ordered most?",

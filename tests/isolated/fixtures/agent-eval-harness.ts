@@ -40,12 +40,12 @@
 
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { type AgentGoalVerdict, verifyRunGoal } from "@/lib/agent/goal-verifier";
+import { type AgentGoalVerdict, type AgentGoalVerifierId, verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { type AgentToolResources, runInvestigation } from "@/lib/agent/investigation";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
-import { AgentRunStore } from "@/lib/agent/run-store";
+import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import { deriveThreadContext } from "@/lib/agent/thread-context";
 import type {
   AgentPermission,
@@ -517,6 +517,11 @@ export interface EvalRunOptions {
   readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to an investigation, as the store does. */
   readonly workflowType?: AgentRunWorkflowType;
+  /**
+   * The goal rule on the run's header, which the route writes on every agent run (#3889). Left out, the header names
+   * none, as every ledger written before that does, and the run ends as it did then.
+   */
+  readonly verifier?: AgentGoalVerifierId;
   readonly objective?: string;
   /** The run this one is the next question of: its ledger is read from the same folder, by a process of its own. */
   readonly continues?: EvalRun;
@@ -551,6 +556,8 @@ export interface EvalRunOptions {
    * verifier's second arm exists for.
    */
   readonly curated?: Partial<Record<keyof EvalCuratedReadings, unknown>>;
+  /** A recorded ledger, as raw lines, that the run continues instead of being opened here: the first line is its header. */
+  readonly ledger?: string;
   /** Fields the run's connection carries beyond the preset's, such as a password a provider's text may echo. */
   readonly connectionFields?: Partial<DatabaseConnection>;
 }
@@ -595,6 +602,15 @@ export interface EvalRun {
   dispose(): Promise<void>;
 }
 
+/** Writes a recorded ledger into a fresh folder, line by line as its writer did, and names its run. */
+async function replayLedger(dataDir: string, ledger: string): Promise<{ readonly runId: string }> {
+  const lines = ledger.split("\n").filter((line) => line.trim().length > 0);
+  const { runId } = JSON.parse(lines[0] ?? "{}") as { runId: string };
+  const world = localWorldAt(dataDir);
+  for (const line of lines) await world.streams.write(runId, ledgerStreamName(runId), `${line}\n`);
+  return { runId };
+}
+
 export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun> {
   const engine = evalEnginePreset(options.engine ?? "postgres");
   const mode = options.mode ?? "agent";
@@ -615,16 +631,21 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   };
 
   const opened = boot();
-  const record = await opened.service.start({
-    mode,
-    ...(options.permission === undefined ? {} : { permission: options.permission }),
-    ...(options.workflowType === undefined ? {} : { workflowType: options.workflowType }),
-    ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
-    ...(thread === undefined ? {} : { thread }),
-    actor,
-    connectionId: engine.connection.id,
-    objective,
-  });
+  const openRun = async (): Promise<{ readonly runId: string }> => {
+    if (options.ledger !== undefined) return await replayLedger(dataDir, options.ledger);
+    return await opened.service.start({
+      mode,
+      ...(options.permission === undefined ? {} : { permission: options.permission }),
+      ...(options.workflowType === undefined ? {} : { workflowType: options.workflowType }),
+      ...(options.verifier === undefined ? {} : { verifier: options.verifier }),
+      ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
+      ...(thread === undefined ? {} : { thread }),
+      actor,
+      connectionId: engine.connection.id,
+      objective,
+    });
+  };
+  const record = await openRun();
 
   /** One drive, whatever model is driving it. */
   const driveWith = async (

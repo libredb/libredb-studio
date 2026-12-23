@@ -30,7 +30,6 @@ import {
   type AgentClientPacks,
   DEFAULT_STATEMENT_LANGUAGE,
   grantedAgentStatementLanguage,
-  MODULE_CLIENT_PACKS,
   projectClientPacks,
   statementFamilyOf,
 } from "./languages/client";
@@ -478,14 +477,12 @@ export function openWorkflows(
 
 /**
  * What a run opened under an availability on an engine persists: the engine's id, `engine`, in every mode, because it
- * is a fact of the run rather than of its tools; the language unless it is sql; the verifier unless it is the SQL one.
- * Absence is what the last two read as. A plan is judged by the planning rule whatever its variant says, so it never
- * persists a verifier. SQL's verifier is read from the module languages' client facets (`MODULE_CLIENT_PACKS`): SQL is
- * a module language, its record the same object in every registry.
+ * is a fact of the run rather than of its tools; the language unless it is sql, which its absence reads as; and the
+ * verifier on every agent run, because a workflow's rule can change and a run keeps the one it was opened under
+ * (`goal-rule-of-run.ts`). A plan is judged by the planning rule whatever its variant says, so it persists none.
  */
 export function persistedRunFacts(
   mode: AgentRunMode,
-  workflow: AgentRunWorkflowType,
   engine: string,
   availability: Extract<AgentWorkflowAvailability, { open: true }>,
 ): {
@@ -494,11 +491,10 @@ export function persistedRunFacts(
   readonly verifier?: AgentGoalVerifierId;
 } {
   const language = availability.statementLanguage;
-  const sqlVerifier = requiredVariant(DEFAULT_STATEMENT_LANGUAGE, workflow, MODULE_CLIENT_PACKS).verifier;
   const verifier = mode === "agent" ? availability.variant?.verifier : undefined;
   return {
     engine,
     ...(language === null || language === DEFAULT_STATEMENT_LANGUAGE ? {} : { statementLanguage: language }),
-    ...(verifier === undefined || verifier === sqlVerifier ? {} : { verifier }),
+    ...(verifier === undefined ? {} : { verifier }),
   };
 }

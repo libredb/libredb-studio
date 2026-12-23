@@ -199,7 +199,7 @@ describe("the goal rule a provider package's curated reading states", () => {
   });
 
   test("a declared verifier equal to a core or module rule's id is refused by name", () => {
-    for (const verifier of ["agent-investigation.1"]) {
+    for (const verifier of ["agent-investigation.1", "agent-investigation.2"]) {
       const data = bothReadings();
       const agent = data.agent as NonNullable<typeof data.agent>;
       const [sample] = agent.readings as NonNullable<typeof agent.readings>;

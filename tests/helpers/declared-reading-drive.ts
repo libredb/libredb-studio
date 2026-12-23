@@ -85,7 +85,7 @@ export async function driveDeclaredReading(
     mode: "agent",
     ...(permission === undefined ? {} : { permission }),
     workflowType,
-    ...persistedRunFacts("agent", workflowType, engine, availability),
+    ...persistedRunFacts("agent", engine, availability),
     actor: { sessionId: "sess_1", role: "user" },
     connectionId: connection.id,
     objective: "How healthy are the widgets of space w1?",

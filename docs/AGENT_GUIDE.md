@@ -30,7 +30,7 @@ The mode is fixed when the run opens, and nothing can widen a Plan run into an A
 | Mode | What the run does |
 | --- | --- |
 | **Plan** | The model has no tools. Before its first turn the server reads your schema for it, so the one statement it writes names your real objects. The statement is in your engine's own language, and the run never executes it: you get it with **Copy** and **Open in new tab**. This is the mode the rail opens in. |
-| **Agent** | The model gets read-only tools. It drafts statements, runs them through the agent's audited read-only path, reads the results and finishes with a report whose every claim cites what it read. |
+| **Agent** | The model gets read-only tools. It drafts statements, runs them through the agent's audited read-only path, reads the results and answers: an **Investigate** run on a SQL database in a few sentences, every other run with a report whose claims cite what it read. |
 
 Plan mode opens on every connection.
 Agent mode opens only on an engine whose provider package grants agent execution; the posture strip under the header says whether your connection's engine does.
@@ -65,9 +65,9 @@ It is **Automatic** unless you name one under **Advanced**, and all five are off
 
 | Workflow | Ask it | In Agent mode it has answered when |
 | --- | --- | --- |
-| **Investigate** | A question about the database. | The report makes at least one claim, and the claims do not rest only on empty results. |
-| **Optimize** | Why a statement is slow. It can compare two plans it read and recommend one index or rewrite. | The Investigate bar is met and the recommendation rests on a plan the run read. |
-| **Assess** | Where the data is incomplete, inconsistent or surprising. It can profile a table. | The Investigate bar is met and a table was profiled. |
+| **Investigate** | A question about the database. | On a SQL database, the model answered in text. In another language, the report makes at least one claim, and the claims do not rest only on empty results. |
+| **Optimize** | Why a statement is slow. It can compare two plans it read and recommend one index or rewrite. | The report makes at least one claim that does not rest on empty results, and the recommendation rests on a plan the run read. |
+| **Assess** | Where the data is incomplete, inconsistent or surprising. It can profile a table. | The report makes at least one claim that does not rest on empty results, and a table was profiled. |
 | **Operate** | How the server is running now: sessions, slow queries, table and index statistics, storage, health. It names a reading its engine declares rather than writing a statement. | The report cites at least one reading. A reading that came back empty counts, because a healthy server has no blocked sessions. |
 | **Analyze** | A question about the data, such as which region sold most last quarter. It presents one result it read as the answer, as a chart or a table. | The run presented an answer and its report cites that result. |
 
@@ -154,7 +154,7 @@ Below **Start**, the rail holds:
 
 - **Run details**: a fold holding the [meter](#the-meter).
   It is open while a run is live, and its summary shows the figures that move.
-- **The answer**: in Plan mode the drafted statement and its checks, in Agent mode the report's claims, while the run goes the step it is on.
+- **The answer**: in Plan mode the drafted statement and its checks, in Agent mode [the text](#an-answer-in-text) or the report's claims, while the run goes the step it is on.
   It stays even when the run then fails, so a statement drafted just before a time limit is still yours to apply.
 - **The timeline**: one line per event the run recorded.
   It follows the newest entry until you scroll up, and when the run ends it brings the answer into view.
@@ -198,10 +198,25 @@ The controls under an entry:
 - **Copy all** copies the model's whole prose.
 
 An Analyze answer opens in the bottom panel on its own as it arrives, since a chart described in a sentence is not an answer.
+So does the result an answer in text opens with.
 Under each claim of a report, chips name the evidence it cites, and **Evidence** unfolds each citation in full.
 A citation the rail cannot match to anything the run read says so in words.
 
 **Pause**, **Resume** and **Stop** sit beside **Start** while they apply.
+
+### An answer in text
+
+An Investigate run on a SQL database ends with the model's first reply that is text and asks for no tool.
+Studio, not the model, adds what stands under it:
+
+- **The result it opens with**: the one the model named, or else the last read that returned rows.
+- **Evidence**: every read of the run with its statement, its name such as `r3`, its number of rows and whether that is the most one read returns.
+  A query whose plan alone was read stands there as a plan.
+- **Facts**, each only where it is true: no query was run, the result has as many rows as the agent reads at once, how many of its rows the model was shown when it was not all of them, the answer names a result that does not exist, or the answer was cut at the model's limit.
+
+A number in the text is not checked against the rows, so open the result where a number matters.
+A query inside the text was not run: Studio says under it whether it changes data, or that it may where Studio cannot tell, and **Apply to editor** hands it to you.
+Studio looks at the kind of statement and not at the functions it calls, so a `SELECT` whose function changes something counts as a read.
 
 ## Auto-execute
 
@@ -246,7 +261,7 @@ Where a provider package refused in its own words, the rail quotes them.
 | **Database time** | The time completed reads took in the database, not the wall clock. |
 | **Repair attempts** | Statements that failed at the database in a way the server could not answer itself. A policy refusal spends none. |
 
-Under them, **What is counted**, **Ceilings** and **Report reserve** explain the figures.
+Under them, **What is counted**, **Ceilings** and **Answer reserve** explain the figures.
 Every limit belongs to the run's workflow, read from the run's own record; [AGENT.md](./AGENT.md#what-bounds-a-run) has the numbers.
 Before a run opens under **Automatic** the meter states no limits, because no workflow has been chosen yet.
 When a run has ended by itself, a line under the gauges says how much of the model's context window its last request took: "Used 21,400 of 32,768 tokens."
@@ -257,7 +272,7 @@ Things the figures do not tell you at a glance:
 
 - **A resumed run continues its spend.** Statements and database time carry over, and the deadline is wall clock from when the run opened, so a pause spends it.
 - **Every figure is a floor.** Some spend the server charges is not visible in the record.
-- **A run near its limits is told to report.** Shortly before a ceiling the run is told this is its last turn, so a short run is often a partial answer rather than a missing one.
+- **A run near its limits is told to finish.** Shortly before a ceiling the run is told this is its last turn, so a short run is often a partial answer rather than a missing one.
 - **An answer cut at the model server's length limit** is a different ending from running out of time, and the rail names it.
 
 ## When the model is refused
@@ -289,7 +304,7 @@ To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the mod
 The **Run history** button in the header lists the conversations you have finished, newest first.
 Each row shows the latest question, the number of steps, whether it answered and when it ended.
 
-- Open a conversation to read every step's question, claims and closing words without starting a run.
+- Open a conversation to read every step's question, its answer or its claims and closing words without starting a run.
 - The list is yours alone and shows finished runs only; a run still going is the live timeline.
 - The list keeps the 50 newest conversations and loads them in pages with **Load more**.
   Older runs leave the list, not the record.
