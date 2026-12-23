@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   announcesACall,
+  isOnlyBrackets,
   markerText,
   OUT_OF_TIME,
   POINT_AT_RESULT,
@@ -91,6 +92,24 @@ describe("a turn that announces a call and stops", () => {
       "",
     ]) {
       expect({ text, announces: announcesACall(text, holds) }).toEqual({ text, announces: false });
+    }
+  });
+});
+
+describe("a reply that is only a pair of brackets", () => {
+  test("is one pair on one line, and nothing beside it", () => {
+    for (const text of ["[2026-11-01]", " [Ankara, Bursa]\n", "[]"]) {
+      expect({ text, only: isOnlyBrackets(text) }).toEqual({ text, only: true });
+    }
+    for (const text of [
+      "[2026-11-01] was the best month.",
+      "[Anka](https://example.org)",
+      "[a] [b]",
+      "[2026-01-01,2026-02-01)",
+      "[a\nb]",
+      "",
+    ]) {
+      expect({ text, only: isOnlyBrackets(text) }).toEqual({ text, only: false });
     }
   });
 });

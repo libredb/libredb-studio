@@ -64,6 +64,8 @@ export const TEXT_ANSWER_NOTICES = Object.freeze({
   onlyArguments:
     "Your last turn holds only JSON, and no tool was called with it. If you meant to call a tool, call it now. Otherwise answer the question in text, in one to four short sentences.",
   jsonReply: `Your last turn holds only JSON, and no tool was called with it. If you meant to call a tool, call it now. ${JSON_AGAIN} Otherwise answer the question in text, in one to four short sentences.`,
+  onlyBrackets:
+    "Your last turn holds only a text in brackets. If you can answer the question, answer it now in text, in one to four short sentences. Otherwise make the tool call you need.",
   enoughRead:
     "You have read enough for this question, and no further query will be run for it. Answer it now, in text, with what the results say.",
 });
@@ -89,6 +91,12 @@ export function isOnlyJson(text: string): boolean {
     return false;
   }
 }
+
+/**
+ * Whether a text is one pair of brackets on one line and nothing else. Asked for the name of a result, `[r2]`, Qwen3.6
+ * once wrote a value of the result there, `[2026-11-01]`, and no word beside it.
+ */
+export const isOnlyBrackets = (text: string): boolean => /^\[[^\]\n]*\]$/.test(text.trim());
 
 /** A last sentence that begins with what the model is about to do. "Let me know" ends an answer and announces nothing. */
 const INTENTION =

@@ -1241,9 +1241,9 @@ export type AgentGuidanceNotice =
   | "compare-before-report"
   | "tool-call-as-text"
   /**
-   * A run that ends in text, asked for its answer (#3889): after a turn that held neither a text nor a call, or because
-   * it has made as many calls as its model is given. Delivered as a `user` message; what is left of its bound is
-   * counted off the ledger.
+   * A run that ends in text, asked for its answer (#3889): after a turn that held neither a text nor a call, after one
+   * that held only a pair of brackets, or because it has made as many calls as its model is given. Delivered as a
+   * `user` message; what is left of its bound is counted off the ledger.
    */
   | "answer-due"
   /**
