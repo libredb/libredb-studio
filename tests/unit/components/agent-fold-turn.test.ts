@@ -404,6 +404,16 @@ describe("what the server knows and the text does not say", () => {
     ]);
   });
 
+  test("values of columns that could not be read are a step, and how many were read is none", () => {
+    const captured = (columnValues: unknown) =>
+      fold([driver, event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, columnValues })]).steps;
+    expect(captured({ unread: "READ_REFUSED" })).toEqual([
+      { kind: "schema", objectCount: 8 },
+      { kind: "column-values-unread" },
+    ]);
+    expect(captured({ columns: 45 })).toEqual([{ kind: "schema", objectCount: 8 }]);
+  });
+
   test("a schema that lists nothing until the connection is set up says why, not that it is empty", () => {
     const reason = "Name a cluster in the connection.";
     const kinds = [{ id: "table", labelPlural: "Tables", unavailable: reason }];

@@ -179,6 +179,8 @@ export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string 
       return `Read the names of ${counted(step.objectCount, noun.singular, noun.plural)}`;
     case "schema-unread":
       return "The schema could not be read";
+    case "column-values-unread":
+      return "The values of columns could not be read, so the model did not get them";
     case "schema-part-unread":
       return `Could not read ${step.part}`;
     case "read":

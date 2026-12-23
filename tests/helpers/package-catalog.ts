@@ -564,6 +564,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   dialect.catalogRead.commandShaped = true;
   delete dialect.catalogRead.retry;
   dialect.catalogCapture = null;
+  delete dialect.columnValues;
   (engine as Record<string, unknown>).agent = postgres.agent;
   (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);
 }

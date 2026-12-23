@@ -99,10 +99,13 @@ describe("the line under an answer", () => {
   });
 
   test("the schema is one line, whether it was read or not", () => {
-    const { container } = opened({ steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }] });
+    const { container } = opened({
+      steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }, { kind: "column-values-unread" }],
+    });
     expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
       "Read the names of 120 tables",
       "The schema could not be read",
+      "The values of columns could not be read, so the model did not get them",
     ]);
   });
 

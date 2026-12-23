@@ -49,6 +49,7 @@ import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentAttachment } from "./attachments";
+import type { AgentColumnValuesRequest } from "./column-values-request";
 import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
 import { servedClientPacks } from "./languages/server";
@@ -251,6 +252,8 @@ export interface AgentRunStartInput {
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What it said of the values of columns; see `AgentRunRecord.columnValues`. */
+  readonly columnValues?: AgentColumnValuesRequest;
   readonly runId?: string;
 }
 

@@ -371,3 +371,44 @@ describe("describe_tables", () => {
     expect(inside(text)).toHaveLength(1);
   });
 });
+
+describe("the values of columns", () => {
+  const every = new Map(
+    GITLAB.objects.map(({ name, columns }) => [name, new Map(columns.map((column) => [column.name, ["one", "two"]]))]),
+  );
+  const described = (tables: readonly string[], values?: typeof every, share = 1_638) => {
+    const { text } = describeTables(
+      GITLAB,
+      { tables },
+      { ...options(share), ...(values === undefined ? {} : { values }) },
+    );
+    expect(budgetTokens(text)).toBeLessThanOrEqual(share);
+    return inside(text);
+  };
+
+  test("describe_tables shows them and says where they come from", () => {
+    const [note, line, ...rest] = described(["labels"], every);
+    expect(note).toStartWith("The values after a column's in come from the engine's statistics");
+    expect(line).toContain(" in ('one', 'two')");
+    expect(rest).toEqual([]);
+    expect(described(["labels"], new Map([["gone", new Map()]]))).toEqual(described(["labels"]));
+  });
+
+  test("they leave no table out of an answer", () => {
+    const names = GITLAB.objects.slice(0, 40).map(({ name }) => name);
+    expect(described(names, every)).toEqual(described(names));
+  });
+
+  test("a table too wide for its values keeps its columns", () => {
+    const wide = GITLAB.objects.find(({ columns }) => columns.length > 100)!;
+    const [first, ...others] = described([wide.name], every);
+    const plain = described([wide.name]);
+    const lines = first.startsWith("The values") ? others : [first, ...others];
+    expect(lines.map((line) => line.replaceAll(" in ('one', 'two')", ""))).toEqual([...plain]);
+  });
+
+  test("search_schema, which shows no types, shows none", () => {
+    const { text } = searchSchema(GITLAB, { words: ["label"] }, { ...options(), values: every });
+    expect(text).not.toContain("'one'");
+  });
+});

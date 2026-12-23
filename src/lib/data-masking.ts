@@ -208,7 +208,7 @@ export function maskByType(value: string, pattern: MaskingPattern): string {
  * The base is tried even when it is not in the result (the graph asks one name at a time), and
  * an alias that merely looks numbered is masked like its base, which is the safe direction.
  */
-function namesToMatch(field: string): string[] {
+export function namesToMatch(field: string): string[] {
   const names = [field];
   for (let base = numberedRepeatBase(field); base !== null; base = numberedRepeatBase(base)) names.push(base);
   return names;

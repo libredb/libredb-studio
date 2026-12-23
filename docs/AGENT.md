@@ -167,12 +167,19 @@ A table is one line: `orders(id int8 pk, customer_id int8 > customers.id, placed
 `pk` is the primary key, and `>` points to the column a foreign key refers to.
 Notes before the first name say what could not be read and what was inferred from samples.
 
+Where the connection allows it, a question asked with **Can read data** also shows the values of text columns that hold few: `state text in ('closed', 'opened')`.
+Studio reads them from the engine's statistics with one more statement and scans no table for them, so a new or a rare value can be missing, and the text says so.
+A column that a masking rule names shows none ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md#what-a-run-sends) has the rules).
+If every table fits only without the values, none are shown.
+Where the tables are chosen by the question, their lines show the values, so a few tables fewer can be described; every name stays in the list.
+When the values cannot be read, the question goes on without them and the steps under the answer say so.
+
 With **Can read data** the model can look up the rest, wherever the schema holds at least one object:
 
 | Tool | What it answers |
 | --- | --- |
 | `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. |
-| `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, or the nearest names where one does not exist. |
+| `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, and the values of columns where the schema may show them, or the nearest names where one does not exist. |
 
 Both read the schema Studio already holds, so they send nothing to the database and spend no statement.
 Where that schema is not complete, they say so and do not call a table missing.

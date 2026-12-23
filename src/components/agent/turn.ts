@@ -70,6 +70,7 @@ export type AgentTurnFact =
 export type AgentTurnStep =
   | { readonly kind: "schema"; readonly objectCount: number }
   | { readonly kind: "schema-unread" }
+  | { readonly kind: "column-values-unread" }
   | { readonly kind: "schema-part-unread"; readonly part: string; readonly reason: string }
   | {
       readonly kind: "read";
