@@ -146,8 +146,8 @@ function ofOneConstraint(a: IndexSchema, b: IndexSchema): boolean {
  * sides, and a primary key's index alone on its side where `sameKey` says both tables have the key's columns. An
  * engine can keep a key with no index of its own, so a missing index is no missing key; two indexes tell its order.
  *
- * One stale case is measured and accepted: a reading that left out the index of a unique constraint, as SQLite's and
- * libSQL's packages did before 0.2.0, cannot be told from a table without the constraint, so a snapshot of that time
+ * One stale case is measured and accepted: a package can have left out the index of a unique constraint before it
+ * stated the owner, and such a reading cannot be told from a table without the constraint, so a snapshot of that time
  * reports each unique constraint as added or removed. A new snapshot clears it.
  */
 function differingIndexes(
