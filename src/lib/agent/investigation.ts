@@ -142,6 +142,7 @@ import {
   announcesACall,
   JSON_AGAIN,
   isOnlyJson,
+  resultNameText,
   POINT_AT_RESULT,
   TEXT_ANSWER_NOTICES,
   TEXT_ANSWER_RULES,
@@ -200,7 +201,6 @@ import {
   presentableArtifact,
   readResultRequest,
   readResultTool,
-  resultNoteInText,
   schemaToolAnswer,
   stepContext,
 } from "./tools";
@@ -2069,13 +2069,14 @@ function toolsByStep(events: readonly AgentRunEvent[]): ReadonlyMap<string, stri
  * raw text, and a provider's refusal names the provider that wrote it.
  *
  * @param rows How the rows of a completed step can be had now (`rowsAgain`), empty where they cannot.
+ * @param answersInText Whether the run files no report, so its results are given their name and no form to cite.
  */
 function describeSettled(
   event: AgentSettledStepEvent,
   toolName: string,
   connection: EngineConnection,
   rows: string,
-  handedOver: (name: string, artifact: AgentArtifactReference) => string = handoverText,
+  answersInText = false,
 ): string {
   if (event.kind === "tool-completed") {
     const { correlationId, operationId, summary } = event.artifact;
@@ -2083,7 +2084,7 @@ function describeSettled(
     // The citation form, not merely the id (#350): "cite the artifact" left the how unsaid
     // exactly as the rules did. The rows are not repeated here, because a resumed run may
     // need none of them, and it can ask for them by name (#3886).
-    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handedOver(name, event.artifact)} ${rows === "" ? "Its rows are not repeated here." : rows}`;
+    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${answersInText ? resultNameText(name) : handoverText(name)} ${rows === "" ? "Its rows are not repeated here." : rows}`;
   }
 
   const { refusal } = event;
@@ -5218,12 +5219,9 @@ async function handleCall(input: {
   if (result.kind === "performed")
     return { kind: "answered", text: modelText, ...(short === undefined ? {} : { short }) };
   if (result.kind === "replayed") {
-    const handedOver = endsInText(record)
-      ? (id: string, artifact: AgentArtifactReference) => resultNoteInText(id, results > 1, artifact)
-      : handoverText;
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, name, context.connection, rowsOfStep(context, result.event, true), handedOver)}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, name, context.connection, rowsOfStep(context, result.event, true), context.answersInText)}`,
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, name) };
@@ -5307,7 +5305,13 @@ export async function profileTable(
         ? [describeTakenProfile(resultNameOf(record.events, other.artifact.correlationId), other, context.connection)]
         : [],
     );
-    const settled = describeSettled(event, "profile_table", context.connection, rowsOfStep(context, event, false));
+    const settled = describeSettled(
+      event,
+      "profile_table",
+      context.connection,
+      rowsOfStep(context, event, false),
+      context.answersInText,
+    );
     return {
       kind: "answered",
       text: ["That exact profile was already taken in this run.", settled, ...taken].join(" "),
@@ -5373,7 +5377,7 @@ async function readDeclaredReading(
   if (result.kind === "replayed") {
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection, rowsOfStep(context, result.event, true))}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection, rowsOfStep(context, result.event, true), context.answersInText)}`,
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, tool.name) };

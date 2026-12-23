@@ -142,6 +142,27 @@ describe("the first text without a call is the answer", () => {
     expect(eleven?.split(LONG)).toHaveLength(4);
   });
 
+  test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {
+    const answer = async (sql: string) => {
+      const row = sql.includes("count(") ? { row_count: 1000, present_0: 1000, present_1: 400 } : { x: 1 };
+      return { rows: [row], fields: Object.keys(row), rowCount: 1, executionTime: 2 };
+    };
+    const profile = (id: string) => callsTool("profile_table", { table: "engineering" }, id);
+    const storage = (id: string) => callsTool("inspect_operations", { kind: "storage" }, id);
+    const run = await drive(
+      [profile("call_1"), profile("call_2"), storage("call_3"), storage("call_4"), answersProse("It is small.")],
+      { permission: "read-data", answer },
+    );
+    const last = run.sent.at(-1) as Turn;
+    expect(last.transcript).toContain("That exact profile was already taken in this run.");
+    expect(last.transcript).toContain("This is result r1.");
+    expect(last.transcript.split("This is result r2.")).toHaveLength(3);
+    expect(promptText(last)).not.toMatch(/compose_report|in a claim|The person sees/);
+    expect(run.verdict).toEqual(ANSWERED);
+    // Something was run for this answer, although the model wrote no statement.
+    expect(endingOf(run.events).answerFacts).toBeUndefined();
+  });
+
   test("a tool the run does not hold is refused, and the run goes on to its answer", async () => {
     const run = await drive([
       reads(),

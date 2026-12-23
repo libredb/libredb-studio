@@ -208,7 +208,7 @@ import { endsInText } from "./goal-rule-of-run";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
 import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
 import type { ShownRows } from "./text-answer";
-import { markerText, OUT_OF_TIME } from "./text-ending";
+import { markerText, OUT_OF_TIME, resultNameText } from "./text-ending";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -540,24 +540,20 @@ export interface AgentResultHandover {
 }
 
 /**
- * What a result says about itself in a run that ends in text. Only the rows of a statement the model wrote stand below
- * an answer: a plan, a profile and a reading of the server are given their name and nothing else.
+ * What the model is told to do with the result it was just handed. In a run that ends in text only the rows of a
+ * statement the model wrote stand below the answer, so a plan, a profile and a reading of the server are given their
+ * name only. `earlier` is a result of an earlier question.
  */
-export const resultNoteInText = (
-  name: string,
-  amongOthers: boolean,
-  { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
-): string =>
-  isStatementReadOperation(operationId) ? markerText(name, amongOthers, summary.rowCount) : `This is result ${name}.`;
-
-/** What the model is told to do with the result it was just handed. `earlier` is one of an earlier question. */
 const resultNote = (
   { answersInText }: AgentToolContext,
   { resultId, results }: Required<AgentResultHandover>,
-  artifact: Pick<AgentArtifactReference, "operationId" | "summary">,
+  { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
   earlier = false,
-): string =>
-  answersInText === true ? resultNoteInText(resultId, earlier || results > 1, artifact) : handoverText(resultId);
+): string => {
+  if (answersInText !== true) return handoverText(resultId);
+  if (!isStatementReadOperation(operationId)) return resultNameText(resultId);
+  return markerText(resultId, earlier || results > 1, summary.rowCount);
+};
 
 /**
  * The record of the run's engine, read by its connection's type: the one reading of the run's engine every author,
@@ -4897,7 +4893,7 @@ export async function profileTableTool(
     // into a sentence the model reads as the server speaking. Found by review on
     // #345: an identifier is exactly as untrusted as a row value.
     modelText: [
-      `Profiled a table: ${profile.rowCount} row(s), columns ${plan.from + 1}-${plan.from + columns.length} at ${depth} depth, ${findings.length} finding(s). ${handoverText(name)}`,
+      `Profiled a table: ${profile.rowCount} row(s), columns ${plan.from + 1}-${plan.from + columns.length} at ${depth} depth, ${findings.length} finding(s). ${context.answersInText === true ? resultNameText(name) : handoverText(name)}`,
       plan.remaining === 0
         ? "Every column of that table is covered."
         : `${plan.remaining} further column(s) are NOT covered by this profile; call profile_table again with fromColumn=${plan.from + columns.length} to reach them.`,

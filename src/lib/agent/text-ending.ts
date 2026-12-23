@@ -17,6 +17,9 @@ export const TEXT_ANSWER_RULES = [
   "The question ends with the first reply that is text and calls no tool, so call the tools you need before you answer.",
 ].join(" ");
 
+/** The name of a result and nothing else, for one whose rows never stand below an answer. */
+export const resultNameText = (name: string): string => `This is result ${name}.`;
+
 /** The most rows a result may have for its values to belong in the answer's own sentences. */
 const FEW_ROWS = 10;
 
@@ -31,7 +34,7 @@ export function markerText(name: string, amongOthers: boolean, rowCount: number)
   if (amongOthers) {
     return `This is result ${name}. The person sees the rows of one result ${below} If it is this result, end the answer with [${name}] alone on a last line.`;
   }
-  return rowCount === 0 ? `This is result ${name}.` : `This is result ${name}. The person sees its rows ${below}`;
+  return rowCount === 0 ? resultNameText(name) : `This is result ${name}. The person sees its rows ${below}`;
 }
 
 /** The same where several results are named at once, as `CITE_RESULT` says it to a run that files a report. */
