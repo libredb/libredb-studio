@@ -107,7 +107,7 @@ describe("the sentence a refused start is answered with", () => {
       noAdapterSentence("Acme Store", true, EXECUTION_ENGINE_LABELS),
     );
     expect(startRefusalSentence(noAdapter, unread, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
+      `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. "Only suggests queries" works on every engine.`,
     );
     for (const engine of [closed, unread]) {
       const opens = manifest.operationsWorkflowOpens(engine);
@@ -290,7 +290,7 @@ describe("the engine names follow the catalog", () => {
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     // With nothing installed, today's sentence, byte for byte.
     expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+      `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. "Reads server activity" still works here, because it sends no statement at all: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
     const planted = withGrants(besideLibredb(plantedClientCatalog(["acmestoreone"]).client), "acmestoreone", {

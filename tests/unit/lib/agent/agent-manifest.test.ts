@@ -19,6 +19,7 @@ import {
   requiredVariant,
 } from "@/lib/agent/agent-manifest";
 import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
+import { PERMISSIONS } from "@/components/agent/permission-labels";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { hasGoalRule } from "@/lib/agent/goal-verifier";
@@ -365,7 +366,7 @@ describe("control 3.42: workflowAvailability", () => {
   } as const;
 
   const AGENT_READINGS_SENTENCE =
-    "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.";
+    'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Only suggests queries" here.';
   test.each(WITHOUT_READINGS)(
     "operations does not open in agent mode on %s, which offers agent mode no reading",
     (id) => {
@@ -416,7 +417,7 @@ describe("control 3.42: workflowAvailability", () => {
     expect(workflowAvailability("agent", "query-optimization", unread, tables)).toEqual({
       open: false,
       cause: "no-variant",
-      sentence: "Agent mode does not offer this workflow on this engine. Plan mode drafts here.",
+      sentence: 'The agent does not offer this workflow on this engine. Use "Only suggests queries" here.',
     });
   });
 
@@ -437,7 +438,7 @@ describe("control 3.42: workflowAvailability", () => {
           ) {
             claims.push(`${type} ${mode} ${workflow}: ${availability.cause}`);
           } else if (
-            /operations workflow/.test(availability.sentence) &&
+            availability.sentence.includes(PERMISSIONS["server-activity"].name) &&
             availability.sentence !== AGENT_READINGS_SENTENCE
           ) {
             claims.push(`${type} ${mode} ${workflow}: ${availability.sentence}`);
@@ -453,7 +454,7 @@ describe("control 3.42: workflowAvailability", () => {
       open: false,
       cause: "no-variant",
       sentence:
-        "Agent mode does not offer this workflow on this engine. The operations workflow runs here, and plan mode drafts here.",
+        'The agent does not offer this workflow on this engine. Use "Reads server activity" or "Only suggests queries" here.',
     });
   });
 
@@ -461,8 +462,7 @@ describe("control 3.42: workflowAvailability", () => {
     expect(workflowAvailability("agent", "investigation", declaredEngine, partialLanguage)).toEqual({
       open: false,
       cause: "requirement-unmet",
-      sentence:
-        "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
+      sentence: `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. Use "Reads server activity" or "Only suggests queries" here.`,
     });
   });
 
@@ -538,8 +538,7 @@ describe("control 3.42: workflowAvailability", () => {
     expect(workflowAvailability("agent", "query-optimization", servedPostgres(), catalogOnly)).toEqual({
       open: false,
       cause: "requirement-unmet",
-      sentence:
-        "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here, the operations workflow among them, and plan mode drafts here.",
+      sentence: `This workflow needs both a catalog read and an estimating plan, and the agent has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here. Use "Reads server activity" or "Only suggests queries" here.`,
     });
   });
 
@@ -551,8 +550,7 @@ describe("control 3.42: workflowAvailability", () => {
     expect(workflowAvailability("agent", "investigation", servedPostgres(), neither)).toEqual({
       open: false,
       cause: "requirement-unmet",
-      sentence:
-        "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
+      sentence: `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. Use "Reads server activity" or "Only suggests queries" here.`,
     });
   });
 
@@ -563,15 +561,13 @@ describe("control 3.42: workflowAvailability", () => {
     expect(workflowAvailability("agent", "query-optimization", unread, catalogOnly)).toEqual({
       open: false,
       cause: "requirement-unmet",
-      sentence:
-        "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+      sentence: `This workflow needs both a catalog read and an estimating plan, and the agent has no verified composition of both for this engine, so this workflow's tools could only refuse. Use "Only suggests queries" here.`,
     });
     const neither = { ...catalogOnly, requirementEngines: { ...catalogOnly.requirementEngines, "sql-catalog": [] } };
     expect(workflowAvailability("agent", "investigation", unread, neither)).toEqual({
       open: false,
       cause: "requirement-unmet",
-      sentence:
-        "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+      sentence: `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. Use "Only suggests queries" here.`,
     });
   });
 
@@ -604,7 +600,7 @@ describe("control 3.42: workflowAvailability", () => {
 
   test("notReviewedSentence names the engine and the ways forward that remain", () => {
     expect(notReviewedSentence("PostgreSQL", true)).toBe(
-      "Agent mode runs statements only on the engines whose read-only statement path Studio has reviewed, and PostgreSQL is not one of them, so a run whose workflow sends a statement is not opened on it. The operations workflow runs here, and plan mode drafts here.",
+      'The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and PostgreSQL is not one of them, so a run whose workflow sends a statement is not opened on it. Use "Reads server activity" or "Only suggests queries" here.',
     );
   });
 
@@ -687,7 +683,7 @@ describe("control 3.42: workflow availability on a package engine's record", () 
     open: false,
     cause: "requirement-unmet",
     sentence:
-      "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+      'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Only suggests queries" here.',
   };
 
   test("a package record's availability reads its grants: a language it requests and no row grants is not reviewed, one it requests none of has no adapter, and the operations workflow opens only on a granted reading", () => {
@@ -792,8 +788,8 @@ describe("control 3.42: workflow availability on a package engine's record", () 
     expect(read.offers.readOnlyStatements).toBe(true);
     expect(workflowAvailability("agent", "operations", read)).toEqual(AGENT_READINGS_REFUSAL);
     const unmet = new Set([
-      "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
-      "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+      `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. Use "Only suggests queries" here.`,
+      `This workflow needs both a catalog read and an estimating plan, and the agent has no verified composition of both for this engine, so this workflow's tools could only refuse. Use "Only suggests queries" here.`,
     ]);
     for (const workflow of statementWorkflows) {
       const answer = workflowAvailability("agent", workflow, read);
@@ -844,23 +840,32 @@ describe("control 3.42: workflow availability on a package engine's record", () 
 
   test("the no-statement-session refusal names the engine and the operations workflow only where it opens", () => {
     const refusal =
-      "Agent mode sends statements only through a read-only statement session, and the provider package of Acme takes no read-only execute, so Studio opens none on it.";
+      "The agent sends statements only through a read-only statement session, and the provider package of Acme takes no read-only execute, so Studio opens none on it.";
     expect(noStatementSessionSentence("Acme", true)).toBe(
-      `${refusal} So a run whose workflow sends a statement is not opened on it. The operations workflow runs here, and plan mode drafts here.`,
+      `${refusal} So a run whose workflow sends a statement is not opened on it. Use "Reads server activity" or "Only suggests queries" here.`,
     );
     expect(noStatementSessionSentence("Acme", false)).toBe(
-      `${refusal} So a run whose workflow sends a statement is not opened on it. Plan mode drafts here.`,
+      `${refusal} So a run whose workflow sends a statement is not opened on it. Use "Only suggests queries" here.`,
     );
+  });
+
+  test("every way forward is called by the name the permission menu gives it", () => {
+    const both = notReviewedSentence("Acme", true);
+    const one = notReviewedSentence("Acme", false);
+    expect(both).toEndWith(
+      `Use "${PERMISSIONS["server-activity"].name}" or "${PERMISSIONS["suggest-only"].name}" here.`,
+    );
+    expect(one).toEndWith(`Use "${PERMISSIONS["suggest-only"].name}" here.`);
   });
 
   test("the not-reviewed refusal names the operations workflow only where it opens", () => {
     const { requesting, reading } = packageRecords();
 
     expect(notReviewedSentence("Acme", operationsWorkflowOpens(reading))).toBe(
-      "Agent mode runs statements only on the engines whose read-only statement path Studio has reviewed, and Acme is not one of them, so a run whose workflow sends a statement is not opened on it. The operations workflow runs here, and plan mode drafts here.",
+      'The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and Acme is not one of them, so a run whose workflow sends a statement is not opened on it. Use "Reads server activity" or "Only suggests queries" here.',
     );
     expect(notReviewedSentence("Acme", operationsWorkflowOpens(requesting))).toBe(
-      "Agent mode runs statements only on the engines whose read-only statement path Studio has reviewed, and Acme is not one of them, so a run whose workflow sends a statement is not opened on it. Plan mode drafts here.",
+      'The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and Acme is not one of them, so a run whose workflow sends a statement is not opened on it. Use "Only suggests queries" here.',
     );
   });
 });

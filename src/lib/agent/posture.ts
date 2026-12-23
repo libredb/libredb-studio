@@ -123,8 +123,8 @@ export function agentRailOf(
 }
 
 /**
- * The refusal of a statement-sending run on an engine with no statement language, naming it, the engines agent mode
- * executes on, `executingEngines` (`agentExecutionEngineNames`), and the ways forward that remain on it: the operations
+ * The refusal of a statement-sending run on an engine with no statement language, naming it, the engines the agent
+ * runs them on, `executingEngines` (`agentExecutionEngineNames`), and the ways forward that remain on it: the operations
  * workflow only where it opens, `operationsOpens` (`operationsWorkflowOpens`), as `notReviewedSentence` names it.
  */
 export function noAdapterSentence(
@@ -132,10 +132,10 @@ export function noAdapterSentence(
   operationsOpens: boolean,
   executingEngines: readonly string[],
 ): string {
-  const refusal = `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${namedList(executingEngines)}. On ${engineLabel} a run whose workflow sends a statement is refused when it is started, before a run is opened.`;
+  const refusal = `The agent runs statements only where the provider implements a read-only statement path under a boundary it declares: ${namedList(executingEngines)}. On ${engineLabel} a run whose workflow sends a statement is refused when it is started, before a run is opened.`;
   return operationsOpens
-    ? `${refusal} The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`
-    : `${refusal} Plan mode drafts on every engine.`;
+    ? `${refusal} "Reads server activity" still works here, because it sends no statement at all: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`
+    : `${refusal} "Only suggests queries" works on every engine.`;
 }
 
 /**

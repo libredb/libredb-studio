@@ -451,7 +451,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
     expect(body.error).toBe(
-      "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+      'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Only suggests queries" here.',
     );
     expect(body.refused).toBe("engine-unsupported");
     expect(mockStart).not.toHaveBeenCalled();
@@ -480,7 +480,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
     expect(body.error).toBe(
-      "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.",
+      "This connection declares no read roots: the agent reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.",
     );
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
@@ -1190,7 +1190,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     expect(operations.status).toBe(400);
     expect(operations.body).toEqual({
       error:
-        "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+        'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Only suggests queries" here.',
       refused: "engine-unsupported",
     });
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
@@ -1234,10 +1234,10 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
       refused: "engine-unsupported",
     });
     expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
-    expect(refused.body.error).not.toContain("operations workflow");
-    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it.
+    expect(refused.body.error).not.toContain("Reads server activity");
+    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it by its permission.
     expect(noAdapterSentence("Acme Store", true, servedExecutingNames())).toContain(
-      "The operations workflow still runs here",
+      '"Reads server activity" still works here',
     );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();

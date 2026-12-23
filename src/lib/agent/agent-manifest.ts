@@ -324,23 +324,29 @@ function holdsRequirement(
   return tables.requirementEngines[requirement].includes(engine.id);
 }
 
+/**
+ * The ways forward a refusal names on its engine, by the names of the permission menu (`permission-labels.ts` in
+ * src/components/agent, which a test holds these to): suggesting queries works on every engine, and reading server
+ * activity only where the operations workflow opens, `operationsOpens` (`operationsWorkflowOpens`).
+ */
+function waysForward(operationsOpens: boolean): string {
+  return operationsOpens
+    ? 'Use "Reads server activity" or "Only suggests queries" here.'
+    : 'Use "Only suggests queries" here.';
+}
+
 /** The refusal of a workflow the engine's language has no variant of, naming only the ways forward that open there. */
 function noVariantSentence(operationsOpens: boolean): string {
-  return operationsOpens
-    ? "Agent mode does not offer this workflow on this engine. The operations workflow runs here, and plan mode drafts here."
-    : "Agent mode does not offer this workflow on this engine. Plan mode drafts here.";
+  return `The agent does not offer this workflow on this engine. ${waysForward(operationsOpens)}`;
 }
 
 /**
  * The refusal of a statement-sending run on an engine that requests a statement language Studio's review does not let
- * agent mode send, naming the engine and the ways forward that remain on it: the operations workflow only where it
- * opens, `operationsOpens` (`operationsWorkflowOpens`), as `noVariantSentence` names it.
+ * agent mode send, naming the engine and the ways forward that remain on it (`waysForward`).
  */
 export function notReviewedSentence(engineLabel: string, operationsOpens: boolean): string {
-  const refusal = `Agent mode runs statements only on the engines whose read-only statement path Studio has reviewed, and ${engineLabel} is not one of them, so a run whose workflow sends a statement is not opened on it.`;
-  return operationsOpens
-    ? `${refusal} The operations workflow runs here, and plan mode drafts here.`
-    : `${refusal} Plan mode drafts here.`;
+  const refusal = `The agent runs statements only on the engines whose read-only statement path Studio has reviewed, and ${engineLabel} is not one of them, so a run whose workflow sends a statement is not opened on it.`;
+  return `${refusal} ${waysForward(operationsOpens)}`;
 }
 
 /**
@@ -357,7 +363,7 @@ export function languageNoLongerGrantedSentence(engineLabel: string, recorded: s
  * no read-only execute (`no-statement-session`), naming the engine. Read by `noStatementSessionSentence`.
  */
 function statementSessionRefusal(engineLabel: string): string {
-  return `Agent mode sends statements only through a read-only statement session, and the provider package of ${engineLabel} takes no read-only execute, so Studio opens none on it.`;
+  return `The agent sends statements only through a read-only statement session, and the provider package of ${engineLabel} takes no read-only execute, so Studio opens none on it.`;
 }
 
 /**
@@ -367,9 +373,7 @@ function statementSessionRefusal(engineLabel: string): string {
  */
 export function noStatementSessionSentence(engineLabel: string, operationsOpens: boolean): string {
   const refusal = `${statementSessionRefusal(engineLabel)} So a run whose workflow sends a statement is not opened on it.`;
-  return operationsOpens
-    ? `${refusal} The operations workflow runs here, and plan mode drafts here.`
-    : `${refusal} Plan mode drafts here.`;
+  return `${refusal} ${waysForward(operationsOpens)}`;
 }
 
 /**
@@ -381,11 +385,11 @@ export function noStatementSessionSentence(engineLabel: string, operationsOpens:
 const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, (operationsOpens: boolean) => string>> =
   Object.freeze({
     "sql-catalog": (operationsOpens) =>
-      `Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "The operations workflow runs here, and plan mode drafts here." : "Plan mode drafts here."}`,
+      `The agent has no verified catalog composition for this engine, so this workflow's tools could only refuse. ${waysForward(operationsOpens)}`,
     "sql-composers": (operationsOpens) =>
-      `This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "Workflows that need less still run here, the operations workflow among them, and plan mode drafts here." : "Plan mode drafts here."}`,
+      `This workflow needs both a catalog read and an estimating plan, and the agent has no verified composition of both for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "Workflows that need less still run here. " : ""}${waysForward(operationsOpens)}`,
     "agent-readings": () =>
-      "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+      `The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. ${waysForward(false)}`,
   } satisfies Record<AgentVariantRequirement, (operationsOpens: boolean) => string>);
 
 /** `agentVariant` over the given tables, guarded the same way against a workflow naming an inherited property. */
