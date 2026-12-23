@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { validateModelMessages } from "ai";
-import { closedTurn, type ReadForm } from "@/lib/agent/context/history";
+import { closedTurn, earlierResultsRule, type ReadForm } from "@/lib/agent/context/history";
 import type { AgentResultSummary, AgentRunEvent, AgentRunRecord } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
@@ -206,4 +206,13 @@ test("a marker of the fence in anything a person, a model or a database wrote is
     expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(form.kind === "calls" ? 2 : 1);
     expect(text).toContain("(neutralised marker: END UNTRUSTED DATABASE CONTENT)");
   }
+});
+
+test("the rule about earlier results uses the language's own word for a statement", () => {
+  expect(earlierResultsRule({ argument: "sql", noun: "statement" })).toStartWith(
+    "To count, sum, average or filter an earlier result, run a new query built on the SQL of that result. Run a query",
+  );
+  expect(earlierResultsRule({ argument: "statement", noun: "command" })).toContain(
+    "built on the command of that result.",
+  );
 });

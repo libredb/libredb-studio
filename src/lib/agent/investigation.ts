@@ -1782,7 +1782,7 @@ function systemPrompt(
   const schemaToolsRule = offer.some(({ name }) => name === "search_schema") ? ` ${SCHEMA_TOOLS_RULE}` : "";
   const agentModeRules = (): string => {
     const { copy } = serverLanguageClientPack(statementFamilyOf(record.statementLanguage));
-    const queryRule = offer.some(({ name }) => name === "run_read_query") ? ` ${earlierResultsRule(copy.written)}` : "";
+    const queryRule = offer.some(({ name }) => name === "run_read_query") ? ` ${earlierResultsRule(copy)}` : "";
     return `${agentRules(copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}${queryRule}`;
   };
   const rules = record.mode === "agent" ? agentModeRules() : planningRules;

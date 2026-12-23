@@ -116,7 +116,6 @@ describe("the composer of a data-declared language", () => {
     expect(client.copy).toEqual({
       subject: text.copy.subject as string,
       noun: text.copy.noun as string,
-      written: text.copy.noun as string,
       argument: "statement",
       writes: text.copy.writes as string,
       reached: text.copy.reached as string,
