@@ -64,6 +64,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 - **Object tree:** every container and object the engine declares, filtered by name, with each object's actions in its row menu.
 - **Keys panel:** a key browser for engines whose objects are keys or paths, with a menu on each key that opens it, copies its full name and runs the actions the engine declares for its keys.
+- **Objects as files:** where the engine offers it, an object or a key is downloaded byte for byte, an image is shown on its page, and a file is uploaded into a folder or over an object that is there.
 - **Source tab:** an object's definition opens read-only, and where the engine declares an edit it is applied after a preview.
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
