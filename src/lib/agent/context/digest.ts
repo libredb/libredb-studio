@@ -495,24 +495,25 @@ export function wholeTable(stored: StoredRows, tokens: number): string {
 }
 
 /**
- * The first rows of a result under the names of its first columns, as a read shows them: what an earlier result is told
- * with where not all of it fits (#3888). A person points at these rows, and a model that was told only the ranges took
- * their two ends for the keys of "the first two". Empty where not even one row fits `tokens`.
+ * The first `most` rows of a result as a read shows them, with as many of its first columns as fit `tokens`: what an
+ * earlier result is told with where not all of it fits (#3888). A person points at these rows, and a model that was told
+ * only the ranges took their two ends for the keys of "the first two". Empty where not even one column fits.
  */
-export function firstRowsTable(
-  stored: StoredRows,
-  most: { readonly rows: number; readonly columns: number; readonly tokens: number },
-): string {
-  const columns = resultColumns(stored).slice(0, most.columns);
-  const lines = [
-    columns.map((column) => columnName(column)),
-    ...stored.rows.slice(0, most.rows).map((row) => columns.map((column) => cellText(row[column]))),
-  ].map((line) => line.join("\t"));
-  const table = (rows: number): string =>
-    [`Its first ${rows === 1 ? "row" : counted(rows, "row")}:`, ...lines.slice(0, rows + 1)].join("\n");
-  let rows = lines.length - 1;
-  while (rows > 0 && budgetTokens(table(rows)) > most.tokens) rows -= 1;
-  return rows === 0 ? "" : table(rows);
+export function firstRowsTable(stored: StoredRows, most: number, tokens: number): string {
+  const rows = stored.rows.slice(0, most);
+  if (rows.length === 0) return "";
+  const title = `Its first ${rows.length === 1 ? "row" : counted(rows.length, "row")}:`;
+  let table = "";
+  let lines: readonly string[] = [];
+  // Column by column, so of a result with a thousand columns only those that fit are written.
+  for (const column of resultColumns(stored)) {
+    const cells = [columnName(column), ...rows.map((row) => cellText(row[column]))];
+    lines = cells.map((cell, at) => (table === "" ? cell : `${lines[at]}\t${cell}`));
+    const wider = [title, ...lines].join("\n");
+    if (budgetTokens(wider) > tokens) break;
+    table = wider;
+  }
+  return table;
 }
 
 // ============================================================================

@@ -87,8 +87,7 @@ function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }
   if (table !== "") return fence(`${resultLine(resultId, artifact.summary)} All rows are shown.\n${table}`);
   const ranges = rows === undefined ? "" : rangesLine(rows, VALUES_TOKENS);
   const shape = ranges === "" ? shapeOf(read) : `${shapeOf(read)} ${ranges}`;
-  const most = { rows: CARD_ROWS, columns: COLUMNS_NAMED, tokens: VALUES_TOKENS };
-  const first = rows === undefined ? "" : firstRowsTable(rows, most);
+  const first = rows === undefined ? "" : firstRowsTable(rows, CARD_ROWS, VALUES_TOKENS);
   const fenced = fence(first === "" ? shape : `${shape}\n${first}`);
   if (artifact.summary.rowCount === 0) return `${fenced}\n${NO_ROWS_SENTENCE}`;
   // Only a run that may call `run_read_query` is given calls, so a statement can always be run again.
