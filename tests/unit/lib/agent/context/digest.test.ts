@@ -653,6 +653,9 @@ describe("the first rows of a result that is not shown whole", () => {
     const [title, names] = columns(firstRowsTable(stored([wide, wide, wide, wide, wide]), 5, 200));
     expect(title).toBe("Its first 5 rows:");
     expect(names).toMatch(/^c1\tc2\tc3\t/);
+    // Not held to the twelve columns that the line above the rows names.
+    const letters = Object.fromEntries([..."abcdefghijklmno"].map((letter, at) => [letter, at]));
+    expect(columns(firstRowsTable(stored([letters, letters]), 5, 200))[1]).toBe([..."abcdefghijklmno"].join("\t"));
   });
 
   test("are not there where the first column does not fit, and where there are no rows", () => {
