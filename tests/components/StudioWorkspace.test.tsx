@@ -1306,6 +1306,8 @@ describe("StudioWorkspace", () => {
     try {
       for (const features of [undefined, ALL_FEATURES_OFF, ALL_FEATURES_ON]) {
         capturedBottomPanelProps = {};
+        capturedQueryEditorProps = {};
+        capturedSidebarProps = {};
         const { baseElement, unmount } = renderWorkspace(features === undefined ? {} : { features });
 
         // Prefix-matched, not a list of today's ids: a surface added later would
@@ -1319,6 +1321,14 @@ describe("StudioWorkspace", () => {
         // `agentArtifact` assertion with nothing captured.
         expect(capturedBottomPanelProps.onSetMode).toBeDefined();
         expect(capturedBottomPanelProps.agentArtifact).toBeUndefined();
+        // Each entry point of the agent is drawn from a handler of its own (#3892), and this shell hands none.
+        expect(capturedQueryEditorProps.onContentChange).toBeDefined();
+        const handed = [
+          capturedBottomPanelProps,
+          capturedQueryEditorProps,
+          capturedSidebarProps.objectActions as Record<string, unknown>,
+        ].flatMap((props) => Object.keys(props));
+        expect(handed.filter((name) => /agent|onMakeFaster|onAskAbout/i.test(name))).toEqual([]);
 
         unmount();
       }
