@@ -5,6 +5,7 @@ import { Download, FileWarning, Info, LoaderCircle, RefreshCw, TriangleAlert } f
 import type * as Monaco from "monaco-editor";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApplyPreviewDialog, type ApplyPreviewState } from "./ApplyPreviewDialog";
+import { ObjectImage, useObjectImage } from "./ObjectImage";
 import { httpSourceReader, isSourceDocumentShape, type ObjectSourceReader } from "./source-reader";
 import { sourceCaption } from "./source-caption";
 import { type ObjectSourceApplier, ObjectEditRequestError } from "./source-applier";
@@ -171,9 +172,15 @@ export interface ObjectSourceViewProps {
   readonly readHeld?: boolean;
   /** What the held pane's action calls: the person's use of the connection, which lifts the hold. */
   readonly onUse?: () => void;
-  /** Saves the object's bytes as a file (#3855). Absent where its kind states no content or the shell saves none. */
+  /**
+   * Saves the object's bytes as a file (#3855). Absent where its kind states no content or the shell saves none, and
+   * then the page shows no image either (#3856), whose bytes come the same way.
+   */
   readonly onDownload?: () => void;
 }
+
+/** The Image tab's id in `activePartId`, beside the parts' own: it begins with a NUL, which no engine's word does. */
+const IMAGE_TAB_ID = "\0image";
 
 /** The sentence for a body neither shell can draw, which is OUR fact and not the engine's. */
 const UNRENDERABLE = "The source read answered with a body this viewer cannot render.";
@@ -783,10 +790,19 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
     if (outdated && props.dirty !== true) reread();
   }, [outdated, props.dirty, reread]);
   const parts = renderableDocument?.parts ?? [];
-  const showSwitcher = parts.length > 1;
+  // Asked only beside a definition already read, so a page under a billed-compute hold sends nothing.
+  const object = { path, kind };
+  const reading =
+    props.onDownload === undefined || connection === null || renderableDocument === undefined || readHeld === true
+      ? undefined
+      : { of: JSON.stringify([address, readFor]), at: String(props.readAt) };
+  const image = useObjectImage(connection, object, reading);
+  const tabs = [...(image === undefined ? [] : [{ id: IMAGE_TAB_ID, label: "Image" }]), ...parts];
+  const imageOpen = image !== undefined && props.activePartId === IMAGE_TAB_ID;
+  const showSwitcher = tabs.length > 1;
   const tabId = (index: number) => `${baseId}-tab-${index}`;
   const panelId = (index: number) => `${baseId}-panel-${index}`;
-  const activeIndex = parts.findIndex((candidate) => candidate === part);
+  const activeIndex = imageOpen ? 0 : tabs.findIndex((candidate) => candidate === part);
 
   /**
    * The KEYBOARD half of the WAI-ARIA tabs pattern, which round 1 omitted entirely.
@@ -811,11 +827,11 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
           : event.key === "Home"
             ? 0
             : event.key === "End"
-              ? parts.length - 1
+              ? tabs.length - 1
               : undefined;
     if (wanted === undefined) return;
     event.preventDefault();
-    const target = parts[(wanted + parts.length) % parts.length];
+    const target = tabs[(wanted + tabs.length) % tabs.length];
     onChange({ activePartId: target.id });
     /*
      * Matched through `dataset` and never through a built selector, the way `ObjectTree.tsx`
@@ -1625,7 +1641,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
         <>
           {showSwitcher && (
             <div role="tablist" aria-label="Definition parts" className="flex gap-1 border-b border-border px-2 py-1">
-              {parts.map((candidate, index) => (
+              {tabs.map((candidate, index) => (
                 <button
                   key={candidate.id}
                   type="button"
@@ -1661,7 +1677,16 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
               ? { role: "tabpanel", id: panelId(activeIndex), "aria-labelledby": tabId(activeIndex) }
               : {})}
           >
-            {isSourcePartStatement(part) ? (
+            {imageOpen && connection !== null && props.onDownload !== undefined ? (
+              <ObjectImage
+                key={JSON.stringify(reading)}
+                connection={connection}
+                object={object}
+                image={image}
+                name={props.displayName}
+                onDownload={props.onDownload}
+              />
+            ) : isSourcePartStatement(part) ? (
               /*
                * A NEUTRAL STATEMENT, asked BEFORE the refusal because `isSourcePartUnavailable`
                * answers true for it too. It is a fact about the object, so it carries none of the

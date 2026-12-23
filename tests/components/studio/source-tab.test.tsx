@@ -481,6 +481,8 @@ let releaseRequest: ((text: string) => void) | undefined;
 let requestBodies: Record<string, unknown>[] = [];
 /** What the shell asked the content route for, in order. */
 let downloads: Record<string, unknown>[] = [];
+/** What the page asked of an object's content without taking it: whether it is an image. */
+let contentAsks: Record<string, unknown>[] = [];
 
 const realFetch = globalThis.fetch;
 
@@ -511,7 +513,7 @@ function installFetch(): void {
     }
     if (text.includes("/api/db/objects/content")) {
       const { path, kind, action } = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      downloads.push({ path, kind, action });
+      (action === "stat" ? contentAsks : downloads).push({ path, kind, action });
       return Response.json({ error: "No such object." }, { status: 409 });
     }
     if (text.includes("/api/db/objects/source")) {
@@ -588,6 +590,7 @@ beforeEach(() => {
   releaseRequest = undefined;
   requestBodies = [];
   downloads = [];
+  contentAsks = [];
   mockToast.mockClear();
   connectionManagerAnswer.activeConnection = pgConn;
   connectionManagerAnswer.activeAwaitsUse = false;
@@ -1298,6 +1301,7 @@ describe("a key activated in the key browser opens its Source tab", () => {
     act(() => openKey("/app/cfg"));
     await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
     expect(screen.queryByTestId("object-source-download")).toBeNull();
+    expect(contentAsks).toEqual([]);
     cleanup();
 
     capabilitiesOverride = { objectKinds: [...KINDS, { ...KEY_KIND, hasContent: true }], keyScan: ETCD_SCAN };
@@ -1315,6 +1319,8 @@ describe("a key activated in the key browser opens its Source tab", () => {
     );
     await waitFor(() => expect(downloads).toHaveLength(2));
     expect(downloads[1]).toEqual({ path: ["/app/other"], kind: "key", action: "download" });
+    // The page asked once what the object is, and the panel's download asked nothing beside itself.
+    expect(contentAsks).toEqual([{ path: ["/app/cfg"], kind: "key", action: "stat" }]);
     // The reader asked for it, so it is their use of the connection, and it opens no tab and runs nothing.
     expect(connectionManagerAnswer.markActiveUsed).toHaveBeenCalledTimes(2);
     expect(tabNames()).toEqual(["Query 1", "Source: /app/cfg"]);

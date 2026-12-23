@@ -1,5 +1,6 @@
 /**
- * One stored object read into the browser as a file (#3855), through the content route's `download`.
+ * One stored object read into the browser as a file (#3855), through the content route: what it is (`stat`), and its
+ * bytes (`download`).
  *
  * What arrives is moved into Blobs piece by piece, which the browser keeps outside the page's own memory, and the file is
  * those Blobs in a row. A form post would need no Blob, but an error answer to one replaces the page, and the CSP forbids
@@ -19,6 +20,10 @@ export interface DownloadableObject {
   readonly path: readonly string[];
   readonly kind: string;
 }
+
+/** What the route says of an object's bytes before they are read, or why they are not handed over. */
+export type ObjectFileFacts =
+  { readonly size: number; readonly mediaType: string | null } | { readonly unavailable: string };
 
 export interface ObjectFile {
   readonly blob: Blob;
@@ -52,6 +57,33 @@ function sizeOf(headers: Headers): number {
   return Number(stated);
 }
 
+/** The route's answer to `action` on the object, which is refused in the route's own sentence. */
+async function askContent(
+  connection: DatabaseConnection,
+  { path, kind }: DownloadableObject,
+  action: "stat" | "download",
+  signal: AbortSignal,
+): Promise<Response> {
+  const response = await appFetch("/api/db/objects/content", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...buildConnectionPayload(connection), path, kind, action }),
+    signal,
+  });
+  if (response.ok) return response;
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  throw new Error(body.error ?? `The request failed with HTTP ${response.status}`);
+}
+
+/** What the bytes of `object` are, with none of them read. */
+export async function statObjectFile(
+  connection: DatabaseConnection,
+  object: DownloadableObject,
+  signal: AbortSignal,
+): Promise<ObjectFileFacts> {
+  return (await (await askContent(connection, object, "stat", signal)).json()) as ObjectFileFacts;
+}
+
 /**
  * The bytes of `object` and the name of their file.
  *
@@ -60,19 +92,10 @@ function sizeOf(headers: Headers): number {
  */
 export async function readObjectFile(
   connection: DatabaseConnection,
-  { path, kind }: DownloadableObject,
+  object: DownloadableObject,
   { signal, onProgress }: ObjectFileOptions,
 ): Promise<ObjectFile> {
-  const response = await appFetch("/api/db/objects/content", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...buildConnectionPayload(connection), path, kind, action: "download" }),
-    signal,
-  });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `The request failed with HTTP ${response.status}`);
-  }
+  const response = await askContent(connection, object, "download", signal);
   const fileName = fileNameOf(response.headers);
   const size = sizeOf(response.headers);
   let received = 0;
