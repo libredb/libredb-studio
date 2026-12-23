@@ -6,6 +6,7 @@ import {
   serveEvalPostgres,
   openEvalRun,
 } from "../isolated/fixtures/agent-eval-harness";
+import { sentQuestion } from "../helpers/agent-question";
 import { callsTool, reportOn } from "../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -56,7 +57,12 @@ interface SentMessage {
 /** The first request's messages from the one that asks `question` to its end. */
 function sentFrom(transcripts: readonly string[], question: string): readonly SentMessage[] {
   const messages = JSON.parse(transcripts[0] ?? "[]") as SentMessage[];
-  const at = messages.findIndex(({ role, content }) => role === "user" && content === question);
+  // An earlier question is sent as it was asked, and the one that is asked now with the day behind it.
+  const at = messages.findIndex(
+    ({ role, content }) =>
+      role === "user" &&
+      (content === question || (typeof content === "string" && sentQuestion(question).test(content))),
+  );
   return at < 0 ? [] : messages.slice(at);
 }
 const statementOf = (message: SentMessage | undefined): unknown =>
@@ -99,7 +105,10 @@ describe("a run is told about the conversation it continues", () => {
     expect(statementOf(sent[1])).toBe(SALARY_SQL);
     expect(String(sent[2]?.content)).toContain("r1: 1 row, columns department, headcount.");
     expect(sent[3]?.content).toBe("Before 1990 averaged 41k; after 1990 averaged 38k.");
-    expect(sent.at(-1)).toEqual({ role: "user", content: "and how many of those employees are there in each group?" });
+    expect(sent.at(-1)).toEqual({
+      role: "user",
+      content: expect.stringMatching(sentQuestion("and how many of those employees are there in each group?")),
+    });
 
     // The scripted model echoes the SQL it was handed, so these two assert the
     // pipeline ran to a cited answer — not that the model resolved the referent.
@@ -141,7 +150,7 @@ describe("a run is told about the conversation it continues", () => {
     );
     expect(String(sent[2]?.content)).toContain("r1: ");
     expect(String(sent[6]?.content)).toContain("r2: ");
-    expect(sent.at(-1)?.content).toBe("show the highest paid of those");
+    expect(sent.at(-1)?.content).toMatch(sentQuestion("show the highest paid of those"));
   });
 
   test("a run that starts a conversation is handed no earlier question", async () => {

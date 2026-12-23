@@ -66,6 +66,7 @@ import {
   servingCommittedPackagesWithFunctions,
 } from "../helpers/committed-package-catalog";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
+import { sentQuestion } from "../helpers/agent-question";
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
 import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
@@ -764,11 +765,11 @@ describe("a fresh run drives the investigation arc", () => {
     const messages = script.turns[0]?.body.messages as { role: string; content: string }[];
     expect(messages[0]?.role).toBe("system");
     expect(messages[0]?.content).toContain(UNTRUSTED_CONTENT_BEGIN);
-    // The objective is the user's own words and is stated as itself; the packed
+    // The objective is the user's own words and is stated as itself, with the day behind it; the packed
     // schema context follows it, fenced, so the last message is no longer the
     // objective and asserting on position would pin the wrong thing.
-    expect(messages.filter((message) => message.role === "user").map((message) => message.content)).toContain(
-      OBJECTIVE,
+    expect(messages.filter((message) => message.role === "user").map((message) => message.content)).toContainEqual(
+      expect.stringMatching(sentQuestion(OBJECTIVE)),
     );
     // A SQL inventory is declared, not sampled, so it carries no sampling note.
     expect(JSON.stringify(messages)).not.toContain("inferred from sampled documents");
