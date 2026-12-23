@@ -100,7 +100,7 @@ export const evidenceSchema = z.discriminatedUnion("source", [
  * table row objects or strings?" and spending a database round trip on the question.
  * Nothing it was TOLD named `source`, `correlationId` or `fingerprint`.
  */
-const citeArtifact = (correlationId: string): string =>
+export const citeArtifact = (correlationId: string): string =>
   JSON.stringify({ source: "artifact", correlationId } satisfies AgentEvidenceReference);
 
 export const citeSnapshot = (fingerprint: string): string =>

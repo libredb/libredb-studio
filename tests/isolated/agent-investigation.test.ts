@@ -3211,7 +3211,8 @@ describe("a run survives the process driving it dying", () => {
     // The rows are gone with the process that read them, and the resumed run is
     // handed references and counts rather than a result it cannot have.
     expect(transcript).not.toContain("All rows are shown");
-    expect(transcript).toContain('Its rows are not repeated here. Read them with read_result({ result: \\"r1\\" })');
+    expect(transcript).toContain("Its rows are no longer held. Its statement can be run again.");
+    expect(transcript).not.toContain("read_result shows");
   });
 
   test("a step invoked with no recorded outcome is never repeated", async () => {
@@ -4346,13 +4347,12 @@ describe("a turn the model server cut at its output limit", () => {
   });
 
   /*
-    A PLAN run is left exactly as it was, and that is a decision rather than an omission.
+    A PLAN run is not told, and that is a decision rather than an omission.
 
     The notice names `compose_report`, which a planning run does not hold, so telling it would be
     the "#350 defect paid for once" this file records: a run told to call a tool it has not got
-    calls it, is answered "there is no such tool", and spends the very turn the retry bought. A cut
-    plan needs nothing either, because its prose is its deliverable and the plan verifier reads a
-    truncated block as having drafted no statement.
+    calls it, is answered "there is no such tool", and spends the very turn the retry bought. The
+    run ends as cut instead, and what it wrote is kept as text, never as a plan.
   */
   test("a plan run is not told, because the sentence names a tool it does not hold", async () => {
     const b = boot(freshDataDir());
@@ -4366,7 +4366,7 @@ describe("a turn the model server cut at its output limit", () => {
       maxTurns: 1,
     });
 
-    expect(result.stopReason).toBe("model-stopped");
+    expect(result.stopReason).toBe("model-output-limit");
     expect(await modelOutputLimitNotices(b, run.runId)).toBe(0);
   });
 
@@ -5583,8 +5583,8 @@ describe("prior progress is described from the ledger alone", () => {
     });
 
     const transcript = resumed.turns[0]?.transcript ?? "";
-    expect(transcript).toContain("fp_1");
-    expect(transcript).toContain("has already established");
+    // It established nothing the model could repeat: the inventory is in the schema block of every request.
+    expect(transcript).not.toContain("Work so far in this question");
     expect(transcript).not.toContain("was interrupted");
   });
 
@@ -5690,10 +5690,10 @@ describe("prior progress is described from the ledger alone", () => {
     });
 
     const transcript = resumed.turns[0]?.transcript ?? "";
-    expect(transcript).toContain("fp_1");
-    expect(transcript).toContain("SELECT 1");
     // An older ledger names no result, so its first one is counted.
-    expect(transcript).toContain("Stored as artifact r1.");
+    expect(transcript).toContain("r1: 7 rows, 1 column. It came from run_read_query: SELECT 1 (warm up).");
+    expect(transcript).toContain("A report of 1 claim(s) was composed.");
+    expect(transcript).toContain("Step step_e (run_read_query) was started before this run was interrupted");
     expect(transcript).toContain("TARGET_OUT_OF_SCOPE");
     expect(transcript).toContain("sql.explain.analyze");
     expect(transcript).toContain("step_c");
@@ -6818,7 +6818,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12)).toEqual(["compose_report"]);
+    expect(namedIn(script, 12)).toEqual(["compose_report", "read_result"]);
   });
 
   test("a run under the threshold keeps every tool, so ordinary work is untouched", async () => {
@@ -6853,7 +6853,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 2)).toEqual(["compose_report"]);
+    expect(namedIn(script, 2)).toEqual(["compose_report", "read_result"]);
     // And the turns before it held everything, so nothing was taken away early.
     expect(namedIn(script, 0)).toContain("run_read_query");
   });
@@ -6890,7 +6890,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "profile_table"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "profile_table", "read_result"]);
   });
 
   test("a prompted run is told the set shrank, so it is not offered tools it may no longer call", async () => {
@@ -6950,7 +6950,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
   });
 
   test("an analysis keeps present_answer, which is the half its verdict scores separately", async () => {
@@ -6964,7 +6964,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "read_result"]);
   });
 
   /*
@@ -7003,7 +7003,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       resources: b.resources,
     });
 
-    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "run_read_query"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compose_report", "present_answer", "read_result", "run_read_query"]);
   });
 
   test("an instrument a narrowed run has already used three times is dropped too", async () => {
@@ -7054,8 +7054,8 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     // Narrowed at the ceiling with the instrument kept, then dropped once it had been used
     // three times: the fourth call is refused the way an unheld tool is.
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
-    expect(namedIn(script, 16).sort()).toEqual(["compare_plans", "compose_report"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
+    expect(namedIn(script, 16).sort()).toEqual(["compare_plans", "compose_report", "read_result"]);
   });
 
   test("uses BEFORE the run was told to finish do not count against it", async () => {
@@ -7104,7 +7104,7 @@ describe("a run that will not record what it read is narrowed to what would fini
 
     // Twelve calls, so the ceiling has fired — with four recommendations already behind it,
     // and the instrument its verdict is scored on still in its hands.
-    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "recommend_change"]);
+    expect(namedIn(script, 12).sort()).toEqual(["compare_plans", "compose_report", "read_result", "recommend_change"]);
   });
 
   test("a narrowed run's other tools are REFUSED, not merely undeclared", async () => {
@@ -7770,11 +7770,12 @@ describe("the schema block and the two tools over the captured inventory (#3885)
 
   const blockOf = (turn: Turn | undefined): string => {
     const messages = (turn?.body.messages ?? []) as { content?: unknown }[];
-    const block = messages.find(
-      ({ content }) => typeof content === "string" && content.includes("Schema of this database"),
+    // The names and the tables chosen for the question are two messages, or one where every table fits.
+    const parts = messages.flatMap(({ content }) =>
+      typeof content === "string" && content.includes("CONTENT: schema inventory;") ? [content] : [],
     );
-    if (block === undefined) throw new Error("the turn holds no schema block");
-    return block.content as string;
+    if (parts.length === 0) throw new Error("the turn holds no schema block");
+    return parts.join("\n");
   };
   const toolsOf = (turn: Turn | undefined): readonly string[] =>
     ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((entry) => entry.function.name);
@@ -7802,7 +7803,7 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(b.queryReadOnly).not.toHaveBeenCalled();
     expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
     expect(blockOf(script.turns[0])).toContain("1,173 tables. ");
-    expect(script.turns[0]?.transcript).toContain("Stored as artifact r1.");
+    expect(script.turns[0]?.transcript).toContain("r1: 7 rows, 1 column. Its rows are no longer held.");
     expect(toolsOf(script.turns[0])).toContain("search_schema");
     expect(toolsOf(script.turns[0])).not.toContain("inspect_schema");
   });
@@ -7975,8 +7976,9 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(messages[contract]?.content).toContain("\n- search_schema: ");
     expect(messages[contract]?.content).toContain("\n- describe_tables: ");
     expect(messages[contract]?.content).not.toContain("inspect_schema");
-    expect(contract).toBeGreaterThan(at(OBJECTIVE));
+    // The tools change least, so they stand before the inventory, and the question stands after both.
     expect(contract).toBeLessThan(at("Schema of this database"));
+    expect(at("Schema of this database")).toBeLessThan(at(OBJECTIVE));
     expect(script.turns[1]?.transcript).toContain("operation search_schema; reference ctx_");
   });
 });

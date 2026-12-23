@@ -32,7 +32,7 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentInvestigationOptions } from "@/lib/agent/investigation";
-import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
+import { ModelWindowTooSmallError, RequestTooLargeError } from "@/lib/agent/window-errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { servedResolveOver } from "../helpers/served-resolve";
@@ -423,6 +423,23 @@ describe("a drive that fails before the loop", () => {
     const finished = await finishedEvent("arun_window_small");
     expect(finished).toMatchObject({ status: "failed", reason: "context-window-too-small" });
     expect(finished?.modelWindow).toEqual({ limitTokens: 4_096 });
+  });
+
+  test("records a request that could not be made smaller as an overflow, with its largest part", async () => {
+    await openRun("arun_too_large");
+    mockRunInvestigation.mockImplementationOnce(async () => {
+      throw new RequestTooLargeError(32_768, 35_000, { part: "question", tokens: 31_000 });
+    });
+
+    await expect(driveAgentRun("arun_too_large")).rejects.toThrow(RequestTooLargeError);
+
+    const finished = await finishedEvent("arun_too_large");
+    expect(finished).toMatchObject({ status: "failed", reason: "context-overflow" });
+    expect(finished?.modelWindow).toEqual({
+      limitTokens: 32_768,
+      requestedTokens: 35_000,
+      largest: { part: "question", tokens: 31_000 },
+    });
   });
 
   test("records refused model credentials as itself", async () => {

@@ -335,6 +335,59 @@ describe("foldLedgerEntries", () => {
     expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
   });
 
+  test.each([
+    ["question", "The question itself is 31,000 tokens.", "Ask a shorter question"],
+    ["instructions", "The agent's instructions and tools are 31,000 tokens.", "Ask for fewer rows or columns"],
+    ["schema", "What the agent is told of the schema is 31,000 tokens.", "Ask for fewer rows or columns"],
+    ["conversation", "The earlier questions are 31,000 tokens.", "Ask for fewer rows or columns"],
+    ["notes", "The notes about the database are 31,000 tokens.", "Ask for fewer rows or columns"],
+    ["steps", "What this question has read is 31,000 tokens.", "Ask for fewer rows or columns"],
+  ])("a request that could not be made smaller names its largest part: %s", (part, sentence, repair) => {
+    const view = overflowed({ limitTokens: 32_768, requestedTokens: 35_000, largest: { part, tokens: 31_000 } });
+    const whole = `This question and its data did not fit the model's context window of 32,768 tokens, which also holds the reply. ${sentence} ${repair}, or serve the model with a larger window.`;
+
+    expect(view.items.at(-1)?.detail).toBe(whole);
+    expect(describeRunFailure(view)).toBe(whole);
+  });
+
+  test("an ending without a stated window names its largest part and no window", () => {
+    expect(
+      describeRunFailure(overflowed({ requestedTokens: 35_000, largest: { part: "question", tokens: 31_000 } })),
+    ).toBe(
+      "This question and its data did not fit the model's context window, which also holds the reply. The question itself is 31,000 tokens. Ask a shorter question, or serve the model with a larger window.",
+    );
+  });
+
+  test.each([null, {}, { part: "question" }, { part: "toString", tokens: 5 }, { part: "question", tokens: "5" }])(
+    "a largest part recorded as %p is left out",
+    (largest) => {
+      expect(describeRunFailure(overflowed({ limitTokens: 32_768, requestedTokens: 40_012, largest }))).toContain(
+        "(40,012 of 32,768 tokens)",
+      );
+    },
+  );
+
+  test("the ending says what the last request took of the window, and whose count it is", () => {
+    const used = (contextUse: unknown) =>
+      foldLedgerEntries([
+        OPENED,
+        event({
+          kind: "event",
+          event: { kind: "run-finished", atMs: 9, status: "succeeded", contextUse } as never,
+        }),
+      ]).contextUse;
+
+    expect(used({ usedTokens: 21_400, windowTokens: 32_768, measured: true })).toBe("Used 21,400 of 32,768 tokens.");
+    expect(used({ usedTokens: 21_400, windowTokens: 32_768, measured: false })).toBe(
+      "Used about 21,400 of 32,768 tokens, by Studio's estimate.",
+    );
+    expect(used({ usedTokens: 21_400, measured: true })).toBe("Used 21,400 tokens.");
+    expect(used({ usedTokens: 21_400, measured: false })).toBe("Used about 21,400 tokens, by Studio's estimate.");
+    for (const unknown of [undefined, null, {}, { usedTokens: 0, windowTokens: 32_768 }]) {
+      expect(used(unknown)).toBeNull();
+    }
+  });
+
   describe("a window the agent does not start in", () => {
     const resolved = (window: unknown) =>
       event({

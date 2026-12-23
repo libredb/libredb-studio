@@ -172,7 +172,7 @@ describe("what a curated reading's run is told from its declared words", () => {
       ((run.turns[2]?.body.tools ?? []) as { function?: { name?: string } }[])
         .map((tool) => tool.function?.name)
         .sort(),
-    ).toEqual(["compose_report", "sample_widgets"]);
+    ).toEqual(["compose_report", "read_result", "sample_widgets"]);
 
     // The held notice follows the turn that took the reading, after its result, and before nothing else.
     expect(userMessagesOf(run.turns[2]).join("\n")).not.toContain(HELD_NOTICE);

@@ -160,7 +160,7 @@ export function resultIn(transcript: string): string {
  * trap rather than leaving it for the next caller to step in.
  */
 export function resultsIn(transcript: string): string[] {
-  return [...new Set([...transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].map((match) => match[1]!))];
+  return [...new Set([...transcript.matchAll(/(?:artifact |\\n)(r[1-9]\d*)[.:]/g)].map((match) => match[1]!))];
 }
 
 /** A report citing the FIRST result this run produced. */

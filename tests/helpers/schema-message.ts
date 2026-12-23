@@ -22,7 +22,7 @@ export function schemaMessageOf(
   } = {},
 ): string {
   const noun = options.noun ?? TABLE_INVENTORY_NOUN;
-  return schemaBlock(
+  const { names, tables } = schemaBlock(
     snapshot,
     { text: question },
     {
@@ -37,5 +37,6 @@ export function schemaMessageOf(
         relations: options.relations ?? null,
       }),
     },
-  ).text;
+  );
+  return tables === null ? names : `${names}\n${tables}`;
 }

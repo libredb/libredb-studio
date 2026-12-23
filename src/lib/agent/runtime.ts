@@ -74,7 +74,7 @@ import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-c
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentModelWindow, type AgentRunFailureReason } from "./types";
-import { ModelWindowTooSmallError } from "./window-errors";
+import { ModelWindowTooSmallError, RequestTooLargeError } from "./window-errors";
 
 /**
  * How long a run's results stay readable: one hour, from the moment each was stored and once more from the end of the
@@ -434,6 +434,10 @@ async function recordDriveFailure(
 /** What the failure established about the model's window, as the run's ending records it; undefined for any other. */
 function modelWindowOf(error: unknown): AgentModelWindow | undefined {
   if (error instanceof ModelWindowTooSmallError) return { limitTokens: error.windowTokens };
+  if (error instanceof RequestTooLargeError) {
+    const { windowTokens, requestedTokens, largest } = error;
+    return { ...(windowTokens === undefined ? {} : { limitTokens: windowTokens }), requestedTokens, largest };
+  }
   return error instanceof LLMContextLengthError ? statedWindow(error) : undefined;
 }
 
@@ -562,7 +566,7 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   if (error instanceof LLMAuthError) return "model-unauthorized";
   // Nor is a request the model has no room for: the provider answered, and the next move is a smaller question or a
   // larger window.
-  if (error instanceof LLMContextLengthError) return "context-overflow";
+  if (error instanceof LLMContextLengthError || error instanceof RequestTooLargeError) return "context-overflow";
   if (error instanceof ModelWindowTooSmallError) return "context-window-too-small";
   if (error instanceof LLMError) {
     /*
