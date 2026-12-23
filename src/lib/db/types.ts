@@ -3066,6 +3066,12 @@ export interface ObjectKindSpec {
    */
   readonly hasContent?: boolean;
   /**
+   * The largest file a reader may put under the name of an object of this kind (#3874). Absent means that the kind takes
+   * none, and nothing to upload with is drawn. The route asks the session again, and its look answers what holds for one
+   * name.
+   */
+  readonly takesUpload?: { readonly maxBytes: number };
+  /**
    * Whether an object of THIS KIND has COLUMNS a reader can be shown (#789, and the restoration
    * of what the flat explorer drew until 0.15.0).
    *

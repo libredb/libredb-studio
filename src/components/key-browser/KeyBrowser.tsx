@@ -37,6 +37,7 @@ import {
   PackageOpen,
   RefreshCw,
   TriangleAlert,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { writeToClipboard } from "@/components/copy-button";
@@ -44,6 +45,7 @@ import { RowMenu, type RowMenuAnchor } from "@/components/object-tree/RowMenu";
 import { RowMenuTrigger } from "@/components/object-tree/RowMenuTrigger";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { cn } from "@/lib/utils";
 import type { DatabaseConnection } from "@/lib/types";
 import { keyScanShape, type ContainerLevelSpec, type KeyScanCapability } from "@/lib/db/types";
@@ -51,12 +53,14 @@ import {
   buildKeyTree,
   filterKeyTree,
   flattenKeyTree,
+  isFolder,
   keyName,
   keyRowNames,
   mountedKeyRows,
   KEY_ROW_HEIGHT,
   levelScope,
   pathKey,
+  pathPattern,
   sentPattern,
   splitKey,
   type KeyTreeNode,
@@ -116,6 +120,12 @@ export interface KeyBrowserProps {
   readonly onRowAction?: (key: string, actionId: string) => void;
   /** Save a key's bytes as a file, by its full name. Absent where the engine hands none over or the shell saves none. */
   readonly onDownload?: (key: string) => void;
+  /**
+   * Upload a file into the folder of the row the reader is on, or of the walk where they are on none: its full name as
+   * keys spell it, separator included, and empty at the top. `written` is told the name of the key a file was put under,
+   * and the panel then lists that key's folder. Absent where the engine's keys take no file or the shell sends none.
+   */
+  readonly onUpload?: (folder: string, written: (key: string) => void) => void;
 }
 
 /**
@@ -248,6 +258,7 @@ export function KeyBrowser({
   rowActions = [],
   onRowAction,
   onDownload,
+  onUpload,
 }: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
@@ -821,6 +832,26 @@ export function KeyBrowser({
     return `${listed.toLocaleString("en-US")} entr${listed === 1 ? "y" : "ies"} listed in this folder${more}`;
   };
 
+  /** The folder an upload goes to, by its path: the focused row's, being it or holding it, or the walk's own. */
+  const focusedNode = panelRows[focusedRow];
+  const uploadPath =
+    focusedNode?.kind !== "node"
+      ? scope
+      : isFolder(focusedNode.node)
+        ? focusedNode.node.path
+        : focusedNode.node.path.slice(0, -1);
+  const uploadFolder = uploadPath.length === 0 ? "" : keyName([...uploadPath, ""], shape);
+  /** Lists the folder of a key that was just written, in place of whatever the panel showed: that key may be in none of it. */
+  const written = useStableCallback((on: string, key: string) => {
+    // The reader may have gone to another connection while the file was on its way.
+    if (on !== connection.id) return;
+    const folder = levelScope(key, shape);
+    const text = folder.length === 0 ? "" : pathPattern(folder, shape);
+    setTerm("");
+    if (text === pattern) refresh();
+    else setPattern(text);
+  });
+
   const [menu, setMenu] = useState<KeyMenu | null>(null);
   /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
   const menuIndex =
@@ -931,6 +962,18 @@ export function KeyBrowser({
         >
           <RefreshCw strokeWidth={1.5} className="h-3.5 w-3.5" />
         </button>
+        {onUpload !== undefined && (
+          <button
+            type="button"
+            data-testid="key-browser-upload"
+            onClick={() => onUpload(uploadFolder, (key) => written(connection.id, key))}
+            aria-label="Upload a file"
+            title={uploadFolder === "" ? "Upload a file" : `Upload a file into ${uploadFolder}`}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand"
+          >
+            <Upload strokeWidth={1.5} className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-2 px-1 pb-2">

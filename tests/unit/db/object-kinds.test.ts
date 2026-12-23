@@ -32,6 +32,7 @@ import {
   isIndexesUnavailable,
   kindHasColumns,
   kindHasContent,
+  kindTakesUpload,
   kindHasSource,
   isSourcePartUnavailable,
   isSourcePartStatement,
@@ -405,6 +406,24 @@ describe("kindHasContent", () => {
       ],
     } as const;
     expect(["file", "function", "gone"].map((id) => kindHasContent(model, id))).toEqual([true, false, false]);
+  });
+});
+
+describe("kindTakesUpload", () => {
+  test("only a kind that states what it takes does: absent, a declaration's null and an undeclared kind do not", () => {
+    const model = {
+      objectKinds: [
+        { id: "file", role: "config", label: "F", labelPlural: "Fs", takesUpload: { maxBytes: 0 } },
+        { id: "note", role: "config", label: "N", labelPlural: "Ns", takesUpload: null },
+        { id: "function", role: "routine", label: "F", labelPlural: "Fs", hasContent: true },
+      ],
+    } as const;
+    expect(["file", "note", "function", "gone"].map((id) => kindTakesUpload(model, id))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

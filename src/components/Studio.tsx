@@ -30,11 +30,13 @@ import {
   findKind,
   keyBrowserKind,
   kindHasContent,
+  kindTakesUpload,
   kindHasSource,
   relationKindIds,
 } from "@/lib/db/object-kinds";
 import { httpSourceApplier, ObjectSourceView, type ObjectSourcePatch } from "@/components/object-source";
 import { downloadObject } from "@/components/object-source/download-object";
+import type { ObjectUploadRequest } from "@/components/object-upload";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -1280,6 +1282,24 @@ export default function Studio() {
   });
 
   /**
+   * The upload whose dialog is open (#3874), on the connection it was asked for. Once its file is stored, or may be,
+   * every open Source tab is told that something changed, and the place that asked shows what is there now.
+   */
+  const [uploadRequest, setUploadRequest] = useState<ObjectUploadRequest | null>(null);
+  const onUploadObject = useStableCallback(({ onWritten, ...upload }: Omit<ObjectUploadRequest, "connection">) => {
+    if (conn.activeConnection === null) return;
+    conn.markActiveUsed();
+    setUploadRequest({
+      ...upload,
+      connection: conn.activeConnection,
+      onWritten: (name) => {
+        objectsChanged();
+        onWritten(name);
+      },
+    });
+  });
+
+  /**
    * Run a row action the provider declared on the row's kind (Describe, Logs), in a tab of its own.
    * It opens and activates a tab, so it is refused while an apply is in flight on the rule and with the
    * words every other tab-opening gesture here uses (`openTabFor`).
@@ -1612,6 +1632,7 @@ export default function Studio() {
                 onObjectClick={onObjectClick}
                 onOpenKey={onOpenKey}
                 onDownloadObject={onDownloadObject}
+                onUploadObject={onUploadObject}
                 objectActions={objectActions}
                 onShowDiagram={handleShowDiagram}
                 metadata={metadata}
@@ -1893,6 +1914,23 @@ export default function Studio() {
                                       })
                                   : undefined
                               }
+                              onReplace={
+                                metadata !== null && kindTakesUpload(metadata.capabilities, sourceTab.kind)
+                                  ? () =>
+                                      onUploadObject({
+                                        kind: sourceTab.kind,
+                                        target: { path: sourceTab.path },
+                                        // As `handleApplied` clears it: the tab that asked, whichever is active by then.
+                                        onWritten: () =>
+                                          onSourceChange({
+                                            document: undefined,
+                                            failure: undefined,
+                                            readAtToken: undefined,
+                                            readAt: undefined,
+                                          }),
+                                      })
+                                  : undefined
+                              }
                               path={sourceTab.path}
                               kind={sourceTab.kind}
                               /*
@@ -2092,6 +2130,8 @@ export default function Studio() {
         onMobileTabChange={changeMobileTab}
         hasResult={!!tabMgr.currentTab.result}
         onOpenAgent={showsAgent ? agent.show : undefined}
+        uploadRequest={uploadRequest}
+        onCloseObjectUpload={() => setUploadRequest(null)}
       />
     </div>
   );

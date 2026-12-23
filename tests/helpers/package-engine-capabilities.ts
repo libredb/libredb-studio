@@ -142,7 +142,12 @@ export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
       machineNames: "withheld",
       group: { id: "code", label: "Acme code" },
     }),
-    kindOf("note", "config", { sourceLanguage: "json", hasContent: true, enumeratedBy: "key-browser" }),
+    kindOf("note", "config", {
+      sourceLanguage: "json",
+      hasContent: true,
+      takesUpload: { maxBytes: 4096 },
+      enumeratedBy: "key-browser",
+    }),
   ],
   rowActions: [
     { id: "peek", label: "Peek", kinds: ["item"] },
@@ -261,6 +266,12 @@ function withRowActionDialect(engine: EditableEngine): void {
   };
 }
 
+/** `engine` stating the gate its uploads pass, which an engine whose model has a kind that takes a file must. */
+function withUploadGate(engine: EditableEngine): void {
+  const { writePaths } = engine.safeguards as { writePaths: Record<string, unknown> };
+  writePaths.objectUpload = { reach: "gated", gate: { module: "src/upload.ts", symbol: "refuseWrite" } };
+}
+
 /** The function table of `acmecapsmodelled`'s package: the three request functions, each throwing if a case calls it. */
 function rowActionFunctions(id: string) {
   const uncalled = () => {
@@ -277,10 +288,15 @@ function rowActionFunctions(id: string) {
  * beside the dialect row that names their function (`withRowActionDialect`).
  */
 function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
-  const edit = (model.rowActions ?? []).length > 0 ? withRowActionDialect : undefined;
+  const takesUpload = model.objectKinds.some((kind) => kind.takesUpload !== undefined);
+  const edit = (engine: EditableEngine): void => {
+    if ((model.rowActions ?? []).length > 0) withRowActionDialect(engine);
+    if (takesUpload) withUploadGate(engine);
+  };
   // The validator holds the two together: a kind with content needs the call, and the call needs such a kind.
   const objects: Record<string, string> = { tree: "offered", source: "offered" };
   if (model.objectKinds.some((kind) => kind.hasContent)) objects.content = "offered";
+  if (takesUpload) objects.upload = "offered";
   return callsManifest(id, { objects }, model, edit);
 }
 

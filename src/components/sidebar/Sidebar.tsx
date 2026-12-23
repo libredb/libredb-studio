@@ -16,6 +16,7 @@ import {
   type TreeRowActionHandlers,
 } from "@/components/object-tree";
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
+import type { ObjectUploadRequest } from "@/components/object-upload";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
 import {
@@ -195,6 +196,8 @@ interface SidebarProps {
   onOpenKey?: (key: string, type: string | null, database: number | null) => void;
   /** Saves an object's bytes as a file. Offered on a key whose kind states content; absent where the shell saves none. */
   onDownloadObject?: (object: DatabaseObject) => void;
+  /** Ask for a file to upload into a folder of the Keys panel. Absent in a shell that has no upload. */
+  onUploadObject?: (upload: Omit<ObjectUploadRequest, "connection">) => void;
 }
 
 export const Sidebar = React.memo(function Sidebar({
@@ -235,6 +238,7 @@ export const Sidebar = React.memo(function Sidebar({
   onContainerActivate,
   onOpenKey,
   onDownloadObject,
+  onUploadObject,
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
@@ -456,6 +460,11 @@ export const Sidebar = React.memo(function Sidebar({
     keyKind?.hasContent !== true || onDownloadObject === undefined
       ? undefined
       : (key: string): void => onDownloadObject({ path: [key], kind: keyKind.id, name: key });
+  const uploadKey =
+    keyKind?.takesUpload === undefined || onUploadObject === undefined
+      ? undefined
+      : (folder: string, written: (key: string) => void): void =>
+          onUploadObject({ kind: keyKind.id, target: { folder }, onWritten: written });
 
   return (
     <div className="flex w-full h-full border-r border-border flex-col bg-background select-none">
@@ -622,6 +631,7 @@ export const Sidebar = React.memo(function Sidebar({
                     rowActions={keyRowActions}
                     onRowAction={runKeyRowAction}
                     onDownload={downloadKey}
+                    onUpload={uploadKey}
                   />
                 </div>
               )}

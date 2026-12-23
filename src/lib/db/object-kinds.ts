@@ -32,6 +32,7 @@ export interface ObjectKindView {
   readonly hasSource?: boolean;
   readonly sourceLanguage?: string | null;
   readonly hasContent?: boolean;
+  readonly takesUpload?: { readonly maxBytes: number } | null;
   readonly hasColumns?: boolean;
   readonly acceptsSourceEdits?: boolean;
   readonly childKinds?: readonly string[];
@@ -487,6 +488,11 @@ export function kindHasSource(model: ObjectModelView, id: string): boolean {
  */
 export function kindHasContent(model: ObjectModelView, id: string): boolean {
   return findKind(model, id)?.hasContent === true;
+}
+
+/** Whether a file can be put under the name of an object of THIS KIND (#3874). Absent and undeclared both read as FALSE. */
+export function kindTakesUpload(model: ObjectModelView, id: string): boolean {
+  return stated(findKind(model, id)?.takesUpload);
 }
 
 /**

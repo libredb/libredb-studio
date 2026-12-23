@@ -9,6 +9,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutsDialog, type ShortcutsDialogRef } from "@/components/ShortcutsDialog";
 import { CreateTableModal } from "@/components/CreateTableModal";
 import { ChunkBoundary } from "@/components/LazyView";
+import { ObjectUploadDialog, type ObjectUploadRequest } from "@/components/object-upload";
 import { lazyRetry } from "@/lib/lazy";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -81,6 +82,9 @@ interface StudioOverlaysProps {
   onMobileTabChange: (tab: "database" | "schema" | "editor") => void;
   hasResult: boolean;
   onOpenAgent?: () => void;
+  /** The upload whose dialog is open, or null (#3874). */
+  uploadRequest: ObjectUploadRequest | null;
+  onCloseObjectUpload: () => void;
 }
 
 export function StudioOverlays({
@@ -119,6 +123,8 @@ export function StudioOverlays({
   onMobileTabChange,
   hasResult,
   onOpenAgent,
+  uploadRequest,
+  onCloseObjectUpload,
 }: StudioOverlaysProps) {
   // The active connection's served engine, whose catalog entry the create-table names are quoted by.
   const engineCatalog = useEngineCatalog();
@@ -223,6 +229,8 @@ export function StudioOverlays({
         onShowShortcuts={onShowShortcuts}
         onLogout={onLogout}
       />
+
+      {uploadRequest !== null && <ObjectUploadDialog request={uploadRequest} onClose={onCloseObjectUpload} />}
 
       <ShortcutsDialog ref={shortcutsDialogRef} />
 
