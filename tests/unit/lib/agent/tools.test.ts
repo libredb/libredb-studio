@@ -5479,7 +5479,7 @@ describe("profileTableTool — the model names a table, the server decides the r
       ...kindedSnapshot,
       objects: [table("public.orders"), table("public.Order Lines"), table("archive.orders")],
     };
-    const names = tableNames(inventory);
+    const names = tableNames(inventory as unknown as AgentInventory);
     const captured = { kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 3, snapshot: inventory };
     for (const object of inventory.objects) {
       const outcome = planTableProfile(
