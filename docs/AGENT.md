@@ -372,7 +372,7 @@ That limit bounds how often runs start, not what one run costs; the rows above b
 ## The conversation a run belongs to
 
 A conversation is a row of runs on one connection and database, one run for each question, and its id is the id of the first.
-A further question names it in `conversationId`, or an earlier run of it in `previousRunId` ([One question at a time in a conversation](#one-question-at-a-time-in-a-conversation)).
+A further question names it in `conversationId` ([One question at a time in a conversation](#one-question-at-a-time-in-a-conversation)).
 Each question has its own permission, so one that only suggests can follow one that read data.
 When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
