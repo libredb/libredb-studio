@@ -100,6 +100,9 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
 /** A refusal of the reply's length, which can name the window too, and which a shorter request does not repair. */
 const OUTPUT_LIMIT = /\bmax_(?:completion_|output_|new_)?tokens\b|maximum output/i;
 
+/** An error that quotes what the model wrote: a tool call the endpoint could not parse, a frame the SDK could not. */
+const QUOTES_THE_MODEL = /parsing tool call|^(?:type validation|json parsing) failed/i;
+
 const RATE_LIMITED = 429;
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -159,7 +162,7 @@ export function readContextOverflow({ status, message, body }: EndpointRefusal):
 
 function readSentences(sentences: readonly string[]): ContextOverflow | null {
   for (const sentence of sentences) {
-    if (OUTPUT_LIMIT.test(sentence)) continue;
+    if (OUTPUT_LIMIT.test(sentence) || QUOTES_THE_MODEL.test(sentence)) continue;
     for (const { wording, states } of OVERFLOW_SENTENCES) {
       const found = wording.exec(sentence);
       if (found === null) continue;

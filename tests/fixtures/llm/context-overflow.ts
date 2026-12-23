@@ -1,8 +1,9 @@
 /**
  * What model servers answer when a request is larger than the model's window.
  *
- * Each body has the shape and the sentence of its server, with 40,012 tokens sent to a window of 32,768, so one
- * expectation serves every row that states both. The comment above a row says where its text was read.
+ * Each body has the shape and the sentence of its server. The numbers alone are changed, to 40,012 tokens sent to a
+ * window of 32,768, so one expectation serves every row that states both. The comment above a row says where its text
+ * was read; "a real server" is one started for this fixture on 2026-12-23 with a window of 32,768.
  */
 
 export interface OverflowAnswer {
@@ -51,13 +52,14 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // The same function: the tokenizer stops one token over the window, so the size of the request is not known.
+    // Read from a real vLLM 0.33.0. Its tokenizer stops one token over the window, so the size of the request is not
+    // known.
     server: "vLLM, prompt cut by its tokenizer",
     status: 400,
     body: {
       error: {
         message:
-          "This model's maximum context length is 32768 tokens. However, your prompt contains at least 32769 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt.",
+          "This model's maximum context length is 32768 tokens. However, your prompt contains at least 32769 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=32769)",
         type: "BadRequestError",
         param: "input_tokens",
         code: 400,
@@ -96,7 +98,7 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // python/sglang/srt/managers/tokenizer_manager.py of sgl-project/sglang v0.5.23, the check a request meets first.
+    // Read from a real SGLang 0.5.23, the check a request meets first.
     server: "SGLang",
     status: 400,
     body: {
@@ -109,7 +111,7 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // python/sglang/srt/managers/utils.py of v0.5.23, the scheduler's own check.
+    // Read from a real SGLang 0.5.23 whose memory pool is shorter than the window.
     server: "SGLang, scheduler",
     status: 400,
     body: {
@@ -123,7 +125,7 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // tokenizer_manager.py of v0.5.23, when the prompt fits and the prompt with its reply does not.
+    // Read from a real SGLang 0.5.23, when the prompt fits and the prompt with its reply does not.
     server: "SGLang, prompt and reply",
     status: 400,
     body: {
@@ -137,7 +139,7 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // Read from a real llama.cpp b12407 started with -c 32768.
+    // Read from a real llama.cpp b12407.
     server: "llama.cpp",
     status: 400,
     body: {
@@ -270,6 +272,40 @@ export const OTHER_REFUSALS: readonly { readonly name: string; readonly status: 
         type: "BadRequestError",
         code: 400,
       },
+    },
+  },
+  {
+    // Read from a real vLLM 0.33.0.
+    name: "an output limit beyond the window",
+    status: 400,
+    body: {
+      error: {
+        message:
+          "max_tokens=999999 cannot be greater than max_model_len=32768. Please request fewer output tokens. (parameter=max_tokens, value=999999)",
+        type: "BadRequestError",
+        param: "max_tokens",
+        code: 400,
+      },
+    },
+  },
+  {
+    // Read from a real SGLang 0.5.23.
+    name: "an output limit beyond what the model writes",
+    status: 400,
+    body: {
+      object: "error",
+      message: "max_completion_tokens is too large: 999999.This model supports at most 32768 completion tokens.",
+      type: "BadRequestError",
+      param: null,
+      code: 400,
+    },
+  },
+  {
+    // The sentence `isToolCallParseError` matches; Ollama quotes in it what the model wrote.
+    name: "an unreadable tool call whose text speaks of an overflow",
+    status: 500,
+    body: {
+      error: { message: "error parsing tool call: raw='the prompt is too long: 5 tokens > 4 maximum', err=invalid" },
     },
   },
   {

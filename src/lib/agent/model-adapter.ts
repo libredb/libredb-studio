@@ -13,7 +13,7 @@
  * fallbacks stay unread, is the registry's concern and is documented there.
  */
 
-import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError } from "ai";
+import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError, type TypeValidationError } from "ai";
 import { readContextOverflow } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
@@ -349,15 +349,17 @@ function withTransportCause(error: APICallError): string {
  * The overflow an SDK failure states, or null.
  *
  * The body is read and not only the message: the SDK keeps a refusal's sentence only where the body has the shape its
- * schema expects, and never the fields beside it. An error frame that arrives after the answer started carries its
- * body as `data` and its status on an error class the SDK does not export, so both are read by name.
+ * schema expects, and never the fields beside it. Where the body is depends on how it arrived: `responseBody` for an
+ * answer, `data` for an error frame inside a stream, and `value` for a frame the schema refused, as LM Studio's is,
+ * whose `error` is a text. The SDK exports no one class that has them all, so each is read by name.
  */
 function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
   if (!(error instanceof Error)) return null;
-  const { statusCode, responseBody, data } = error as Partial<
-    Pick<APICallError, "statusCode" | "responseBody" | "data">
+  const { statusCode, responseBody, data, value } = error as Partial<
+    Pick<APICallError, "statusCode" | "responseBody" | "data"> & Pick<TypeValidationError, "value">
   >;
-  const overflow = readContextOverflow({ status: statusCode, message: error.message, body: responseBody ?? data });
+  const body = responseBody ?? data ?? value;
+  const overflow = readContextOverflow({ status: statusCode, message: error.message, body });
   return overflow === null ? null : new LLMContextLengthError(overflow.sentence, provider, overflow);
 }
 

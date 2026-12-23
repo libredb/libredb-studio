@@ -18,6 +18,7 @@ import { logger } from "@/lib/logger";
 import {
   type LLMConfig,
   type LLMModelEffort,
+  isRetryableError,
   LLMAuthError,
   LLMConfigError,
   LLMContextLengthError,
@@ -743,12 +744,23 @@ describe("a request larger than the model's window, through the real adapter ove
   test.each(OVERFLOW_ANSWERS.map((answer) => [answer.server, answer] as const))(
     "%s, sent as an error frame inside a stream",
     async (_server, answer) => {
+      // Inside a stream every server nests its error, also one whose plain answer does not (read from SGLang 0.5.23).
+      const frame = Object.hasOwn(answer.body as object, "error") ? answer.body : { error: answer.body };
       for (const before of [[], [chunk]]) {
-        const failure = await streamedFailure("custom", () => eventStream(...before, answer.body));
+        const failure = await streamedFailure("custom", () => eventStream(...before, frame));
         expectOverflow(mapAgentModelError(failure, "custom"), answer);
       }
     },
   );
+
+  test("a frame the SDK cannot read is a broken frame, although it quotes a model that speaks of an overflow", async () => {
+    const broken = { ...chunk, choices: [{ index: "x", delta: { content: "the prompt is too long" } }] };
+    const mapped = mapAgentModelError(await streamedFailure("custom", () => eventStream(chunk, broken)), "custom");
+
+    expect(mapped.message).toContain("the prompt is too long");
+    expect(mapped).not.toBeInstanceOf(LLMContextLengthError);
+    expect(isRetryableError(mapped)).toBe(true);
+  });
 
   test("the error keeps the server's own sentence for the log, also where the SDK drops it", async () => {
     const lmStudio = OVERFLOW_ANSWERS.find((answer) => answer.server === "LM Studio");

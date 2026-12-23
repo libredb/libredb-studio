@@ -115,6 +115,12 @@ Raise it for a local model; a value that is not a positive whole number is ignor
 `AGENT_MODEL_TUNING_PATH` points at a JSON file of per-model settings that replaces Studio's measured entry for each model it names; [llms/model-tuning.md](./llms/model-tuning.md) has the format.
 A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
 
+A model request that breaks in transport is sent again, at most twice in a drive.
+A request larger than the model's context window is not sent again, because the same request cannot fit.
+The run ends as failed with the reason `context-overflow`, and `run-finished.modelWindow` holds the window and the size of the request, in tokens, where the model server stated them.
+The panel shows the two numbers when the server gave both.
+Studio recognises the refusal from the error's code, or from the known sentences of the common model servers (`src/lib/llm/context-overflow.ts`).
+
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
 
 The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
