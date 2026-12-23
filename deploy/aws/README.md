@@ -11,7 +11,9 @@ generated on the buyer's own instance at first boot.
 
 Listed since 7 September 2026:
 <https://aws.amazon.com/marketplace/pp/prodview-tsahkrgdqpnws> — product
-`prod-jq7wwg5ifhcfe`, first published version 0.14.1.
+`prod-jq7wwg5ifhcfe`, first published version 0.14.1. Version 2.5.0, added on
+21 December 2026, clears the Node.js vulnerability the earlier versions were
+stopped for (see the note on the scan below).
 
 ## Layout
 
@@ -105,14 +107,17 @@ DIGEST=$(curl -sSI -H "Authorization: Bearer $TOKEN" \
 Whichever method you use, assert the value starts with `sha256:` before passing
 it to Packer.
 
-> **The scan accepts the pre-pulled layers.** Whether the AWS AMI scanner would
-> object to CVEs inside a pre-pulled container image is documented nowhere, so it
-> was an open question until the first submission: `ami-08263251d25dc8ced` passed
-> and shipped as published version 0.14.1 on 7 September 2026. Pre-pulling stays
-> the design - deterministic, no registry dependency at launch. If a later scan
-> does fail on container-layer CVEs, the fallback order is: rebuild the app image
-> on a freshly patched base and re-pin, then pull at first boot instead (allowed
-> only if disclosed in the listing), then ship the standalone `.deb`.
+> **A CVE inside the pre-pulled image can stop the listing.** Passing the scan at
+> submission does not settle it: `ami-08263251d25dc8ced` passed and shipped as
+> version 0.14.1 on 7 September 2026, and the earlier versions were later stopped
+> over CVE-2026-111497, a buffer overflow in the Brotli decoder (1.0.3 to 1.2.0)
+> that Node.js bundles. The 1.3.0 image runs Node.js 26.13.0 with Brotli 1.2.0;
+> the 2.5.0 image, which the version added on 21 December 2026 carries, runs
+> Node.js 26.15.1 with Brotli 1.2.1. Pre-pulling stays the design -
+> deterministic, no registry dependency at launch. When a CVE in the container
+> layers is reported, the order is: rebuild the app image on a freshly patched
+> base and re-pin, which is what 2.5.0 did, then pull at first boot instead
+> (allowed only if disclosed in the listing), then ship the standalone `.deb`.
 
 ## Rules that are not style preferences
 

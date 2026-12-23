@@ -76,10 +76,13 @@ catalogs, the report is warn-only, including under `--strict`, and runs weekly i
 the Distribution Check workflow. Run it again after DigitalOcean approves an
 update and verify the published version matches the submitted snapshot.
 
-The listing answered 404 on 2026-12-21, so the channel is `pending` in `distribution/channels.yaml` and the check skips it.
-Once DigitalOcean lists the app again, in `distribution/channels.yaml` set `status: live`, restore `links.catalog` and remove the "Pending since" sentence of the pin note, then run `bun run distribution:matrix` and `bun run channels:showcase`.
-Remove the pending test and the `status: "live"` override with its comment from `tests/unit/digitalocean-distribution.test.ts`.
-Put the Deploy on DigitalOcean button back in `README.md` and `docs/i18n/README.*.md`, remove the pending sentence under the one-click platforms table of `docs/DISTRIBUTION.md`, and remove the sentence of this README that says the listing answered 404.
+DigitalOcean took the listing down over a vulnerability in the Node.js runtime of the listed image, and the page answered 404 on 2026-12-21.
+A snapshot of 2.5.0, whose image runs Node.js 26.15.1, brought it back, and on 2026-12-23 the page reported 2.5.0.
+A snapshot keeps the Node.js of the image it pulled at build time, so a fix in the base image reaches this channel only through a new snapshot and a Vendor Portal submission.
+
+If the listing goes down again, in `distribution/channels.yaml` set `status: pending`, drop `links.catalog` and say why in the pin note, then run `bun run distribution:matrix` and `bun run channels:showcase`.
+Take the Deploy on DigitalOcean button out of `README.md` and `docs/i18n/README.*.md`, and measure the pin in `tests/unit/digitalocean-distribution.test.ts` as a live channel ([#3660](https://github.com/libredb/libredb-studio/pull/3660) is the example).
+Once DigitalOcean lists the app again, undo each of these.
 
 ## Critical build rules
 

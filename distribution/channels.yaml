@@ -1071,7 +1071,7 @@ channels:
 
   - id: digitalocean
     name: DigitalOcean Marketplace
-    status: pending
+    status: live
     category: cloud-marketplaces
     platforms: [cloud]
     runtime: channel_supplied
@@ -1083,6 +1083,7 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/72
       first_pr: https://github.com/libredb/libredb-studio/pull/210
+      catalog: https://marketplace.digitalocean.com/apps/libredb-studio
       docs: deploy/digitalocean/README.md
     pin:
       strategy: remote_file
@@ -1092,8 +1093,6 @@ channels:
       extract: 'custom_data(?:\\)?"\s*:\s*\{\s*(?:\\)?"version(?:\\)?"\s*:\s*(?:\\)?"(\d+\.\d+\.\d+)(?:\\)?"'
       note: Measures the published Marketplace image, not the local Packer input. Builds and Vendor
         Portal submissions remain manual; each release summary carries the handoff checklist.
-        Pending since 2026-12-21, when the listing answered 404 and the Marketplace sitemap no longer
-        listed it; the pin stays so the channel goes back to live once DigitalOcean lists the app again.
 
   - id: gcp-marketplace
     name: Google Cloud Marketplace
@@ -1172,6 +1171,8 @@ channels:
         stands down on every machine-triggered path while it is not live. Live opens that workflow's
         own release trigger, which fires only for a draft published by hand; no other workflow
         dispatches it, so an ordinary release still builds no AMI.
+        Version 2.5.0 was added on 21 Dec 2026 to clear a vulnerability in the Node.js runtime of the
+        earlier versions; deploy/aws/README.md has the detail.
         There is no pin to read, because the listed version lives in the AWS Marketplace Management
         Portal the way Azure's lives in Partner Center; it is checked by hand against the portal.
 
