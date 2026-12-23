@@ -132,8 +132,54 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
   return diffs;
 }
 
-function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: readonly IndexSchema[]): IndexDiff[] {
+/** Whether both indexes are of one constraint: its kind and its columns, since the engine chooses the index's name. */
+function ofOneConstraint(a: IndexSchema, b: IndexSchema): boolean {
+  return (
+    a.constraint !== undefined &&
+    a.constraint === b.constraint &&
+    JSON.stringify(a.columns) === JSON.stringify(b.columns)
+  );
+}
+
+/**
+ * `indexes` less those that are no difference from `others`, the other reading's: one constraint's index on both
+ * sides, and a primary key's index alone on its side where `sameKey` says both tables have the key's columns. An
+ * engine can keep a key with no index of its own, so a missing index is no missing key; two indexes tell its order.
+ *
+ * One stale case is measured and accepted: a package can have left out the index of a unique constraint before it
+ * stated the owner, and such a reading cannot be told from a table without the constraint, so a snapshot of that time
+ * reports each unique constraint as added or removed. A new snapshot clears it.
+ */
+function differingIndexes(
+  indexes: readonly IndexSchema[],
+  others: readonly IndexSchema[],
+  sameKey: boolean,
+): IndexSchema[] {
+  const keyAlone = sameKey && !others.some((other) => other.constraint === "primary-key");
+  // The other reading can list the same index and not say what owns it: then both are compared by name, below.
+  const isKeyAlone = (idx: IndexSchema) =>
+    keyAlone && idx.constraint === "primary-key" && !others.some((other) => other.name === idx.name);
+  return indexes.filter((idx) => !isKeyAlone(idx) && !others.some((other) => ofOneConstraint(idx, other)));
+}
+
+/** The names of the columns of `table`'s primary key, sorted, as one text. */
+const keyColumnsOf = (table: StoredObject): string =>
+  JSON.stringify(
+    table.columns
+      .filter((column) => column.isPrimary)
+      .map((column) => column.name)
+      .sort(),
+  );
+
+function diffIndexes(
+  source: readonly IndexSchema[],
+  target: readonly IndexSchema[],
+  /** Whether both tables have the same primary key columns. */
+  sameKey: boolean,
+): IndexDiff[] {
   const diffs: IndexDiff[] = [];
+  const sourceIndexes = differingIndexes(source, target, sameKey);
+  const targetIndexes = differingIndexes(target, source, sameKey);
 
   // Build a stable map key from the column set. Copy before sorting so the
   // original column order is preserved for the diff messages below. Use the
@@ -160,6 +206,7 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         indexName: idx.name || key,
         targetColumns: idx.columns,
         targetUnique: idx.unique,
+        targetConstraint: idx.constraint,
         changes: [`Added index "${idx.name || key}" on (${idx.columns.join(", ")})`],
       });
     }
@@ -172,6 +219,7 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         indexName: idx.name || key,
         sourceColumns: idx.columns,
         sourceUnique: idx.unique,
+        sourceConstraint: idx.constraint,
         changes: [`Removed index "${idx.name || key}"`],
       });
     }
@@ -200,6 +248,8 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
         targetColumns: targetIdx.columns,
         sourceUnique: sourceIdx.unique,
         targetUnique: targetIdx.unique,
+        sourceConstraint: sourceIdx.constraint,
+        targetConstraint: targetIdx.constraint,
         changes,
       });
     }
@@ -532,6 +582,7 @@ export function diffSchemas(
           indexName: idx.name,
           targetColumns: idx.columns,
           targetUnique: idx.unique,
+          targetConstraint: idx.constraint,
           changes: [`Added index "${idx.name}"`],
         })),
         foreignKeys: (table.foreignKeys || []).map((fk) => addedForeignKey(fk, placer(entry))),
@@ -574,7 +625,11 @@ export function diffSchemas(
     const indexes =
       !Array.isArray(sourceTable.indexes) || !Array.isArray(targetTable.indexes)
         ? []
-        : diffIndexes(sourceTable.indexes, targetTable.indexes);
+        : diffIndexes(
+            sourceTable.indexes,
+            targetTable.indexes,
+            keyColumnsOf(sourceTable) === keyColumnsOf(targetTable),
+          );
     const foreignKeys = diffForeignKeys(
       sourceTable.foreignKeys || [],
       targetTable.foreignKeys || [],

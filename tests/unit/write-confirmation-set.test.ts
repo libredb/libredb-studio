@@ -99,6 +99,12 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     read: '{"collection": "orders", "operation": "find", "filter": {}}',
   },
   oxia: { write: "delete /a", outcome: "refused", read: "get /admin/policies/public" },
+  // A peek takes messages and puts them back, which the broker counts as a delivery of each.
+  rabbitmq: {
+    write: '{"vhost": "/", "queue": "orders", "peek": true}',
+    outcome: "asks",
+    read: '{"read": "queues"}',
+  },
   redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
   s3: { write: "aws s3api delete-bucket --bucket sales", outcome: "refused", read: "aws s3api list-buckets" },
 };
@@ -401,7 +407,7 @@ describe("each engine whose package reads its confirmation", () => {
       expect([id, write, corpusOutcome(record, write)]).toEqual([id, write, outcome]);
       expect([id, read, corpusOutcome(record, read)]).toEqual([id, read, "runs"]);
     }
-  }, 30_000); // Nine packages' code imported once.
+  }, 30_000); // Ten packages' code imported once.
 
   test("a reader that stops refusing a write is told from one that refuses it", async () => {
     const { catalog } = await packageFunctionEngines();
@@ -411,7 +417,7 @@ describe("each engine whose package reads its confirmation", () => {
     if (row === null) throw new Error("firestore's record holds no statement language row");
     const planted: EngineRecord = { ...record, statementLanguageRow: { ...row, refuse: () => undefined } };
     expect([corpusOutcome(record, write), corpusOutcome(planted, write)]).toEqual(["refused", "asks"]);
-  }, 30_000); // Nine packages' code imported once.
+  }, 30_000); // Ten packages' code imported once.
 });
 
 describe("the write confirmation set", () => {

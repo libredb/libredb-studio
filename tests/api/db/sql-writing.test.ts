@@ -378,6 +378,46 @@ describe("the SQL writing route", () => {
     expect(handed).toEqual([["old", true, '"old"', '"acme"']]);
   });
 
+  test("a migration names the constraint that owns an index, and a constraint of another kind is refused", async () => {
+    const planted = plantedWriting({ dropColumn: "acmeDrop" }, { acmeDrop: () => "" });
+    const diffWith = (owner: string) => ({
+      hasChanges: true,
+      summary: { added: 0, removed: 0, modified: 1 },
+      tables: [
+        {
+          action: "modified",
+          tableName: "acme",
+          columns: [],
+          indexes: [
+            {
+              action: "modified",
+              indexName: "acme_sku_key",
+              sourceColumns: ["sku"],
+              targetColumns: ["sku", "shop"],
+              sourceConstraint: owner,
+              targetConstraint: owner,
+              changes: [],
+            },
+          ],
+          foreignKeys: [],
+        },
+      ],
+    });
+    const migrate = (owner: string) =>
+      post(planted.server, { connection: connectionOf(planted.engine.id), form: "migration", diff: diffWith(owner) });
+
+    const written = await migrate("exclusion");
+    expect(written.status).toBe(200);
+    expect(
+      (written.body as { text: string }).text.split("\n").filter((line) => line.includes("constraint on")),
+    ).toEqual([
+      '-- The exclusion constraint on (sku) of acme is not removed: the engine keeps its index "acme_sku_key" itself, with no index statement for it. Remove the constraint by hand.',
+      '-- The exclusion constraint on (sku, shop) of acme is not written: the engine keeps its index "acme_sku_key" itself, with no index statement for it. Add the constraint by hand.',
+    ]);
+    expect((await migrate("check")).status).toBe(400);
+    expect((await migrate("toString")).status).toBe(400);
+  });
+
   test("a bound edit answers each edit's right-hand side and the values it binds, numbered from one", async () => {
     const planted = plantedWriting(
       { boundEdit: "acmeBound" },

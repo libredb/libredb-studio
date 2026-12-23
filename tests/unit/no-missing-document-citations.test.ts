@@ -4,7 +4,7 @@
  *
  * A citation of a retired document or of a renamed section sends the reader nowhere, and nothing tells them it went
  * stale. An anchor is printed by released launchers and chart READMEs too, so a heading rename fails here instead of
- * breaking them silently. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
+ * breaking them silently. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.8.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
  * clause ids, so a `C-n`, `M-n`, `S-n`, `E-n` or `V-n` names nothing: a sentence states its rule instead, and names
  * the code, the test or the contract section that holds it.
  *

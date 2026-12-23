@@ -28,7 +28,7 @@ import type {
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
-import type { DialectRequestColumn, MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, MetadataOnlyDeclaration, OverviewMetric } from "@libredb/provider-sdk/calls";
 import type { SchemaDiff } from "../schema-diff/types";
 
 // ============================================================================
@@ -2773,6 +2773,8 @@ export interface DatabaseOverview {
    */
   tableCountSampledFrom?: string;
   indexCount: number;
+  /** The engine's own figures, for one whose state is not a database size and a table count, in the order they are shown. */
+  metrics?: readonly OverviewMetric[];
 }
 
 /**

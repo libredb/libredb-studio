@@ -454,6 +454,11 @@ export interface IndexSchema {
   name: string;
   columns: string[];
   unique: boolean;
+  /**
+   * The kind of the constraint that owns the index, where the engine built the index for one: an index statement does
+   * not manage it. Absent on an index that index statements create and drop.
+   */
+  constraint?: "primary-key" | "unique" | "foreign-key" | "exclusion";
 }
 
 /** An EXCLUDE constraint: its name and the definition the engine's catalog prints. */

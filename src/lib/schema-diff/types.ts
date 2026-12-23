@@ -1,3 +1,5 @@
+import type { IndexSchema } from "@/lib/types";
+
 export type DiffAction = "added" | "removed" | "modified";
 
 export interface ColumnDiff {
@@ -30,6 +32,9 @@ export interface IndexDiff {
   targetColumns?: string[];
   sourceUnique?: boolean;
   targetUnique?: boolean;
+  /** The constraint that owns the source's index, and the target's, where the reading states one (`IndexSchema`). */
+  sourceConstraint?: IndexSchema["constraint"];
+  targetConstraint?: IndexSchema["constraint"];
   changes: string[];
 }
 

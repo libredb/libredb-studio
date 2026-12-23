@@ -109,6 +109,41 @@ function indexDdl(table: TableDiff, idx: IndexDiff, quote: Quote): IndexDdl {
   };
 }
 
+/** What a comment calls each kind of constraint that owns an index. */
+const CONSTRAINT_WORDS: Readonly<Record<NonNullable<IndexDiff["targetConstraint"]>, string>> = {
+  "primary-key": "primary key",
+  unique: "unique constraint",
+  "foreign-key": "foreign key",
+  exclusion: "exclusion constraint",
+};
+
+/**
+ * The lines that take one index of `table` away or add it, `change` saying which. An index a constraint owns has no
+ * index statement the engine would run, so a comment names the constraint in its place; a foreign key's gets no line,
+ * since the key itself is compared and written.
+ */
+function indexLines(
+  table: TableDiff,
+  idx: IndexDiff,
+  change: "drop" | "create",
+  spec: TableDdlWritten,
+  quote: Quote,
+): string[] {
+  const [constraint, columns, not, by] =
+    change === "drop"
+      ? ([idx.sourceConstraint, idx.sourceColumns, "removed", "Remove"] as const)
+      : ([idx.targetConstraint, idx.targetColumns, "written", "Add"] as const);
+  if (constraint === undefined) {
+    const ddl = indexDdl(table, idx, quote);
+    const id = tableId(table, quote);
+    return [change === "drop" ? spec.dropIndex(ddl, id) : spec.createIndex(ddl, id)];
+  }
+  if (constraint === "foreign-key") return [];
+  return [
+    `-- The ${CONSTRAINT_WORDS[constraint]} on (${commentName((columns ?? []).join(", "))}) of ${tableLabel(table)} is not ${not}: the engine keeps its index "${commentName(idx.indexName)}" itself, with no index statement for it. ${by} the constraint by hand.`,
+  ];
+}
+
 /**
  * The referenced table as the statement names it: each segment of its path quoted on its own where the diff placed
  * it, so `app.customers` is `"app"."customers"` and not the one name `"app.customers"` that is no table. A reference
@@ -371,8 +406,8 @@ function generateCreateTable(
     );
   };
   table.indexes
-    .filter((i) => i.action === "added" && !backsTheKey(i))
-    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, quote), id)));
+    .filter((i) => i.action === "added" && i.targetConstraint !== "primary-key" && !backsTheKey(i))
+    .forEach((idx) => lines.push(...indexLines(table, idx, "create", spec, quote)));
 
   // Foreign keys. Already emitted above for the engines that can only declare one inside the
   // statement; for everyone else this separate statement is the shape that has always been emitted here. One into a
@@ -402,7 +437,7 @@ function generateAlterTable(table: TableDiff, spec: TableDdlWritten, quote: Quot
   // changes, then recreate it with the target columns and uniqueness below.
   table.indexes
     .filter((i) => i.action === "removed" || i.action === "modified")
-    .forEach((idx) => lines.push(spec.dropIndex(indexDdl(table, idx, quote), id)));
+    .forEach((idx) => lines.push(...indexLines(table, idx, "drop", spec, quote)));
 
   // Added columns
   table.columns
@@ -424,7 +459,7 @@ function generateAlterTable(table: TableDiff, spec: TableDdlWritten, quote: Quot
   // Added and replaced indexes
   table.indexes
     .filter((i) => i.action === "added" || i.action === "modified")
-    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, quote), id)));
+    .forEach((idx) => lines.push(...indexLines(table, idx, "create", spec, quote)));
 
   // Added foreign keys
   table.foreignKeys

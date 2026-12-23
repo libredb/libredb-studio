@@ -4046,9 +4046,12 @@
     "rabbitmq": {
       "confirmation": {
         "decidesAlone": true,
+        "function": "rabbitmqConfirmation",
         "maxTextBytes": null,
-        "operations": [],
-        "reader": "names-no-operation",
+        "operations": [
+          "peek"
+        ],
+        "reader": "package-function",
         "safetyAnalysis": false
       },
       "consoleData": null,
@@ -4103,6 +4106,10 @@
           {
             "class": "identity",
             "field": "amqpPort"
+          },
+          {
+            "class": "identity",
+            "field": "brokerOperations"
           }
         ],
         "decidesAlone": true,
@@ -4110,7 +4117,7 @@
         "exposable": true,
         "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
         "hostPathFields": [],
-        "languageSha256": "6e2f5566f133041562ec817e1545189e1122a841b80135871ee404c80cb7bb38",
+        "languageSha256": "12e65bb7315ab9a412308750a939b9a9cff6972f2c47179d09cdefa63a7922b1",
         "maskingExemptColumns": null,
         "metadataEndpoint": false,
         "metadataReadChangesState": false,
@@ -4128,7 +4135,7 @@
         "sshTunnel": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
         "statementLanguage": "rabbitread",
         "statementRead": true,
-        "writeReach": "none"
+        "writeReach": "guarded"
       }
     }
   },
@@ -4384,7 +4391,7 @@
         "exposable": true,
         "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
         "hostPathFields": [],
-        "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97",
+        "languageSha256": "9a932c8b020f7dbad5465ecc418537c2f967a0d74fe645a0ffbf09005ef7a0c0",
         "maskingExemptColumns": null,
         "metadataEndpoint": false,
         "metadataReadChangesState": false,

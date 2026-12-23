@@ -46,7 +46,12 @@ export function declaredObjectKind(spec: ObjectKindSpec): ObjectKind {
 }
 
 function rowAction(action: KindRowAction): DeclaredRowAction {
-  return { id: action.id, label: action.label, kinds: [...action.kinds], activates: action.activates === true };
+  return {
+    id: action.id,
+    label: action.label,
+    kinds: [...action.kinds],
+    ...(action.activates === true ? { activates: true as const } : {}),
+  };
 }
 
 function walkScope(scope: NonNullable<ProviderCapabilities["agentWalkScope"]>): AgentWalkScope {
