@@ -8087,6 +8087,24 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(budgetTokens(first)).toBeLessThanOrEqual(contextBudget(32_768).result);
   });
 
+  test("a read that is shown in part shows its last row, also when it is asked again", async () => {
+    const wordy = manyRows(200);
+    const rows = wordy.rows.map((row) => ({ ...row, note: "a note of some length ".repeat(5) }));
+    const b = boot(freshDataDir(), { answer: async () => ({ ...wordy, rows, fields: ["n", "word", "note"] }) });
+    const { runId } = await startRun(b);
+    const again = read("SELECT 1", "call_2");
+    const { script, events } = await drive(b, runId, read("SELECT 1"), again, ...done);
+
+    const completed = events.find((event) => event.kind === "tool-completed");
+    const shown = completed?.kind === "tool-completed" ? completed.rowsShown! : 0;
+    expect(completed).toMatchObject({ resultId: "r1" });
+    expect(answerTo(script.turns[1])).toStartWith(
+      `r1: 200 rows, 3 columns. Rows 1 to ${shown - 1} and row 200 are shown.`,
+    );
+    expect(answerTo(script.turns[1])).toContain(`\n(rows ${shown} to 199 are not shown)\n200\tword number 200\t`);
+    expect(answerTo(script.turns[2])).toBe(answerTo(script.turns[1]));
+  });
+
   test("read_result pages through every row once, sends nothing and records no step", async () => {
     const b = boot(freshDataDir(), { answer: async () => manyRows(200) });
     const { runId } = await startRun(b);
@@ -8102,8 +8120,8 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(sent(b, "SELECT 1")).toBe(1);
     expect(events.filter((event) => event.kind === "tool-invoked")).toHaveLength(1);
     const completed = events.find((event) => event.kind === "tool-completed");
-    const shown = completed?.kind === "tool-completed" ? completed.rowsShown : undefined;
-    expect(answerTo(script.turns[1])).toContain(shown === 200 ? "All rows are shown" : `Rows 1 to ${shown} are shown`);
+    const shown = completed?.kind === "tool-completed" ? completed.rowsShown! : 0;
+    expect(answerTo(script.turns[1])).toContain(`Rows 1 to ${shown - 1} and row 200 are shown`);
     expect(answerTo(script.turns[2])).toContain("Rows 90 to 149 are shown");
     expect(answerTo(script.turns[2])).toContain("\n149\tword number 149");
     expect(answerTo(script.turns[2])).not.toContain("word number 150\n");

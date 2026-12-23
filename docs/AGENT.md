@@ -177,7 +177,7 @@ Studio stores a result whole or refuses it.
 The model sees as much of it as one result's share allows, and is told what it does not see.
 
 Each stored result has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
-In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`.
+In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`, the number of rows the model was shown.
 
 The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
 
@@ -185,6 +185,8 @@ The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
   Where only a part is shown, the model is told not to count, sum or rank from it.
 - Then, for more than one row, facts over all stored rows: for each column the smallest and largest number or date, or how many different values it has, and how many rows are empty in it.
 - Then the rows, as many as fit.
+  Where not all of them fit, the first ones are followed by a line that says which are left out, and by the last row of the result, because a model can take the last row it sees for the last one there is.
+  The last row is left out where the columns do not all fit, or where fewer than two first rows would stay beside it.
   A cell ends after 200 characters and says how many are left out, and a binary value is shown as its first 16 bytes and its size.
 
 A read returns at most 200 rows, and at exactly 200 the model is told that there may be more.
@@ -192,6 +194,7 @@ Plans, profiles and server readings stay JSON, in at most twice the share.
 Everything that comes from the database stands inside the untrusted fence.
 
 In Agent mode `read_result` shows another part of a stored result: from a row, a number of rows, or some of the columns.
+It shows that part alone, without the last row, so page by page covers every row once.
 It reads only results of the same conversation, sends nothing to the database and spends no statement.
 A report can cite only what its own run read, and an [answer in text](#an-answer-in-text) can point at any result of its conversation.
 
@@ -304,9 +307,10 @@ The ending is the `run-finished` event with the stop reason `answered-in-text`, 
 
 The evidence is the run's own `tool-completed` events, so the model does not list it.
 Each result of a statement that has rows tells the model that the person sees them in a table below the answer; a plan, a profile and a reading of the server give their name only.
-Only one of more than ten rows also tells it to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
+Only one of more than ten rows also tells it that the person sees all of them, to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
 The model hears of the marker from the second result of its run on, and at every result of an earlier question it looks at, and is asked to write it alone on the last line of the answer.
 With one result of its own there is nothing to choose, and that result opens anyway.
+The last row of a read that was shown in part is counted as if it followed the first ones, so after a further read the number of rows the model was shown can be off by one.
 What `read_result` showed is not on the ledger, so after a restart the number of rows the model was shown can be too low, and an earlier result opens only by its name.
 A marker inside a fenced block or inline code, or straight after a letter as in `arr[r3]`, is a part of a query and stays.
 A number in the text is not checked against the rows.
@@ -381,7 +385,8 @@ When a question starts, the server reads the earlier ones from the ledgers of th
    For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
-   The ranges of numbers and dates are there while the rows are held, which is an hour from the end of the run.
+   Where all rows of the result fit 200 tokens and no cell is cut, the rows stand there in place of the ranges, as a read shows them, and nothing is said about reading them again.
+   The rows or the ranges are there while the rows are held, which is an hour from the end of the run.
    After that, and after a restart of Studio, the digest has the count and the column names, and says that the rows are no longer held and that the statement can be run again.
 4. The answer.
    A question that was stopped or ended without an answer says so instead.

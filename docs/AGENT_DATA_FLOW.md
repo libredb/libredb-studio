@@ -65,8 +65,9 @@ Each request of a run holds these parts, in either mode and on any engine; [How 
    The rows of a result are never attached.
 3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([The conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to)).
    Each is the question, what the person attached to it, the queries its answer rests on, a fenced digest of each result and the answer.
-   A digest holds the row count and the column names and, while the rows are held, the smallest and largest value of each column of numbers or dates.
-   It never holds the rows, but an answer can quote them.
+   A digest holds the row count and the column names.
+   While the rows are held it also holds all of them where they fit 200 tokens with no cell cut, or else the smallest and largest value of each column of numbers or dates.
+   An answer can quote rows too.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    The `operations` workflow is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
@@ -79,6 +80,7 @@ An Agent-mode run also sends, for each call the model asked for:
 
 5. More of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
 6. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
+   Where not all rows fit, the part is the first rows and, where there is room beside them, the last one.
    The facts hold the smallest and largest value of each column of numbers or dates.
    A plan or a profile may take twice that.
    The model can ask for the other rows with `read_result`, also for those of an earlier question of the conversation while they are held.

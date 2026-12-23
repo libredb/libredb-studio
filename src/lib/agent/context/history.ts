@@ -3,20 +3,21 @@
  * tool calls with their answers, and the answer. What the person attached stands before the question, as it first did.
  *
  * They are built from the runs' own ledgers when a question starts, so they are the same after a restart. Of a result
- * the model gets a short digest and never the rows. Nothing Studio says stands inside a text of the assistant's role: a
- * model that reads a note there takes it for its own words and repeats it.
+ * the model gets a short digest. It holds the rows only where they are held and all of them fit: told the columns of nine
+ * rows and not their values, a model made up a key for the next query. Nothing Studio says stands inside a text of the
+ * assistant's role: a model that reads a note there takes it for its own words and repeats it.
  */
 import type { ModelMessage } from "ai";
 import { fenceUntrustedContent, neutraliseToolInput, neutraliseUntrustedMarkers } from "@/lib/ai/untrusted-content";
 import type { AgentLanguageCopy, AgentStatementArgument } from "../agent-manifest";
 import { promptedCall } from "../prompted-tools";
-import { columnNames, COLUMNS_NAMED, rowsAgain } from "../result-ids";
+import { columnNames, COLUMNS_NAMED, resultLine, rowsAgain } from "../result-ids";
 import { answerTextOf, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
 import type { AgentArtifactReference, AgentRunRecord } from "../types";
 import { type OpenStep, stepMessages } from "./assemble";
 import { attachmentBlock, attachmentLine } from "./attachment-blocks";
 import { beginningOf, type ClosedTurn } from "./conversation";
-import { NO_ROWS_SENTENCE, rangesLine, type StoredRows } from "./digest";
+import { NO_ROWS_SENTENCE, rangesLine, type StoredRows, wholeTable } from "./digest";
 
 /** How an earlier read is written: as the calls this run makes, or as a block of text where it makes none. */
 export type ReadForm =
@@ -51,8 +52,8 @@ export const filingRule = (tool: string): string =>
 
 /** What an answer keeps where its question is not sent in full. */
 const SHORT_ANSWER_CHARACTERS = 300;
-/** The ranges of a result with many columns are held to this, so one wide result does not take the whole share. */
-const RANGES_TOKENS = 200;
+/** The rows of a small result, or the ranges of a larger one, are held to this, so one does not take the whole share. */
+const VALUES_TOKENS = 200;
 /** Nine letters and digits: the only form every model server takes as the id of a call. */
 const CALL_ID_DIGITS = 5;
 
@@ -67,18 +68,24 @@ function shapeOf({ resultId, artifact: { summary } }: CompletedRead): string {
   return `${resultId}: ${rowCount} ${rowCount === 1 ? "row" : "rows"}${columns}.`;
 }
 
-/** An earlier result: its shape, the ranges of its numbers and dates while the rows are held, and where the rows are. */
+/**
+ * An earlier result while its rows are held: all of them where they fit, or else its shape, the ranges of its numbers and
+ * dates and where the rows are. Of rows that are gone the shape is left.
+ */
 function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }>): string {
   const { resultId, artifact } = read;
+  const fence = (body: string): string =>
+    fenceUntrustedContent(body, {
+      label: "read result",
+      operationId: artifact.operationId,
+      reference: resultId,
+      relayedBy: form.relayedBy,
+    });
   const rows = form.rowsOf(artifact);
-  const ranges = rows === undefined ? "" : rangesLine(rows, RANGES_TOKENS);
-  const facts = [shapeOf(read), ...(ranges === "" ? [] : [ranges])].join(" ");
-  const fenced = fenceUntrustedContent(facts, {
-    label: "read result",
-    operationId: artifact.operationId,
-    reference: resultId,
-    relayedBy: form.relayedBy,
-  });
+  const table = rows === undefined ? "" : wholeTable(rows, VALUES_TOKENS);
+  if (table !== "") return fence(`${resultLine(resultId, artifact.summary)} All rows are shown.\n${table}`);
+  const ranges = rows === undefined ? "" : rangesLine(rows, VALUES_TOKENS);
+  const fenced = fence([shapeOf(read), ...(ranges === "" ? [] : [ranges])].join(" "));
   if (artifact.summary.rowCount === 0) return `${fenced}\n${NO_ROWS_SENTENCE}`;
   // Only a run that may call `run_read_query` is given calls, so a statement can always be run again.
   const again = rowsAgain({ held: rows !== undefined, read: form.readsMore, repeat: true });

@@ -3,8 +3,9 @@
  *
  * A result is stored whole or refused. The model sees a stated part of a whole stored result, and is told how much it
  * does not see. The rows of a data read are lines with tabs between the cells, under facts that are computed over every
- * stored row, so that a lowest value is never the last one the model happened to see. Every other result, a plan or a
- * reading, keeps its JSON, because a plan is often one row with one long cell.
+ * stored row, so that a lowest value is never the last one the model happened to see. A model still took the last row
+ * it was shown for the last one of the result, so a read that is shown in part ends with its real last row. Every other
+ * result, a plan or a reading, keeps its JSON, because a plan is often one row with one long cell.
  *
  * Plain functions with no input or output. Everything a database wrote is returned as `body`, which the caller fences,
  * and everything else is `head`, which is the server's own voice. Both together with the fence stay inside the share.
@@ -47,7 +48,10 @@ export interface DigestOptions {
   readonly readsMore: boolean;
   /** One more sentence of the server, for example how to cite the result. */
   readonly note?: string;
-  /** The first row to show, counted from 1. */
+  /**
+   * The first row to show, counted from 1. Without it, `rows` and `columns` this is the text of the read itself, which
+   * shows the last row too where the rows before it do not all fit. A part that was asked for shows that part alone.
+   */
   readonly from?: number;
   /** The most rows to show. */
   readonly rows?: number;
@@ -57,7 +61,7 @@ export interface DigestOptions {
 
 export interface Digest {
   readonly text: string;
-  /** How many rows the model was shown whole. */
+  /** How many rows the model was shown whole, a last row that stands apart from the first ones counted. */
   readonly rowsShown: number;
 }
 
@@ -312,13 +316,20 @@ export function columnCalled(columns: readonly string[], asked: string): string 
 /** `value` as an argument of a call the model copies. */
 const quoted = (value: string): string => JSON.stringify(value);
 
-/** Which of the rows are shown, in words. */
-function shownSentence(id: string, total: number, columns: number, first: number, last: number): string {
+/** The line that stands where rows are left out between the first ones and the last one. */
+const gapLine = (from: number, to: number): string =>
+  from === to ? `(row ${count(from)} is not shown)` : `(rows ${count(from)} to ${count(to)} are not shown)`;
+
+/** Fewer first rows than this beside the last one say too little of the result, so then they are shown alone. */
+const FIRST_ROWS_BESIDE_LAST = 2;
+
+/** Which of the rows are shown, in words. `apart` names a last row that does not follow the others. */
+function shownSentence(id: string, total: number, columns: number, first: number, last: number, apart: string): string {
   const size = `${id}: ${counted(total, "row")}, ${counted(columns, "column")}.`;
   if (first === 1 && last === total) return `${size} All rows are shown.`;
   return first === last
     ? `${size} Row ${count(first)} is shown.`
-    : `${size} Rows ${count(first)} to ${count(last)} are shown.`;
+    : `${size} Rows ${count(first)} to ${count(last)}${apart} are shown.`;
 }
 
 export const NO_ROWS_SENTENCE = "The query ran and found no rows.";
@@ -328,6 +339,9 @@ export const NO_ROWS_SENTENCE = "The query ran and found no rows.";
  *
  * Rows are added until the text reaches its share. Where not even the first of them fits, the columns that fit are
  * shown and the others are named, so a page always holds at least one row and reading page by page ends.
+ *
+ * The text of the read itself shows the last stored row after the first ones that fit. Shown only the first rows of a
+ * sorted list, a model named the last of them as the lowest of all, whatever the text said about it (#3886).
  *
  * @param options.rowLimit The most rows one read returns. A result that holds exactly so many may have been cut by the
  *   statement's own limit or by nothing, and nobody can tell from the rows.
@@ -355,10 +369,10 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
     return { text: compose(head, list), rowsShown: 0 };
   }
 
-  const head = (end: number, partOfColumns: boolean): readonly string[] => {
+  const head = (end: number, partOfColumns: boolean, apart = ""): readonly string[] => {
     const whole = first === 1 && end === total && !partOfColumns;
     return [
-      shownSentence(id, total, all.length, first, end),
+      shownSentence(id, total, all.length, first, end, apart),
       ...limited,
       ...(whole ? [] : ["Do not count, sum or rank from this part: run a query that does it."]),
       ...(readsMore && end < total
@@ -397,7 +411,8 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
 
   let shown = [names, ...cells];
   let namedColumns = "";
-  if (lineWeight(shown[0]) + lineWeight(shown[1]) > room - factsWeight) {
+  const wide = lineWeight(names) + lineWeight(cells[0]) > room - factsWeight;
+  if (wide) {
     const named = Math.floor(room / SIDE_LIST_DIVISOR);
     const space = room - factsWeight - named - 3 * LINE_END;
     let left = space;
@@ -425,15 +440,58 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
     }
   }
 
-  const lines = [shown[0]];
-  let left = room - factsWeight - lineWeight(shown[0]);
-  if (namedColumns !== "") left -= tokenWeight(namedColumns) + LINE_END;
-  for (const line of shown.slice(1)) {
-    left -= lineWeight(line);
-    if (left < 0 && lines.length > 1) break;
-    lines.push(line);
+  /** The header line and the rows that fit `space` under it, at least one. */
+  const linesWithin = (space: number): readonly (readonly string[])[] => {
+    const lines = [shown[0]];
+    let left = space - lineWeight(shown[0]);
+    for (const line of shown.slice(1)) {
+      left -= lineWeight(line);
+      if (left < 0 && lines.length > 1) break;
+      lines.push(line);
+    }
+    return lines;
+  };
+  const space = room - factsWeight - (namedColumns === "" ? 0 : tokenWeight(namedColumns) + LINE_END);
+  const readItself = options.from === undefined && options.rows === undefined && options.columns === undefined;
+  if (readItself && !wide) {
+    const lastRow = cells[total - 1];
+    const apart = ` and row ${count(total)}`;
+    // Paid with the longest line between the parts there can be. All rows together did not fit, so some are left out.
+    const lines = linesWithin(
+      space - tokenWeight(apart) - lineWeight([gapLine(total - 2, total - 1)]) - lineWeight(lastRow),
+    );
+    const end = lines.length - 1;
+    if (end >= FIRST_ROWS_BESIDE_LAST) {
+      const body = [facts, ...lines.map((line) => line.join("\t")), gapLine(end + 1, total - 1), lastRow.join("\t")];
+      return { text: compose(head(end, false, apart), body.join("\n")), rowsShown: end + 1 };
+    }
   }
+  const lines = linesWithin(space);
   return composed(first + lines.length - 2, lines, [facts, namedColumns]);
+}
+
+/**
+ * Every row of a small result as a read shows them, the names of the columns first: how an earlier result is told where
+ * all of it fits `tokens` (#3886). Empty where it does not, where a cell or a name would be cut, and where there are no
+ * rows, so what is shown is always the whole result.
+ */
+export function wholeTable(stored: StoredRows, tokens: number): string {
+  const columns = resultColumns(stored);
+  let whole = stored.rows.length > 0;
+  const binary = (bytes: Uint8Array): string => {
+    whole &&= bytes.length <= BINARY_HEAD_BYTES;
+    return binaryHead(bytes);
+  };
+  const uncut = (text: string, max: number): string => {
+    whole &&= cut(text, max) === text;
+    return oneCell(text, max);
+  };
+  const lines = [
+    columns.map((column) => uncut(column, COLUMN_NAME_MAX_CHARACTERS)),
+    ...stored.rows.map((row) => columns.map((column) => uncut(valueText(row[column], binary), CELL_MAX_CHARACTERS))),
+  ];
+  const text = lines.map((line) => line.join("\t")).join("\n");
+  return whole && budgetTokens(text) <= tokens ? text : "";
 }
 
 // ============================================================================

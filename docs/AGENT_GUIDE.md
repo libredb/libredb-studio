@@ -23,8 +23,9 @@ Shift+Enter adds a line, and Ctrl+Enter or Cmd+Enter sends too.
 On a touch keyboard Enter adds a line and the button sends.
 
 Every question stays beside its answer, and the next question goes in the same box.
-The model has the earlier questions, answers and queries of the conversation, not their rows, so *"only the ones from Turkey"* works.
-It can read the rows of an earlier result again for an hour, and it runs a new query to count or filter them.
+The model has the earlier questions, answers and queries of the conversation, so *"only the ones from Turkey"* works.
+For an hour it also has the rows of an earlier result that is small, and it can read those of a larger one again.
+It runs a new query to count or filter them.
 In a long conversation the older questions are shortened for the model, and the panel then says "Earlier messages were shortened for the model. You still see all."
 Where they are not sent, the panel says so: the operator turned that off, or the connection reads another database now.
 
@@ -95,7 +96,7 @@ A sentence that limits an answer always stands under it and is never folded.
 | *These rows are from an earlier question. No new query was run.* | The answer opens with rows that a question before it read. Its card shows the query that read them while that question is on the screen. |
 | *The query failed, so this answer read no rows.* | The model sent a query and the database refused it. The line under the answer shows the query and the reason. |
 | *200 rows is the most the agent reads at once. There may be more.* | The result was as long as one reading may be. |
-| *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part. |
+| *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part, mostly the first rows and the last one. |
 | *The answer names a result that this conversation does not have.* | A claim cites something that was never read, so do not rely on it. |
 | *The answer was cut at the model's limit.* | The text ends where the model had to stop. |
 | *Studio could not read ... of this database.* | The model did not know that part of the schema. |
