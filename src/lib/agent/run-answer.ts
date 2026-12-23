@@ -19,6 +19,9 @@ export interface CompletedRead {
 /** What the ledger holds as the reason of a statement whose model gave none. Studio's word, never the model's. */
 export const NO_RATIONALE = "(none given)";
 
+/** How many rows of a result the card under an answer shows: what a person means by "the first two of them". */
+export const CARD_ROWS = 5;
+
 /** How many reads stand for an answer that names none. */
 const READS_WITHOUT_CITATION = 2;
 

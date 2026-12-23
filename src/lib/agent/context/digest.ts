@@ -494,6 +494,28 @@ export function wholeTable(stored: StoredRows, tokens: number): string {
   return whole && budgetTokens(text) <= tokens ? text : "";
 }
 
+/**
+ * The first `most` rows of a result as a read shows them, with as many of its first columns as fit `tokens`: what an
+ * earlier result is told with where not all of it fits (#3888). A person points at these rows, and a model that was told
+ * only the ranges took their two ends for the keys of "the first two". Empty where not even one column fits.
+ */
+export function firstRowsTable(stored: StoredRows, most: number, tokens: number): string {
+  const rows = stored.rows.slice(0, most);
+  if (rows.length === 0) return "";
+  const title = `Its first ${rows.length === 1 ? "row" : counted(rows.length, "row")}:`;
+  let table = "";
+  let lines: readonly string[] = [];
+  // Column by column, so of a result with a thousand columns only those that fit are written.
+  for (const column of resultColumns(stored)) {
+    const cells = [columnName(column), ...rows.map((row) => cellText(row[column]))];
+    lines = cells.map((cell, at) => (table === "" ? cell : `${lines[at]}\t${cell}`));
+    const wider = [title, ...lines].join("\n");
+    if (budgetTokens(wider) > tokens) break;
+    table = wider;
+  }
+  return table;
+}
+
 // ============================================================================
 // Every other result
 // ============================================================================

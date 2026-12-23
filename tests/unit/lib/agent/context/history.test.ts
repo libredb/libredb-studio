@@ -4,7 +4,7 @@ import type { AgentAttachment } from "@/lib/agent/attachments";
 import { attachmentBlock } from "@/lib/agent/context/attachment-blocks";
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import { closedTurn, earlierResultsRule, type ReadForm } from "@/lib/agent/context/history";
-import { NO_RATIONALE } from "@/lib/agent/run-answer";
+import { CARD_ROWS, NO_RATIONALE } from "@/lib/agent/run-answer";
 import type { AgentResultSummary, AgentRunEvent, AgentRunRecord } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
@@ -120,7 +120,7 @@ describe("an earlier question of a run with tools", () => {
     });
   });
 
-  test("the rows stand in the room the ranges have, and one token more leaves the ranges", () => {
+  test("the rows stand in the room the ranges have, and one token more leaves the ranges and the first rows", () => {
     const named = (length: number) => ({
       rows: [{ name: "é".repeat(length), amount: 5 }, ...ROWS.rows],
       fields: SHAPE.columnNames,
@@ -134,30 +134,50 @@ describe("an earlier question of a run with tools", () => {
     expect(last).toBeLessThan(200);
     expect(budgetTokens(table(inside(last)))).toBeLessThanOrEqual(200);
     expect(budgetTokens(table(inside(last).replace("é", "éé")))).toBeGreaterThan(200);
-    expect(inside(last + 1)).toBe("r3: 3 rows, columns name, amount. amount: 5 to 136004.");
+    expect(inside(last + 1)).toBe(
+      `r3: 3 rows, columns name, amount. amount: 5 to 136004.\nIts first 3 rows:\nname\n${"é".repeat(last + 1)}\nAda\nBo`,
+    );
   });
 
-  test("a result with a cell that would be cut is told by its shape and its ranges", () => {
+  test("a result with a cell that would be cut is told by its shape, its ranges and its first rows", () => {
     const rowsOf = () => ({ rows: [{ name: "x".repeat(201), amount: 5 }, ...ROWS.rows], fields: SHAPE.columnNames });
     const record = run([...read(3, { ...SHAPE, rowCount: 3 }), closing("Bo does.")]);
     expect(digestIn(record, calls({ rowsOf }))).toMatchObject({
-      inside: "r3: 3 rows, columns name, amount. amount: 5 to 136004.",
+      inside: `r3: 3 rows, columns name, amount. amount: 5 to 136004.\nIts first 3 rows:\nname\tamount\n${"x".repeat(200)}[+1 characters]\t5\nAda\t83290\nBo\t136004`,
       after: "read_result shows its rows again.",
     });
   });
 
-  test("a larger result is told by its shape, and by its ranges only while its rows are held", () => {
+  test("a larger result is told by its shape, and by its ranges and the rows its card shows while its rows are held", () => {
     const record = run([...read(3, LARGE_SHAPE), closing("Bo does.")]);
     const held = digestIn(record, calls({ rowsOf: () => LARGE }));
     expect(held.header).toContain(
       "read result; relayed by the Example provider; operation sql.query.read; reference r3",
     );
-    expect(held.inside).toBe("r3: 90 rows, columns name, amount. amount: 83290 to 83379.");
+    const shown = LARGE.rows.slice(0, CARD_ROWS).map(({ name, amount }) => `${name}\t${amount}`);
+    expect(held.inside).toBe(
+      `r3: 90 rows, columns name, amount. amount: 83290 to 83379.\nIts first 5 rows:\nname\tamount\n${shown.join("\n")}`,
+    );
     expect(held.after).toBe("read_result shows its rows again.");
 
     const gone = digestIn(record, calls({ rowsOf: () => undefined }));
     expect(gone.inside).toBe("r3: 90 rows, columns name, amount.");
     expect(gone.after).toBe("Its rows are no longer held. Its statement can be run again.");
+  });
+
+  test("the first rows of a wide result are all the card shows, with the first columns that fit", () => {
+    const columnNames = Array.from({ length: 40 }, (_, at) => `column_${at + 1}`);
+    const row = Object.fromEntries(columnNames.map((name, at) => [name, at * 1_000]));
+    const rows = Array.from({ length: 90 }, () => row);
+    const record = run([...read(1, { ...SHAPE, rowCount: 90, columnNames }), closing("Ninety.")]);
+    const { inside } = digestIn(record, calls({ rowsOf: () => ({ rows, fields: columnNames }) }));
+    const [, title, header = "", ...lines] = inside.split("\n");
+    expect(title).toBe("Its first 5 rows:");
+    expect(lines).toHaveLength(CARD_ROWS);
+    const shown = header.split("\t").length;
+    expect(shown).toBeGreaterThan(2);
+    expect(header).toBe(columnNames.slice(0, shown).join("\t"));
+    expect(budgetTokens([title, header, ...lines].join("\n"))).toBeLessThanOrEqual(200);
   });
 
   test("a run without read_result is not told to call it", () => {

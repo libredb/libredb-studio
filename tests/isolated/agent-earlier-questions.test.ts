@@ -359,9 +359,9 @@ describe("the digest of an earlier result", () => {
     return first.messages[placeOf(first, "List the highest salaries.") + 2]!.text;
   };
 
-  test("holds the ranges while the rows are held", async () => {
+  test("holds the ranges and the first rows while the rows are held", async () => {
     const text = await digest((talk) => talk.pass(HOUR - 1));
-    expect(text).toContain("amount: 83290 to 83489.");
+    expect(text).toContain("amount: 83290 to 83489.\nIts first 5 rows:\nname\tdepartment\tamount\n");
   });
 
   test.each([

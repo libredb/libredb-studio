@@ -3,21 +3,22 @@
  * tool calls with their answers, and the answer. What the person attached stands before the question, as it first did.
  *
  * They are built from the runs' own ledgers when a question starts, so they are the same after a restart. Of a result
- * the model gets a short digest. It holds the rows only where they are held and all of them fit: told the columns of nine
- * rows and not their values, a model made up a key for the next query. Nothing Studio says stands inside a text of the
- * assistant's role: a model that reads a note there takes it for its own words and repeats it.
+ * the model gets a short digest. While the rows are held it has all of them where they fit, or else the first ones, which
+ * the person sees too: told the columns and not the values, a model made up a key for the next query. Nothing Studio
+ * says stands inside a text of the assistant's role: a model that reads a note there takes it for its own words and
+ * repeats it.
  */
 import type { ModelMessage } from "ai";
 import { fenceUntrustedContent, neutraliseToolInput, neutraliseUntrustedMarkers } from "@/lib/ai/untrusted-content";
 import type { AgentLanguageCopy, AgentStatementArgument } from "../agent-manifest";
 import { promptedCall } from "../prompted-tools";
 import { columnNames, COLUMNS_NAMED, resultLine, rowsAgain } from "../result-ids";
-import { answerTextOf, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
+import { answerTextOf, CARD_ROWS, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
 import type { AgentArtifactReference, AgentRunRecord } from "../types";
 import { type OpenStep, stepMessages } from "./assemble";
 import { attachmentBlock, attachmentLine } from "./attachment-blocks";
 import { beginningOf, type ClosedTurn } from "./conversation";
-import { NO_ROWS_SENTENCE, rangesLine, type StoredRows, wholeTable } from "./digest";
+import { firstRowsTable, NO_ROWS_SENTENCE, rangesLine, type StoredRows, wholeTable } from "./digest";
 
 /** How an earlier read is written: as the calls this run makes, or as a block of text where it makes none. */
 export type ReadForm =
@@ -52,7 +53,7 @@ export const filingRule = (tool: string): string =>
 
 /** What an answer keeps where its question is not sent in full. */
 const SHORT_ANSWER_CHARACTERS = 300;
-/** The rows of a small result, or the ranges of a larger one, are held to this, so one does not take the whole share. */
+/** The rows of a result, and the ranges of one that does not fit whole, are held to this each. */
 const VALUES_TOKENS = 200;
 /** Nine letters and digits: the only form every model server takes as the id of a call. */
 const CALL_ID_DIGITS = 5;
@@ -70,7 +71,7 @@ function shapeOf({ resultId, artifact: { summary } }: CompletedRead): string {
 
 /**
  * An earlier result while its rows are held: all of them where they fit, or else its shape, the ranges of its numbers and
- * dates and where the rows are. Of rows that are gone the shape is left.
+ * dates, the rows its card shows and where the others are. Of rows that are gone the shape is left.
  */
 function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }>): string {
   const { resultId, artifact } = read;
@@ -85,7 +86,9 @@ function digestOf(read: CompletedRead, form: Extract<ReadForm, { kind: "calls" }
   const table = rows === undefined ? "" : wholeTable(rows, VALUES_TOKENS);
   if (table !== "") return fence(`${resultLine(resultId, artifact.summary)} All rows are shown.\n${table}`);
   const ranges = rows === undefined ? "" : rangesLine(rows, VALUES_TOKENS);
-  const fenced = fence([shapeOf(read), ...(ranges === "" ? [] : [ranges])].join(" "));
+  const shape = ranges === "" ? shapeOf(read) : `${shapeOf(read)} ${ranges}`;
+  const first = rows === undefined ? "" : firstRowsTable(rows, CARD_ROWS, VALUES_TOKENS);
+  const fenced = fence(first === "" ? shape : `${shape}\n${first}`);
   if (artifact.summary.rowCount === 0) return `${fenced}\n${NO_ROWS_SENTENCE}`;
   // Only a run that may call `run_read_query` is given calls, so a statement can always be run again.
   const again = rowsAgain({ held: rows !== undefined, read: form.readsMore, repeat: true });

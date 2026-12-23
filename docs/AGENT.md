@@ -400,6 +400,8 @@ When a question starts, also after one that was stopped or whose process died, t
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
    Where all rows of the result fit 200 tokens and no cell is cut, the rows stand there in place of the ranges, as a read shows them, and nothing is said about reading them again.
+   Otherwise the first five rows, which the card shows too, follow the ranges, with as many of the first columns as fit 200 tokens, and no rows where the first column alone does not fit.
+   Without them a model that is asked about "the first two" makes up their keys.
    The rows or the ranges are there while the rows are held, which is an hour from the end of the run.
    After that, and after a restart of Studio, the digest has the count and the column names, and says that the rows are no longer held and that the statement can be run again.
 4. The answer.
