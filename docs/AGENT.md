@@ -83,6 +83,55 @@ Ollama drops what does not fit without an error, which the run's record marks as
 Under 32,768 tokens the answer of `GET /api/agent/window` has a field `fix`, the sentence that says how to raise the window.
 An administrator's answer also names the address and the paths that were asked.
 
+### The shares of the window
+
+Each part of a request may take a stated share of the window `W` (`contextBudget` in `src/lib/agent/context/budget.ts`).
+A share is a ceiling, all divisions round down, and there is one set of shares for every window and model.
+A window that nobody stated is worked with as 32,768 tokens.
+
+| Share | Rule | At 16,384 | At 32,768 | At 131,072 |
+| --- | --- | --- | --- | --- |
+| Reply | 15% of `W`, at most 16,384 | 2,457 | 4,915 | 16,384 |
+| Input | `W` less the reply and 512, or the provider's own input limit less 512 when that is smaller | 13,415 | 27,341 | 114,176 |
+| Shortening starts | 80% of the input, at most 128,000 | 10,732 | 21,872 | 91,340 |
+| Schema | 20% of `W`, at most 24,000 | 3,276 | 6,553 | 24,000 |
+| Names within the schema | half of the schema's share | 1,638 | 3,276 | 12,000 |
+| One result | 5% of `W`, at most 8,000 | 819 | 1,638 | 6,553 |
+| Earlier questions | 10% of `W`, at most 16,000 | 1,638 | 3,276 | 13,107 |
+
+Today the schema, its names and each answer of the two schema tools are held to their shares.
+The other rows are computed and hold nothing yet: rows of a query and earlier questions have the fixed limits under [What bounds a run](#what-bounds-a-run).
+Tokens are estimated from the text, with a margin of 20%, because the model's tokenizer is not known (`src/lib/agent/context/estimate.ts`).
+
+### What the model sees of a schema
+
+A run reads the schema once, before the first turn, and the model is sent it in layers (`src/lib/agent/context/schema-block.ts`):
+
+1. When a line for every table fits the schema's share, every table is described and nothing is ranked.
+2. Otherwise the names of all tables come first, in at most half of the share.
+   Names that do not fit are written as counts of the names that begin alike, such as `ci_* (63 tables)`, the most expensive ones first.
+3. The rest of the share holds the lines of the tables closest to the question, the closest first.
+   The ranking compares the words of the question with the names of tables and columns, and follows foreign keys from the tables it found (`src/lib/agent/context/rank.ts`).
+   It compares spelling and does not translate, so a question in another language than the schema's names finds less.
+4. A last sentence says how many tables there are and how many are described.
+
+A line is `orders(id int8 pk, customer_id int8 > customers.id, placed_at timestamptz)`: `pk` marks the primary key and `>` the column a foreign key refers to.
+Nullability and indexes are not on it; `describe_tables` adds the indexes.
+Notes before the first name say what was not read, what was inferred from sampled documents, and what the foreign keys do not say.
+They take at most a third of the share, and those that do not fit are counted.
+
+An Agent run that captured at least one object gets two tools over the same inventory, in every workflow but `operations`:
+
+| Tool | What it answers |
+| --- | --- |
+| `search_schema` | The tables whose names or columns match the given words, the best match first, with the names of their columns. |
+| `describe_tables` | The columns, keys and indexes of up to 20 tables by name, or the nearest names where one does not exist. |
+
+They send nothing to the database, need no approval and spend none of the run's statements, so a call of them is not a step in the run's record.
+What they answer is as old as the inventory.
+A run whose schema could not be read has neither tool, and is told to read the engine's own catalog with a statement.
+Plan mode gets the same schema and no tools.
+
 ## Plan mode and Agent mode
 
 A run is opened in one of two modes, and the mode is fixed for the run.
