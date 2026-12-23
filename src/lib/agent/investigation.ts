@@ -1924,9 +1924,8 @@ function schemaInput(
  *
  * A plan run is given no citation form, because it has no `compose_report` to cite
  * into; what it is given instead is the one sentence that keeps its plan honest —
- * who read this. The fenced header already carries when it was read and that it has
- * not been re-read since, so the preface says the part the header cannot: whose
- * reading it was.
+ * who read this. The fenced header says which inventory it is, so the preface says the
+ * part the header does not: whose reading it was.
  *
  * Two prefaces because there are now two truths, and the wrong one is a false
  * self-description of exactly the kind this repository keeps finding. Since the
