@@ -1,147 +1,44 @@
-import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { exactJson } from "@/lib/results/json-texts";
 import type { ValueRenderer } from "./types";
 
-const MAX_DETAIL_FORMATTED_LENGTH = 1_000_000;
+// What the detail prints indented (#3871). Each line of an indented print starts with its depth in spaces, so a short
+// text that nests deep, or nests a little and holds many elements, prints as tens of megabytes and freezes the tab, and
+// V8's `JSON.stringify` runs out of stack on a deep one. The depth is the most a value from a provider can have, the
+// SDK's `MAX_VALUE_DEPTH`, which the VS Code results webview may not import; a test holds the two together.
+const MAX_DETAIL_DEPTH = 256;
+const MAX_DETAIL_LENGTH = 1_000_000;
 
 /**
- * Checks in a single non-recursive pass whether a trimmed JSON container text
- * stays within `maxDepth` and `maxFormattedLength` when pretty-printed with
- * two-space indentation, stopping as soon as either limit is exceeded.
+ * Whether the indented print of the JSON in `text` stays within both limits, read from the text alone: one pass, no
+ * recursion, and it stops at the first limit passed. `length` is the length of what `JSON.stringify(…, null, 2)` writes.
  */
-function canFormatJsonText(
-  text: string,
-  maxDepth = MAX_VALUE_DEPTH,
-  maxFormattedLength = MAX_DETAIL_FORMATTED_LENGTH,
-): boolean {
+function printsWithinLimits(text: string): boolean {
   let depth = 0;
+  let length = 0;
   let inString = false;
   let escaped = false;
-  let justOpened = false;
-  let est = 0;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
+  // Whether nothing has followed the last opening bracket yet: an empty container prints on one line.
+  let opened = false;
+  for (const ch of text) {
     if (inString) {
-      est += 1;
-      if (est > maxFormattedLength) return false;
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
+      length += ch.length;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") {
+      const closes = ch === "}" || ch === "]";
+      if (closes) depth -= 1;
+      // The line break and the indent before a container's first element, and before its closing bracket.
+      if (opened !== closes) length += 1 + 2 * depth;
+      opened = ch === "{" || ch === "[";
+      if (opened) depth += 1;
+      length += 1;
+      if (ch === ",") length += 1 + 2 * depth;
+      if (ch === ":") length += 1;
+      inString = ch === '"';
     }
-
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
-      continue;
-    }
-
-    if (ch === "{" || ch === "[") {
-      if (justOpened) {
-        est += 1 + 2 * depth;
-      }
-      depth += 1;
-      if (depth > maxDepth) return false;
-      justOpened = true;
-      est += 1;
-    } else if (ch === "}" || ch === "]") {
-      if (justOpened) {
-        justOpened = false;
-        depth -= 1;
-        est += 1;
-      } else {
-        depth -= 1;
-        est += 1 + 2 * depth + 1;
-      }
-    } else if (ch === ",") {
-      justOpened = false;
-      est += 2 + 2 * depth;
-    } else if (ch === ":") {
-      justOpened = false;
-      est += 2;
-    } else if (ch === '"') {
-      if (justOpened) {
-        est += 1 + 2 * depth;
-        justOpened = false;
-      }
-      inString = true;
-      est += 1;
-    } else {
-      if (justOpened) {
-        est += 1 + 2 * depth;
-        justOpened = false;
-      }
-      est += 1;
-    }
-
-    if (est > maxFormattedLength) return false;
+    if (depth > MAX_DETAIL_DEPTH || length > MAX_DETAIL_LENGTH) return false;
   }
-
-  return true;
-}
-
-/**
- * Checks without recursion whether pretty-printing a parsed value with
- * two-space indentation stays within `maxDepth` and `maxFormattedLength`.
- */
-function canFormatJsonValue(
-  value: unknown,
-  maxDepth = MAX_VALUE_DEPTH,
-  maxFormattedLength = MAX_DETAIL_FORMATTED_LENGTH,
-): boolean {
-  const stack: [unknown, number][] = [[value, 0]];
-  let est = 0;
-
-  while (stack.length > 0) {
-    const [current, depth] = stack.pop()!;
-    if (current === null) {
-      est += 4;
-    } else if (typeof current === "boolean") {
-      est += current ? 4 : 5;
-    } else if (typeof current === "number") {
-      est += Number.isFinite(current) ? String(current).length : 4;
-    } else if (typeof current === "string") {
-      est += current.length + 2;
-    } else if (typeof current === "bigint") {
-      est += current.toString().length;
-    } else if (Array.isArray(current)) {
-      if (current.length === 0) {
-        est += 2;
-      } else {
-        if (depth + 1 > maxDepth) return false;
-        est += 2 + current.length * (1 + 2 * (depth + 1)) + (current.length - 1) + 1 + 2 * depth;
-        if (est > maxFormattedLength) return false;
-        for (let i = current.length - 1; i >= 0; i--) {
-          stack.push([current[i], depth + 1]);
-        }
-      }
-    } else if (typeof current === "object") {
-      const entries = Object.entries(current);
-      const childEntries: [string, unknown][] = [];
-      for (const [k, v] of entries) {
-        if (v !== undefined) childEntries.push([k, v]);
-      }
-      if (childEntries.length === 0) {
-        est += 2;
-      } else {
-        if (depth + 1 > maxDepth) return false;
-        est += 2 + childEntries.length * (1 + 2 * (depth + 1) + 4) + (childEntries.length - 1) + 1 + 2 * depth;
-        if (est > maxFormattedLength) return false;
-        for (let i = childEntries.length - 1; i >= 0; i--) {
-          const [k, v] = childEntries[i]!;
-          est += k.length;
-          if (est > maxFormattedLength) return false;
-          stack.push([v, depth + 1]);
-        }
-      }
-    }
-
-    if (est > maxFormattedLength) return false;
-  }
-
   return true;
 }
 
@@ -190,7 +87,7 @@ export const jsonRenderer: ValueRenderer = {
     // drops the compact cell's italic object hint.
     if (typeof value === "string") {
       const trimmed = value.trim();
-      if (!canFormatJsonText(trimmed)) {
+      if (!printsWithinLimits(trimmed)) {
         return { text: value, className: "text-fg-secondary", preserveWhitespace: true };
       }
       const parsed: unknown = JSON.parse(trimmed);
@@ -203,14 +100,8 @@ export const jsonRenderer: ValueRenderer = {
       }
       return { text: value, className: "text-fg-secondary", preserveWhitespace: true };
     }
-    if (!canFormatJsonValue(value)) {
-      return {
-        text: exactJson(value) ?? JSON.stringify(value),
-        className: "text-fg-secondary",
-        preserveWhitespace: true,
-      };
-    }
-    const text = exactJson(value, 2) ?? JSON.stringify(value, null, 2);
+    const compact = exactJson(value) ?? JSON.stringify(value);
+    const text = printsWithinLimits(compact) ? (exactJson(value, 2) ?? JSON.stringify(value, null, 2)) : compact;
     return { text, className: "text-fg-secondary", preserveWhitespace: true };
   },
 };

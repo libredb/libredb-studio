@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { classifyValue } from "@/components/results-grid/renderers/classify";
 import { getRenderer } from "@/components/results-grid/renderers/registry";
 import { jsonRenderer } from "@/components/results-grid/renderers/json";
@@ -334,12 +335,35 @@ describe("renderDetail", () => {
     expect(detail.text).toBe(`{\n  "text": "${"[".repeat(500)}${"]".repeat(500)}"\n}`);
   });
 
-  test("jsonRenderer enforces the depth limit at the 256 boundary", () => {
-    const atLimit = "[".repeat(256) + "1" + "]".repeat(256);
+  test("the depth limit is the depth a value from a provider can have", () => {
+    const nested = (depth: number) => `${"[".repeat(depth)}1${"]".repeat(depth)}`;
+    const atLimit = nested(MAX_VALUE_DEPTH);
     expect(jsonRenderer.renderDetail(atLimit).text === JSON.stringify(JSON.parse(atLimit), null, 2)).toBe(true);
-
-    const pastLimit = "[".repeat(257) + "1" + "]".repeat(257);
+    const pastLimit = nested(MAX_VALUE_DEPTH + 1);
     expect(jsonRenderer.renderDetail(pastLimit).text === pastLimit).toBe(true);
+    // The same for an object value, which an embedding host may nest past what a provider can.
+    expect(jsonRenderer.renderDetail(JSON.parse(atLimit)).text.length).toBeGreaterThan(atLimit.length);
+    expect(jsonRenderer.renderDetail(JSON.parse(pastLimit)).text === pastLimit).toBe(true);
+  });
+
+  test("the size limit is the length of the indented print, to the character", () => {
+    // Every token the count reads: empty and nested containers, keys, escapes, and brackets and commas inside a string.
+    const document = (padding: number) => ({
+      empty: [{}, [], [[]]],
+      nested: { list: [1, -2.5, true, null, { deep: ["a", { b: [] }] }] },
+      text: 'a "quoted" \\ [1, {2: 3}] \n',
+      padding: "x".repeat(padding),
+    });
+    const printed = (padding: number) => JSON.stringify(document(padding), null, 2);
+    const fits = 1_000_000 - printed(0).length;
+
+    for (const spacing of [undefined, 1]) {
+      const stored = (padding: number) => JSON.stringify(document(padding), null, spacing);
+      expect(jsonRenderer.renderDetail(stored(fits)).text === printed(fits)).toBe(true);
+      expect(jsonRenderer.renderDetail(stored(fits + 1)).text === stored(fits + 1)).toBe(true);
+    }
+    expect(jsonRenderer.renderDetail(document(fits)).text === printed(fits)).toBe(true);
+    expect(jsonRenderer.renderDetail(document(fits + 1)).text === JSON.stringify(document(fits + 1))).toBe(true);
   });
 });
 
