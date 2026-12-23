@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { providerError } from "@libredb/provider-sdk/errors";
 import { asSchema } from "ai";
 import { z } from "zod";
+import { tokenWeight, weightWithin } from "@/lib/agent/context/estimate";
 import { tableNames } from "@/lib/agent/context/tables";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import {
@@ -28,7 +29,10 @@ import {
   readStatementForGrounding,
   readStatisticsForGrounding,
   recommendChangeTool,
+  readResultRequest,
+  readResultTool,
   runReadQueryTool,
+  type AgentReadableResult,
   selectAgentTools,
 } from "@/lib/agent/tools";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -8489,6 +8493,51 @@ describe("a statement path on a provider package's engine", () => {
       );
       expect(refused).toBeInstanceOf(StudioProfileRefusal);
       expect(refused instanceof StudioProfileRefusal && refused.reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
+    });
+  });
+});
+
+describe("the text of a stored result (#3886)", () => {
+  const RESULT = queryResult({ rows: [{ id: 1, name: "Ada" }], fields: ["id", "name"], rowCount: 1 });
+  const found = (runId: string, correlationId: string, statement?: string): AgentReadableResult => ({
+    runId,
+    resultId: "r4",
+    artifact: {
+      correlationId,
+      runId,
+      operationId: "sql.query.read",
+      summary: { rowCount: 1, columnNames: [], elapsedMs: 1 },
+    },
+    tool: "sample_widgets",
+    ...(statement === undefined ? {} : { statement }),
+  });
+
+  test("warnings are paid from the result's share, so a flood of them leaves the rows in place", async () => {
+    const flood = Array.from({ length: 2_000 }, (_, index) => ({ message: `the engine warns of thing ${index}` }));
+    const h = harness({ handover: { resultId: "r4", share: 1_000, readsMore: true } }, async () => ({
+      ...RESULT,
+      warnings: flood,
+    }));
+    const outcome = await runReadQueryTool(h.context, { sql: "SELECT 1" });
+    expect(outcome.modelText).toStartWith("r4: 1 row");
+    expect(outcome.modelText).toContain("\n1\tAda\n");
+    expect(outcome.modelText).toContain("thing 0");
+    expect(outcome.modelText).not.toContain("thing 1999");
+    expect(tokenWeight(outcome.modelText)).toBeLessThanOrEqual(weightWithin(1_000));
+  });
+
+  test("a reading whose rows are gone names its tool, because it drafted no statement", () => {
+    const h = harness();
+    expect(readResultTool(h.context, found("run-1", "corr_gone"), { result: "r4" })).toBe(
+      "The rows of r4 are no longer held. They came from sample_widgets.",
+    );
+  });
+
+  test("a planning run reads no result", () => {
+    const h = harness({ mode: "planning" });
+    expect(readResultRequest(h.context, { result: "r4" })).toMatchObject({
+      kind: "unavailable",
+      reasonCode: "MODE_HAS_NO_TOOLS",
     });
   });
 });

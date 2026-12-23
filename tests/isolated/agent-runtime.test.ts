@@ -10,7 +10,7 @@
  * record, and a fake store would let that pass while the record said something else.
  */
 
-import { describe, test, expect, mock, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
+import { describe, test, expect, mock, spyOn, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -1045,6 +1045,43 @@ describe("readAgentArtifact", () => {
     expect(readAgentArtifact("corr_ttl", 1_000 + LONGEST_DEADLINE_MS * 4 - 1)).toBeDefined();
     expect(readAgentArtifact("corr_ttl", 1_000 + LONGEST_DEADLINE_MS * 4)).toBeUndefined();
     expect(LONGEST_DEADLINE_MS).toBe(AGENT_WORKFLOW_BUDGETS["data-analysis"].runDeadlineMs);
+  });
+
+  test("rows whose time is over leave memory on a timer, when no later run stores anything", async () => {
+    const key = Symbol.for("libredb-studio.agent-process-resources");
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    const served = holder[key];
+    delete holder[key];
+    const unref = mock(() => {});
+    const every = spyOn(globalThis, "setInterval").mockReturnValue({ unref } as unknown as NodeJS.Timeout);
+    try {
+      expect(readAgentArtifact("corr_never", 1_000)).toBeUndefined();
+      expect(readAgentArtifact("corr_never", 1_000)).toBeUndefined();
+      // One timer for the one store of the process, and it keeps no process alive.
+      expect(every.mock.calls.map(([, ms]) => ms)).toEqual([60_000]);
+      expect(unref).toHaveBeenCalledTimes(1);
+
+      const { artifacts } = holder[key] as (typeof investigationCalls)[number]["resources"];
+      const put = (correlationId: string, createdAtMs: number) =>
+        artifacts.put(
+          { correlationId, runId: "arun_swept", operationId: "sql.query.read", createdAtMs, value: RESULT },
+          createdAtMs,
+        );
+      put("corr_fresh", Date.now());
+      const [sweep] = every.mock.calls[0] as unknown as [() => void];
+      sweep();
+      expect(artifacts.size).toBe(1);
+      const later = spyOn(Date, "now").mockReturnValue(Date.now() + LONGEST_DEADLINE_MS * 4);
+      try {
+        sweep();
+      } finally {
+        later.mockRestore();
+      }
+      expect(artifacts.size).toBe(0);
+    } finally {
+      every.mockRestore();
+      holder[key] = served;
+    }
   });
 
   test("an id nothing ever stored is undefined rather than an error", () => {
