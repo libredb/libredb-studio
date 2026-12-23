@@ -15,7 +15,7 @@ import { LINE_END_WEIGHT, tableLines } from "./table-line";
 import { tableNames, type TableNames } from "./tables";
 
 /** The most tables one search lists, and the most one call describes. */
-export const SCHEMA_TOOL_MAX_TABLES = 20;
+const SCHEMA_TOOL_MAX_TABLES = 20;
 /** How many near names an unknown one gets. */
 const NEAR_NAMES = 3;
 /** How many near names and how many families a search without a match names. */

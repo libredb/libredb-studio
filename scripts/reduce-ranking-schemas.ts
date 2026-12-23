@@ -29,7 +29,7 @@ const list = (text: string): string[] => text.split(",").map((part) => part.trim
 /** A `pg_dump` structure file. A partition lives in a schema of its own, so a qualified name is left out. */
 function reduceStructureFile(sql: string): ReducedTable[] {
   const tables = new Map<string, ReducedTable>();
-  for (const [, name, body] of sql.matchAll(/^CREATE TABLE ([\w.]+) \(\n(.*?)\n\)[^;]*;$/gms)) {
+  for (const [, name, body] of sql.matchAll(/^CREATE TABLE ([\w.]+) \(\n([^]*?)\n\)[^;]*;$/gm)) {
     if (name.includes(".")) continue;
     const columns = body
       .split("\n")
@@ -64,7 +64,7 @@ const attribute = (tag: string, name: string): string | undefined => new RegExp(
 
 /** The entity model of a checkout: each `entity` is a table, and a `one` relation is a foreign key. Views are left out. */
 async function reduceEntityModel(checkout: string): Promise<ReducedTable[]> {
-  const read = async (path: string) => (await Bun.file(`${checkout}/${path}`).text()).replace(/<!--.*?-->/gs, "");
+  const read = async (path: string) => (await Bun.file(`${checkout}/${path}`).text()).replace(/<!--[^]*?-->/g, "");
   const types = new Map(
     [...(await read("framework/entity/fieldtype/fieldtypepostgres.xml")).matchAll(/<field-type-def [^>]*>/g)].map(
       ([tag]) => [attribute(tag, "type"), attribute(tag, "sql-type")!.toLowerCase()],
@@ -74,7 +74,7 @@ async function reduceEntityModel(checkout: string): Promise<ReducedTable[]> {
     .filter((path) => !path.endsWith("entitymodel_test.xml"))
     .sort();
   const models = await Promise.all(paths.map(read));
-  const entities = models.flatMap((model) => [...model.matchAll(/<(entity|extend-entity) ([^>]*)>(.*?)<\/\1>/gs)]);
+  const entities = models.flatMap((model) => [...model.matchAll(/<(entity|extend-entity) ([^>]*)>([^]*?)<\/\1>/g)]);
   const tables = new Map<string, ReducedTable>();
   for (const [, element, head] of entities) {
     const entity = attribute(head, "entity-name")!;
@@ -101,7 +101,7 @@ async function reduceEntityModel(checkout: string): Promise<ReducedTable[]> {
   }
   for (const [, , head, body] of entities) {
     const entity = attribute(head, "entity-name")!;
-    for (const [, relation, maps] of body.matchAll(/<relation ([^>]*[^/])>(.*?)<\/relation>/gs)) {
+    for (const [, relation, maps] of body.matchAll(/<relation ([^>]*[^/])>([^]*?)<\/relation>/g)) {
       const target = attribute(relation, "rel-entity-name")!;
       if (attribute(relation, "type") !== "one" || !tables.has(target)) continue;
       const pairs = [...maps.matchAll(/<key-map [^>]*>/g)].map(([tag]) => {

@@ -257,16 +257,16 @@ describe("a question no name matches", () => {
 });
 
 describe("names that do not fit even as families", () => {
-  const spread = (containers: number, tables: number): AgentContextSnapshot => {
-    const { kinds: _kinds, ...bare } = snapshotOf(
+  const spread = (containers: number, tables: number): AgentContextSnapshot => ({
+    ...snapshotOf(
       Array.from({ length: containers * tables }, (_, at) => ({
         name: `tenant_${String(at % containers).padStart(4, "0")}.${String.fromCharCode(97 + Math.floor(at / containers))}x`,
         columns: [{ name: "id", type: "int", nullable: false, isPrimary: true }],
         indexes: [],
       })),
-    );
-    return bare;
-  };
+    ),
+    kinds: undefined,
+  });
 
   test("are counted for each container", () => {
     const block = schemaBlock(spread(40, 20), QUESTION, options(16_384));
@@ -286,6 +286,16 @@ describe("names that do not fit even as families", () => {
       `${(more * 2).toLocaleString("en-US")} tables in ${more.toLocaleString("en-US")} more containers`,
     );
     expect(budgetTokens(block.text)).toBeLessThanOrEqual(contextBudget(16_384).schema);
+  });
+
+  test("a family of three is never folded, so names of such families are counted for the container", () => {
+    const letters = "abcdefghijklmnopqrstuvwxyz";
+    const words = [...letters].flatMap((one) => ["a", "e", "i", "o"].map((other) => `${one}${other}`));
+    const names = words.flatMap((word) =>
+      ["one", "two", "six"].map((end) => `${word}_part_of_a_long_name_${end}; id int`),
+    );
+    const { inside } = partsOf(schemaBlock(smallSchema(...names), QUESTION, options(16_384)).text);
+    expect(inside).toContain("public: 312 tables");
   });
 
   test("a database with one container gets one count", () => {

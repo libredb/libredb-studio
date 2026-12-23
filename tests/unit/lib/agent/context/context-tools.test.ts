@@ -59,6 +59,11 @@ describe("search_schema", () => {
     },
   );
 
+  test("also where no word of the search is a word of the table", () => {
+    const schema = smallSchema("timelogs; id int", "zones; id int");
+    expect(search(["time_log"], undefined, undefined, schema).slice(1)).toEqual(["timelogs(id)"]);
+  });
+
   test("a word a question would drop is searched for", () => {
     const schema = smallSchema("total_numbers; id int", "zones; id int");
     expect(search(["number"], undefined, undefined, schema)).toEqual([

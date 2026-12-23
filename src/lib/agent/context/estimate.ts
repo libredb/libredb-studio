@@ -49,7 +49,7 @@ export function estimateTokens(text: string): number {
  * The estimate was between 0.83 and 1.35 of the real count on the tokenizers it was compared with, and 1 / 0.83 is 1.2.
  * In percent, because 1.2 has no exact floating point value.
  */
-export const ESTIMATE_MARGIN_PERCENT = 120;
+const ESTIMATE_MARGIN_PERCENT = 120;
 
 /** The tokens a text is counted with against a share: the estimate with the margin on it. */
 export function budgetTokens(text: string): number {

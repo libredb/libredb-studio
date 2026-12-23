@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { tokenWeight } from "@/lib/agent/context/estimate";
 import { shortType, tableLines } from "@/lib/agent/context/table-line";
 import { tableNames } from "@/lib/agent/context/tables";
 import type { AgentInventory, AgentInventoryObject } from "@/lib/agent/types";
@@ -121,6 +122,33 @@ describe("a line", () => {
     expect(short).toBe(`orders(state ${values.slice(0, 80)}..., note)`);
     expect(lines(object).whole(object, { types: true, indexes: true })).toBe(
       `orders(state ${values}, note); no indexes`,
+    );
+  });
+
+  test("that does not fit is passed over, and a smaller one after it still gets its place", () => {
+    const large = Array.from({ length: 5 }, (_, at) => table([`large_${"x".repeat(60)}${at}`]));
+    const small = table(["small"]);
+    const inventory = { objects: [...large, small] };
+    const all = tableLines(inventory, tableNames(inventory));
+    const form = { types: true, indexes: false };
+    // Room for four large lines and a small one.
+    const weight = 4 * (tokenWeight(all.whole(large[0], form)) + 4) + tokenWeight(all.whole(small, form)) + 4;
+    expect(all.fill(inventory.objects, form, new Set(), weight).described).toEqual([...large.slice(0, 4), small]);
+  });
+
+  test("shortened keeps the columns the question names before the leading ones", () => {
+    const wide = table(["wide"], {
+      columns: ["alpha", "bravo", "delta", "gamma", "sigma"].map((name) => ({
+        name,
+        type: "int",
+        nullable: true,
+        isPrimary: name === "gamma",
+      })),
+    });
+    const form = { types: false, indexes: false };
+    const weight = tokenWeight("wide(alpha, gamma, sigma, and 5 more columns)");
+    expect(lines(wide).shortened(wide, form, new Set(["sigma"]), weight)).toBe(
+      "wide(alpha, gamma, sigma, and 2 more columns)",
     );
   });
 

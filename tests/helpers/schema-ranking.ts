@@ -18,7 +18,7 @@ export interface RankingQuestion {
 
 /** One line of a schema file, its format described in scripts/reduce-ranking-schemas.ts. */
 function tableOf(line: string): AgentInventoryObject {
-  const [name, ...fields] = line.split("\t");
+  const [tableName, ...fields] = line.split("\t");
   const columns = fields.map((field) => {
     const [definition, ...targets] = field.split(" > ");
     const isPrimary = definition.endsWith(" pk");
@@ -27,9 +27,9 @@ function tableOf(line: string): AgentInventoryObject {
     return { name: definition.slice(0, at), type, nullable: !isPrimary, isPrimary, targets };
   });
   return {
-    name: `public.${name}`,
+    name: `public.${tableName}`,
     kind: "table",
-    columns: columns.map(({ targets: _targets, ...column }) => column),
+    columns: columns.map(({ name, type, nullable, isPrimary }) => ({ name, type, nullable, isPrimary })),
     indexes: [],
     foreignKeys: columns.flatMap((column) =>
       column.targets.map((target) => {
