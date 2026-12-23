@@ -413,6 +413,7 @@ describe("the child entry", () => {
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     assert.equal(core.cancelCall, cancelCall);
     assert.ok(Object.isFrozen(core));
