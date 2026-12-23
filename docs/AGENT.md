@@ -101,6 +101,8 @@ Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/exe
 | `data-analysis` | 60 | 42 | 180 s | 900 s |
 
 Every statement in every workflow runs one at a time and is held to 10 seconds, 200 rows and 256 KiB.
+The catalog statements that build a run's schema inventory are held to 50,000 rows and 16 MiB each instead, because their answer goes to the server and not to the model (`src/lib/db/inventory-bounds.ts`).
+The policy of such a read is the workflow's own under the name `<version>.catalog`.
 Where an engine's provider wires no interrupt, the time bound is checked when the statement returns, and a result past it is refused rather than served.
 A read that would pass a bound is refused, never truncated, so a cited result is always the whole result.
 The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
@@ -119,6 +121,9 @@ On an engine that bills every read, a run may spend at most 10,000 billed reads 
 
 The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
 When it stops at one, the run is told so in the same words the object browser uses: "inventory limit reached" or "container and kind pair limit reached".
+Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
+A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory and the timeline name the part and the reason, and the opening of a Plan run says that every table was read and that part was not.
+Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
 
 Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes.

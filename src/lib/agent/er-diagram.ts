@@ -39,9 +39,9 @@
  *    trusts it most.
  */
 
-import { addressContainer, resolveInventoryAddress } from "./inventory-address";
+import { addressContainer, inventoryAddressResolver } from "./inventory-address";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
-import type { AgentContextSnapshot, AgentRunWorkflowType } from "./types";
+import type { AgentContextSnapshot, AgentInventoryObject, AgentRunWorkflowType } from "./types";
 import { quoteIdentifierForPrompt } from "@/lib/ai/untrusted-content";
 
 /** How much is said about each relation. Never how many are shown. */
@@ -109,6 +109,8 @@ export const MAX_ER_CHARS = 2_000;
 const omissionReserve = (advice: string): number => 60 + advice.length;
 
 interface Relation {
+  /** The entry that declares the key. */
+  readonly table: AgentInventoryObject;
   readonly from: string;
   readonly column: string;
   /** The target's ADDRESS where this inventory holds it, and the provider's spelling where it does not. */
@@ -150,7 +152,7 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
  * Every same-schema foreign key in such a default schema, and every one on an engine whose targets are always bare,
  * was therefore annotated as pointing outside the inventory it is sitting in.
  *
- * So the target is resolved by `resolveInventoryAddress`, which is the same suffix rule
+ * So the target is resolved by `inventoryAddressResolver`, which is the same suffix rule
  * `context-snapshot.ts` joins the two readings on, and a spelling two objects answer to is
  * left unresolved rather than guessed: a diagram that picks one of two candidate tables
  * asserts a relation the database may not have, which is the failure the quoting in this
@@ -163,6 +165,7 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
 function relationsOf(snapshot: AgentContextSnapshot): readonly Relation[] {
   const relations: Relation[] = [];
   const seen = new Set<string>();
+  const resolve = inventoryAddressResolver(snapshot.objects);
 
   for (const table of snapshot.objects) {
     for (const key of table.foreignKeys ?? []) {
@@ -171,7 +174,7 @@ function relationsOf(snapshot: AgentContextSnapshot): readonly Relation[] {
       // key on `app.orders` pointing at `app.customers` tied with `app_test.customers`
       // at the same rank, and every same-database foreign key on a server holding a second
       // database with the same table in it was annotated as unsayable (#789).
-      const resolution = resolveInventoryAddress(snapshot.objects, key.referencedTable, addressContainer(table));
+      const resolution = resolve(key.referencedTable, addressContainer(table));
       const to = resolution.kind === "resolved" ? resolution.object.name : key.referencedTable;
       // Deduplicated on the whole edge: one engine's catalog read returns a
       // composite key as the cross product of its sides (#463), so the same pair can arrive more than once.
@@ -179,6 +182,7 @@ function relationsOf(snapshot: AgentContextSnapshot): readonly Relation[] {
       if (seen.has(identity)) continue;
       seen.add(identity);
       relations.push({
+        table,
         from: table.name,
         column: key.columnName,
         to,
@@ -193,20 +197,20 @@ function relationsOf(snapshot: AgentContextSnapshot): readonly Relation[] {
 }
 
 /** The columns worth naming when a reader is judging whether a join is cheap. */
-function keyColumns(snapshot: AgentContextSnapshot, tableName: string): string {
-  const table = snapshot.objects.find((candidate) => candidate.name === tableName);
-  if (table === undefined) return "";
+function keyColumns(table: AgentInventoryObject): string {
   const primary = table.columns.filter((column) => column.isPrimary).map((column) => column.name);
+  const indexesRead = Array.isArray(table.indexes);
   const indexes = Array.isArray(table.indexes) ? table.indexes : [];
   const leading = indexes.map((index) => index.columns[0]).filter((name): name is string => name !== undefined);
   const parts = [
     primary.length === 0 ? null : `primary key ${primary.map(quote).join(", ")}`,
+    indexesRead ? null : "indexes not read",
     leading.length === 0 ? null : `indexed on ${[...new Set(leading)].map(quote).join(", ")}`,
   ].filter((part) => part !== null);
   return parts.length === 0 ? "no primary key and no index in this inventory" : parts.join("; ");
 }
 
-function renderRelation(snapshot: AgentContextSnapshot, relation: Relation, detail: AgentErDetail): string {
+function renderRelation(relation: Relation, detail: AgentErDetail): string {
   const target =
     relation.toColumn === IMPLICIT_PRIMARY_KEY
       ? `${quote(relation.to)} (primary key)`
@@ -217,7 +221,7 @@ function renderRelation(snapshot: AgentContextSnapshot, relation: Relation, deta
       ? `${quote(relation.from)} -> ${quote(relation.to)}`
       : `${quote(relation.from)}.${quote(relation.column)} -> ${target}`;
 
-  const notes = [relation.targetNote, detail === "full" ? keyColumns(snapshot, relation.from) : null].filter(
+  const notes = [relation.targetNote, detail === "full" ? keyColumns(relation.table) : null].filter(
     (note) => note !== null && note.length > 0,
   );
 
@@ -237,7 +241,7 @@ function renderRelation(snapshot: AgentContextSnapshot, relation: Relation, deta
  * The columns are still named, because they are true: what is unknown is the
  * PAIRING, and the line says so rather than choosing one.
  */
-function renderAmbiguous(snapshot: AgentContextSnapshot, group: readonly Relation[], detail: AgentErDetail): string {
+function renderAmbiguous(group: readonly Relation[], detail: AgentErDetail): string {
   const first = group[0] as Relation;
   const columns = [...new Set(group.map((relation) => relation.column))].map(quote).join(", ");
   const targets = [...new Set(group.map((relation) => relation.toColumn))].map(quote).join(", ");
@@ -250,7 +254,7 @@ function renderAmbiguous(snapshot: AgentContextSnapshot, group: readonly Relatio
     first.targetNote,
     // The same note an exact line carries at this level: a level says more about
     // each relation, and a group is still one relation between two tables.
-    detail === "full" ? keyColumns(snapshot, first.from) : null,
+    detail === "full" ? keyColumns(first.table) : null,
   ].filter((note) => note !== null && note.length > 0);
   return `${head}  [${notes.join("; ")}]`;
 }
@@ -338,9 +342,7 @@ export function renderErDiagram(
 
   const groups = groupByPair(relations);
   const lines = groups.map((group) =>
-    group.length === 1
-      ? renderRelation(snapshot, group[0] as Relation, detail)
-      : renderAmbiguous(snapshot, group, detail),
+    group.length === 1 ? renderRelation(group[0] as Relation, detail) : renderAmbiguous(group, detail),
   );
 
   /*

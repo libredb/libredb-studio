@@ -75,7 +75,7 @@ import {
   reusableSnapshot,
   scrubSnapshotSentences,
 } from "./context-snapshot";
-import { inventoryGaps } from "./inventory-objects";
+import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
@@ -186,6 +186,7 @@ import {
   type AgentRunStopReason,
   type AgentRunTerminalStatus,
   type AgentRunWorkflowType,
+  type AgentUnreadCatalogPart,
   isStudioRecommendation,
 } from "./types";
 import {
@@ -1881,6 +1882,18 @@ const partialInventorySentence = (snapshot: AgentContextSnapshot): string | unde
     : `This inventory is partial: ${count} parts of this database could not be read. The notes at the top of the inventory say which and why. You were not given them, so an object in one of them is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read.`;
 };
 
+/**
+ * What a Plan run is told of an inventory whose foreign keys or indexes were not read (#3878). A sentence of its own,
+ * because `partialInventorySentence` says that an object may be missing, and here every one was read. The part's name is
+ * Studio's own word, so it stands outside the fence; the reason is the database's and stays in the note.
+ *
+ * "Read" and not "listed below", because a large inventory is packed to a bound and counts what it leaves out.
+ */
+const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], noun: AgentInventoryNoun): string => {
+  const names = parts.map(({ part }) => UNREAD_CATALOG_PART_NAMES[part]).join(" and ");
+  return `Every ${noun.singular} was read. ${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
+};
+
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
   snapshot: AgentContextSnapshot,
@@ -1888,7 +1901,11 @@ const planningSnapshotPreface = (
   noun: AgentInventoryNoun,
 ): string => {
   const preface = PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
-  const partial = partialInventorySentence(snapshot);
+  // Only a composed reading leaves a catalog part unread, and it leaves no listing unread.
+  const partial =
+    snapshot.unreadCatalogParts === undefined
+      ? partialInventorySentence(snapshot)
+      : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
   return partial === undefined ? preface : `${preface} ${partial}`;
 };
 

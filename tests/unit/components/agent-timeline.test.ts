@@ -43,6 +43,7 @@ import {
   type AgentRunFailureReason,
   type AgentRunStatus,
 } from "@/lib/agent/types";
+import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { acmereadCard, acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
@@ -1369,6 +1370,33 @@ describe("foldLedgerEntries", () => {
       );
       expect(view.items[0].quoted).toBe(`${FUNCTION_REASON}\n${CATALOG_REASON}`);
       expect(view.items[0].chrome).toBeUndefined();
+    });
+
+    test("a capture whose foreign keys or indexes were not read names the part", () => {
+      const reason = "row budget: 61204 rows > 50000 allowed";
+      const view = foldLedgerEntries([captured({ unreadCatalogParts: [{ part: "foreign-keys", reason }] })]);
+
+      expect(view.items[0].headline).toBe("Schema captured in part");
+      expect(view.items[0].detail).toBe(
+        "1 table, fingerprint abcdef12. Not given to this run, because the server could not read it: the foreign keys.",
+      );
+      expect(view.items[0].quoted).toBe(reason);
+    });
+
+    test("a capture reads the same as the stream sends it, with its objects counted, as it does whole", () => {
+      const unavailable = KINDS.map((kind) => ({ ...kind, unavailable: "no register map is configured" }));
+      for (const snapshot of [
+        {},
+        { kinds: unavailable },
+        { kinds: unavailable, objects: [] },
+        { unreadCatalogParts: [{ part: "indexes", reason: "refused" }] },
+      ]) {
+        const whole = captured(snapshot);
+        const line = JSON.stringify(streamedLedgerEntry(whole));
+
+        expect(line).toContain('"objects":[]');
+        expect(foldLedgerEntries([parseLedgerLine(line) as AgentLedgerEntry])).toEqual(foldLedgerEntries([whole]));
+      }
     });
 
     test("a whole capture and a whole reuse fold exactly as before", () => {

@@ -143,6 +143,11 @@ export class ExecutionArtifactStore<T = unknown> {
     return released;
   }
 
+  /** Drops one artifact whose reader has taken what it needs, so its rows stop counting against the store at once. */
+  release(correlationId: string): void {
+    this.artifacts.delete(correlationId);
+  }
+
   sweep(nowMs: number): number {
     let swept = 0;
     for (const [correlationId, artifact] of this.artifacts) {

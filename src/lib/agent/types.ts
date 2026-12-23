@@ -766,12 +766,23 @@ export interface AgentUnreadPartRead {
 
 /**
  * One part of an inventory its reading did not read, in Studio's words (`inventoryGaps` in inventory-objects.ts): a kind
- * whose count was refused, a parent a scoped walk could not list, or a read the walk could not make (`AgentUnreadPart`).
+ * whose count was refused, a parent a scoped walk could not list, a read the walk could not make (`AgentUnreadPart`), or
+ * the foreign keys or the indexes of a composed catalog reading (`AgentUnreadCatalogPart`).
  */
 export interface AgentInventoryGap {
   /** The part, named from the declared labels with a container's path quoted: `the Function Libraries of the Database "0"`. */
   readonly part: string;
   /** The sentence the part was not read with, as the inventory carries it. */
+  readonly reason: string;
+}
+
+/**
+ * One part of a composed catalog reading that was not read while its tables were (#3878): the statement that reads
+ * every foreign key, or every index, of the database did not complete.
+ */
+export interface AgentUnreadCatalogPart {
+  readonly part: "foreign-keys" | "indexes";
+  /** Why, on one line and cut as `AgentUnlistedParent.reason` is, with no full stop at its end. */
   readonly reason: string;
 }
 
@@ -894,6 +905,15 @@ export interface AgentInventory {
   readonly unreadParts?: readonly AgentUnreadPart[];
   /** How many reads past the first `UNREAD_PARTS_NAMED_MAX` failed as well, counted. Absent where it named every one. */
   readonly unreadPartsNotNamed?: number;
+  /**
+   * The parts of a composed catalog reading that were not read, in the order they were asked for. Absent where every
+   * one was, and on an inventory the provider described itself. Where the indexes are here, every object's `indexes`
+   * says it is unavailable; where the foreign keys are here, no object carries one, which states nothing about the
+   * database.
+   *
+   * A field of its own and not a value of `unreadParts`, whose `read` is a closed list an older release throws on.
+   */
+  readonly unreadCatalogParts?: readonly AgentUnreadCatalogPart[];
   /**
    * The container the session is IN, where the reading that produced this knew it (#789).
    *

@@ -188,6 +188,14 @@ describe("AgentRepairLedger — the repair budget", () => {
     expect(ledger.attemptsUsed).toBe(0);
   });
 
+  test("nor does a grounding read of the server's own, and that statement is still not sent again", () => {
+    const ledger = new AgentRepairLedger();
+    ledger.recordFailure(fingerprintStatement("SELECT 1"), "grounding-error");
+
+    expect(ledger.attemptsUsed).toBe(0);
+    expect(ledger.admit(fingerprintStatement("SELECT 1"))).toMatchObject({ admitted: false });
+  });
+
   test("nor does a database error the SERVER answered, though it is still unrepeatable", () => {
     /*
       Measured, and it is the whole of why this class exists. Five `lfm2:24b` data-analysis runs

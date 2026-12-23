@@ -836,7 +836,7 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     expect(capture).not.toHaveProperty("profileRefusal");
   });
 
-  test("a partial inventory is never presented as whole: one failed read loses the snapshot", async () => {
+  test("a partial inventory is never presented as whole: a failed index read is recorded as not read", async () => {
     const h = harness("postgres", async (sql: string) => {
       if (sql.includes("pg_index")) throw new QueryError("permission denied for relation pg_index");
       return answerPostgres(sql);
@@ -844,7 +844,8 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
 
     const capture = await captureContextSnapshot(h.context);
 
-    expect(capture.kind).toBe("unavailable");
+    if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
+    expect(capture.snapshot.unreadCatalogParts?.map(({ part }) => part)).toEqual(["indexes"]);
   });
 
   /*
@@ -1342,7 +1343,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
     expect(h.context.tracker.usage("run-1").executedStatements).toBe(4);
   });
 
-  test("a refused capture carries what it paid anyway: the read was charged before it was answered", async () => {
+  test("a refused read is paid for anyway: it was charged before it was answered", async () => {
     const h = harness("postgres", async (sql: string) => {
       if (sql.includes("pg_index")) throw new QueryError("permission denied for relation pg_index");
       return answerPostgres(sql);
@@ -1350,7 +1351,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
 
     const capture = await captureContextSnapshot(h.context);
 
-    if (capture.kind !== "unavailable") throw new Error("expected no snapshot");
+    if (capture.kind !== "captured") throw new Error("expected a snapshot");
     // Three admitted executions: two that answered and the one the engine refused.
     expect(capture.charged?.statements).toBe(3);
   });
@@ -4303,6 +4304,7 @@ describe("scrubSnapshotSentences", () => {
           { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: `refused ${password}` },
         ],
         unreadPartsNotNamed: 1,
+        unreadCatalogParts: [{ part: "indexes", reason: `refused ${password}` }],
       },
       scrub,
     );
@@ -4321,6 +4323,7 @@ describe("scrubSnapshotSentences", () => {
       { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
     ]);
     expect(scrubbed.unreadPartsNotNamed).toBe(1);
+    expect(scrubbed.unreadCatalogParts).toEqual([{ part: "indexes", reason: PROVIDER_TEXT_WITHHELD }]);
     expect(JSON.stringify(scrubbed)).not.toContain(password);
   });
 

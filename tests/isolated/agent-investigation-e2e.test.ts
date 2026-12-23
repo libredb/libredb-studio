@@ -13,7 +13,7 @@ import {
 import { type ExecuteAnswer, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "@/lib/agent/execution-policy";
 import { clearProviderCache } from "@/lib/db/factory";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -471,11 +471,15 @@ function fixtureOf(arc: ArcEngine, name: string): Fixture {
 /** Asserts every statement of the drive reached the package's read-only statement session once, within the budget. */
 function expectEachStatementOnceReadOnly(captureReads: number): void {
   // The capture's catalog reads, one per kind it reads, then the model's three calls, the first of which failed at the
-  // package: each one execute, and each one read-only, within the run's read budget.
+  // package: each one execute, and each one read-only, the capture's within the limits of a catalog read and the
+  // model's within the run's read budget.
   expect(packageExecutes).toHaveLength(captureReads + 3);
-  const { maxResultRows, maxResultBytes } = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+  const { policy } = AGENT_WORKFLOW_BUDGETS.investigation;
   expect(packageExecutes.map((request) => request.readOnly?.budget)).toEqual(
-    packageExecutes.map(() => ({ maxRows: maxResultRows, maxBytes: maxResultBytes })),
+    packageExecutes.map((_, index) => {
+      const { budgets } = index < captureReads ? catalogReadPolicy(policy) : policy;
+      return { maxRows: budgets.maxResultRows, maxBytes: budgets.maxResultBytes };
+    }),
   );
   // Every one is a DISTINCT statement: nothing was sent twice, the failed one included. Note what this does NOT prove:
   // the script never asks for the failed statement again, so the repair ledger's refusal of a fingerprint it has

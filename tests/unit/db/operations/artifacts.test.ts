@@ -112,6 +112,17 @@ describe("control 3.5: ExecutionArtifactStore lifecycle", () => {
     expect(store.size).toBe(1);
   });
 
+  test("releases one artifact and leaves the run's others alone", () => {
+    const store = new ExecutionArtifactStore({ ttlMs: 10_000, maxArtifacts: 8 });
+    store.put(artifact("corr-1", "run-1", 1_000), 1_000);
+    store.put(artifact("corr-2", "run-1", 1_100), 1_100);
+
+    store.release("corr-1");
+
+    expect(store.get("corr-1", 1_200)).toBeUndefined();
+    expect(store.get("corr-2", 1_200)?.runId).toBe("run-1");
+  });
+
   test("releasing a run that holds nothing is a no-op, not an error", () => {
     const store = new ExecutionArtifactStore({ ttlMs: 10_000, maxArtifacts: 8 });
     expect(store.releaseRun("run-never-seen")).toBe(0);

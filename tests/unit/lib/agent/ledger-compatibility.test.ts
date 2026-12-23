@@ -2,7 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
+import { fingerprintInventory, reusableSnapshot } from "@/lib/agent/context-snapshot";
 import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
+import type { AgentInventory } from "@/lib/agent/types";
 import { selectAgentTools } from "@/lib/agent/tools";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -181,6 +183,39 @@ describe("a ledger written before statementLanguage existed", () => {
     expect(record.statementLanguage).toBeUndefined();
     expect(verifyRunGoal(record, BUNDLED_CLIENT_PACKS).verifier).toBe("agent-query-optimization.3");
     expect(selectAgentTools(record).map((tool) => tool.name)).toContain("inspect_plan");
+  });
+});
+
+describe("a capture that did not read the foreign keys or the indexes", () => {
+  test("is read back whole and reused, and the unread parts do not enter its identity", async () => {
+    const inventory: AgentInventory = {
+      objects: [{ name: "public.orders", columns: [], indexes: { unavailable: "not read" }, foreignKeys: [] }],
+      unreadCatalogParts: [{ part: "indexes", reason: "row budget: 61204 rows > 50000 allowed" }],
+    };
+    const fingerprint = fingerprintInventory(inventory);
+    // An older release computes the identity without knowing the field, and refuses a capture whose identity differs.
+    expect(fingerprintInventory({ objects: inventory.objects })).toBe(fingerprint);
+    const snapshot = { ...inventory, connectionId: "conn_1", fingerprint, capturedAtMs: 1 };
+    const world = localWorldAt(ledgerFolder("agent-ledger-compat-"));
+    const store = new AgentRunStore({ world });
+    const opened = await store.openRun({
+      mode: "agent",
+      workflowType: "investigation",
+      actor: { sessionId: "sess_1", role: "user" },
+      connectionId: "conn_1",
+      objective: "Which tables are there?",
+    });
+    await store.appendEvent(opened.runId, {
+      kind: "context-captured",
+      atMs: 2,
+      fingerprint,
+      tableCount: 1,
+      snapshot,
+    });
+
+    const view = await new AgentRunStore({ world }).read(opened.runId);
+
+    expect(reusableSnapshot(view?.record.events ?? [], "conn_1")).toEqual(snapshot);
   });
 });
 
