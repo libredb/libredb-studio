@@ -78,6 +78,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
    No value of a column is in it, unless the connection's setting for the values of columns is on and the question was asked with **Can read data**.
    Then a text column of at most 20 different values shows them behind its type, at most 240 characters for one column (`src/lib/agent/column-values.ts`).
    They come from the statistics the engine keeps, and only where the engine's provider package has a reading for them.
+   A value that stands on more than one row can be among them whatever it is, a person's name or address included.
    A column named by a built-in masking rule never shows its values, nor does one named by the masking rules of the person who asks, which the browser sends as names with the question.
    A question that says nothing about masking gets no values.
    A provider may work out a document collection's fields from a sample of stored documents: no value from them is sent, but such a field name is derived from data, and it is sent unless the provider marked it as `sampled`.
