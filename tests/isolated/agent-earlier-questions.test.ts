@@ -419,6 +419,36 @@ describe("what an earlier question was", () => {
     ]);
   });
 
+  /*
+    Measured on Qwen3.6-35B-A3B: a model that reads its earlier answers repeats them as claims and cites r1. Told only
+    that r1 "does not match anything this run produced", it sent the same report 33 times, until the turn limit.
+  */
+  test("a report that cites its result is told whose result that is and what to leave out", async () => {
+    const talk = conversation();
+    await talk.ask("List the highest salaries.", answers("Person 200 earns the most."));
+    const report = (...results: string[]): StandInReply => ({
+      toolCalls: [
+        {
+          name: "compose_report",
+          arguments: {
+            claims: results.map((correlationId) => ({
+              claim: `What ${correlationId} shows.`,
+              evidence: [{ source: "artifact", correlationId }],
+            })),
+          },
+        },
+      ],
+    });
+    await talk.ask("And per department?", [read("SELECT 1"), report("r1", "r2"), report("r2", "r9"), report("r2")]);
+
+    const told = (turn: number): string => String((server.turns[turn]!.body.messages as SentMessage[]).at(-1)?.content);
+    expect(told(2)).toContain(
+      "claims.0.evidence.0 cites r1, a result of an earlier question, and a report cites only what this question read. " +
+        "Leave out the claims that repeat earlier answers and answer this question",
+    );
+    expect(told(3)).toContain("claims.1.evidence.0 does not match anything this run produced");
+  });
+
   test("a run of a release that wrote a note and no result names gives the same exchange", async () => {
     const talk = conversation();
     const runId = await talk.closed("Which departments are there?", "Nine departments.", { olderRelease: true });

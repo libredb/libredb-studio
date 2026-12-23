@@ -52,6 +52,13 @@ export function lastResultNumber(events: readonly AgentRunEvent[]): number | nul
   return last?.kind === "tool-completed" && last.resultId !== undefined ? numberOf(last.resultId) : null;
 }
 
+/** Whether `name` is the name of a result stored before this run's first one: a result of an earlier question. */
+export function isEarlierResult(events: readonly AgentRunEvent[], name: string): boolean {
+  const first = events.find((event) => event.kind === "tool-completed");
+  if (first?.kind !== "tool-completed" || first.resultId === undefined || !RESULT_ID.test(name)) return false;
+  return numberOf(name) < numberOf(first.resultId);
+}
+
 /**
  * What the model is told to call the result `correlationId` names. A ledger that does not say, which only a record that
  * was not read through `AgentRunService` is, leaves it its correlation id, and every tool takes that too.

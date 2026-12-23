@@ -205,7 +205,7 @@ import {
 } from "./context/digest";
 import { weightWithin } from "./context/estimate";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
-import { resultNameOf, withCorrelationIds } from "./result-ids";
+import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -5266,9 +5266,13 @@ function unverifiableCitation(
       // case at the call boundary, so a reference reaching here names nothing this run holds under
       // EITHER source. What is left to offer is what IS citable.
       const offer = citableEvidence(events);
-      return [`${path} does not match anything this run produced`, offer]
-        .filter((part) => part !== undefined)
-        .join(" — ");
+      // The model reads the names of earlier results in its conversation (#3888) and repeats earlier answers as claims.
+      // Told only that r1 matches nothing, one sent the same report until its turns ran out.
+      const fault =
+        reference.source === "artifact" && isEarlierResult(events, reference.correlationId)
+          ? `cites ${reference.correlationId}, a result of an earlier question, and a report cites only what this question read. Leave out the claims that repeat earlier answers and answer this question`
+          : "does not match anything this run produced";
+      return [`${path} ${fault}`, offer].filter((part) => part !== undefined).join(" — ");
     }
   }
   // No return past the loop: both callers ask only after a reference failed `verifiedAgainst`, so the loop always
