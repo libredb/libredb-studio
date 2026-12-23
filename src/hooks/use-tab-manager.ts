@@ -283,6 +283,9 @@ export function useTabManager({
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTabName, setEditingTabName] = useState("");
   const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState(false);
+  // The workspace `tabs` were loaded for, or null while none was. The LOAD EFFECT sets it in the same pass as the tabs,
+  // so it lags behind `workspaceKey` in the render right after a connection switch, which still holds the old tabs.
+  const [loadedWorkspaceKey, setLoadedWorkspaceKey] = useState<string | null>(null);
 
   // The active connection's served engine, whose catalog entry types every tab opened here.
   const engineCatalog = useEngineCatalog();
@@ -294,6 +297,13 @@ export function useTabManager({
   const shouldPersistWorkspace = persistWorkspace ?? process.env.NODE_ENV !== "test";
 
   const currentTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  /*
+   * Which document the editor shows: a tab OF A WORKSPACE. A tab's id is unique in its workspace only, and the first
+   * tab of every connection is `default`, so the id alone would make a connection switch look like a new text in the
+   * same document, whose undo reaches back into the other connection's query (#3880). Where workspaces are not kept,
+   * the same tabs stay on screen across a switch, so no workspace is ever loaded and the document stays the same too.
+   */
+  const currentDocumentId = JSON.stringify([loadedWorkspaceKey, currentTab.id]);
 
   // The active connection's id as of the last commit, read when a server's request arrives: an answer written for a
   // connection that is no longer active opens nothing.
@@ -363,6 +373,8 @@ export function useTabManager({
     const storage = typeof globalThis !== "undefined" && "localStorage" in globalThis ? globalThis.localStorage : null;
     if (!storage) return;
 
+    // Every path below sets the tabs of this workspace, the failed read included.
+    setLoadedWorkspaceKey(workspaceKey);
     try {
       const raw = storage.getItem(workspaceKey);
       if (!raw) {
@@ -1070,6 +1082,7 @@ export function useTabManager({
     activeTabId,
     setActiveTabId,
     currentTab,
+    currentDocumentId,
     editingTabId,
     setEditingTabId,
     editingTabName,

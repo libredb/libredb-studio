@@ -61,7 +61,8 @@ export interface QueryEditorProps {
   value: string;
   /**
    * Which document `value` belongs to, so that switching documents is an event and not a
-   * string comparison. The tab id in both hosts.
+   * string comparison. Both hosts pass the open tab's id together with the workspace it belongs to, because a tab
+   * id repeats from one connection to the next.
    *
    * Without it the editor cannot see a switch to a tab whose text happens to equal the
    * string it was already holding, and a new tab therefore opens showing the previous
@@ -69,8 +70,12 @@ export interface QueryEditorProps {
    * new empty tab arrives `value` can still be the empty string it started as, and a
    * prop that never changed cannot announce anything.
    *
-   * Optional: a host that renders a single document never switches, and omitting it
-   * leaves the text-only reconciliation below in charge.
+   * It also bounds undo: a new `value` under the same id is one undoable edit, and a new id
+   * drops the history, so one document's text is never reachable from another (#3880).
+   *
+   * Optional, for a host that renders a single document and so never switches: omitting it
+   * leaves the text-only reconciliation below in charge. A host that shows more than one
+   * document must pass it, or an undo in one brings back the text of another.
    */
   documentId?: string;
   /** Optional callback for value changes. Only called on blur, execute, or explicit sync - NOT on every keystroke. */
@@ -169,6 +174,62 @@ const getEditorOptions = (showLineNumbers: boolean) => ({
   },
 });
 
+/**
+ * `text` as Monaco's `setValue` reads one: without a leading byte order mark, and with one kind of line break, the more
+ * frequent one where it holds both. `eol` is that kind, or null for a text with no line break.
+ */
+function modelText(text: string): { text: string; eol: "\n" | "\r\n" | null } {
+  const unmarked = text.replace(/^\uFEFF/, "");
+  const breaks = unmarked.match(/\r\n|\r|\n/g);
+  if (breaks === null) return { text: unmarked, eol: null };
+  const eol = breaks.filter((lineBreak) => lineBreak !== "\n").length > breaks.length / 2 ? "\r\n" : "\n";
+  return { text: unmarked.replace(/\r\n|\r|\n/g, eol), eol };
+}
+
+/**
+ * Writes `newText` over the document in `editor` as one step of its undo history: an undo brings back the text that was
+ * there and a redo writes the new one again, where Monaco's `setValue` drops the history (#3880). A text the buffer
+ * already holds writes nothing.
+ *
+ * The caret goes to the start of the new text, where `setValue` puts it, so a run with no selection still means the
+ * first statement of a text that was just loaded. An edit leaves the view in place, so it is moved there
+ * too, unless `keepView` is set.
+ *
+ * `silently` runs the steps in the middle of the write, whose texts are nobody's: no change may be reported for them.
+ */
+function replaceText(
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  monaco: typeof Monaco,
+  newText: string,
+  { keepView, silently }: { keepView: boolean; silently: (steps: () => void) => void },
+): void {
+  const model = editor.getModel();
+  const { text, eol } = modelText(newText);
+  if (model === null || model.getValue() === text) return;
+
+  const start = model.getFullModelRange().getStartPosition();
+  const write = (next: string) =>
+    editor.executeEdits(
+      "query-editor",
+      [{ range: model.getFullModelRange(), text: next }],
+      [monaco.Selection.fromPositions(start)],
+    );
+  editor.pushUndoStop();
+  // An edit writes its line breaks with the model's own endings, so a text with other ones changes those first, or the
+  // buffer would hold another text than the caller's: LF turned into CRLF on Windows, and CRLF into LF elsewhere.
+  // An undo step holds offsets, and a change of endings moves every offset after a line break, so an undo or a redo
+  // of an edit beside such a change cuts the text at the wrong place. An empty buffer has no line break to move.
+  if (eol !== null && model.getEOL() !== eol) {
+    silently(() => {
+      write("");
+      model.pushEOL(monaco.editor.EndOfLineSequence[eol === "\n" ? "LF" : "CRLF"]);
+    });
+  }
+  write(text);
+  editor.pushUndoStop();
+  if (!keepView) editor.revealPosition(start);
+}
+
 export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
   (
     {
@@ -214,6 +275,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     const engineCompletions = useMemo(() => declaredEngineCompletions(engineCatalog), [engineCatalog]);
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
+    // The mounted editor's text, replaced as one undoable step. Set with `editorRef`, at mount.
+    const replaceTextRef = useRef<((text: string, options?: { keepView: boolean }) => void) | null>(null);
+    // True while `replaceText` is between two texts, when a change is nobody's text and is not reported.
+    const midWriteRef = useRef(false);
     const [hasSelection, setHasSelection] = useState(false);
 
     // Both themes are defined in `beforeMount`, from `@/lib/editor/monaco-theme`; this only picks
@@ -290,7 +355,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // effect stays at its early return.
     useEffect(() => {
       const editor = editorRef.current;
-      if (!editor) return;
+      if (!editor) {
+        // Monaco is still loading, and it will mount on the document of the latest render. Remembering an earlier one
+        // would make the first outside text after the mount look like a change of document, which drops the history.
+        echoesRef.current = { documentId, values: [] };
+        return;
+      }
 
       const echoes = echoesRef.current;
 
@@ -298,7 +368,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       // whatever the buffer holds, and nothing the editor sent up belongs to it.
       if (documentId !== echoes.documentId) {
         echoesRef.current = { documentId, values: [] };
-        if (value !== editor.getValue()) editor.setValue(value);
+        // `setValue` on purpose: it drops the undo history, which holds the other document's text. So a text the
+        // buffer already holds is written too when there is a history to drop, and only then.
+        const model = editor.getModel();
+        if (value !== editor.getValue() || model?.canUndo() || model?.canRedo()) editor.setValue(value);
         return;
       }
 
@@ -314,11 +387,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       // the saved list, a generated statement. It replaces the buffer, which makes every
       // outstanding echo a description of text that no longer exists.
       //
-      // Equal text is still a no-op: re-applying an incoming `value` the buffer already
-      // holds would replace the model's content, dropping the undo stack and moving the
-      // caret for nothing. The document-change arm above makes the same distinction.
+      // The write is one undoable step (#3880), and equal text is a no-op. The change event it
+      // raises sends the text up like any other, AFTER a keystroke that was still on its way:
+      // a parent that applies what it is told in order therefore ends on the outside text.
       echoes.values = [];
-      if (value !== editor.getValue()) editor.setValue(value);
+      replaceTextRef.current?.(value);
     }, [value, documentId]);
 
     // Update editor options when line numbers toggle changes
@@ -438,7 +511,8 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
         // The connection's grammar names the SQL formatter's language (one engine's keeps QUALIFY a
         // clause, SF-041); only the SQL formatter reads it.
         const formatted = formatter(currentValue, sqlText?.grammar);
-        editorRef.current.setValue(formatted);
+        // The person is reading the place they format, so the view stays there.
+        replaceTextRef.current?.(formatted, { keepView: true });
         onChange?.(formatted);
       } catch (e) {
         logger.warn("Statement formatting failed; the editor text is left as written", {
@@ -551,11 +625,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       getSelectedText,
       getEffectiveQuery: () => getEffectiveQuery().query,
       getValue: () => editorRef.current?.getValue() || "",
-      setValue: (newValue: string) => {
-        if (editorRef.current) {
-          editorRef.current.setValue(newValue);
-        }
-      },
+      setValue: (newValue: string) => replaceTextRef.current?.(newValue),
       focus: () => editorRef.current?.focus(),
       format: handleFormat,
     }));
@@ -574,7 +644,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
     const handleClear = () => {
       if (editorRef.current) {
-        editorRef.current.setValue("");
+        replaceTextRef.current?.("");
         onChange?.("");
       }
     };
@@ -654,8 +724,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // Every model change reaches here: a keystroke, and equally the writes Format, Clear
     // and the imperative setValue make, since Monaco reports those through the same
     // change event. All of them are this editor's own text, so all of them are recorded
-    // before they go up, and none of them may come back down into the buffer.
+    // before they go up, and none of them may come back down into the buffer. The one
+    // exception is a step in the middle of such a write: recorded, its empty text would be
+    // taken for a late echo when a parent really empties the document (#3880).
     const handleEditorChange = (val: string | undefined) => {
+      if (midWriteRef.current) return;
       const newValue = val || "";
       if (onContentChange) {
         echoesRef.current.values.push(newValue);
@@ -691,8 +764,8 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       found for Explain. Both shells mount the editor on an SQL tab and retype it in an effect
       once the connection's capabilities are known, so for a tab whose language is not SQL the mounting render was
       the wrong one on every page load: in both, Shift+Alt+F and "Format SQL" ran the SQL
-      formatter over a metrics query (`up == 0` became `up = = 0`, and setValue clears Monaco's undo
-      history). For Cmd+Enter, after a remount under an SQL dialect, it cut an expression at a `;`
+      formatter over a metrics query (`up == 0` became `up = = 0`, and the write dropped the undo
+      history then). For Cmd+Enter, after a remount under an SQL dialect, it cut an expression at a `;`
       inside its `#` comment, and on an SQL tab the same closure held the `monaco === null` of a
       fresh load, so Cmd+Enter sent the whole buffer rather than the statement at the caret. The
       execute handler reads `onExecute` the same way, so a shell that hands a new run on every
@@ -817,6 +890,16 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
             }
             onMount={(editor, monaco) => {
               editorRef.current = editor;
+              const silently = (steps: () => void) => {
+                midWriteRef.current = true;
+                try {
+                  steps();
+                } finally {
+                  midWriteRef.current = false;
+                }
+              };
+              replaceTextRef.current = (text, { keepView } = { keepView: false }) =>
+                replaceText(editor, monaco, text, { keepView, silently });
 
               // Sync to parent when editor loses focus
               editor.onDidBlurEditorText(() => {
