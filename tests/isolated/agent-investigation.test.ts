@@ -6791,7 +6791,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     expect(invocationsOf(events)).toHaveLength(1);
     expect(b.queryReadOnly).not.toHaveBeenCalled();
     // `runtime.ts` is what turns that error into a terminal reason, and the reason it
-    // gives an `ExecutionProfileError` is `engine-unsupported` — pinned in `tests/isolated/agent-runtime.test.ts`.
+    // gives an `ExecutionProfileError` is `engine-unsupported`, pinned in `tests/isolated/agent-runtime.test.ts`.
   });
 });
 

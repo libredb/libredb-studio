@@ -238,7 +238,7 @@ export async function POST(req: Request) {
 
       400 and not 422, and the difference is not cosmetic: `conversation-wire.ts` reads a
       422 from THIS route as the capability gate's verdict on the model, which would be false here. The request is what has to
-      change — its workflow, its mode or its connection — and that is what 400 says.
+      change, its workflow, its mode or its connection, and that is what 400 says.
     */
     const availability = workflowAvailability(mode, workflowType, engine, servedAvailabilityTables());
     if (!availability.open) {

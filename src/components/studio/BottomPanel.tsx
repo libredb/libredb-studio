@@ -697,7 +697,7 @@ export const BottomPanel = React.memo(function BottomPanel({
               <span className="font-mono text-[0.625rem]">{agentArtifact.operationId}</span>{" "}
               {/* The audit correlation id: what joins these rows to the audit line for
                   the statement that produced them. */}
-              <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span> — read-only
+              <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span>, read-only
             </span>
           ) : (
             <span className="min-w-0 truncate text-xs text-hue-blue-alt/90" title={agentArtifact.provenance}>
