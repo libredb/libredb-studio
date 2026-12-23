@@ -1,7 +1,7 @@
-# Models in Agent mode
+# Models for the agent
 
-Agent mode asks a model to call a tool, read what comes back, call another and finish with a report that cites what it read.
-The models below were measured doing that, and Studio drives each with the settings its entry records.
+The agent gives a model tools that read a database, and the model reads what it needs and then answers in text.
+The models below were measured with one of two protocols, and Studio runs each with the settings its entry records.
 A model the roster does not list runs with the compiled defaults, which [`model-tuning.md`](model-tuning.md) describes.
 Every roster id is an Ollama tag except `gemini-3.5-flash-lite`, which is the Gemini API model, and `ollama list` shows a tag's size.
 
@@ -79,8 +79,35 @@ No model has been measured with protocol 2 yet: five tasks, five passes in a row
 
 ## How it was measured
 
-This section describes protocol 1. [`setup.md`](setup.md#checking-a-model-the-roster-does-not-list) says how a model is measured with protocol 2.
+There are two protocols, and the list above says which one a model was measured with.
+Their numbers cannot be compared: the questions, the rules and the agent itself are different.
 
+### Protocol 2
+
+Five tasks are asked in a running Studio, with a window of 32,768 tokens that is read back from the model server:
+
+| Task | Question | Databases | What it takes to pass |
+| --- | --- | --- | --- |
+| `cost` | "Which part of the company costs us the most in salary?" | both | the right rows, and a text that agrees with them |
+| `large` | "Only the ones with more than 100 people", as the next question after `cost` | both | the right rows, and a text that agrees with them |
+| `slow` | "Why is this query slow?", with the query attached | the sample | the plan was read, and the text names what costs time in it, or says that the query is not slow and what the plan shows |
+| `suggest` | "Average salary per person in each department", with **Only suggests queries** | the sample | a query that gives the right rows, and nothing was run |
+| `server` | "Is anything wrong with this server?" | the large one | the server was read, and the text claims only what the readings show |
+
+One database is the embedded sample, and the other has 500 tables.
+The right answers are in [`key.json`](../../tests/fixtures/agent/model-protocol/key.json) and were written before any run.
+A program judges the rows, the plan and the readings, and a person reads every text.
+A run passes when both agree.
+
+A task passes on a database with five passing runs in a row, within ten runs at most.
+Failed runs are kept and counted, and a model that missed a task is listed under the known limits with the reason.
+A run that a stopped model server or a fault of the measurement ended is reported and counts neither way.
+
+[`setup.md`](setup.md#checking-a-model-the-roster-does-not-list) says how to measure a model yourself.
+
+### Protocol 1
+
+Protocol 1 measured the agent before a question ended with an answer in text, when each kind of question was a surface of its own.
 Each model was asked one question per surface, the same wording for every model, against the embedded sample database:
 
 | Surface | Question | What it takes to pass |
@@ -92,9 +119,9 @@ Each model was asked one question per surface, the same wording for every model,
 | Analyze | "Which part of the company costs us the most in salary?" | a read, an answer presented, then a report |
 | Plan | "What tables are in this database and how do they relate to each other?" | a runnable statement, or an explicit refusal |
 
-A run passes only when its goal verdict is `answered`; a run that ends `succeeded` having answered nothing fails.
-A surface counts only after five consecutive passing runs, because these models are not deterministic and one pass says nothing about the next.
-The runs were opened over HTTP against Ollama's OpenAI-compatible endpoint, or the hosted provider's API for a hosted model, and every run's ledger is the evidence.
+A run passed only when its goal verdict was `answered`; a run that ended `succeeded` having answered nothing failed.
+A surface counted only after five consecutive passing runs, because these models are not deterministic and one pass says nothing about the next.
+The runs were opened over HTTP against Ollama's OpenAI-compatible endpoint, or the hosted provider's API for a hosted model, and every run's ledger was the evidence.
 
 Where an entry's `measured` text gives timings, they come from one machine, an Apple M5 Max with 64 GB in macOS high-power mode.
 Treat them as a lower bound and the pass or fail as the part that transfers.
@@ -102,4 +129,8 @@ The serving engine is part of the measurement: the same model file can pass on o
 The measurements record Ollama 0.32.13 and 0.33.0, except `bonsai-2` on 0.40.6 and `lfm3:1.7b` on 0.40.13.
 `lfm3:1.7b` cannot be pulled below Ollama 0.40.12.
 
-What the measurement does not cover: other databases and larger schemas, other questions than the six, whether the SQL a run wrote was the right SQL, other hardware, and a tag republished upstream after it was measured.
+Protocol 1 did not record the window a model was served with, and did not check whether the SQL a run wrote was the right SQL.
+
+### What neither protocol covers
+
+Other databases and questions than those above, other hardware, and a tag that was published again after it was measured.
