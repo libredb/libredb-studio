@@ -24,6 +24,7 @@ import {
   LoaderCircle,
   ListTree,
 } from "lucide-react";
+import { AskAgentButton } from "@/components/ask-agent-button";
 import { cn } from "@/lib/utils";
 import { explainRequestEngine } from "@/lib/db/execution-ui/explain-request";
 import {
@@ -42,6 +43,8 @@ interface VisualExplainProps {
   schemaContext?: string;
   databaseType?: string;
   onLoadQuery?: (query: string) => void;
+  /** Asks the agent for a faster query than the one of this plan (#3892). Absent, nothing is drawn. */
+  onMakeFaster?: () => void;
 }
 
 // ============================================================================
@@ -618,7 +621,14 @@ function formatRawPlan(raw: unknown): string {
 const TREE_TABS = ["tree", "raw", "ai"] as const;
 const COSTED_TABS = ["insights", "ai", "tree", "raw"] as const;
 
-export function VisualExplain({ plan, query, schemaContext, databaseType, onLoadQuery }: VisualExplainProps) {
+export function VisualExplain({
+  plan,
+  query,
+  schemaContext,
+  databaseType,
+  onLoadQuery,
+  onMakeFaster,
+}: VisualExplainProps) {
   // The plan's costing selects the view: the costed view where it reports costs or
   // measurements, the tree view otherwise. Nothing here reads which engine drew it.
   const drawn = plan ?? null;
@@ -730,28 +740,31 @@ export function VisualExplain({ plan, query, schemaContext, databaseType, onLoad
             </div>
           )}
 
-          {/* Tabs */}
-          <div className="flex items-center gap-1 bg-fill rounded-lg p-0.5">
-            {tabs.map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={cn(
-                  "px-3 py-1 text-xs font-medium rounded-md transition-all",
-                  activeTab === tab
-                    ? tab === "ai"
-                      ? "bg-hue-purple-tint/20 text-hue-purple-alt"
-                      : "bg-fill-strong text-fg"
-                    : "text-fg-muted hover:text-fg-secondary",
-                )}
-              >
-                {tab === "insights" && <Zap strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                {tab === "ai" && <Sparkles strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                {tab === "tree" && <Layers strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                {tab === "raw" && <FileBraces strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
-                {tab === "ai" ? "AI Explain" : tab}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} />}
+            {/* Tabs */}
+            <div className="flex items-center gap-1 bg-fill rounded-lg p-0.5">
+              {tabs.map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={cn(
+                    "px-3 py-1 text-xs font-medium rounded-md transition-all",
+                    activeTab === tab
+                      ? tab === "ai"
+                        ? "bg-hue-purple-tint/20 text-hue-purple-alt"
+                        : "bg-fill-strong text-fg"
+                      : "text-fg-muted hover:text-fg-secondary",
+                  )}
+                >
+                  {tab === "insights" && <Zap strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                  {tab === "ai" && <Sparkles strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                  {tab === "tree" && <Layers strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                  {tab === "raw" && <FileBraces strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                  {tab === "ai" ? "AI Explain" : tab}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

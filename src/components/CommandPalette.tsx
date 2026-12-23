@@ -66,8 +66,8 @@ interface CommandPaletteProps {
   onFormatQuery: () => void;
   onSaveQuery: () => void;
   /**
-   * Asks the agent about what the editor is holding (#331 T3). It replaced
-   * `onToggleAI`, which opened an in-editor chat that no longer exists.
+   * Opens the agent with the focus in its box (#3892). It attaches nothing: the palette is opened from anywhere, so it
+   * cannot say what the question is about.
    *
    * Optional, and the item is not rendered without it: the agent runtime is off by
    * default, and an action that could only do nothing is the kind of control this
@@ -165,14 +165,9 @@ export function CommandPalette({
             <CommandShortcut>?</CommandShortcut>
           </CommandItem>
           {onAskAgent && (
-            /*
-              Named for the ask, not for the surface: `MobileNav` has a control
-              called "Agent" that opens the panel and asks nothing, and this one
-              carries the editor's statement in with it (review of #331 T3).
-            */
             <CommandItem onSelect={() => runAction(onAskAgent)}>
               <Bot strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-blue" />
-              <span>Ask the agent about this query</span>
+              <span>Ask the agent</span>
             </CommandItem>
           )}
           {onAddConnection && (

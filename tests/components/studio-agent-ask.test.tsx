@@ -290,7 +290,7 @@ mock.module("@/components/ui/resizable", () => {
 // static import is hoisted and would resolve the real module tree first.
 const { default: Studio } = await import("@/components/Studio");
 
-const AGENT_ITEM = "Ask the agent about this query";
+const AGENT_ITEM = "Ask the agent";
 
 describe("Studio: the palette's agent item asks about the editor's text (#331 T3, #3891)", () => {
   beforeEach(() => {

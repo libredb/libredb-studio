@@ -558,11 +558,8 @@ describe("CommandPalette", () => {
   });
 
   /**
-   * The item names the agent because the in-editor assistant it used to open no
-   * longer exists (#331 T3), and names the QUERY because the ask is about the
-   * statement the editor holds — `MobileNav`'s "Agent" control opens the rail and
-   * asks nothing (review of #331 T3). It sits where it sat, in the same group,
-   * reachable the same way.
+   * The item opens the agent and attaches nothing (#3892), so it names no query. It sits in the group of the other
+   * actions.
    */
   test("Ask the agent action callback fires via runAction", () => {
     const onAskAgent = mock(() => {});
@@ -572,7 +569,7 @@ describe("CommandPalette", () => {
     // Open dialog
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    const agentItem = getByText("Ask the agent about this query").closest('[role="option"]');
+    const agentItem = getByText("Ask the agent").closest('[role="option"]');
     expect(agentItem).not.toBeNull();
     fireEvent.click(agentItem!);
   });
@@ -590,7 +587,7 @@ describe("CommandPalette", () => {
 
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    expect(queryByText("Ask the agent about this query")).toBeNull();
+    expect(queryByText("Ask the agent")).toBeNull();
     // The rest of the group is untouched by the absence.
     expect(queryByText("Run Query")).not.toBeNull();
   });
