@@ -384,11 +384,11 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
  * stated: an absent one is unknown, never zero.
  */
 export interface AgentModelWindow {
-  /** The window as the provider's refusal states it. */
+  /** The window: as the provider's refusal states it, or as Studio read it before a run it did not start. */
   readonly limitTokens?: number;
-  /** The size of the refused request, as the provider counted it. */
+  /** The size of the request: as the provider that refused it counted it, or Studio's estimate beside `readTokens`. */
   readonly requestedTokens?: number;
-  /** The part of a request the model read, where that was measured. Nothing writes it yet. */
+  /** What the server reported that it read of a request it cut without an error (#3884). Present for that ending alone. */
   readonly readTokens?: number;
 }
 
@@ -422,8 +422,16 @@ export type AgentRunFailureReason =
   /**
    * The provider answered that the request holds more tokens than the model's context window. The question, or the way
    * the model is served, has to change. `run-finished.modelWindow` holds the numbers the provider stated.
+   *
+   * Also a request the server cut without an error, which `modelWindow.readTokens` tells apart.
    */
   | "context-overflow"
+  /**
+   * The model is served with fewer tokens than the agent starts with (`AGENT_MINIMUM_WINDOW`), so the drive sent no
+   * turn. `run-finished.modelWindow.limitTokens` holds the window, and the drive's `driver-resolved.window` what
+   * decided it.
+   */
+  | "context-window-too-small"
   /**
    * The connection's engine has no read-only statement path under a declared boundary,
    * or is not on Studio's review record of the engines agent statements run on
@@ -1887,7 +1895,10 @@ export type AgentRunEvent =
        * before it existed.
        */
       readonly packageSentence?: string;
-      /** The model's context window at a `context-overflow` ending. Absent on every other, and when nothing was stated. */
+      /**
+       * The model's context window at a `context-overflow` or `context-window-too-small` ending. Absent on every other,
+       * and when nothing was stated.
+       */
       readonly modelWindow?: AgentModelWindow;
       /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13

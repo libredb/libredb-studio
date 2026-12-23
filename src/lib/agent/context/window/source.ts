@@ -36,6 +36,9 @@ export interface WindowReadOptions {
   readonly loadTimeoutMs?: number;
 }
 
+/** A model server whose answer tells it apart from the others, whatever kind it is configured as. */
+export type ModelServerProduct = "ollama" | "llama.cpp";
+
 /** What asking about a window established, and what was asked. */
 export interface WindowReading {
   /** The origin that was asked, or the configured value where it is no URL. */
@@ -45,6 +48,8 @@ export interface WindowReading {
   readonly overflow: WindowOverflow;
   /** `not-loaded` only without a `loadTimeoutMs`: the server decides the size when it loads the model. */
   readonly outcome: StatedWindow | "not-stated" | "not-loaded";
+  /** Which server answered. Absent when its answer does not tell. */
+  readonly server?: ModelServerProduct;
 }
 
 /** One server, asked path by path. */
@@ -75,8 +80,9 @@ export class WindowSource {
     return this.ask(path, init, timeoutMs);
   }
 
-  reading(overflow: WindowOverflow, outcome: WindowReading["outcome"]): WindowReading {
-    return { address: this.address, asked: this.asked, overflow, outcome };
+  reading(overflow: WindowOverflow, outcome: WindowReading["outcome"], server?: ModelServerProduct): WindowReading {
+    const answered = server === undefined ? {} : { server };
+    return { address: this.address, asked: this.asked, overflow, outcome, ...answered };
   }
 
   /** The parsed JSON of a successful answer, or undefined when this source did not answer. */

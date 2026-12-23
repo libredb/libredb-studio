@@ -8,6 +8,8 @@
  * its server gives it: Ollama serves 4,096 tokens of a model trained for 40,960 when nothing is configured.
  */
 
+import { AGENT_TESTED_WINDOW } from "./ranges";
+
 /** Who stated a window: the running server that serves the model, or a catalogue that describes it. */
 export type WindowStatementBasis = "served" | "declared";
 
@@ -46,7 +48,7 @@ export interface ModelWindow {
 }
 
 /** What Studio works with when nothing states the window: the smallest window the agent is tested with. */
-export const ASSUMED_WINDOW_TOKENS = 32_768;
+export const ASSUMED_WINDOW_TOKENS = AGENT_TESTED_WINDOW;
 
 /**
  * The window that follows from what was stated and from `LLM_CONTEXT_WINDOW`.

@@ -74,6 +74,7 @@ import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-c
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentModelWindow, type AgentRunFailureReason } from "./types";
+import { ModelWindowTooSmallError, SilentContextCutError } from "./window-errors";
 
 /**
  * How long a run's results stay readable. Sized against the run deadline rather than
@@ -409,7 +410,7 @@ async function recordDriveFailure(
 ): Promise<void> {
   const reason = classifyDriveFailure(error);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
-  const modelWindow = error instanceof LLMContextLengthError ? statedWindow(error) : undefined;
+  const modelWindow = modelWindowOf(error);
   try {
     await service.finish(runId, "failed", {
       reason,
@@ -419,6 +420,15 @@ async function recordDriveFailure(
   } catch (recordingError) {
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
+}
+
+/** What the failure established about the model's window, as the run's ending records it; undefined for any other. */
+function modelWindowOf(error: unknown): AgentModelWindow | undefined {
+  if (error instanceof ModelWindowTooSmallError) return { limitTokens: error.windowTokens };
+  if (error instanceof SilentContextCutError) {
+    return { requestedTokens: error.sentTokens, readTokens: error.readTokens };
+  }
+  return error instanceof LLMContextLengthError ? statedWindow(error) : undefined;
 }
 
 /** The token counts an overflow stated, as the run's ending records them; undefined where the provider stated none. */
@@ -545,8 +555,9 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   if (error instanceof LLMRateLimitError) return "model-rate-limited";
   if (error instanceof LLMAuthError) return "model-unauthorized";
   // Nor is a request the model has no room for: the provider answered, and the next move is a smaller question or a
-  // larger window.
-  if (error instanceof LLMContextLengthError) return "context-overflow";
+  // larger window. A server that cut the request without an error leaves the same two moves.
+  if (error instanceof LLMContextLengthError || error instanceof SilentContextCutError) return "context-overflow";
+  if (error instanceof ModelWindowTooSmallError) return "context-window-too-small";
   if (error instanceof LLMError) {
     /*
       A run collapsed to the widest reason still says why, in the log if not in the ledger.

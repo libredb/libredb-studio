@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAgentRuntimeEnabled } from "@/lib/agent/config";
+import { windowFix } from "@/lib/agent/context/window/ranges";
 import { modelWindowAnswer } from "@/lib/agent/model-window";
 import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { getSession } from "@/lib/auth";
@@ -15,6 +16,9 @@ import { getSession } from "@/lib/auth";
  * spend the person's questions on rendering a panel. What bounds the cost is that the answer is kept for
  * `WINDOW_ANSWER_TTL_MS` per process, so a caller in a loop reaches the model server once in that time.
  *
+ * `fix`, present below 32,768 tokens, says how to raise the window (#3884). It is chosen here, because the role and which
+ * server answered are known here.
+ *
  * `asked`, the address and the paths, is for an administrator: it names a server inside the operator's network.
  */
 
@@ -29,6 +33,12 @@ export async function GET() {
     return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
   }
 
-  const { asked, ...answer } = await modelWindowAnswer();
-  return NextResponse.json(session.role === "admin" ? { ...answer, asked } : answer);
+  const { asked, server, ...answer } = await modelWindowAnswer();
+  const isAdministrator = session.role === "admin";
+  const fix = "window" in answer ? windowFix(answer.window, { isAdministrator, server }) : undefined;
+  return NextResponse.json({
+    ...answer,
+    ...(fix === undefined ? {} : { fix }),
+    ...(isAdministrator ? { asked } : {}),
+  });
 }

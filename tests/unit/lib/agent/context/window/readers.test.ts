@@ -80,12 +80,19 @@ describe("an OpenAI-compatible server", () => {
       "hosted",
       { tokens: 200_000, basis: "declared", input: 200_000 },
     ],
-  ])("%s", async (_name, body, model, stated) => {
+  ])("%s", async (name, body, model, stated) => {
     const { origin, asked } = serving({ "GET /v1/models": body });
 
     const reading = await readCompatibleWindow(endpoint(origin, model), {});
 
-    expect(reading).toEqual({ address: origin, asked: ["/v1/models"], overflow: "error", outcome: stated as never });
+    expect(reading).toEqual({
+      address: origin,
+      asked: ["/v1/models"],
+      overflow: "error",
+      outcome: stated as never,
+      // Only a server whose answer tells it apart is named.
+      ...(name.startsWith("llama.cpp") ? { server: "llama.cpp" } : {}),
+    });
     expect(paths(asked)).toEqual(["GET /v1/models"]);
   });
 
@@ -213,6 +220,7 @@ describe("an OpenAI-compatible server", () => {
       asked: ["/v1/models", "/api/ps"],
       overflow: "silent",
       outcome: { tokens: 4_096, basis: "served" },
+      server: "ollama",
     });
     expect(paths(asked)).toEqual(["GET /v1/models", "GET /api/ps"]);
   });
@@ -250,6 +258,7 @@ describe("Ollama", () => {
       asked: ["/api/ps", "/api/generate", "/api/ps"],
       overflow: "silent",
       outcome: { tokens: 4_096, basis: "served" },
+      server: "ollama",
     });
     // The model and nothing else: no prompt, and no `num_ctx`, which the interface Studio uses ignores.
     expect(JSON.parse(asked[1].body)).toEqual({ model: "qwen3:0.6b" });
@@ -262,6 +271,7 @@ describe("Ollama", () => {
 
     expect(reading.outcome).toBe("not-loaded");
     expect(reading.overflow).toBe("silent");
+    expect(reading.server).toBe("ollama");
     expect(paths(asked)).toEqual(["GET /api/ps"]);
   });
 

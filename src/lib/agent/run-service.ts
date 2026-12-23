@@ -80,7 +80,8 @@ import type {
  * x)` is exactly the call site that eventually passes one in the other's place.
  * `packageSentence` goes only beside `reason`: the provider package's own sentence for the profile refusal it names,
  * already scrubbed by the caller (the `run-finished` member of the same name says when one is written).
- * `modelWindow` goes only beside the reason `context-overflow`: the token counts the model provider stated.
+ * `modelWindow` goes only beside the reasons `context-overflow` and `context-window-too-small`: the token counts that
+ * are known.
  */
 export interface AgentRunEnding {
   readonly reason?: AgentRunFailureReason;

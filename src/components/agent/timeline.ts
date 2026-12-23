@@ -1,3 +1,5 @@
+import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW, windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import type { AgentContextCharge } from "@/lib/agent/context-snapshot";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -412,8 +414,11 @@ export interface AgentRunTimeline {
    * sentence of Studio's.
    */
   readonly packageRefusal: string | null;
-  /** The numbers of a run that ended `context-overflow`, where the provider stated both; null on every other run. */
-  readonly overflow: AgentOverflowTokens | null;
+  /**
+   * The sentence with the numbers of a run the model's window ended, where the ending recorded them; null on every other
+   * run (`windowEndingOf`).
+   */
+  readonly windowEnding: string | null;
   /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
@@ -512,6 +517,8 @@ const TERMINAL_TONES = {
   cancelled: "refused",
 } as const satisfies Record<string, AgentTimelineTone>;
 
+const tokenFigure = (tokens: number): string => tokens.toLocaleString("en-US");
+
 const OVERFLOW_FACT = "This question and its data did not fit the model's context window";
 const OVERFLOW_REPAIR = "Ask for fewer rows or columns, or serve the model with a larger window.";
 
@@ -532,8 +539,9 @@ const FAILURE_SENTENCES = {
   // opening the settings: the provider answered, and asked for less traffic.
   "model-rate-limited": "The model provider is limiting this key's requests. Waiting a minute usually clears it.",
   "model-unauthorized": "The model provider rejected the configured credentials.",
-  // Where the provider stated both numbers, `overflowSentence` puts them in.
+  // Where the ending holds the numbers of either, `windowEndingOf` puts them in.
   "context-overflow": `${OVERFLOW_FACT}. ${OVERFLOW_REPAIR}`,
+  "context-window-too-small": `The model server gives this model fewer tokens than the agent needs. The agent starts at ${tokenFigure(AGENT_MINIMUM_WINDOW)} and is tested from ${tokenFigure(AGENT_TESTED_WINDOW)}.`,
   "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
   // Names the credential, because that is the only thing to fix and the engine is
   // not at fault: this refusal reaches SQL engines too (B47).
@@ -615,43 +623,43 @@ function packageSentenceOf(event: Extract<AgentRunEvent, { kind: "run-finished" 
   return event.reason !== undefined && isPackageRefusalReason(event.reason) ? sentence : null;
 }
 
-/** The size of a request that did not fit and the window it was sent to, in tokens, as the model provider stated both. */
-export interface AgentOverflowTokens {
-  readonly requested: number;
-  readonly limit: number;
-}
-
 const isTokenCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 
 /**
- * The two numbers a `context-overflow` ending carries, or null.
+ * The sentence of an ending the model's window caused, with its numbers, or null where the ending does not hold them.
  *
- * Both or neither: "40,012 of" an unknown window says nothing to a reader. A wire value, narrowed like the package's
- * sentence above.
+ * A pair of numbers or none: "40,012 of" an unknown window says nothing to a reader. Wire values, narrowed like the
+ * package's sentence above. `driverWindow` is the window the drive recorded before it, read for one fact: whether
+ * `LLM_CONTEXT_WINDOW` is what made it small.
  */
-function overflowTokensOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): AgentOverflowTokens | null {
-  if (event.reason !== "context-overflow") return null;
-  const requested: unknown = event.modelWindow?.requestedTokens;
+function windowEndingOf(
+  event: Extract<AgentRunEvent, { kind: "run-finished" }>,
+  driverWindow: ModelWindow | undefined,
+): string | null {
   const limit: unknown = event.modelWindow?.limitTokens;
-  return isTokenCount(requested) && isTokenCount(limit) ? { requested, limit } : null;
-}
+  if (event.reason === "context-window-too-small") {
+    const basis = driverWindow?.basis === "setting" ? "setting" : "served";
+    return isTokenCount(limit) ? windowRangeSentence({ total: limit, basis }) : null;
+  }
+  if (event.reason !== "context-overflow") return null;
 
-const overflowSentence = ({ requested, limit }: AgentOverflowTokens): string => {
-  const numbers = `${requested.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} tokens`;
-  return `${OVERFLOW_FACT} (${numbers}). ${OVERFLOW_REPAIR}`;
-};
+  const requested: unknown = event.modelWindow?.requestedTokens;
+  const read: unknown = event.modelWindow?.readTokens;
+  if (!isTokenCount(requested)) return null;
+  if (isTokenCount(read)) {
+    return `The model server read ${tokenFigure(read)} of about ${tokenFigure(requested)} tokens and dropped the rest without an error. Its window is smaller than it states.`;
+  }
+  if (!isTokenCount(limit)) return null;
+  return `${OVERFLOW_FACT} (${tokenFigure(requested)} of ${tokenFigure(limit)} tokens). ${OVERFLOW_REPAIR}`;
+}
 
 /**
  * The sentence a failure reason is described with: the reason's heading where the provider package's own sentence is
- * shown beside it, the sentence with the numbers where an overflow stated them, the full sentence otherwise. The one
+ * shown beside it, the sentence with the numbers where the model's window ended the run, the full sentence otherwise. The one
  * reader of both maps, so the card, the status line, the strip and the timeline entry cannot drift.
  */
-function failureSentence(
-  reason: AgentRunFailureReason,
-  packageSpoke: boolean,
-  overflow: AgentOverflowTokens | null,
-): string {
-  if (overflow !== null) return overflowSentence(overflow);
+function failureSentence(reason: AgentRunFailureReason, packageSpoke: boolean, windowEnding: string | null): string {
+  if (windowEnding !== null) return windowEnding;
   return packageSpoke && isPackageRefusalReason(reason) ? PACKAGE_REFUSAL_HEADINGS[reason] : FAILURE_SENTENCES[reason];
 }
 
@@ -1031,14 +1039,14 @@ const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, s
 function endingSentence(
   reason: AgentRunFailureReason | undefined,
   packageSpoke: boolean,
-  overflow: AgentOverflowTokens | null,
+  windowEnding: string | null,
   stopReason: AgentRunStopReason | undefined,
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
-  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke, overflow) };
+  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke, windowEnding) };
   // No rule judged the run, because its provider package no longer states the one its header names: said in the
   // verdict's place, since a reader would otherwise find no verdict and no reason for its absence.
   if (withdrawn !== undefined) {
@@ -1096,12 +1104,12 @@ function describeEnding(
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
   packageSentence: string | null,
-  overflow: AgentOverflowTokens | null,
+  windowEnding: string | null,
 ): { detail?: string; quoted?: string } {
   const ending = endingSentence(
     reason,
     packageSentence !== null,
-    overflow,
+    windowEnding,
     stopReason,
     verdict,
     mode,
@@ -1231,7 +1239,7 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
  * the timeline entry cannot drift into two wordings of the same failure.
  */
 function describeFailureReason(reason: AgentRunFailureReason, timeline: AgentRunTimeline): string {
-  return failureSentence(reason, timeline.packageRefusal !== null, timeline.overflow);
+  return failureSentence(reason, timeline.packageRefusal !== null, timeline.windowEnding);
 }
 
 /**
@@ -1369,7 +1377,8 @@ function ageText(ms: number): string {
 /**
  * `stopRequested` is the fold's state at THIS entry, not the run's final state, and
  * it can only be true for an entry that follows the request — which is the only
- * ordering that makes the sentence it produces true.
+ * ordering that makes the sentence it produces true. `windowEnding` is the fold's too: null
+ * at every entry but the ending of a run its model's window ended.
  */
 function describeEvent(
   event: AgentRunEvent,
@@ -1377,6 +1386,7 @@ function describeEvent(
   stopRequested: boolean,
   noun: AgentInventoryNoun,
   words: ClientAgentReadingWords | undefined,
+  windowEnding: string | null,
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
   switch (event.kind) {
     case "run-started":
@@ -1742,7 +1752,7 @@ function describeEvent(
           event.goalRuleWithdrawn,
           words,
           packageSentenceOf(event),
-          overflowTokensOf(event),
+          windowEnding,
         ),
       };
   }
@@ -1754,6 +1764,7 @@ function describeEntry(
   stopRequested: boolean,
   noun: AgentInventoryNoun,
   words: ClientAgentReadingWords | undefined,
+  windowEnding: string | null,
 ): Omit<AgentTimelineItem, "id"> {
   switch (entry.kind) {
     case "run-opened":
@@ -1771,7 +1782,7 @@ function describeEntry(
         quoted: entry.objective,
       };
     case "event":
-      return { atMs: entry.event.atMs, ...describeEvent(entry.event, mode, stopRequested, noun, words) };
+      return { atMs: entry.event.atMs, ...describeEvent(entry.event, mode, stopRequested, noun, words, windowEnding) };
     default:
       return {
         atMs: entry.atMs,
@@ -1951,7 +1962,9 @@ export function foldLedgerEntries(
   let stopRequested = false;
   let failureReason: AgentRunFailureReason | null = null;
   let packageRefusal: string | null = null;
-  let overflow: AgentOverflowTokens | null = null;
+  let windowEnding: string | null = null;
+  /** The window of the latest drive, as it recorded it. */
+  let driverWindow: ModelWindow | undefined;
   let stopReason: AgentRunStopReason | null = null;
   let statements = 0;
   let databaseMs = 0;
@@ -2088,11 +2101,13 @@ export function foldLedgerEntries(
         status = "paused";
       } else if (event.kind === "run-resumed") {
         status = "running";
+      } else if (event.kind === "driver-resolved") {
+        driverWindow = event.window;
       } else if (event.kind === "run-finished") {
         status = event.status;
         failureReason = event.reason ?? null;
         packageRefusal = packageSentenceOf(event);
-        overflow = overflowTokensOf(event);
+        windowEnding = windowEndingOf(event, driverWindow);
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -2149,7 +2164,7 @@ export function foldLedgerEntries(
     }
     // Indexed, because two entries can legitimately be identical in content and
     // timestamp (a resumed run replaying a step), and React needs distinct keys.
-    items.push({ id: `entry-${index}`, ...describeEntry(entry, mode, stopRequested, noun, words) });
+    items.push({ id: `entry-${index}`, ...describeEntry(entry, mode, stopRequested, noun, words, windowEnding) });
   });
 
   /*
@@ -2202,7 +2217,7 @@ export function foldLedgerEntries(
     mode,
     failureReason,
     packageRefusal,
-    overflow,
+    windowEnding,
     stopReason,
     workflowType,
     workflowSource,

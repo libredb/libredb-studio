@@ -28,11 +28,15 @@ function recordsIn(holder: unknown, key: string): Record<string, unknown>[] | un
 
 // ─── OpenAI-compatible servers ──────────────────────────────────────────────
 
+/** The window in llama.cpp's entry of `GET /models`, which is that of one request slot. No other server has the field. */
+function llamaCppWindow(entry: Record<string, unknown>): number | undefined {
+  return tokenCount(isRecord(entry.meta) ? entry.meta.n_ctx : undefined);
+}
+
 /** The window in one entry of `GET /models`, from the first field that holds one. */
 function listedWindow(entry: Record<string, unknown>): StatedWindow | undefined {
-  const served =
-    // vLLM and SGLang, then llama.cpp, whose number is that of one request slot.
-    tokenCount(entry.max_model_len) ?? tokenCount(isRecord(entry.meta) ? entry.meta.n_ctx : undefined);
+  // vLLM and SGLang, then llama.cpp.
+  const served = tokenCount(entry.max_model_len) ?? llamaCppWindow(entry);
   if (served !== undefined) return { tokens: served, basis: "served" };
   // A llama.cpp router lists a model with the length it was trained for as `context_length`, and with `meta` only once
   // the model is loaded. So its entry states a window through `meta.n_ctx` or not at all.
@@ -82,7 +86,9 @@ export async function readCompatibleWindow(
   // vLLM and SGLang list a LoRA adapter without a window. It is served with that of the model its `parent` names.
   const parent = typeof listed?.parent === "string" ? entries.find((entry) => entry.id === listed.parent) : undefined;
   const stated = (listed && listedWindow(listed)) ?? (parent && listedWindow(parent));
-  if (stated !== undefined) return source.reading("error", stated);
+  if (stated !== undefined) {
+    return source.reading("error", stated, listed && llamaCppWindow(listed) !== undefined ? "llama.cpp" : undefined);
+  }
 
   // An Ollama is often configured as a custom endpoint. Its shape is what tells it, because LM Studio answers a path it
   // does not have with 200 and an error in the body.
@@ -129,15 +135,15 @@ async function ollamaReading(
 ): Promise<WindowReading> {
   let entry = inMemoryEntry(inMemory, model);
   if (options.loadTimeoutMs === undefined) {
-    if (entry === undefined) return source.reading("silent", "not-loaded");
+    if (entry === undefined) return source.reading("silent", "not-loaded", "ollama");
   } else {
     // A model and no prompt loads it and generates nothing.
     const loaded = await source.post("/api/generate", { model }, options.loadTimeoutMs);
-    if (loaded === undefined) return source.reading("silent", "not-stated");
+    if (loaded === undefined) return source.reading("silent", "not-stated", "ollama");
     entry = inMemoryEntry(recordsIn(await source.get(OLLAMA_MODELS_IN_MEMORY), "models") ?? [], model);
   }
   const tokens = tokenCount(entry?.context_length);
-  return source.reading("silent", tokens === undefined ? "not-stated" : { tokens, basis: "served" });
+  return source.reading("silent", tokens === undefined ? "not-stated" : { tokens, basis: "served" }, "ollama");
 }
 
 /** The reader of `ollama`. */

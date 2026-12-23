@@ -12,6 +12,7 @@ import type { LLMConfig } from "@/lib/llm/types";
 import { resolveConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { decideWindow, type ModelWindow } from "./context/window/model-window";
 import type { WindowReading, WindowReadOptions } from "./context/window/readers";
+import type { ModelServerProduct } from "./context/window/source";
 import { resolveAgentProviderAdapter } from "./provider-registry";
 
 /** How long the panel's answer is reused, so a page that is reloaded in a loop does not become a load on the server. */
@@ -50,6 +51,8 @@ export type ModelWindowAnswer = {
   readonly model: string;
   /** Where the window was asked for. For an administrator: it names the model server. */
   readonly asked: { readonly address: string; readonly paths: readonly string[] };
+  /** Which server answered, where its answer tells: it decides how the window is raised. */
+  readonly server?: ModelServerProduct;
 } & ({ readonly window: ModelWindow } | { readonly notLoaded: true });
 
 interface KeptAnswer {
@@ -75,7 +78,11 @@ export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   if (keptAnswer?.key === key && keptAnswer.expiresAt > Date.now()) return keptAnswer.answer;
 
   const answer = readConfiguredWindow(config, {}).then((reading): ModelWindowAnswer => {
-    const about = { model: config.model, asked: { address: reading.address, paths: reading.asked } };
+    const about = {
+      model: config.model,
+      asked: { address: reading.address, paths: reading.asked },
+      ...(reading.server === undefined ? {} : { server: reading.server }),
+    };
     return reading.outcome === "not-loaded"
       ? { ...about, notLoaded: true }
       : { ...about, window: windowOf(reading, setting) };

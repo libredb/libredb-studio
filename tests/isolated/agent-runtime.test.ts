@@ -32,6 +32,7 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentInvestigationOptions } from "@/lib/agent/investigation";
+import { ModelWindowTooSmallError, SilentContextCutError } from "@/lib/agent/window-errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { servedResolveOver } from "../helpers/served-resolve";
@@ -409,6 +410,32 @@ describe("a drive that fails before the loop", () => {
     const finished = (await finishedEvent("arun_overflow_silent")) ?? {};
     expect(finished).toMatchObject({ status: "failed", reason: "context-overflow" });
     expect("modelWindow" in finished).toBe(false);
+  });
+
+  test("records a window under the minimum as itself, with the tokens the model is served with", async () => {
+    await openRun("arun_window_small");
+    mockRunInvestigation.mockImplementationOnce(async () => {
+      throw new ModelWindowTooSmallError(4_096);
+    });
+
+    await expect(driveAgentRun("arun_window_small")).rejects.toThrow(ModelWindowTooSmallError);
+
+    const finished = await finishedEvent("arun_window_small");
+    expect(finished).toMatchObject({ status: "failed", reason: "context-window-too-small" });
+    expect(finished?.modelWindow).toEqual({ limitTokens: 4_096 });
+  });
+
+  test("records a request the server cut without a word as an overflow, with what was sent and what was read", async () => {
+    await openRun("arun_window_cut");
+    mockRunInvestigation.mockImplementationOnce(async () => {
+      throw new SilentContextCutError(6_400, 60);
+    });
+
+    await expect(driveAgentRun("arun_window_cut")).rejects.toThrow(SilentContextCutError);
+
+    const finished = await finishedEvent("arun_window_cut");
+    expect(finished).toMatchObject({ status: "failed", reason: "context-overflow" });
+    expect(finished?.modelWindow).toEqual({ requestedTokens: 6_400, readTokens: 60 });
   });
 
   test("records refused model credentials as itself", async () => {

@@ -120,6 +120,11 @@ describe("the window a question starts with", () => {
 });
 
 describe("the window the panel asks for", () => {
+  test("names the server where its answer tells which one it is", async () => {
+    routes["GET /v1/models"] = list({ meta: { n_ctx: 8_192 } });
+    expect(await modelWindowAnswer()).toMatchObject({ window: { total: 8_192 }, server: "llama.cpp" });
+  });
+
   test("answers the model, its window and what was asked", async () => {
     routes["GET /v1/models"] = list({ max_model_len: 32_768 });
 
@@ -138,6 +143,7 @@ describe("the window the panel asks for", () => {
       model: "qwen3:0.6b",
       notLoaded: true,
       asked: { address: `http://127.0.0.1:${server.port}`, paths: ["/api/ps"] },
+      server: "ollama",
     });
     expect(asked).toEqual(["GET /api/ps"]);
   });
