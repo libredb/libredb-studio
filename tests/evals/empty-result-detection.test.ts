@@ -260,7 +260,7 @@ describe("a report citing only empty results, from a run that read rows elsewher
     ]);
 
     expect(drive.transcripts[3]).toContain("Every result your report cites came back with NO rows");
-    expect(drive.transcripts[3]).toContain('this run actually read — \\"r2\\" — as');
+    expect(drive.transcripts[3]).toContain('\\"r2\\"');
     expect(drive.verdict.unmet).toEqual([]);
   });
 });

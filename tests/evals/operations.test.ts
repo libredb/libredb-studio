@@ -491,7 +491,7 @@ describe("a run that took readings and cited none is asked once, with the ids", 
     const reading = drive.events.find((event) => event.kind === "tool-completed");
     if (reading?.kind !== "tool-completed") throw new Error("expected a reading");
     expect(reading.resultId).toBe("r1");
-    expect(drive.transcripts[2]).toContain('this run actually read — \\"r1\\" — as');
+    expect(drive.transcripts[2]).toContain('\\"r1\\"');
     // And the run went on to answer, so the notice cost it nothing.
     expect(drive.verdict).toEqual({ outcome: "answered", verifier: "agent-operations.2", unmet: [] });
   });

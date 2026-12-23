@@ -12,15 +12,15 @@
  * Three bounds keep the map from growing without limit, in decreasing order of
  * determinism:
  *
- * 1. `releaseRun` — called with the budget tracker's own `endRun` when a run finishes.
+ * 1. `releaseRun`: called with the budget tracker's own `endRun` when a run finishes.
  *    What the caller does not keep is gone at that moment. What it keeps stays
  *    readable, for the person and for the next question, until its time is over
  *    (#3886).
- * 2. TTL — counted from the moment a result was stored, and once more from the end
+ * 2. TTL: counted from the moment a result was stored, and once more from the end
  *    of its run. An expired artifact is never served, whether or not anything has
  *    swept it yet, `put` sweeps before it stores, and the owner of the store sweeps
  *    on a timer, so rows do not outlive their time in memory either.
- * 3. `maxArtifacts` — a memory bound. A store at the cap first evicts what a run
+ * 3. `maxArtifacts`: a memory bound. A store at the cap first evicts what a run
  *    that ENDED left, oldest first, so a run that works never loses a result to one
  *    that ended. After that the bound is spent run-fairly: it evicts the OLDEST
  *    ARTIFACT OF THE RUN THAT IS STORING, not the oldest in the map. The store is
