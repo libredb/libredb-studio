@@ -98,9 +98,10 @@ What the reading sends to the model is in [AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW
 ## The objective and the conversation
 
 The box asks *"What should the run investigate?"* and takes up to 4,000 characters.
+Enter sends the question, and Shift+Enter adds a line.
 It empties once the server opens the run; your question stays on the run's header and in its first timeline entry.
 While a run is open the objective is one line with an **Edit** control, which puts the question back in the box for a new run.
-A start that was refused leaves your text where it was.
+The previous answer stays on the screen until the next run opens, so a start that was refused leaves it, the conversation and your text where they were.
 
 A question you ask after a run has finished, on the same connection, continues that conversation.
 The new run is told every earlier question and the newest step's findings, never the rows of a result, so *"and how many of those?"* resolves.
@@ -112,7 +113,14 @@ The rail shows where you are, for example:
 
 Each step is still its own run, with its own budget and report.
 Press **new conversation** to start fresh, or **keep it** to change your mind.
-Switching connection or reloading the page also ends the conversation, and the rail says so.
+Asking on another connection also starts a new conversation, and the rail says so.
+
+After a reload the rail opens the last run of the conversation again, whatever connection is active: a working one with its steps and **Stop**, an ended one with its answer.
+The next question continues it.
+What the run answered before the reload is not put in the editor, run or opened a second time; an answer that arrives afterwards is delivered as usual.
+Where the run cannot be read any more the rail says so, and your next question starts a new conversation.
+The browser remembers one conversation, by the id of its last run and the connection, and a sign-out forgets it.
+
 Where the operator has turned conversations off, every question opens on its own, and the rail tells you the first time you ask a follow-up.
 
 A run reaches a connection the server can open itself: a seed connection it lists, or a connection you keep in Studio's server storage where the operator allows it.
