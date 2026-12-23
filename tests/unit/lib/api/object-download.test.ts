@@ -240,9 +240,51 @@ describe("the body of a file", () => {
       jest.advanceTimersByTime(STALLED_DOWNLOAD_MS);
       expect(await why).toMatchObject({
         name: "QueryCancelledError",
-        message: "The download was stopped: the browser took less than 256 KiB of it in 5 minutes.",
+        message: "The download was stopped: the browser took next to nothing of it for 5 minutes.",
       });
       expect(await failure(() => reader.read())).toEqual(new Error("The download broke off before its end."));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("ends in no normal end where the browser left between two pieces of the last range", async () => {
+    const bytes = new Uint8Array(PIECE + 5);
+    const caller = new AbortController();
+    const fx = contentOf(bytes, bytes.byteLength);
+    const { response, ended } = await startDownload(fx.content, statedOf(bytes.byteLength), 2 ** 30, caller.signal);
+    const why = failure(() => ended);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    caller.abort();
+    expect(await failure(() => reader.read())).toEqual(new Error("The download broke off before its end."));
+    expect(await why).toBeInstanceOf(QueryCancelledError);
+    expect(fx.offsets()).toEqual([0]);
+  });
+
+  test("lets go of the range it held once it was stopped, though its response is still open", async () => {
+    jest.useFakeTimers();
+    try {
+      const ranges: WeakRef<ArrayBufferLike>[] = [];
+      const start = async () => {
+        const fx = contentOf(new Uint8Array(0), 0, async () => {
+          const bytes = new Uint8Array(2 * PIECE);
+          ranges.push(new WeakRef(bytes.buffer));
+          return { bytes };
+        });
+        const { response, ended } = await startDownload(fx.content, statedOf(4 * PIECE), 2 ** 30, waiting());
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        await reader.read();
+        return { reader, why: failure(() => ended) };
+      };
+      // Several, since a collector may keep one alive for a while.
+      const open = await Promise.all(Array.from({ length: 8 }, start));
+      jest.advanceTimersByTime(STALLED_DOWNLOAD_MS);
+      for (const { why } of open) await why;
+      Bun.gc(true);
+      expect(ranges).toHaveLength(8);
+      expect(ranges.filter((range) => range.deref() !== undefined).length).toBeLessThan(4);
+      expect(open).toHaveLength(8);
     } finally {
       jest.useRealTimers();
     }

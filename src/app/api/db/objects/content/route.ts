@@ -44,7 +44,7 @@ export const dynamic = "force-dynamic";
  *
  * THE RECORD. A download that reaches the engine is one `object-content` query event, written when the file ended, so
  * its status is how it ended and its duration how long it took: `success` once the last byte left the server,
- * `cancelled` when the browser left, `error` otherwise, with the code of the refusal. Its statement is the object's path,
+ * `cancelled` when the browser left or stopped taking it, `error` otherwise, with the code of the refusal. Its statement is the object's path,
  * each segment quoted as JSON writes a string and joined by dots, and the version named after it. A `stat` reads no
  * content and records nothing, as every catalog read. Under `queryLog.onSinkFailure: refuse` the admission gate comes
  * before the first call.

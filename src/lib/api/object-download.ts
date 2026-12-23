@@ -18,7 +18,7 @@ import { QueryCancelledError } from "@/lib/db/errors";
  *   session the person's own browsing runs on. The count is this process's, as the rate limiter's is (./rate-limit);
  * - the body reads a range (`CONTENT_CHUNK_MAX_BYTES`) once the browser took the one before, so a slow browser holds
  *   one range in memory and never the file. The download runs until its last bytes were taken, which is until the
- *   system took them to send, and one whose browser takes less than a piece (`PIECE_BYTES`) in `STALLED_DOWNLOAD_MS` is
+ *   system took them to send, and one whose browser takes next to nothing for `STALLED_DOWNLOAD_MS` is
  *   stopped, so none keeps its place and its session, and goes unrecorded, for as long as somebody holds a connection
  *   open. The connection itself closes only once the browser took the piece it was handed, or left.
  *
@@ -50,11 +50,12 @@ const FILE_NAME_MAX_BYTES = 255;
 /**
  * The most bytes handed to the browser at once. A range is handed over in pieces, since the framework asks for more only
  * once the last bytes went out: a slow connection that moves shows it piece by piece, and one that stopped holds a piece
- * in memory and not a range.
+ * in memory and not a range. The system takes several pieces at once to send, so what counts as moving is about a
+ * mebibyte in `STALLED_DOWNLOAD_MS` on a common connection.
  */
 const PIECE_BYTES = 256 * 1024;
 
-/** How long the browser may take over one piece before its download is stopped. */
+/** How long the system may take to accept the next piece before its download is stopped. */
 export const STALLED_DOWNLOAD_MS = 5 * 60 * 1000;
 
 /** The name of a file whose object states none that a file could take. */
@@ -65,7 +66,7 @@ const DOWNLOADS_OFF = "Downloads are turned off on this server: its administrato
 const OBJECT_REPLACED =
   "The object was replaced or deleted while it was being read, so Studio stopped: the rest would come from another version. Download it again.";
 
-const STALLED = `The download was stopped: the browser took less than ${PIECE_BYTES / 1024} KiB of it in ${STALLED_DOWNLOAD_MS / 60_000} minutes.`;
+const STALLED = `The download was stopped: the browser took next to nothing of it for ${STALLED_DOWNLOAD_MS / 60_000} minutes.`;
 
 const BROKEN_OFF = "The download broke off before its end.";
 
@@ -180,7 +181,7 @@ export interface ObjectDownload {
   readonly response: Response;
   /**
    * Resolves once the last bytes were taken; rejects with what ended it before: the failure the body was broken off
-   * for, or `QueryCancelledError` once the browser left or took less than a piece in `STALLED_DOWNLOAD_MS`.
+   * for, or `QueryCancelledError` once the browser left or took next to nothing for `STALLED_DOWNLOAD_MS`.
    */
   readonly ended: Promise<void>;
 }
@@ -231,13 +232,18 @@ export async function startDownload(
     }, STALLED_DOWNLOAD_MS);
   };
   const moves = (): void => clearTimeout(stall);
-  ended.promise.then(moves, moves);
+  const over = (): void => {
+    moves();
+    held = undefined;
+  };
+  ended.promise.then(over, over);
   const body = new ReadableStream<Uint8Array>(
     {
       start: standsFrom,
       async pull(controller) {
         moves();
         try {
+          left.throwIfAborted();
           if (offset === size) {
             // Asked for more than the last range, the browser has taken that one.
             controller.close();
