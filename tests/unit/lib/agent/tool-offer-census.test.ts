@@ -38,9 +38,11 @@ import {
   AGENT_TOOL_DEFINITIONS,
   type AgentDeclaredToolName,
   type AgentToolName,
+  offeredTools,
   selectAgentTools,
 } from "@/lib/agent/tools";
-import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
+import { SCHEMA_TOOLS_RULE, STUDIO_OFFERED_TOOL_NAMES } from "@/lib/agent/schema-tools";
+import type { AgentContextSnapshot, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
@@ -53,6 +55,12 @@ import {
 } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+
+/** The tools Studio's agent defines, less the ones the installed SDK does not know yet. */
+const definedForTheSdk = (): string[] => {
+  const beside = new Set<string>(STUDIO_OFFERED_TOOL_NAMES);
+  return Object.keys(AGENT_TOOL_DEFINITIONS).filter((tool) => !beside.has(tool));
+};
 
 const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[];
 
@@ -102,6 +110,46 @@ describe("the tools a run is offered", () => {
   });
 });
 
+describe("what Studio offers beside a workflow's own list", () => {
+  const inventoryOf = (names: readonly string[]): AgentContextSnapshot => ({
+    connectionId: "conn_census",
+    capturedAtMs: 1,
+    fingerprint: "ctx_census",
+    objects: names.map((name) => ({ name, columns: [], indexes: [] })),
+  });
+  const schemaTools = ["search_schema", "describe_tables"];
+  const namesOf = (tools: readonly { readonly name: string }[]): string[] => tools.map(({ name }) => name);
+
+  test("the schema tools go to every agent run that holds an inventory, and to no operations run", () => {
+    for (const language of LANGUAGES) {
+      for (const { workflow } of variantsOf(language)) {
+        const run = { mode: "agent", workflowType: workflow, statementLanguage: language } as const;
+        const own = namesOf(selectAgentTools(run)).filter((tool) => tool !== "inspect_schema");
+        const offered = namesOf(offeredTools(run, inventoryOf(["orders"])));
+        expect(offered, `${language} ${workflow}`).toEqual(workflow === "operations" ? own : [...own, ...schemaTools]);
+        // Nothing to search: no inventory was captured, or the engine lists no name to the agent.
+        for (const nothing of [null, inventoryOf([])]) {
+          expect(namesOf(offeredTools(run, nothing)), `${language} ${workflow}`).toEqual(own);
+        }
+        expect(offeredTools({ ...run, mode: "planning" }, inventoryOf(["orders"]))).toEqual([]);
+      }
+    }
+  });
+
+  test("the rule about them names those two tools and no other", () => {
+    expect(toolsNamedIn(SCHEMA_TOOLS_RULE)).toEqual(schemaTools as ReturnType<typeof toolsNamedIn>);
+  });
+
+  test("a rule text that names one of them is read, except as an absence", () => {
+    // The census below rests on this reading: the SDK's own does not know these names.
+    for (const name of STUDIO_OFFERED_TOOL_NAMES) {
+      expect(toolsNamedIn(`Call ${name} first.`)).toEqual([name]);
+      expect(toolsNamedIn(`There is no ${name} here.`)).toEqual([]);
+      expect(toolsNamedIn(`my_${name}`)).toEqual([]);
+    }
+  });
+});
+
 describe("the tool rules a run is told", () => {
   test("name only tools the run's own variant offers, on every language and workflow", () => {
     // A rule naming a tool the run does not hold is answered "there is no tool called ..." and costs the run a turn
@@ -112,7 +160,7 @@ describe("the tool rules a run is told", () => {
         const text = rules[workflow];
         if (text === undefined) throw new Error(`${language} has a ${workflow} variant and no rules for it`);
         for (const tool of toolsNamedIn(text)) {
-          expect(variant.tools, `${language} ${workflow} names ${tool}`).toContain(tool);
+          expect<readonly string[]>(variant.tools, `${language} ${workflow} names ${tool}`).toContain(tool);
         }
       }
     }
@@ -124,7 +172,7 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
     // The SDK refuses a declared tool rule naming a tool outside its workflow's list, so the lists are Studio's own
     // offer, and the names a rule text is read against are every tool Studio's agent defines.
     const vocabulary: readonly string[] = AGENT_TOOL_NAMES;
-    expect([...vocabulary]).toEqual(Object.keys(AGENT_TOOL_DEFINITIONS));
+    expect([...vocabulary]).toEqual(definedForTheSdk());
     expect(new Set(AGENT_TOOL_NAMES).size).toBe(AGENT_TOOL_NAMES.length);
 
     /**
@@ -242,7 +290,7 @@ describe("the SDK's names of Studio's own agent", () => {
     // less what a language pack defines: a name Studio adds is refused for a reading, and one a pack adds is not.
     const packTools = new Set(Object.keys(LANGUAGE_BASE_DEFINITIONS));
     expect<readonly string[]>([...AGENT_STUDIO_TOOL_NAMES]).toEqual(
-      Object.keys(AGENT_TOOL_DEFINITIONS).filter((tool) => !packTools.has(tool)),
+      definedForTheSdk().filter((tool) => !packTools.has(tool)),
     );
     const packCodes = new Set(Object.keys(LANGUAGE_READING_REFUSAL_TEXT));
     expect<readonly string[]>([...AGENT_STUDIO_READING_REFUSAL_CODES]).toEqual(

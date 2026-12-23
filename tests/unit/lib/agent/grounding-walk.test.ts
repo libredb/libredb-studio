@@ -12,10 +12,9 @@ import type { RegisterGrants } from "@/lib/grant-register";
 import type { CallContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
 import {
-  AGENT_CONTEXT_PACK_MAX_CHARS,
   captureContextSnapshot,
   fingerprintInventory,
-  packContextForTask,
+  OPERATIONS_INVENTORY_MAX_CHARS,
   packOperationsInventory,
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -51,6 +50,7 @@ import {
   walkedEngineRecord,
   walkedEngineSessions,
 } from "../../../helpers/walked-package-engine";
+import { schemaMessageOf } from "../../../helpers/schema-message";
 
 // The walk reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -192,9 +192,15 @@ async function captured(
 }
 
 const packings = (snapshot: AgentContextSnapshot): readonly string[] => [
-  packContextForTask(snapshot, "why do pods restart", RELAYED_BY),
-  packOperationsInventory(snapshot, RELAYED_BY),
+  schemaMessageOf(snapshot, "why do pods restart", RELAYED_BY),
+  boundedOperations(snapshot),
 ];
+
+function boundedOperations(snapshot: AgentContextSnapshot): string {
+  const packed = packOperationsInventory(snapshot, RELAYED_BY);
+  expect(packed.length).toBeLessThanOrEqual(OPERATIONS_INVENTORY_MAX_CHARS);
+  return packed;
+}
 
 describe("control 3.43: a kind whose names are withheld", () => {
   test("is counted and never listed, and its names reach neither the capture nor either packing", async () => {
@@ -993,8 +999,7 @@ describe("control 3.43: a scoped walk over two levels where a catalog's namespac
         readVia: "provider-inventory",
       });
       for (const packed of packings(snapshot)) {
-        expect(packed.length).toBeLessThanOrEqual(AGENT_CONTEXT_PACK_MAX_CHARS);
-        expect(packed).toContain("spark_catalog.default.ORDERS");
+        expect(packed).toMatch(/^(ORDERS|"spark_catalog\.default\.ORDERS"[^:]*): /m);
         expect(packed).toContain(
           "35 more Catalogs were not read: listing their Namespaces failed as well, and they are not named here.",
         );
@@ -1023,8 +1028,7 @@ describe("control 3.43: a scoped walk over two levels where a catalog's namespac
         FIVE.map((name) => ({ path: name, label: "Catalog", reason: `Spark could not load the catalog ${name}:` })),
       );
       for (const packed of packings(snapshot)) {
-        expect(packed.length).toBeLessThanOrEqual(AGENT_CONTEXT_PACK_MAX_CHARS);
-        expect(packed).toContain("spark_catalog.default.ORDERS");
+        expect(packed).toMatch(/^(ORDERS|"spark_catalog\.default\.ORDERS"[^:]*): /m);
       }
     });
   });
@@ -1377,11 +1381,11 @@ describe("an object with no columns", () => {
           ? [{ path: [...container, "orders"], name: "orders", kind }]
           : [{ path: [...container, "pod/web"], name: "pod/web", kind }],
     });
-    // The task packer's lines: the operations packer lists names and indexes only, never columns.
-    const lines = packContextForTask(snapshot, "why do pods restart", RELAYED_BY).split("\n");
-    expect(lines.find((line) => line.includes("pod/web"))).toMatch(/pod\/web \(Pod\)$/);
+    // The schema block's lines: the operations packer lists names and indexes only, never columns.
+    const lines = schemaMessageOf(snapshot, "why do pods restart", RELAYED_BY).split("\n");
+    expect(lines.find((line) => line.includes("pod/web"))).toBe('pod "pod/web"');
     expect(lines.find((line) => line.includes("orders"))).toMatch(
-      /orders \(Table\): no columns derivable from the stored definition$/,
+      /^table orders: no columns derivable from the stored definition$/,
     );
   });
 });

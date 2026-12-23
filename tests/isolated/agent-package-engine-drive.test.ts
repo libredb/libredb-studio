@@ -1952,122 +1952,21 @@ describe("an agent run's drive on a provider package's engine", () => {
     }
   });
 
-  test("an agent-mode run on a package SQL engine reads its catalog through its declared composer, on its read-only statement session, as composed", async () => {
-    const budgets = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    const executes: { request: ExecuteRequest; policy: OpenContext["policy"] | undefined }[] = [];
-    const opened = new Map<string, OpenContext["policy"]>();
-    const folded: unknown[] = [];
-    const sqlArmHooks = (composer?: (kind: string) => (...args: unknown[]) => unknown) => ({
-      open: (ctx: OpenContext) => {
-        const handle = { session: randomUUID() };
-        opened.set(handle.session, ctx.policy);
-        return Promise.resolve({ handle });
-      },
-      execute: (request: ExecuteRequest, _ctx: CallContext, handle: unknown) => {
-        executes.push({ request, policy: opened.get((handle as { session: string }).session) });
-        return sqlArmAnswer();
-      },
-      functions: {
-        ...sqlArmFunctions(composer),
-        declaredSchema: (schema: unknown) => {
-          folded.push(schema);
-          return (schema as string).toLowerCase();
-        },
-      },
-    });
-    const schemaRead = callsTool("inspect_schema", { kind: "columns", schema: "MAIN" }, "call_schema");
-    const seen = hooksFor(SQL_ARM, sqlArmHooks());
+  test("an agent-mode run on a package SQL engine answers a schema question from the inventory it captured, and a call of the catalog read composes and sends nothing", async () => {
+    const seen = hooksFor(SQL_ARM, { execute: sqlArmAnswer, functions: sqlArmFunctions() });
     const run = await drive(connectionOf(SQL_ARM), "agent", "investigation", [
-      schemaRead,
+      callsTool("inspect_schema", { kind: "columns" }, "call_catalog"),
+      callsTool("describe_tables", { tables: ["orders"] }, "call_describe"),
       reportCitingWhatWasOffered("The engine holds one table."),
     ]);
 
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
-    // The composer wrote the read with the literal writer the engine's declared SQL writing names, and the selector's
-    // schema the policy target declares is its fold.
-    expect(seen.filter((call) => call === "catalogColumns" || call === "declaredSchema")).toEqual([
-      "catalogColumns",
-      "declaredSchema",
-    ]);
-    expect(folded).toEqual(["MAIN"]);
-    // Sent exactly as composed, as a read-only execute under the investigation's budget, on the read-only statement
-    // session; the walk read the tree on the read-only metadata session.
-    expect(executes).toEqual([
-      {
-        request: {
-          statement: "SELECT name, detail FROM acme_columns WHERE schema_name = 'MAIN'",
-          page: { limit: budgets.maxResultRows + 1, offset: 0 },
-          readOnly: { budget: { maxRows: budgets.maxResultRows, maxBytes: budgets.maxResultBytes } },
-        },
-        policy: expect.objectContaining({ readOnly: true, sendsStatements: true }),
-      },
-    ]);
-    expect([...opened.values()]).toEqual([
-      expect.objectContaining({ readOnly: true, sendsStatements: false }),
-      expect.objectContaining({ readOnly: true, sendsStatements: true }),
-    ]);
-    expect(run.events).toContainEqual(
-      expect.objectContaining({
-        kind: "tool-completed",
-        artifact: expect.objectContaining({ operationId: "sql.query.read" }),
-      }),
-    );
-    for (const recorder of [built, recorded]) expect(recorder).not.toHaveBeenCalled();
-
-    // A selector the composer refuses with a composed SQL deny code is the model's invalid input, carrying the code, and
-    // nothing is sent.
-    executes.length = 0;
-    const refusing = hooksFor(
-      SQL_ARM,
-      sqlArmHooks(() => () => {
-        throw Object.assign(new Error("no schemas here"), { reasonCode: "SELECTOR_UNSUPPORTED_BY_DIALECT" });
-      }),
-    );
-    const refused = await drive(connectionOf(SQL_ARM), "agent", "investigation", [
-      schemaRead,
-      reportCitingWhatWasOffered("The engine holds two collections."),
-    ]);
-    expect(refused.thrown).toBeUndefined();
-    expect(refusing).not.toContain("execute");
-    expect(executes).toEqual([]);
-    expect(refused.events).toContainEqual(
-      expect.objectContaining({
-        kind: "tool-refused",
-        refusal: { class: "not-sent", reasonCode: "INVALID_TOOL_INPUT", detail: "SELECTOR_UNSUPPORTED_BY_DIALECT" },
-      }),
-    );
-    expect(transcriptOf(refused.turns)).toContain("SELECTOR_UNSUPPORTED_BY_DIALECT");
-
-    // A composer that throws anything else ends the run failed in Studio's sentence, naming the engine and the slot,
-    // its words reaching neither the ledger, the model nor the log.
-    const marker = randomUUID();
-    const throwing = hooksFor(
-      SQL_ARM,
-      sqlArmHooks(() => () => {
-        throw new Error(`the composer lost ${marker}`);
-      }),
-    );
-    const error = spyOn(logger, "error").mockImplementation(() => undefined);
-    try {
-      const failed = await drive(connectionOf(SQL_ARM), "agent", "investigation", [
-        schemaRead,
-        reportCitingWhatWasOffered("The engine holds two collections."),
-      ]);
-      expect(throwing).not.toContain("execute");
-      expect(failed.thrown).toBeUndefined();
-      const thrown = failed.outcome?.kind === "failed" ? failed.outcome.error : undefined;
-      expect(thrown).toBeInstanceOf(PackageFunctionError);
-      expect((thrown as Error).message).toBe(
-        `The function the provider package engine "${SQL_ARM}" names for its catalog read of columns threw, so Studio composed nothing from it.`,
-      );
-      expect(finishedOf(failed.events)).toMatchObject({ status: "failed", reason: "internal" });
-      expect(JSON.stringify(failed.events)).not.toContain(marker);
-      expect(transcriptOf(failed.turns)).not.toContain(marker);
-      expect(JSON.stringify(error.mock.calls)).not.toContain(marker);
-    } finally {
-      error.mockRestore();
-    }
+    expect(promptText(run.turns[1] as Turn)).toContain(`There is no tool called "inspect_schema" in this run`);
+    expect(promptText(run.turns[2] as Turn)).toContain("operation describe_tables; reference ctx_");
+    expect(seen).not.toContain("catalogColumns");
+    expect(seen).not.toContain("execute");
+    expect(run.events.some((event) => event.kind === "tool-invoked" || event.kind === "tool-completed")).toBe(false);
   });
 
   test("a plan-mode run on a package SQL engine that states a capture grounds on its composed catalog read through its read-only statement session, and a builder whose answer is refused ends the run failed in Studio's sentence with no inventory recorded", async () => {
@@ -2151,10 +2050,10 @@ describe("an agent run's drive on a provider package's engine", () => {
     }
   });
 
-  test("a package's declared planning rules are said to a plan run, and relations false withholds the relations block", async () => {
+  test("a package's declared planning rules are said to a plan run, and relations false withholds the note about foreign keys", async () => {
     const contract = "Produce ONE runnable statement";
-    // The relations block of agent mode's grounding, fenced under its label.
-    const relationsBlock = "schema relations";
+    // What agent mode's grounding says of an inventory in which no foreign key was read.
+    const relationsNote = "No foreign key was read, and that is not the same as there being none";
     const agentRun = (engine: string) => {
       hooksFor(engine, { functions: sqlArmFunctions(), execute: () => sqlArmAnswer() });
       return drive(connectionOf(engine), "agent", "investigation", [
@@ -2169,7 +2068,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       ]);
     };
 
-    // Vacuity: an engine that states no planning is told its family's grounding, a relations block in agent mode
+    // Vacuity: an engine that states no planning is told its family's grounding, a note about foreign keys in agent mode
     // among it, and none of the rules.
     const familyPlan = await planRun(SQL_ARM);
     expect(finishedOf(familyPlan.events)).toMatchObject({ status: "succeeded" });
@@ -2177,7 +2076,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     for (const rule of SQL_PLANNING_RULES) expect(transcriptOf(familyPlan.turns)).not.toContain(rule);
     const familyAgent = await agentRun(SQL_ARM);
     expect(familyAgent.turns.length).toBeGreaterThan(0);
-    expect(promptText(familyAgent.turns[0] as Turn)).toContain(relationsBlock);
+    expect(promptText(familyAgent.turns[0] as Turn)).toContain(relationsNote);
 
     // A plan run is told each rule after the statement contract's opening sentence, in order.
     const plan = await planRun(SQL_PLANNING);
@@ -2187,12 +2086,12 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(at.every((index) => index > planText.indexOf(contract))).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
 
-    // An agent run is grounded in the inventory and shown no relations block, as the legacy overlay's relations false.
+    // An agent run is grounded in the inventory and told nothing of foreign keys, as the legacy overlay's relations false.
     const agent = await agentRun(SQL_PLANNING);
     expect(agent.turns.length).toBeGreaterThan(0);
     const agentText = promptText(agent.turns[0] as Turn);
     expect(agentText).toContain("schema inventory");
-    expect(agentText).not.toContain(relationsBlock);
+    expect(agentText).not.toContain(relationsNote);
   });
 
   test("an agent-mode run whose package refuses its read-only session under a deny code, on rows that grant no words of its own, ends before its first model turn with that code's reason and repair sentence, and as an unsupported engine where the refusal states none", async () => {

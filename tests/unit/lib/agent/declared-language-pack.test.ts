@@ -749,7 +749,7 @@ describe("the composer of a data-declared language", () => {
         handover: (t) => clientOf(t).posture.handoverTerms(BOUNDS),
       },
       grounding: {
-        omissionAdvice: (t) => serverOf(t).grounding.omissionAdvice,
+        omissionAdvice: (t) => serverOf(t).grounding.omissionAdvice as string,
         ungrounded: (t) => serverOf(t).grounding.ungrounded?.("", NOUN).slice(1) as string,
       },
       advice: {

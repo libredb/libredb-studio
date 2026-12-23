@@ -139,7 +139,7 @@ export function retriesEmptyTurn(modelId: string): boolean {
  * A resolver falling back to `DEFAULT_RETRY_UNREAD_STOP` would fold two different answers into
  * one, as `planStatementAsksFor` avoids too: a profile stating `false` is a measurement, and no
  * profile at all is the absence of one. Reading the absence as a `false` withheld the drive's own
- * sentence — "Read it yourself. Call inspect_schema for the tables and their columns, and
+ * sentence — "Read it yourself. Call describe_tables for the tables and their columns, and
  * inspect_plan for how a statement will run" — from precisely the models nobody had measured yet,
  * which is to say from every model this project has not reached.
  *

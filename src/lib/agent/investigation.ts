@@ -39,7 +39,7 @@
  * record. `AgentToolResources` is what the caller supplies, and it is the tool
  * context minus `runId`, `mode` and `actor` — the three fields the run itself
  * decides. There is therefore no parameter through which a request body could
- * choose a run's privileges or its tool set; `selectAgentTools` reads the same
+ * choose a run's privileges or its tool set; `offeredTools` reads the same
  * persisted mode.
  */
 
@@ -70,12 +70,14 @@ import {
   connectionIdentity,
   heldSnapshotForConnection,
   holdSnapshotForConnection,
-  packContextForTask,
   packOperationsInventory,
   reusableSnapshot,
+  schemaNotes,
   scrubSnapshotSentences,
 } from "./context-snapshot";
-import type { ModelWindow } from "./context/window/model-window";
+import { type ContextBudget, contextBudget } from "./context/budget";
+import { schemaBlock } from "./context/schema-block";
+import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs } from "./config";
@@ -97,7 +99,6 @@ import {
   unreadStopAsksFor,
 } from "./models";
 import { mergeDisjoint } from "./disjoint-merge";
-import { erDetailForWorkflow, renderErDiagram } from "./er-diagram";
 import { recommendsIndex } from "./goal-claims";
 import { type AgentGoalShortfall, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import { type AgentInventoryNoun, inventoryNoun } from "./inventory-noun";
@@ -114,6 +115,7 @@ import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
+import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE } from "./schema-tools";
 import { ModelWindowTooSmallError } from "./window-errors";
 import {
   AGENT_MODEL_TURN_TIMEOUT_MS,
@@ -159,13 +161,14 @@ import {
   runEngine,
   runReadQueryTool,
   runTextScrub,
-  selectAgentTools,
+  offeredTools,
+  schemaToolAnswer,
   presentableArtifact,
 } from "./tools";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
-import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
+import type { AgentLanguageGrounding, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
   declaredCardPriorProgress,
   declaredPriorProgress,
@@ -289,7 +292,14 @@ type DatabaseToolName = Exclude<AgentCoreToolName, LedgerOnlyToolName>;
  * after the model's turn could not stop the read. Found by review on #345. Both
  * properties come back from settling the step like every other database reach.
  */
-type LedgerOnlyToolName = "compose_report" | "compare_plans" | "recommend_change" | "profile_table" | "present_answer";
+type LedgerOnlyToolName =
+  | "compose_report"
+  | "compare_plans"
+  | "recommend_change"
+  | "profile_table"
+  | "present_answer"
+  /** They answer from the inventory of this drive and record nothing: a resumed run can ask again at no cost. */
+  | AgentSchemaToolName;
 
 // ============================================================================
 // Prompting
@@ -1069,7 +1079,7 @@ function secondPlanBeforeReportNotice(plan: string): string {
  * table the packing left out, and concludes the relation is not a table of this database
  * — a confident false negative on exactly the identifier-recognition job the inventory
  * exists to do. So both notes describe a bounded list and point at the block for the
- * count, the way `packContextForTask`'s own header already states a number rather than
+ * count, the way the schema block's own closing sentence states a number rather than
  * promising totality.
  *
  * Server-authored and unfenced, like the other opening messages: nothing a database
@@ -1111,8 +1121,8 @@ const planningOperationsContextNote = (noun: AgentInventoryNoun): string =>
  * connection", which reads as a property of the engine on a deployment where every
  * other operations run is grounded, and which threw away the only record of the real
  * reason. So the diagnosis comes from the module that made it and only the ADVICE is
- * written here: the capture's own advice names `inspect_schema`, which no operations
- * run holds in either mode, and that is the #350 failure this pair of strings exists to
+ * written here: the capture's own advice asks for a bounded statement, which no operations
+ * run can send in either mode, and that is the #350 failure this pair of strings exists to
  * avoid. Nothing untrusted is spliced in — `detail` is server prose in every branch but
  * the refused read, whose engine text arrives already fenced.
  *
@@ -1133,8 +1143,8 @@ const planningOperationsUngroundedNote = (detail: string, noun: AgentInventoryNo
 /**
  * What a plan run is told when its context could not be established.
  *
- * Not the capture's own ADVICE: `FALLBACK_ADVICE` sends a model to `inspect_schema`,
- * which this mode does not have (#350). And not silence either — the design's item 6
+ * Not the capture's own ADVICE: `FALLBACK_ADVICE` asks the model for a statement,
+ * which this mode cannot send (#350). And not silence either — the design's item 6
  * is explicit that an ungrounded run must KNOW it is ungrounded, because the rules
  * that steer it away from inventing table names depend on that being honest.
  *
@@ -1456,7 +1466,7 @@ function planningSchemaRules(
   engine: PlanningEngine,
 ): string {
   return [
-    "A schema inventory for this database is in this conversation, with its relations beside it.",
+    "A schema inventory for this database is in this conversation, and a column that refers to another one says so.",
     PLANNING_PROVENANCE[grounding.readBy][grounding.readVia](engine.noun),
     grounding.statisticsShown ? PLANNING_LIMIT_WITH_STATISTICS : PLANNING_LIMIT_WITHOUT_STATISTICS,
     // Said where the inventory is, and only where it is true: a run with no inventory
@@ -1711,7 +1721,12 @@ const AUTO_EXECUTE_RULE = [
  * own, because the capture's advice names a tool that workflow does not hold — and its
  * rules are about the tools either way.
  */
-function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engine: PlanningEngine): string {
+function systemPrompt(
+  record: AgentRunRecord,
+  grounding: PlanningGrounding,
+  engine: PlanningEngine,
+  offer: readonly AgentToolDefinition[],
+): string {
   // The deliverable decides WHICH pair of rules, and the grounding decides which of
   // the pair. Both axes are real since #411: the prose workflow is grounded exactly
   // where the others are — the engine decides it and nothing else — so a prose run
@@ -1734,9 +1749,11 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
   // unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
+  // Said only to a run that holds them: an engine that lists no name leaves nothing to search.
+  const schemaToolsRule = offer.some(({ name }) => name === "search_schema") ? ` ${SCHEMA_TOOLS_RULE}` : "";
   const rules =
     record.mode === "agent"
-      ? `${agentRules(serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy)}${languageSentence} ${workflowToolRules(record, engine)}`
+      ? `${agentRules(serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy)}${languageSentence} ${workflowToolRules(record, engine)}${schemaToolsRule}`
       : planningRules;
   // Said only where it can happen, on all THREE counts. A planning run has no tools;
   // a run opened without the setting hands nothing anywhere; and a workflow that is
@@ -1778,34 +1795,51 @@ const snapshotHandoverText = (fingerprint: string): string =>
   `Cite that inventory in a claim as ${citeSnapshot(fingerprint)}.`;
 
 /**
- * The SQL omission advice (`INSPECT_SCHEMA_OMISSION_ADVICE` in `languages/sql/server.ts`) for the relations block,
- * whose selector is a kind rather than a table.
- */
-const INSPECT_SCHEMA_RELATIONS_OMISSION_ADVICE = 'Call inspect_schema with kind="relations" for them.';
-
-/**
- * The packed inventory, with the sentence that says how to cite it in front of it.
+ * The schema as a run reads it (`schemaBlock`), with everything it has to be told about the reading (#3885).
  *
- * Handed to `packContextForTask` as its preface rather than concatenated here, so the
- * sentence is INSIDE the bound that function keeps rather than added on top of it.
- *
- * Every agent-mode caller of this holds a tool that reads what the packing left out (the
- * one workflow that does not, `operations`, goes through `packOperationsInventory` instead),
- * so the caller passes the advice for its own language's tool (its pack's `grounding`).
+ * `preface` is the server's own sentence, so it stands before the fence. A run without tools is told that the tables
+ * without columns are listed by name only, and one with them how to read the rest.
  */
-function packSnapshotMessage(
+function schemaMessage(
   snapshot: AgentContextSnapshot,
   objective: string,
-  relayedBy: string,
-  noun: AgentInventoryNoun,
-  grounding: { readonly omissionAdvice: string; readonly sampledFields?: boolean },
+  options: {
+    readonly budget: ContextBudget;
+    readonly relayedBy: string;
+    readonly noun: AgentInventoryNoun;
+    readonly mode: AgentRunMode;
+    readonly preface: string;
+    readonly grounding: AgentLanguageGrounding;
+    readonly capabilities: AgentEngineCapabilities;
+  },
 ): string {
-  return packContextForTask(snapshot, objective, relayedBy, {
-    preface: snapshotHandoverText(snapshot.fingerprint),
-    omissionAdvice: grounding.omissionAdvice,
-    noun,
-    ...(grounding.sampledFields === true ? { sampledFields: true } : {}),
-  });
+  const { budget, relayedBy, noun, mode, preface, grounding, capabilities } = options;
+  const agent = mode === "agent";
+  return schemaBlock(
+    snapshot,
+    { text: objective },
+    {
+      budget,
+      relayedBy,
+      noun,
+      tools: agent,
+      preface,
+      notes: [
+        ...schemaNotes(snapshot, {
+          noun,
+          sampledFields: grounding.sampledFields === true,
+          // A Plan run is told about relations on every engine, because its rules ask for joins and it can look up none.
+          relations: agent && !grounding.relations ? null : { engineDeclares: capabilities.declaresForeignKeys },
+        }),
+        // A run with tools reads them with describe_tables. This one cannot, and a line without them reads as none.
+        ...(agent || snapshot.objects.length === 0
+          ? []
+          : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
+      ],
+      // It names a tool of the language, so only a run with tools is told.
+      ...(agent && grounding.omissionAdvice !== undefined ? { advice: grounding.omissionAdvice } : {}),
+    },
+  ).text;
 }
 
 /**
@@ -1916,79 +1950,6 @@ const planningSnapshotPreface = (
       : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
   return partial === undefined ? preface : `${preface} ${partial}`;
 };
-
-function packPlanningSnapshotMessage(
-  snapshot: AgentContextSnapshot,
-  objective: string,
-  relayedBy: string,
-  readBy: PlanningGrounding["readBy"],
-  noun: AgentInventoryNoun,
-  sampledFields: boolean,
-): string {
-  return packContextForTask(snapshot, objective, relayedBy, {
-    preface: planningSnapshotPreface(snapshot, readBy, noun),
-    noun,
-    ...(sampledFields ? { sampledFields: true } : {}),
-  });
-}
-
-/**
- * The schema's relations, as its own fenced block beside the inventory.
- *
- * Separate rather than folded into the inventory, for a reason the packing code
- * makes concrete: `packContextForTask` grows table by table until the FENCED whole
- * reaches its bound, so anything appended afterwards would silently overrun it. A
- * second block is bounded on its own terms.
- *
- * Fenced like everything else derived from a database, and quoted WITHIN the fence
- * as well — `er-diagram.ts` says why: the fence marks where the server stopped
- * talking, and only the quoting stops a table named `orders -> secrets` from
- * reading as a relation nobody has.
- *
- * Both call sites get it, the freshly captured snapshot and the one a resumed run
- * reuses. A resumed run that lost the relations would reason about joins it could
- * no longer see.
- *
- * `mode` decides whether the omission notice may name a tool, for the same reason the
- * inventory's does: this block's notice ended "call inspect_schema with
- * kind=\"relations\" for them" in EVERY mode until #411, and a plan run holds no tools
- * at all — so a schema with more relations than the bound holds was telling plan mode to
- * call something it does not have (#350). It reaches only agent mode's callers now.
- *
- * `capabilities` is passed for one flag and one sentence (#414): an engine that cannot
- * declare a foreign key at all must not be described as one that happens to declare
- * none. The provider is the only thing that knows, and `tests/unit/lib/no-engine-branches.test.ts` forbids asking the
- * connection's type here instead.
- *
- * `relayedBy` names the provider that relayed the inventory the relations are read from (`engineAuthor`).
- */
-function packRelations(
-  snapshot: AgentContextSnapshot,
-  workflowType: AgentRunWorkflowType,
-  mode: AgentRunMode,
-  capabilities: AgentEngineCapabilities,
-  noun: AgentInventoryNoun,
-  relayedBy: string,
-): string {
-  const omissionAdvice = mode === "agent" ? INSPECT_SCHEMA_RELATIONS_OMISSION_ADVICE : undefined;
-  return fenceUntrustedContent(
-    // Passed through as it is, `undefined` included: `renderErDiagram` tests it for
-    // `=== false`, so an absent flag and an undefined one already take the same path.
-    // Spreading it conditionally would encode the same default a second time and add a
-    // branch nothing can distinguish.
-    renderErDiagram(snapshot, erDetailForWorkflow(workflowType), {
-      omissionAdvice,
-      engineDeclaresForeignKeys: capabilities.declaresForeignKeys,
-      noun,
-    }),
-    {
-      label: "schema relations",
-      operationId: "agent/context-snapshot",
-      reference: snapshot.fingerprint,
-      relayedBy,
-    },
-  );
-}
 
 /** Step id → the tool that was invoked under it, so an outcome can name its tool. */
 function toolsByStep(events: readonly AgentRunEvent[]): ReadonlyMap<string, string> {
@@ -2474,8 +2435,12 @@ interface ModelTurn {
  * fired at 12. Intersected with the run's own selection rather than trusted, so a
  * workflow whose tool set changes cannot leave a name here that the run does not hold.
  */
-function narrowedToolNames(record: AgentRunRecord, since = Number.POSITIVE_INFINITY): ReadonlySet<AgentToolName> {
-  const held = new Set(selectAgentTools(record).map((definition) => definition.name));
+function narrowedToolNames(
+  record: AgentRunRecord,
+  offer: readonly AgentToolDefinition[],
+  since: number,
+): ReadonlySet<AgentToolName> {
+  const held = new Set(offer.map((definition) => definition.name));
   const kept = new Set<AgentToolName>();
   /*
     The tool a narrowed analysis must not lose.
@@ -2561,14 +2526,18 @@ function usedUp(record: AgentRunRecord, name: AgentToolName, since: number): boo
 }
 
 /** The tool set the SDK is given: the server's selection, declared but never executed by it. */
-function declaredTools(record: AgentRunRecord): ToolSet | undefined {
-  return toolSetOf(selectAgentTools(record));
+function declaredTools(offer: readonly AgentToolDefinition[]): ToolSet | undefined {
+  return toolSetOf(offer);
 }
 
 /** The same declaration, restricted to a narrowed run's remaining names. */
-function narrowedTools(record: AgentRunRecord, since?: number): ToolSet | undefined {
-  const kept = narrowedToolNames(record, since);
-  return toolSetOf(selectAgentTools(record).filter((definition) => kept.has(definition.name)));
+function narrowedTools(
+  record: AgentRunRecord,
+  offer: readonly AgentToolDefinition[],
+  since: number,
+): ToolSet | undefined {
+  const kept = narrowedToolNames(record, offer, since);
+  return toolSetOf(offer.filter((definition) => kept.has(definition.name)));
 }
 
 function toolSetOf(definitions: readonly AgentToolDefinition[]): ToolSet | undefined {
@@ -2995,8 +2964,15 @@ export async function runInvestigation(
       that can call tools from being sent a single byte it was not sent before.
     */
     const prompted = record.toolProtocol === "prompted";
-    const tools = prompted ? undefined : declaredTools(record);
-    const contract = prompted ? promptedToolContract(selectAgentTools(record)) : null;
+    /**
+     * What this run is offered, decided by its record and by the inventory it captured (`offeredTools`).
+     *
+     * Read here without an inventory, because a record whose persisted language this server does not know has to be
+     * refused before anything is sent, and again by `declareOffer` once the context is established and before the first
+     * turn.
+     */
+    let offer = offeredTools(record, null);
+    let tools: ToolSet | undefined;
     /**
      * Whether a name is a tool this run HOLDS, on either protocol.
      *
@@ -3004,13 +2980,12 @@ export async function runInvestigation(
      * and an invented name. A prompted run is given no set, so the same question is asked
      * of the workflow's own selection — the set the contract was written from.
      */
-    const heldToolNames = new Set(selectAgentTools(record).map((definition) => definition.name));
     const holdsTool = (name: string): boolean =>
-      prompted ? heldToolNames.has(name as AgentToolName) : tools?.[name] !== undefined;
+      prompted ? offer.some((definition) => definition.name === name) : tools?.[name] !== undefined;
     // Read once, from the provider's own declarations, and spent by every sentence that
     // has to name what this engine holds. See `PlanningEngine`. Read after the tool
     // selection, so a run whose persisted language this server does not know fails
-    // first where `selectAgentTools` names it, as it did before the engine read a pack.
+    // first where `offeredTools` names it, as it did before the engine read a pack.
     const engine = planningEngine(context);
     // The server pack this run reads its grounding from: its family's, with its engine's
     // overlay where the engine speaks that family.
@@ -3040,11 +3015,31 @@ export async function runInvestigation(
       produced the action format correctly and ignored the arc, reporting on turn one with
       no readings. It also keeps `instructions` byte-for-byte what it was for every run.
     */
-    if (contract !== null) messages.push({ role: "user", content: contract });
+    const contractAt = messages.length;
+    /**
+     * The inventory this drive captured or took from the run's ledger, scrubbed as the model is shown it; null where
+     * there is none. The two schema tools answer from it, so what they say is what the schema block says.
+     */
+    let inventory: AgentContextSnapshot | null = null;
+    /** Fixes the offer for the rest of the drive. The contract takes its place before what the run is told next. */
+    const declareOffer = (): void => {
+      offer = offeredTools(record, inventory);
+      if (!prompted) {
+        tools = declaredTools(offer);
+        return;
+      }
+      const contract = promptedToolContract(offer);
+      if (contract !== null) messages.splice(contractAt, 0, { role: "user", content: contract });
+    };
+    /**
+     * The shares of the window this drive's model is served with (#3884). A model server that states no window is
+     * worked with as if it had the assumed one, and so is a drive that was given no way to ask.
+     */
+    const budget = contextBudget(window?.total ?? ASSUMED_WINDOW_TOKENS, window?.input);
     /**
      * Whether the smaller tool set has been declared to a PROMPTED run yet.
      *
-     * The native path re-declares for free: `takeTurn` is handed `narrowedTools(record)` and
+     * The native path re-declares for free: `takeTurn` is handed `narrowedTools` and
      * the SDK sends the shorter list, so the model simply stops being offered what it may no
      * longer call. A prompted run has no such channel — its tools are one prose contract
      * pushed above, built once from the FULL selection — while `handleCall` enforces the
@@ -3340,25 +3335,15 @@ export async function runInvestigation(
       } else {
         messages.push({
           role: "user",
-          content: packPlanningSnapshotMessage(
-            packed,
-            record.objective,
-            runAuthor(context),
-            readBy,
-            engine.noun,
-            runServer.grounding.sampledFields === true,
-          ),
-        });
-        messages.push({
-          role: "user",
-          content: packRelations(
-            packed,
-            record.workflowType,
-            record.mode,
-            context.capabilities,
-            engine.noun,
-            runAuthor(context),
-          ),
+          content: schemaMessage(packed, record.objective, {
+            budget,
+            relayedBy: runAuthor(context),
+            noun: engine.noun,
+            mode: record.mode,
+            preface: planningSnapshotPreface(packed, readBy, engine.noun),
+            grounding: runServer.grounding,
+            capabilities: context.capabilities,
+          }),
         });
       }
 
@@ -3402,9 +3387,9 @@ export async function runInvestigation(
      * cost ceiling again (backlog B6), so three catalog statements out of
      * twenty would be spent per resume on rows the run already had.
      *
-     * A run whose catalog cannot be read is told so and continues: the tools are
-     * still there, and a narrowed `inspect_schema` is exactly what an overflowing
-     * catalog needs.
+     * A run whose catalog cannot be read is told so and continues: it still
+     * holds the tools that send a statement, and a narrower one of its own is exactly
+     * what an overflowing catalog needs.
      *
      * EVERY workflow reaches here, and that is what #411 changed. `operations` used to
      * return before any of this on a decision the issue re-opened: an operations
@@ -3433,7 +3418,7 @@ export async function runInvestigation(
         await establishPlanningContext();
         return;
       }
-      // The words this run is grounded in are its language's: a command-line run holds no `inspect_schema` to name.
+      // The words this run is grounded in are its language's: a command-line run reads no catalog with a statement.
       const languageGrounding = runServer.grounding;
 
       /**
@@ -3448,6 +3433,7 @@ export async function runInvestigation(
       const show = (held: AgentContextSnapshot): void => {
         // A recorded snapshot may predate the walk's scrub of its provider sentences, so every packing passes it again.
         const snapshot = scrubSnapshotSentences(held, runTextScrub(context));
+        inventory = snapshot;
         if (operations) {
           messages.push({ role: "user", content: operationsContextNote(engine.noun) });
           messages.push({
@@ -3461,19 +3447,15 @@ export async function runInvestigation(
         }
         messages.push({
           role: "user",
-          content: packSnapshotMessage(snapshot, record.objective, runAuthor(context), engine.noun, languageGrounding),
-        });
-        if (!languageGrounding.relations) return;
-        messages.push({
-          role: "user",
-          content: packRelations(
-            snapshot,
-            record.workflowType,
-            record.mode,
-            context.capabilities,
-            engine.noun,
-            runAuthor(context),
-          ),
+          content: schemaMessage(snapshot, record.objective, {
+            budget,
+            relayedBy: runAuthor(context),
+            noun: engine.noun,
+            mode: record.mode,
+            preface: snapshotHandoverText(snapshot.fingerprint),
+            grounding: languageGrounding,
+            capabilities: context.capabilities,
+          }),
         });
       };
 
@@ -3500,10 +3482,10 @@ export async function runInvestigation(
         if (capture.profileRefusal !== undefined && AGENT_WORKFLOW_SENDS_STATEMENTS[record.workflowType]) {
           throw capture.profileRefusal.error;
         }
-        // The capture's own words send a model to `inspect_schema`, which an operations
-        // run does not hold: naming a tool the run has not got is the #350 failure, and
+        // The capture's own words ask the model for a statement, which an operations
+        // run cannot send: asking for what the run cannot do is the #350 failure, and
         // this workflow is the one that reaches engines where the capture always fails.
-        // A command-line run holds no `inspect_schema` either, so its language words the advice.
+        // A command-line run reads no catalog with a statement either, so its language words the advice.
         messages.push({
           role: "user",
           content: operations
@@ -3892,7 +3874,10 @@ export async function runInvestigation(
     const driveTurn = async (remainingMs: number): Promise<AgentInvestigationResult | null> => {
       // Inside the drive rather than before the loop, so a run that is already
       // cancelled or already out of time ends without reading a catalog first.
-      if (!contextEstablished) await establishContext();
+      if (!contextEstablished) {
+        await establishContext();
+        declareOffer();
+      }
       // After the context, so the inventory a first turn is given still arrives before
       // the sentence telling it to finish, and before the turn is counted, because the
       // notice rides on this turn rather than costing one.
@@ -3907,9 +3892,7 @@ export async function runInvestigation(
       if (narrowed) ledger = (await service.resume(runId)).record;
       if (prompted && narrowed && !narrowingDeclared) {
         const smaller = promptedToolContract(
-          selectAgentTools(ledger).filter((definition) =>
-            narrowedToolNames(ledger, narrowedAtEvent).has(definition.name),
-          ),
+          offer.filter((definition) => narrowedToolNames(ledger, offer, narrowedAtEvent).has(definition.name)),
         );
         if (smaller !== null) {
           narrowingDeclared = true;
@@ -3929,10 +3912,10 @@ export async function runInvestigation(
           // The engine is the fence tag a plan run is told to write, so the prompt reads
           // it from the connection this drive was given rather than from the record: the
           // resources are what a statement would actually be run against.
-          systemPrompt(record, grounding, engine),
+          systemPrompt(record, grounding, engine, offer),
           messages,
           // Narrowed once the run has been told to finish; see each variant's `narrowedExtras`.
-          narrowed && !prompted ? narrowedTools(ledger, narrowedAtEvent) : tools,
+          narrowed && !prompted ? narrowedTools(ledger, offer, narrowedAtEvent) : tools,
           turnBudgetMs,
           // Constraint measured and REVERTED; see the commit that removes it. Left unset here
           // rather than deleted from `takeTurn`, because the seam is correct and the cost was in
@@ -4108,8 +4091,7 @@ export async function runInvestigation(
         `readEnvelope`. Both readers only run where the turn produced no tool call at all, so
         neither can change a byte of what a working run does.
       */
-      const promptedAction =
-        turn.toolCalls.length === 0 ? readPromptedAction(turn.text, selectAgentTools(record)) : null;
+      const promptedAction = turn.toolCalls.length === 0 ? readPromptedAction(turn.text, offer) : null;
       /*
         A payload the model wrote instead of calling with it, recovered by schema.
 
@@ -4126,9 +4108,7 @@ export async function runInvestigation(
         by the citation contract exactly as it would be.
       */
       const writtenPayload =
-        promptedAction === null && turn.toolCalls.length === 0
-          ? readPromptedPayload(turn.text, selectAgentTools(record))
-          : null;
+        promptedAction === null && turn.toolCalls.length === 0 ? readPromptedPayload(turn.text, offer) : null;
       const recovered = promptedAction ?? writtenPayload;
       const calls =
         recovered === null
@@ -4250,11 +4230,9 @@ export async function runInvestigation(
           unreadStopAsked < unreadStopAsksFor(model.modelId) &&
           turns < maxTurns &&
           resources.deadline.remainingMs() > 0 &&
-          // The sentence NAMES `inspect_schema` AND `inspect_plan`, so it may only reach a run
-          // that holds BOTH. Every variant's `tools` but the operations one starts with the
-          // read-class four today, which makes the two checks equivalent - and that
-          // equivalence is the thing a future set would break silently, so it is asserted
-          // rather than relied on.
+          // The sentence NAMES `describe_tables` AND `inspect_plan`, so it may only reach a run
+          // that holds BOTH. A run that captured no inventory holds no `describe_tables`, and
+          // the inventory is what the sentence sends the model to.
           // `operations` is the one agent set built on a different four, because the
           // read-class tools send statements, which only the engines whose record grants
           // agent execution may do -
@@ -4265,7 +4243,7 @@ export async function runInvestigation(
           // precondition, not a number. Told to
           // call a tool it has not got, a run calls it, is answered "there is no such tool",
           // and spends the very turn this retry bought: the #350/#356 defect, paid for once.
-          holdsTool("inspect_schema") &&
+          holdsTool("describe_tables") &&
           holdsTool("inspect_plan") &&
           answersUnreadStop(model.modelId)
         ) {
@@ -4549,6 +4527,9 @@ export async function runInvestigation(
           known,
           narrowed,
           narrowedAtEvent,
+          offer,
+          inventory,
+          answerShare: budget.result,
         });
         if (outcome.kind === "cancelled") {
           // `runStep` already ended the run at its checkpoint; finishing again would
@@ -4644,11 +4625,17 @@ async function handleCall(input: {
   readonly narrowed: boolean;
   /** Where the ledger stood at the narrowing; see `AGENT_NARROWED_INSTRUMENT_USES`. */
   readonly narrowedAtEvent: number;
+  /** What this drive offers the run (`offeredTools`). */
+  readonly offer: readonly AgentToolDefinition[];
+  /** The inventory the schema tools answer from. */
+  readonly inventory: AgentContextSnapshot | null;
+  /** The most tokens one answer of a schema tool may take. */
+  readonly answerShare: number;
 }): Promise<CallResult> {
-  const { service, context, record, call, known, narrowed, narrowedAtEvent } = input;
+  const { service, context, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare } = input;
   const offered = narrowed
-    ? narrowedToolNames(record, narrowedAtEvent)
-    : new Set(selectAgentTools(record).map((definition) => definition.name));
+    ? narrowedToolNames(record, offer, narrowedAtEvent)
+    : new Set(offer.map((definition) => definition.name));
   if (!offered.has(call.toolName as AgentToolName)) {
     return { kind: "answered", text: unknownToolText(call.toolName) };
   }
@@ -4659,6 +4646,11 @@ async function handleCall(input: {
   if (call.toolName === "compare_plans") return comparePlans(service, context, call.input);
   if (call.toolName === "recommend_change") return recommendChange(service, context, call.input);
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
+  if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
+    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
+    if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
+    return { kind: "answered", text: outcome.modelText };
+  }
   // Profiling DOES reach a database, but its statement is composed from the run's
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.

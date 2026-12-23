@@ -569,16 +569,25 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
       undefined,
       undefined,
       undefined,
+      undefined,
+      undefined,
     ]);
   });
 
-  test("exactly the four ledger-only tools declare no operation", () => {
+  test("exactly the four ledger-only tools and the two over the captured inventory declare no operation", () => {
     const withoutOperation = Object.values(AGENT_TOOL_DEFINITIONS)
       .filter((tool) => tool.operationId === undefined)
       .map((tool) => tool.name)
       .sort();
 
-    expect(withoutOperation).toEqual(["compare_plans", "compose_report", "present_answer", "recommend_change"]);
+    expect(withoutOperation).toEqual([
+      "compare_plans",
+      "compose_report",
+      "describe_tables",
+      "present_answer",
+      "recommend_change",
+      "search_schema",
+    ]);
   });
 
   test("the returned set is frozen, so a caller cannot push a tool into it", () => {
@@ -3358,7 +3367,7 @@ describe("control 3.43: runReadQueryTool, a database error is repairable, bounde
 
     const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM information_schema.columns" });
 
-    expect(outcome.modelText).toContain("inspect_schema");
+    expect(outcome.modelText).toContain("this run's schema inventory");
   });
 
   describe("what an advised failure COSTS is narrower than what it is advised about", () => {
@@ -3403,7 +3412,7 @@ describe("control 3.43: runReadQueryTool, a database error is repairable, bounde
 
       const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM information_schema.columns" });
 
-      expect(outcome.modelText).toContain("inspect_schema");
+      expect(outcome.modelText).toContain("this run's schema inventory");
       expect(h.repairs.attemptsUsed).toBe(1);
     });
 
@@ -5676,7 +5685,7 @@ describe("profileTableTool — the model names a table, the server decides the r
    * The session default breaks the tie here too, because it breaks it EVERYWHERE ELSE
    * (#789 bulk-read review, Important 3).
    *
-   * `er-diagram.ts` passes the declaring object's container, `detailed-object.ts` passes
+   * `context/tables.ts` passes the declaring object's container, `detailed-object.ts` passes
    * the session default and the inventory join passes the same default. This was the one
    * consumer of the address rule that passed nothing, so a run inventoried `app.orders` and
    * `public.orders` with `public` as the session default, the object browser tagged the

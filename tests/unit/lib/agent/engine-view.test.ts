@@ -8,7 +8,9 @@ import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
-import { renderErDiagram } from "@/lib/agent/er-diagram";
+import { relationNotes } from "@/lib/agent/context/relation-notes";
+import { tableNames } from "@/lib/agent/context/tables";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -164,7 +166,7 @@ describe("agentEngineDeclarations", () => {
     expect(Object.hasOwn(hedged, "declaresForeignKeys")).toBe(false);
   });
 
-  test("every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it", async () => {
+  test("every package engine the distribution bundles states its foreign key claim, and its view and the note of an empty inventory say it as its manifest states it", async () => {
     const packaged = [...publishedServerCatalog().engines.values()].filter(({ source }) => source.package !== null);
     // Vacuity: the distribution bundles package engines.
     expect(packaged.length).toBeGreaterThan(0);
@@ -176,9 +178,8 @@ describe("agentEngineDeclarations", () => {
       expect([engine.id, typeof claim]).toEqual([engine.id, "boolean"]);
       const view = agentEngineDeclarations(engine).capabilities;
       expect([engine.id, view.declaresForeignKeys]).toEqual([engine.id, claim]);
-      const block = renderErDiagram(empty, "minimal", { engineDeclaresForeignKeys: view.declaresForeignKeys });
-      const declaresNone = "None, and none could be: this engine does not declare foreign keys at all";
-      expect([engine.id, block.includes(declaresNone)]).toEqual([engine.id, claim === false]);
+      const notes = relationNotes(empty, tableNames(empty), TABLE_INVENTORY_NOUN, view.declaresForeignKeys).join(" ");
+      expect([engine.id, notes.includes("does not declare foreign keys")]).toEqual([engine.id, claim === false]);
     }
   });
 

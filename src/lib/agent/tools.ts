@@ -192,6 +192,15 @@ import {
 import { connectionIdentity, heldSnapshotForConnection, rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
+import { tableNames, type TableNames } from "./context/tables";
+import { inventoryNoun } from "./inventory-noun";
+import { describeTables, searchSchema } from "./context/context-tools";
+import {
+  type AgentSchemaToolName,
+  describeTablesInput,
+  SCHEMA_TOOL_DEFINITIONS,
+  searchSchemaInput,
+} from "./schema-tools";
 import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
 import type {
@@ -305,6 +314,8 @@ export type AgentToolName =
    * answer.
    */
   | "present_answer"
+  /** Tables of the captured inventory by words, and by name. Reach no database (`schema-tools.ts`). */
+  | AgentSchemaToolName
   /** The tool of a curated reading a statement language declares as data, offered in the reading's workflow alone. */
   | AgentDeclaredToolName;
 
@@ -1128,6 +1139,7 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
     description: `Compose the run's findings and finish. Every claim must cite at least one artifact this run read or the schema snapshot it captured; an uncited claim is refused. ${AGENT_EVIDENCE_CONTRACT}`,
     inputSchema: reportSchema,
   },
+  ...SCHEMA_TOOL_DEFINITIONS,
 } satisfies Record<AgentToolName, AgentToolDefinition>);
 
 /**
@@ -1235,7 +1247,7 @@ function workflowTools(
 }
 
 /**
- * The tools this run may use, decided from its persisted mode, workflow type,
+ * The tools of this run's own workflow variant, decided from its persisted mode, workflow type,
  * statement language and engine and nothing else.
  *
  * The parameter is the run record (narrowed to the four fields that matter) rather
@@ -1251,6 +1263,27 @@ export function selectAgentTools(
   run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
 ): readonly AgentToolDefinition[] {
   return run.mode === "agent" ? workflowTools(run.statementLanguage, run.workflowType, run.engine) : NO_TOOLS;
+}
+
+/**
+ * The tools this run is offered: those of its workflow variant and what Studio offers beside them.
+ *
+ * A variant's own list is not where Studio's additions go, because for a declared language it equals the SDK's list of
+ * that workflow's tools. `inventory` is what the run captured, and null where it captured nothing.
+ *
+ * - `search_schema` and `describe_tables` go to every run whose inventory holds an object. Several engines list no name
+ *   to the agent, and there both could only answer that there is nothing. An operations run does not get them, because
+ *   it reads only what the server reports about itself.
+ * - `inspect_schema` is not offered to any run. Its definition stays, because the SDK's list and older ledgers name it.
+ */
+export function offeredTools(
+  run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
+  inventory: AgentInventory | null,
+): readonly AgentToolDefinition[] {
+  const own = selectAgentTools(run).filter((definition) => definition.name !== "inspect_schema");
+  const searches =
+    run.mode === "agent" && run.workflowType !== "operations" && inventory !== null && inventory.objects.length > 0;
+  return searches ? [...own, ...Object.values(SCHEMA_TOOL_DEFINITIONS)] : own;
 }
 
 // ============================================================================
@@ -3466,7 +3499,7 @@ const UNLISTED_REASON_MAX_CHARS = 200;
  * How many of the parents it could not list the walk names, each with the provider's sentence; the rest are counted.
  * Each note is read inside every packing of the inventory, and beside the parent's own name it is at most about 470
  * characters, the sentence cut and its quoting bounded by `unlistedReason`, so this many of them stay well inside
- * `AGENT_CONTEXT_PACK_MAX_CHARS` and leave the packing room for its rows however many configured catalogs cannot load.
+ * `OPERATIONS_INVENTORY_MAX_CHARS` and leave the packing room for its rows however many configured catalogs cannot load.
  * The inventory route names as many unlisted containers in a refusal before it counts the rest (`UNLISTED_ECHO_LIMIT`).
  */
 const UNLISTED_PARENTS_NAMED_MAX = 5;
@@ -3475,7 +3508,7 @@ const UNLISTED_PARENTS_NAMED_MAX = 5;
  * How many of the reads it could not make the walk names (`AgentInventory.unreadParts`), each with its reason; the rest
  * are counted. Each is read inside every packing of the inventory beside the unlisted parents, and a note of one is at
  * most about 470 characters, its reason cut and quoted as an unlisted parent's is, so this many beside the parents'
- * notes stay inside `AGENT_CONTEXT_PACK_MAX_CHARS` and leave the packing room for its rows however many reads fail.
+ * notes stay inside `OPERATIONS_INVENTORY_MAX_CHARS` and leave the packing room for its rows however many reads fail.
  */
 const UNREAD_PARTS_NAMED_MAX = 3;
 
@@ -4511,13 +4544,8 @@ function readPlanSide(
  * a third outcome would have nothing to say: "would this have resolved without the
  * qualifier?" is answered no by an ambiguity just as it is by an absence.
  */
-function inventoriedTable(
-  objects: readonly AgentInventoryObject[],
-  schema: string | undefined,
-  table: string,
-  preferredContainer: readonly string[] | undefined,
-): ResolvedProfileTarget | null {
-  const resolution = resolveProfileTarget(objects, schema, table, preferredContainer);
+function inventoriedTable(names: TableNames, schema: string | undefined, table: string): ResolvedProfileTarget | null {
+  const resolution = resolveProfileTarget(names, schema, table);
   return resolution.kind === "resolved" ? resolution.target : null;
 }
 
@@ -4574,10 +4602,11 @@ export function planTableProfile(
   // also refuses a kind whose rows are groupings this server derived, which is the refusal
   // the old flat row menu carried on `tablesAreDerivedGroupings`.
   const profilable = snapshot === null ? [] : addressableObjects(snapshot);
+  const profilableNames = snapshot === null ? null : tableNames(snapshot, profilable);
   const resolution: ProfileTargetResolution =
-    snapshot === null
+    profilableNames === null
       ? { kind: "absent" }
-      : resolveProfileTarget(profilable, parsed.value.schema, parsed.value.table, snapshot.defaultContainer);
+      : resolveProfileTarget(profilableNames, parsed.value.schema, parsed.value.table);
   // Asked BEFORE the three questions below, because none of them is about this failure: the
   // qualifier is not unknown, the object is not un-profilable and the table is not missing.
   // The run read every candidate and cannot say which the caller meant, and the candidates
@@ -4614,8 +4643,7 @@ export function planTableProfile(
       resolved unqualified? — and, when it would, says so and gives the name to use.
     */
     const unqualified =
-      snapshot !== null &&
-      inventoriedTable(profilable, undefined, parsed.value.table, snapshot.defaultContainer) !== null;
+      profilableNames !== null && inventoriedTable(profilableNames, undefined, parsed.value.table) !== null;
     if (unqualified) return unavailable("TABLE_QUALIFIER_UNKNOWN");
     // The third question, and it is asked over the WHOLE inventory: a name that resolves
     // there and not among the profilable ones is an object this run has been shown and may
@@ -4623,9 +4651,7 @@ export function planTableProfile(
     // engine's own word for the kind travels as the detail, because the kinds are the
     // provider's and this sentence may not enumerate them.
     const listed =
-      snapshot === null
-        ? null
-        : inventoriedTable(snapshot.objects, parsed.value.schema, parsed.value.table, snapshot.defaultContainer);
+      snapshot === null ? null : inventoriedTable(tableNames(snapshot), parsed.value.schema, parsed.value.table);
     if (listed !== null) {
       const kind = (snapshot?.kinds ?? []).find((declared) => declared.id === listed.entry.kind);
       return unavailable("OBJECT_NOT_PROFILABLE", kind === undefined ? undefined : `it is listed under ${kind.label}`);
@@ -4714,6 +4740,34 @@ export async function profileTableTool(
       describeFindings(findings, "sql.table.profile", runAuthor(context)),
     ].join(" "),
   };
+}
+
+/**
+ * What `search_schema` or `describe_tables` answers, from the inventory this run captured. Nothing is sent, so nothing
+ * is charged and no step is recorded.
+ *
+ * @param inventory What the drive shows the model of its schema; the tools are offered only where it holds an object
+ *   (`offeredTools`).
+ * @param share The most tokens the answer may take.
+ */
+export function schemaToolAnswer(
+  context: AgentToolContext,
+  inventory: AgentContextSnapshot | null,
+  name: AgentSchemaToolName,
+  input: unknown,
+  share: number,
+): { readonly kind: "answered"; readonly modelText: string } | AgentToolUnavailable {
+  if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
+  if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
+  const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
+  if (name === "search_schema") {
+    const parsed = parseToolInput(searchSchemaInput, input);
+    if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+    return { kind: "answered", modelText: searchSchema(inventory, parsed.value, options) };
+  }
+  const parsed = parseToolInput(describeTablesInput, input);
+  if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+  return { kind: "answered", modelText: describeTables(inventory, parsed.value, options) };
 }
 
 /**

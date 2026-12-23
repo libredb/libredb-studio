@@ -186,7 +186,7 @@ describe("the definitions the packs register", () => {
   test("only SQL advises on a foreign catalog, and only when the message names one", () => {
     const advice = languageServerPack("sql").catalogAdvice;
     expect(advice?.("no such table: information_schema.tables", "sqlite")).toBe(
-      "That catalog belongs to another engine \u2014 this connection is sqlite. Call inspect_schema for this database's tables and columns rather than querying a catalog directly.",
+      "That catalog belongs to another engine \u2014 this connection is sqlite. Use the names in this run's schema inventory, and where the run has none, this engine's own catalog.",
     );
     expect(advice?.("no such table: main.orders", "sqlite")).toStartWith("That catalog belongs to another engine");
     expect(advice?.('relation "orders" does not exist', "postgres")).toBeUndefined();

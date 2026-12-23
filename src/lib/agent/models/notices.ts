@@ -99,7 +99,7 @@ export const BASELINE_NOTICES: AgentNotices = Object.freeze({
       was given. Saying so is what turns a reasonable question into a next step.
     */
     "No statement was given to you and none is coming: write the one you need from the schema inventory in this conversation, then inspect its plan.",
-    "Read it yourself. Call inspect_schema for the tables and their columns, and inspect_plan for how a statement will run, then call compose_report with what you found.",
+    "Read it yourself. Call describe_tables for the tables and their columns, and inspect_plan for how a statement will run, then call compose_report with what you found.",
     CITATION_RULE,
   ].join(" "),
   toolCallAsText: [

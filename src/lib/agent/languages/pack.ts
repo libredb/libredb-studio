@@ -165,21 +165,20 @@ export interface AgentRecommendationCard<
 /**
  * How an agent-mode run of a language is grounded in words its own tools can act on.
  *
- * `omissionAdvice` names the tool that reads what the packing left out: `inspect_schema` on SQL, and on a
- * command-line language, which holds no `inspect_schema`, a `run_read_query` get. `relations` says whether the
- * relations block is shown at all: a cluster declares no foreign keys, and the block's own omission advice names
- * `inspect_schema` again.
- * `ungrounded` replaces the capture's own advice where the run cannot be ungrounded in the capture's words, which
- * send a model to `inspect_schema`; absent, the capture's text is forwarded as it always was. The diagnosis is
+ * `omissionAdvice` is what a language adds about the objects the schema block does not describe, after the block's own
+ * sentence, which names `search_schema` and `describe_tables`; SQL adds nothing. `relations` says whether the run is
+ * told what is known about foreign keys: a cluster declares none.
+ * `ungrounded` replaces the capture's own advice, which tells a run to read the engine's catalog with a statement;
+ * absent, the capture's text is forwarded as it always was. The diagnosis is
  * passed through as-is, joined with a newline, for the reasons `operationsUngroundedNote` records.
  */
 export interface AgentLanguageGrounding {
-  readonly omissionAdvice: string;
+  readonly omissionAdvice?: string;
   readonly relations: boolean;
   readonly ungrounded?: (detail: string, noun: AgentInventoryNoun) => string;
   /**
    * The language's engine declares no fields, so its inventory's are inferred from sampled documents and a field
-   * every sample held is no constraint: the packing then states no NOT NULL (`packContextForTask`).
+   * every sample held is no constraint: the schema block says so (`schemaNotes`).
    */
   readonly sampledFields?: boolean;
   /** What a plan-mode draft in this language is told on top of the shared contract (`planningStatementContract`). */

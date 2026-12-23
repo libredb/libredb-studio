@@ -373,7 +373,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     // The run's prose names the rows by the package's own noun.
-    expect(promptText(run.turns[0] as never)).toContain("2 collection(s)");
+    expect(promptText(run.turns[0] as never)).toContain("2 collections. All of them are described above.");
     // The closing statement is drafted for the engine by its id.
     expect(run.events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: "SELECT * FROM main.orders",

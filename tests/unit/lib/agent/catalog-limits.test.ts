@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
-import { captureContextSnapshot, packContextForTask, packOperationsInventory } from "@/lib/agent/context-snapshot";
-import { renderErDiagram } from "@/lib/agent/er-diagram";
+import { captureContextSnapshot, packOperationsInventory } from "@/lib/agent/context-snapshot";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { inventoryGaps } from "@/lib/agent/inventory-objects";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
@@ -20,6 +19,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import { schemaMessageOf } from "../../../helpers/schema-message";
 import { packageEngineRun, type PlantedRun } from "../../../helpers/planted-sql-overlay";
 
 /**
@@ -198,7 +198,7 @@ describe("a refused foreign key or index read costs that part", () => {
     expect(part?.part).toBe("foreign-keys");
     expect(part?.reason).not.toContain("\n");
     const sentence = `The foreign keys of this database were not read: ${part?.reason}.`;
-    expect(packContextForTask(snapshot, "orders", "the provider")).toContain(sentence);
+    expect(schemaMessageOf(snapshot, "orders", "the provider")).toContain(sentence);
     expect(sentence).not.toEndWith("..");
     expect(inventoryGaps(snapshot).named).toEqual([{ part: "the foreign keys", reason: String(part?.reason) }]);
   });
@@ -217,15 +217,12 @@ describe("a refused foreign key or index read costs that part", () => {
       const reason = rowBudgetSentence(CATALOG_READ_MAX_ROWS + 1, CATALOG_READ_MAX_ROWS);
       expect(snapshot.unreadCatalogParts).toEqual([{ part: "indexes", reason }]);
       const sentence = `The indexes of this database were not read: ${reason}.`;
-      expect(packContextForTask(snapshot, "t1", "the provider")).toContain(sentence);
+      expect(schemaMessageOf(snapshot, "t1", "the provider")).toContain(sentence);
       const operations = packOperationsInventory(snapshot, "the provider");
       expect(operations).toContain(sentence);
       expect(operations).not.toContain("no indexes");
       expect(inventoryGaps(snapshot).named).toEqual([{ part: "the indexes", reason }]);
       expect(snapshot.objects.flatMap(findUnindexedForeignKeys)).toEqual([]);
-      const relations = renderErDiagram(snapshot, "full");
-      expect(relations).toContain("indexes not read");
-      expect(relations).not.toContain("no index in this inventory");
     }
   });
 
@@ -266,7 +263,7 @@ describe("a refused foreign key or index read costs that part", () => {
     const snapshot = await captureOf(run.context);
 
     expect(snapshot.unreadCatalogParts?.[0]?.reason).toEndWith("xxx...");
-    const packed = packContextForTask(snapshot, "t0", "the provider");
+    const packed = schemaMessageOf(snapshot, "t0", "the provider");
     expect(packed).toContain("xxx...\n");
     expect(packed).not.toContain("....");
   });

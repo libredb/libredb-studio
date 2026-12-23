@@ -11,6 +11,7 @@ import {
   correlationIdIn,
   correlationIdsIn,
   reportOn,
+  reportOnSchema,
 } from "../isolated/fixtures/agent-scripted-model";
 import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -208,8 +209,8 @@ describe("a run that reports having read nothing is told to read", () => {
 
     const drive = await run.drive([
       // The schema is the catalog, not the data: the shape two of the three models hit.
-      callsTool("inspect_schema", {}, "call_schema"),
-      reportOn("The north region brought in the most revenue."),
+      callsTool("describe_tables", { tables: ["sales"] }, "call_schema"),
+      reportOnSchema("The north region brought in the most revenue."),
       // What the hold buys, and what it could not buy before: the run goes and reads.
       READS,
       presents({ kind: "table" }),

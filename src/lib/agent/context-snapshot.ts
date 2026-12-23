@@ -48,7 +48,7 @@
  *    kept. On the composed catalog path a refused foreign key or index read costs that part
  *    the same way (`AgentInventory.unreadCatalogParts`). A refused read of the tables loses
  *    the whole snapshot, because keys and indexes of tables nobody read describe nothing. The
- *    run then continues WITHOUT a snapshot and is told to use `inspect_schema` itself, narrowed.
+ *    run then continues WITHOUT a snapshot and is told to read the names it needs with a statement of its own.
  *
  * The fingerprint is a function of the inventory and nothing else — not of the
  * reading time, not of the connection — so two identical builds agree and a changed
@@ -79,6 +79,8 @@
 import { createHash } from "node:crypto";
 import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
 import type { AgentCatalogKind } from "./composed-sql-primitives";
+import { relationNotes } from "./context/relation-notes";
+import { tableNames } from "./context/tables";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
@@ -108,7 +110,6 @@ import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
-import type { ColumnSchema } from "@/lib/types";
 import type { AgentEngineCapabilities } from "./engine-view";
 
 /**
@@ -239,19 +240,19 @@ export type AgentContextCapture =
        * different owners: the diagnosis is this module's — it is the only thing that
        * knows whether the dialect was unserved, the read refused or the rows already
        * released — while what to DO about it depends on which tools the caller handed
-       * the run. `operations` holds no `inspect_schema`, so a caller for it composes
+       * the run. `operations` sends no statement, so a caller for it composes
        * this half with advice of its own instead of forwarding `modelText`, and #411
        * found the alternative: substituting a whole sentence of the caller's own threw
        * the diagnosis away and told an operator that no inventory could be read on the
        * connection when the real cause was a denied catalog read.
        */
       readonly detail: string;
-      /** What the model is told, so it inspects the schema itself instead. */
+      /** What the model is told, so it reads the names it needs itself instead. */
       readonly modelText: string;
     };
 
 const FALLBACK_ADVICE =
-  "No schema inventory was captured for this run, so nothing about the schema has been established for you. Use inspect_schema — with a schema or table selector on a large database — before drafting a statement.";
+  "No schema inventory was captured for this run, so nothing about the schema has been established for you, and no tool here lists it. Read the names you need from this engine's own catalog with a bounded statement before you draft one about the data, and say so in your report if that is refused.";
 
 function composedKindResolver(
   context: AgentToolContext,
@@ -1204,92 +1205,14 @@ export function forgetHeldSnapshots(): void {
 // ============================================================================
 
 /**
- * The bound on one packed context, in characters.
+ * The bound on the inventory of an operations run, in characters.
  *
- * A character bound rather than a token one: the token count depends on the model's
- * tokeniser, which this layer does not know and must not guess at. Roughly a
- * quarter of this in tokens for schema text, which is a small fraction of any model
- * the registry serves — the point is that a 500-table database cannot push the
- * objective, the rules and the run's own progress out of the window.
+ * Every other run gets a share of its model's window (`context/budget.ts`). This one only has to recognise the names
+ * the engine's own reports give back, and its list is names and indexes alone.
  */
-export const AGENT_CONTEXT_PACK_MAX_CHARS = 6_000;
+export const OPERATIONS_INVENTORY_MAX_CHARS = 6_000;
 
-/** Per table, so one wide table cannot spend the whole budget on itself. */
-const MAX_COLUMNS_PER_TABLE = 12;
 const MAX_INDEXES_PER_TABLE = 4;
-
-/**
- * Words that say nothing about which table a question is about. Short tokens are
- * dropped by length, so this list only has to carry the common longer ones.
- */
-const STOPWORDS: ReadonlySet<string> = new Set([
-  "and",
-  "any",
-  "are",
-  "been",
-  "but",
-  "did",
-  "does",
-  "for",
-  "from",
-  "has",
-  "have",
-  "how",
-  "into",
-  "its",
-  "not",
-  "our",
-  "over",
-  "than",
-  "that",
-  "the",
-  "their",
-  "then",
-  "this",
-  "was",
-  "what",
-  "when",
-  "where",
-  "which",
-  "why",
-  "with",
-]);
-
-function taskTerms(objective: string): string[] {
-  return (objective.toLowerCase().match(/[a-z0-9_]+/g) ?? []).filter(
-    (term) => term.length >= 3 && !STOPWORDS.has(term),
-  );
-}
-
-/**
- * How much this table looks like what the task is about.
- *
- * A name match outweighs a column match, because a question naming `orders` is
- * about the orders table, not about every table carrying an `orders_id`. Ties are
- * broken by name so the packing is deterministic — two runs with the same objective
- * and the same schema produce the same prompt.
- */
-function relevance(table: AgentInventoryObject, terms: readonly string[]): number {
-  const name = table.name.toLowerCase();
-  const columns = table.columns.map((column) => column.name.toLowerCase());
-  let score = 0;
-  for (const term of terms) {
-    if (name.includes(term)) score += 3;
-    else if (columns.some((column) => column.includes(term))) score += 1;
-  }
-  return score;
-}
-
-function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampledFields = false): string {
-  const reference = (table.foreignKeys ?? []).find((key) => key.columnName === column.name);
-  return [
-    column.name,
-    column.type === "" ? "" : ` ${column.type}`,
-    column.nullable || sampledFields ? "" : " NOT NULL",
-    column.isPrimary ? " PK" : "",
-    reference === undefined ? "" : ` -> ${reference.referencedTable}.${reference.referencedColumn}`,
-  ].join("");
-}
 
 /**
  * What the run is told ABOUT the inventory, as opposed to what is in it.
@@ -1515,145 +1438,40 @@ function readMark(object: AgentInventoryObject): string {
   return object.partlyReadable === true ? " (partly readable)" : "";
 }
 
-function renderTable(table: AgentInventoryObject, inventory: AgentInventory, sampledFields = false): string {
-  const shown = table.columns
-    .slice(0, MAX_COLUMNS_PER_TABLE)
-    .map((column) => renderColumn(table, column, sampledFields));
-  const hidden = table.columns.length - shown.length;
-  if (hidden > 0) shown.push(`+${hidden} more column(s)`);
-
-  const indexes = Array.isArray(table.indexes)
-    ? table.indexes
-        .slice(0, MAX_INDEXES_PER_TABLE)
-        .map((index) => `${index.name}${index.unique ? " unique" : ""} (${index.columns.join(", ")})`)
-    : [];
-  const hiddenIndexes = Array.isArray(table.indexes) ? table.indexes.length - indexes.length : 0;
-  if (hiddenIndexes > 0) indexes.push(`+${hiddenIndexes} more`);
-
-  const head = `${displayName(table)}${kindLabel(table, inventory)}${readMark(table)}`;
-  const indexText = !Array.isArray(table.indexes)
-    ? "; indexes: unavailable"
-    : indexes.length === 0
-      ? ""
-      : `; indexes: ${indexes.join(", ")}`;
-  // The sentence about a stored definition is about a relation; an object of a kind that is not one, such as a
-  // cluster resource or a key group, has no columns to derive, so its line says nothing about columns.
-  const role = (inventory.kinds ?? []).find((kind) => kind.id === table.kind)?.role;
-  if (shown.length === 0 && indexes.length === 0 && role !== undefined && role !== "relation") return head;
-  const columnText = shown.length === 0 ? "no columns derivable from the stored definition" : shown.join(", ");
-  return `${head}: ${columnText}${indexText}`;
-}
-
 /** What an inventory of sampled fields says about them, beside the lines that would otherwise read as declarations. */
 const SAMPLED_FIELDS_NOTE =
   "These fields were inferred from sampled documents, not declared: none is NOT NULL, a field may be null or missing in documents the sample did not read, and a type such as mixed(null|string) is what the sample held.";
 
 /**
- * The part of the inventory this task is about, fenced for a prompt.
+ * Everything the schema block says about its inventory beside the names and the lines, one entry a note (#3885).
  *
- * Bounded by construction rather than by trimming afterwards: lines are added while
- * the FENCED result still fits, so the envelope, the omission notice and the
- * marker-neutralising expansion are all inside the bound rather than added to it.
- * What does not fit is named as omitted — a model told that 34 tables exist and are
- * not shown asks for the one it needs; a model shown a silently truncated list
- * believes it has seen the schema.
- *
- * Table and column names are DATABASE CONTENT and are therefore fenced as untrusted
- * input, exactly like rows: a column comment or a table name is writable by whoever
- * can write to the database. The fence names `relayedBy`, the provider that relayed the
- * inventory (`engineAuthor` of the run's engine); the snapshot carries no type.
- *
- * A `preface` is the SERVER's own sentence, placed ahead of the fence — a caller that
- * needs to say something about the inventory (how to cite it, say) cannot say it
- * inside a region the model is told to treat as data. It is a parameter rather than
- * something a caller concatenates because the bound is this function's to keep:
- * anything prepended outside would overrun it silently, by exactly its own length.
- *
- * `omissionAdvice` is what to do about the omitted tables, and it is a parameter for
- * the same reason as the preface plus one that is a correctness matter rather than a
- * budgeting one. This notice used to end "call inspect_schema with a table selector to
- * read any of them" unconditionally, and that sentence was already false in plan mode:
- * a plan run holds no tools at all, so on a database large enough to trigger the
- * omission it was told to call something it does not have — the #350 failure, in the
- * one mode that cannot even be answered by a refusal. The tool set belongs to the
- * caller, so the caller says what can be done about the omission and a caller with no
- * tool to name says nothing. The omission ITSELF is never optional: a model shown a
- * silently truncated list believes it has seen the schema.
- *
- * `noun` is what the rows are CALLED on this engine, and it is a parameter for the
- * same reason the preface is: this function keeps the bound, so the header it counts
- * has to be the header it writes. Defaulting to `TABLE_INVENTORY_NOUN` keeps every
- * SQL engine's prompt exactly as it was — see the type's own docblock for what a
- * wrong noun cost on a key-value engine.
+ * The block names or counts every object, so each kind is below it and the notes do not depend on the question.
  */
-export function packContextForTask(
-  snapshot: AgentContextSnapshot,
-  objective: string,
-  relayedBy: string,
+export function schemaNotes(
+  inventory: AgentInventory,
   options: {
-    readonly maxChars?: number;
-    readonly preface?: string;
-    readonly omissionAdvice?: string;
-    readonly noun?: AgentInventoryNoun;
-    /**
-     * The fields were inferred from sampled records, not declared, so none is rendered NOT NULL: on SQL that word is a
-     * constraint, and written for a field the first sampled records all held it read as one. A live run on a
-     * document engine on 2026-10-17 was shown `email string NOT NULL` for a field six of 1000 documents hold as null.
-     */
-    readonly sampledFields?: boolean;
-  } = {},
-): string {
-  const lead = options.preface === undefined ? "" : `${options.preface}\n`;
-  const maxChars = (options.maxChars ?? AGENT_CONTEXT_PACK_MAX_CHARS) - lead.length;
-  const noun = options.noun ?? TABLE_INVENTORY_NOUN;
-  const source = {
-    label: "schema inventory",
-    operationId: "agent/context-snapshot",
-    reference: snapshot.fingerprint,
-    relayedBy,
-  };
-
-  // The capture time is named because the inventory can be REUSED: a run resumed
-  // hours later is shown the schema it started with, and a model told only "the
-  // schema" would take it for the schema as it is now.
-  const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s) read at epoch ${snapshot.capturedAtMs}ms and not re-read since, most task-relevant first.`;
-  if (snapshot.objects.length === 0) {
-    // The notes come BEFORE the empty sentence, because a reading that stopped at a limit
-    // before it listed anything is the one case where "this database reported no tables"
-    // is read as a fact about the database rather than about the reading (#789).
-    return `${lead}${fenceUntrustedContent([header, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
-  }
-
-  const terms = taskTerms(objective);
-  const ranked = [...snapshot.objects].sort((left, right) => {
-    const difference = relevance(right, terms) - relevance(left, terms);
-    return difference !== 0 ? difference : left.name < right.name ? -1 : 1;
-  });
-
-  const advice = options.omissionAdvice === undefined ? "" : ` ${options.omissionAdvice}`;
-  const close = (body: string, omitted: number): string =>
-    omitted === 0
-      ? body
-      : `${body}\n${omitted} further ${noun.singular}(s) omitted as less relevant to this task.${advice}`;
-
-  // The notes are recomposed for each candidate rather than written once ahead of the
-  // loop: they are gated on the kinds actually rendered, so what fits decides what is
-  // said about it, and the bound still covers everything inside the fence.
-  const sampled = options.sampledFields === true;
-  const sampledNote = sampled ? [SAMPLED_FIELDS_NOTE] : [];
-  const rendered: AgentInventoryObject[] = [];
-  const lines: string[] = [];
-  const compose = (shown: readonly AgentInventoryObject[], rows: readonly string[]): string =>
-    [header, ...sampledNote, ...inventoryNotes(snapshot, shown), ...rows].join("\n");
-
-  for (const table of ranked) {
-    const candidate = compose([...rendered, table], [...lines, renderTable(table, snapshot, sampled)]);
-    if (fenceUntrustedContent(close(candidate, ranked.length - rendered.length - 1), source).length > maxChars) break;
-    lines.push(renderTable(table, snapshot, sampled));
-    rendered.push(table);
-  }
-
-  return `${lead}${fenceUntrustedContent(close(compose(rendered, lines), ranked.length - rendered.length), source)}`;
+    readonly noun: AgentInventoryNoun;
+    /** The fields were inferred from sampled records, not declared. */
+    readonly sampledFields: boolean;
+    /** Whether the engine has foreign keys, where the run is told about relations; null where it is not. */
+    readonly relations: { readonly engineDeclares: boolean | undefined } | null;
+  },
+): readonly string[] {
+  const { noun, sampledFields, relations } = options;
+  const notes = inventoryNotes(inventory, inventory.objects);
+  if (inventory.objects.length === 0) return [...notes, emptyInventorySentence(inventory, noun)];
+  // A composed reading takes the primary keys from the indexes, so without them no key is marked in any line.
+  const keysUnmarked =
+    (inventory.unreadCatalogParts ?? []).some(({ part }) => part === "indexes") &&
+    !inventory.objects.some((table) => table.columns.some((column) => column.isPrimary));
+  return [
+    ...(sampledFields ? [SAMPLED_FIELDS_NOTE] : []),
+    ...notes,
+    ...(keysUnmarked
+      ? [`No primary key is marked below, because it is read with the indexes. A ${noun.singular} can still have one.`]
+      : []),
+    ...(relations === null ? [] : relationNotes(inventory, tableNames(inventory), noun, relations.engineDeclares)),
+  ];
 }
 
 /**
@@ -1671,15 +1489,14 @@ export function packContextForTask(
  * identifiers: a lock is held on a relation, an index-stats row names an index, a slow
  * query names tables. Names and index names are therefore exactly what turns an opaque
  * string in a reading into a known object. Column types are not what such an objective
- * asks about, and the relations graph is the most expensive part of the packing and the
- * least useful one here — so `packRelations` is not called for this workflow at all,
- * and this renderer carries no columns.
+ * asks about, and what refers to what is the least useful part of it here, so this renderer
+ * carries neither columns nor relations.
  *
  * An index's own columns are left out for the same reason the table's are: they are the
  * table's columns, and a reading names an index by NAME. Including them would smuggle
  * the column list back in through the part of the inventory that was kept.
  *
- * Not ranked by task relevance, unlike `packContextForTask`. An operations objective
+ * Not ranked by the question, unlike the schema block (`context/schema-block.ts`). An operations objective
  * rarely names a table — what it will be about is whatever the engine happens to report
  * during the run — so scoring the inventory against the objective's words would order it
  * by a signal that is not there. The snapshot's own name order is what survives, which
@@ -1691,7 +1508,7 @@ export function packOperationsInventory(
   options: { readonly maxChars?: number; readonly preface?: string; readonly noun?: AgentInventoryNoun } = {},
 ): string {
   const lead = options.preface === undefined ? "" : `${options.preface}\n`;
-  const maxChars = (options.maxChars ?? AGENT_CONTEXT_PACK_MAX_CHARS) - lead.length;
+  const maxChars = (options.maxChars ?? OPERATIONS_INVENTORY_MAX_CHARS) - lead.length;
   const noun = options.noun ?? TABLE_INVENTORY_NOUN;
   const source = {
     label: "schema inventory: names and indexes",

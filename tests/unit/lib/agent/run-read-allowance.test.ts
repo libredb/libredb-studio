@@ -446,18 +446,16 @@ describe("control 3.43: the run read allowance", () => {
     );
   });
 
-  test("the relations block is fenced naming the provider", async () => {
+  test("the schema block is fenced naming the provider, and says the relations itself", async () => {
     const snapshot = rawSnapshot(crypto.randomUUID());
     const text = await resumedOverEvents([
       { kind: "context-captured", atMs: 1, fingerprint: snapshot.fingerprint, tableCount: 1, snapshot },
     ]);
 
     expect(text).toContain(
-      `[UNTRUSTED DATABASE CONTENT: schema relations; relayed by the ${author()}; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
-    );
-    expect(text).toContain(
       `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the ${author()}; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
     );
+    expect(text).not.toContain("schema relations");
   });
 
   test("the conversation's earlier steps name no provider", async () => {

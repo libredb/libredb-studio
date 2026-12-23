@@ -446,6 +446,7 @@ describe("what the removed panels did that these runs do not", () => {
     expect(Object.keys(AGENT_TOOL_DEFINITIONS).sort()).toEqual([
       "compare_plans",
       "compose_report",
+      "describe_tables",
       "inspect_operations",
       "inspect_plan",
       "inspect_schema",
@@ -455,6 +456,7 @@ describe("what the removed panels did that these runs do not", () => {
       "profile_table",
       "recommend_change",
       "run_read_query",
+      "search_schema",
     ]);
     // Four canonical SQL-side operations: three composed SQL, and the curated read that names
     // no statement at all. That fourth id is the thing B27 said did not exist.
