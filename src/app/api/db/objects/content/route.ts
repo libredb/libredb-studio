@@ -33,7 +33,8 @@ export const dynamic = "force-dynamic";
  * - `stat` answers `{ size, fileName, mediaType, maxBytes }`: the file a download would hand over and the most bytes
  *   this server hands over, 0 where downloads are off, so a page can say that a file is too large before anyone starts
  *   it; or `{ unavailable }`, the reason its bytes are not handed over. The revision stays on the server.
- * - `download` answers the file, `application/octet-stream` whatever the object's own type is, with its length stated.
+ * - `download` answers the file, `application/octet-stream` whatever the object's own type is, with its size in
+ *   `X-LibreDB-Object-Size`, which a client compares the bytes it received with.
  *   src/lib/api/object-download.ts holds what it may cost and what it promises. An object this route hands over is the
  *   stored one: no display masking is applied to it, as none is to the Source tab (docs/FEATURES.md).
  *

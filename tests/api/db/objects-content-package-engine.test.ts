@@ -199,7 +199,7 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
 const twoChunks = randomBytes(CONTENT_CHUNK_MAX_BYTES + 7);
 
 describe("a download", () => {
-  test("is the object byte for byte: none, one byte, exactly one range, and a hundred MiB, with its length and one event", async () => {
+  test("is the object byte for byte: none, one byte, exactly one range, and a hundred MiB, with its size and one event", async () => {
     for (const size of [0, 1, CONTENT_CHUNK_MAX_BYTES, 100 * 1024 * 1024]) {
       const bytes = randomBytes(size);
       const calls = hooksFor(FILES, holding(bytes));
@@ -209,7 +209,7 @@ describe("a download", () => {
 
       const response = await download(connection);
       expect(response.status).toBe(200);
-      expect(response.headers.get("content-length")).toBe(String(size));
+      expect(response.headers.get("x-libredb-object-size")).toBe(String(size));
       expect(sha256(await response.arrayBuffer())).toBe(sha256(bytes));
 
       const reads = calls.filter(({ name }) => name === "read").map(({ request }) => request as ContentReadRequest);
@@ -250,9 +250,9 @@ describe("a download", () => {
       expect(Object.fromEntries(response.headers)).toEqual({
         "cache-control": "no-store",
         "content-disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
-        "content-length": "1",
         "content-type": "application/octet-stream",
         "x-content-type-options": "nosniff",
+        "x-libredb-object-size": "1",
       });
       await response.arrayBuffer();
     }

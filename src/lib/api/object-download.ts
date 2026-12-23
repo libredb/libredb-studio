@@ -22,12 +22,19 @@ import { QueryCancelledError } from "@/lib/db/errors";
  * WHAT IT PROMISES. A file is one revision's bytes, whole, or it is not a file. The first range is read before the
  * response is answered, so a refusal the engine makes only when the bytes are asked for is an error the page can show.
  * After that the status is sent, and the one honest way left to say that a file is not whole is to break the response
- * off: a failure, and an object that was replaced half way, end the body in an error and never in a normal end, and the
- * length was stated up front, so the browser keeps no short file.
+ * off: a failure, and an object that was replaced half way, end the body in an error and never in a normal end.
+ *
+ * WHAT THE READER CHECKS. Over HTTP/1.1 and HTTP/2 a broken body is an error for whoever reads it. Over HTTP/1.0, which
+ * nginx speaks to an upstream unless told otherwise, a body has no end mark but the closed connection, so a broken one
+ * looks whole. The framework sends no Content-Length a route handler states, so the size goes out in a header of its
+ * own, `OBJECT_SIZE_HEADER`, and a client keeps the file only where it received that many bytes.
  */
 
 /** The most bytes one download holds where the operator sets no `OBJECT_DOWNLOAD_MAX_BYTES`: 2 GiB. */
 export const OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES = 2_147_483_648;
+
+/** The response header that states how many bytes the whole file has, for the client to hold what it received to. */
+const OBJECT_SIZE_HEADER = "X-LibreDB-Object-Size";
 
 /** How many downloads one account runs at once on this server. */
 export const DOWNLOADS_PER_ACCOUNT = 2;
@@ -225,10 +232,10 @@ export async function startDownload(
     headers: {
       "Cache-Control": "no-store",
       "Content-Disposition": attachmentDisposition(downloadFileName(stated.fileName)),
-      "Content-Length": String(size),
       // Never the object's own type: Studio's origin must not serve a page somebody stored.
       "Content-Type": "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
+      [OBJECT_SIZE_HEADER]: String(size),
     },
   });
   return { response, ended: ended.promise };

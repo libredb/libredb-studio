@@ -129,7 +129,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/db/objects/search` | POST | session | Searches object names across containers. |
 | `/api/db/objects/inventory` | POST | session | The bulk inventory the agent, the diagram and the schema diff read. |
 | `/api/db/objects/source` | POST | session | One object's definition text. |
-| `/api/db/objects/content` | POST | session | What one object's stored bytes are, or the object as a file. |
+| `/api/db/objects/content` | POST | session | What one object's stored bytes are, or the object as a file, whose size is in `X-LibreDB-Object-Size`: a client that received fewer bytes has no whole file. |
 | `/api/db/objects/request` | POST | session | The request text an engine's dialect writes for an object or a row action. |
 | `/api/db/objects/edit-plan` | POST | session | Builds a sealed plan for an edited definition. |
 | `/api/db/objects/edit-apply` | POST | session | Applies a sealed plan exactly as previewed. |

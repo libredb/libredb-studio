@@ -178,7 +178,7 @@ describe("the body of a file", () => {
     expect(fx.offsets()).toEqual([0, 4, 8]);
   });
 
-  test("states the length, a plain type and an attachment, never the object's own type", async () => {
+  test("states its size, a plain type and an attachment, never the object's own type", async () => {
     const { response, ended } = await startDownload(
       contentOf(TEN, 10).content,
       statedOf(10, "a/b.html"),
@@ -188,9 +188,9 @@ describe("the body of a file", () => {
     expect(Object.fromEntries(response.headers)).toEqual({
       "cache-control": "no-store",
       "content-disposition": "attachment; filename=\"a_b.html\"; filename*=UTF-8''a_b.html",
-      "content-length": "10",
       "content-type": "application/octet-stream",
       "x-content-type-options": "nosniff",
+      "x-libredb-object-size": "10",
     });
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(TEN);
     await ended;
@@ -199,7 +199,7 @@ describe("the body of a file", () => {
   test("of an empty object ends at once and asks for no range", async () => {
     const fx = contentOf(new Uint8Array(), 4);
     const { response, ended } = await startDownload(fx.content, statedOf(0), LIMIT, waiting());
-    expect(response.headers.get("content-length")).toBe("0");
+    expect(response.headers.get("x-libredb-object-size")).toBe("0");
     expect((await response.arrayBuffer()).byteLength).toBe(0);
     await ended;
     expect(fx.offsets()).toEqual([]);
