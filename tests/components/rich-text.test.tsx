@@ -2,15 +2,8 @@ import "../setup-dom";
 
 import React from "react";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { cleanup, fireEvent, render as renderOutsideCatalog } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { renderProse } from "@/components/rich-text";
-import { EngineCatalogOutsideProviderError } from "@/hooks/use-client-catalog";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
-import { publishedClientCatalog } from "../helpers/planted-client-catalog";
-import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../helpers/planted-fence-alias";
 
 /**
  * Fenced code blocks in model prose (#389).
@@ -111,148 +104,6 @@ describe("renderProse fenced blocks", () => {
   });
 });
 
-describe("renderProse code hand-off to the editor", () => {
-  test("offers a sql-tagged fence to the editor, with the statement the model wrote", () => {
-    const onApplySql = mock((_sql: string) => {});
-    const { getByTestId } = render(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>);
-
-    expect(getByTestId("prose-code-apply").textContent).toBe("Open in new tab");
-    fireEvent.click(getByTestId("prose-code-apply"));
-    expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-  });
-
-  test("offers an untagged fence, because a plan for a database writes one for its SQL", () => {
-    const onApplySql = mock((_sql: string) => {});
-    const { getByTestId } = render(<div>{renderProse(`${FENCE}\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>);
-
-    fireEvent.click(getByTestId("prose-code-apply"));
-    expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-  });
-
-  test("offers a fence tagged with an engine this product speaks", () => {
-    const onApplySql = mock((_sql: string) => {});
-    const { getByTestId } = render(<div>{renderProse(`${FENCE}PostgreSQL\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>);
-
-    fireEvent.click(getByTestId("prose-code-apply"));
-    expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-  });
-
-  // The embedded engine's tag, which the first allowlist omitted (#389 review), was LibreDB's: its provider package
-  // serves it since #3182, and a served engine's tags are read from the catalog in the case below.
-
-  test("offers a fence tagged with any engine the product speaks", () => {
-    // Every tag the page's published catalog serves, read at run time: each engine's own id and each alias its entry
-    // names, so a NEW engine cannot ship without its tag reaching the editor. An alias rather than a type-id, the first
-    // one the catalog serves, read at run time, is named as the control that the aliases are read too. The bundled
-    // catalog's tags stood here before LibreDB, the last bundled engine, moved into its provider package (#3182).
-    const served = clientFenceTags(publishedClientCatalog());
-    const tags = [...served.keys()];
-    const alias = [...served].find(([tag, engine]) => tag !== engine)?.[0];
-    if (alias === undefined) throw new Error("the published catalog serves no fence alias that is not its engine's id");
-    expect(tags).toContain(alias);
-    for (const engine of tags) {
-      const onApplySql = mock((_sql: string) => {});
-      const { getByTestId, unmount } = render(
-        <div>{renderProse(`${FENCE}${engine}\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>,
-      );
-      fireEvent.click(getByTestId("prose-code-apply"));
-      expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-      unmount();
-    }
-  });
-
-  test("withholds the editor from a fence the model said is not a query", () => {
-    const onApplySql = mock((_sql: string) => {});
-    const { queryByTestId, getByTestId } = render(
-      <div>{renderProse(`${FENCE}bash\npg_dump mydb\n${FENCE}`, { onApplySql })}</div>,
-    );
-
-    expect(queryByTestId("prose-code-apply")).toBeNull();
-    // Still copyable: withholding the editor is a claim about where the text belongs,
-    // not about whether the user may have it.
-    expect(getByTestId("prose-code-copy")).not.toBeNull();
-  });
-
-  test("offers no editor control at all where the host has no editor", () => {
-    // Outside any engine catalog: a host with no editor reads no catalog (AnswerCard renders prose so).
-    const { queryByTestId } = renderOutsideCatalog(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`)}</div>);
-
-    expect(queryByTestId("prose-code-apply")).toBeNull();
-  });
-
-  /*
-    The page's engine catalog decides which tags name an engine: a provider package's id and its declared
-    `editor.fenceAliases` offer the control the moment the catalog serves the package, and the same alias inside the
-    bundled catalog offers none, so the answer is the catalog's and not a list of Studio's.
-  */
-  test("a package engine's fence alias offers its apply control", () => {
-    const { client } = plantedFenceCatalog();
-    for (const tag of [PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, "sql", undefined]) {
-      const onApplySql = mock((_sql: string) => {});
-      const { getByTestId, unmount } = render(
-        <div>{renderProse(`${FENCE}${tag ?? ""}\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>,
-        { catalog: client },
-      );
-
-      fireEvent.click(getByTestId("prose-code-apply"));
-      expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-      unmount();
-    }
-    for (const [tag, catalog] of [
-      [PLANTED_FENCE_ALIAS, undefined],
-      ["acmefenceunknown", client],
-    ] as const) {
-      const { queryByTestId, getByTestId, unmount } = render(
-        <div>{renderProse(`${FENCE}${tag}\nSELECT 1;\n${FENCE}`, { onApplySql: () => {} })}</div>,
-        { catalog },
-      );
-
-      expect({ tag, apply: queryByTestId("prose-code-apply") }).toEqual({ tag, apply: null });
-      expect(getByTestId("prose-code-copy")).not.toBeNull();
-      unmount();
-    }
-  });
-
-  /*
-    The control reads the page's engine catalog, so a host that offers rich text an editor renders inside a catalog
-    value. Measured on the source rather than assumed: the rail and its answer card, which the rail alone renders, are the
-    only modules that pass `onApplySql`, Studio the only module that renders the rail, and Studio reads the catalog itself, which throws outside a value (the app's
-    provider and the library's catalog render one). Outside a value the control fails by name.
-  */
-  test("every host that offers rich text an editor renders inside the page's engine catalog", () => {
-    const sourceRoot = path.join(import.meta.dir, "..", "..", "src");
-    const sources = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(sourceRoot)].map((file) => ({
-      file: file.split(path.sep).join("/"),
-      text: readFileSync(path.join(sourceRoot, file), "utf8"),
-    }));
-    const passing = sources.filter(
-      ({ file, text }) => file !== "components/rich-text.tsx" && /\bonApplySql\b/.test(text),
-    );
-    const railHosts = sources.filter(({ text }) => /<AgentRail\b/.test(text));
-
-    const cardHosts = sources.filter(({ text }) => /<AnswerCard\b/.test(text));
-
-    expect(passing.map(({ file }) => file).sort()).toEqual([
-      "components/agent/AgentRail.tsx",
-      "components/agent/AnswerCard.tsx",
-    ]);
-    expect(cardHosts.map(({ file }) => file)).toEqual(["components/agent/AgentRail.tsx"]);
-    expect(railHosts.map(({ file }) => file)).toEqual(["components/Studio.tsx"]);
-    // Studio's component body runs from its head to the first closing brace at column zero.
-    const studioBody = /^export default function Studio\(\) \{\n[\s\S]*?^\}$/m.exec(railHosts[0]?.text ?? "")?.[0];
-    expect(studioBody).toMatch(/\buseEngineCatalog\(\)/);
-
-    const error = spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      expect(() =>
-        renderOutsideCatalog(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`, { onApplySql: () => {} })}</div>),
-      ).toThrow(EngineCatalogOutsideProviderError);
-    } finally {
-      error.mockRestore();
-    }
-  });
-});
-
 /**
  * A block a surface beside this prose is already showing verbatim (L2, L5).
  *
@@ -335,5 +186,91 @@ describe("renderProse and CRLF line ends", () => {
     ]);
     expect([...container.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["id: the key", "email"]);
     expect(container.querySelectorAll("p")).toHaveLength(1);
+  });
+});
+
+describe("renderProse numbered lists", () => {
+  const prose = (text: string) => render(<div>{renderProse(text)}</div>).container;
+
+  test("consecutive numbered lines are one ordered list, with either mark", () => {
+    const container = prose("Do this:\n1. Open **orders**\n2) Add `total`\nDone.");
+    const items = [...container.querySelectorAll("ol > li")];
+    expect(items.map((item) => item.textContent)).toEqual(["Open orders", "Add total"]);
+    expect(container.querySelectorAll("ol")).toHaveLength(1);
+    expect(items[0].querySelector("strong")?.textContent).toBe("orders");
+    expect([...container.querySelectorAll("p")].map((line) => line.textContent)).toEqual(["Do this:", "Done."]);
+  });
+
+  test("a list that something interrupts goes on with the number the model wrote", () => {
+    const container = prose("1. One\n   - detail\n2. Two\n\n3. Three");
+    expect([...container.querySelectorAll("ol")].map((list) => list.start)).toEqual([1, 2, 3]);
+    expect(container.querySelector("ul")?.textContent).toBe("detail");
+  });
+
+  test("a number inside a sentence starts no list", () => {
+    expect(prose("1.5 seconds\n2024 was better\n3.").querySelector("ol")).toBeNull();
+  });
+});
+
+describe("renderProse tables", () => {
+  const prose = (text: string) => render(<div>{renderProse(text)}</div>).container;
+  const texts = (container: Element, selector: string) =>
+    [...container.querySelectorAll(selector)].map((cell) => cell.textContent);
+
+  test("a header, its rule and the rows below are a table", () => {
+    const container = prose(
+      "Top two:\n| Name | Total |\n| --- | ---: |\n| **Emma** | 10 |\n| Noah | 9 |\nThat is all.",
+    );
+    expect(texts(container, "th")).toEqual(["Name", "Total"]);
+    expect(texts(container, "td")).toEqual(["Emma", "10", "Noah", "9"]);
+    expect(container.querySelector("td strong")?.textContent).toBe("Emma");
+    expect(container.querySelectorAll("th")[1].className).toContain("text-right");
+    expect(texts(container, "p")).toEqual(["Top two:", "That is all."]);
+  });
+
+  test("a table without outer pipes, and one that ends in CRLF, are read as well", () => {
+    expect(texts(prose("a | b\r\n--- | ---\r\n1 | 2\r\n"), "td")).toEqual(["1", "2"]);
+  });
+
+  test("a short row is filled and a long one loses nothing", () => {
+    expect(texts(prose("| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |"), "td")).toEqual(["1", "", "1", "2 | 3"]);
+  });
+
+  test("an escaped pipe belongs to its cell", () => {
+    expect(texts(prose("| a | b |\n|---|---|\n| x \\| y | 2 |"), "td")).toEqual(["x | y", "2"]);
+  });
+
+  test("a line with a pipe and no rule under it stays the characters the model typed", () => {
+    for (const text of ["a | b\nc | d", "| a | b |\n|---|", "a\n---"]) {
+      expect(prose(text).querySelector("table")).toBeNull();
+      cleanup();
+    }
+    expect(texts(prose("a | b"), "p")).toEqual(["a | b"]);
+  });
+
+  test("a table inside a fence is text, and HTML in a cell never becomes an element", () => {
+    expect(prose(`${FENCE}\n| a |\n|---|\n${FENCE}`).querySelector("table")).toBeNull();
+    cleanup();
+    const container = prose("| a | b |\n|---|---|\n| <img src=x onerror=alert(1)> | 2 |");
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("td")?.textContent).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("renderProse for the agent's answer", () => {
+  test("the reading size has no text under twelve pixels", () => {
+    const text = `# Title\nWords.\n- one\n1. one\n| a | b |\n|---|---|\n| 1 | 2 |\n${FENCE}sql\nselect 1\n${FENCE}`;
+    const { container } = render(<div>{renderProse(text, { size: "reading" })}</div>);
+    expect(container.innerHTML).not.toContain("0.625rem");
+    expect(container.querySelector("p")?.className).toContain("text-sm");
+    expect(container.querySelector("li")?.className).toContain("text-sm");
+    expect(container.querySelector("pre")?.className).toContain("text-xs");
+  });
+
+  test("each of several statements shown beside the text is left out of it, also with its last semicolon", () => {
+    const fence = (sql: string) => `${FENCE}sql\n${sql}\n${FENCE}`;
+    const text = ["Use one:", fence("select 1;"), fence("select 2"), fence("select 3")].join("\n");
+    const { container } = render(<div>{renderProse(text, { cardedStatement: ["select 1", "select 2;"] })}</div>);
+    expect([...container.querySelectorAll("pre")].map((block) => block.textContent)).toEqual(["select 3"]);
   });
 });

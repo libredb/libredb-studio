@@ -97,8 +97,8 @@ const STEP_TITLES = [
   "Create a connection in the UI and connect",
   "Read, write and read back",
   "Object list",
-  "Agent, Plan mode",
-  "Agent, Agent mode with auto-execute",
+  "Agent, only suggests queries",
+  "Agent, can read data",
 ];
 const reports = providers.map((p) => {
   const f = join(OUT, p, "RESULT.json");

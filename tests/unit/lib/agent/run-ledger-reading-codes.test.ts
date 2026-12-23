@@ -166,13 +166,10 @@ describe("a provider package's curated reading in the run ledger", () => {
       const [completed, refusal] = read as Extract<AgentRunEvent, { kind: "declared-evidence" }>[];
       const items = foldLedgerEntries(ledger(read)).items;
       expect(items[0]).toMatchObject({
-        tone: "progress",
         headline: "Recorded a reading its provider package declares",
         detail: "widgets-sampled: 7 row(s).",
-        artifactId: completed?.artifact?.correlationId,
       });
       expect(items[1]).toMatchObject({
-        tone: "neutral",
         headline: "The provider package recorded a fact about the engine",
         detail: "sampler-offline",
       });

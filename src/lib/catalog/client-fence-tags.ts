@@ -1,9 +1,8 @@
 /**
  * The fence tags of a client catalog (`ClientCatalog`, ./client-catalog): every served engine's id and each of its
  * declared `editor.fenceAliases`, each naming that engine. The fence tag
- * readers (src/lib/sql/fence-tags.ts) read this map: the browser's "Open in new tab" control composes it from the
- * page's engine catalog (`useEngineCatalog`), and plan mode's draft reader from the catalog the server serves the
- * browser (src/lib/agent/served-plan-draft.ts), so both sides read one composition of one catalog.
+ * readers (src/lib/sql/fence-tags.ts) read this map: plan mode's draft reader composes it from the catalog the
+ * server serves the browser (src/lib/agent/served-plan-draft.ts).
  *
  * An unavailable engine is no fence tag: only refused packages name it, so nothing serves it. Each catalog's map is
  * composed on its first read and kept for the catalog object, which is fixed for the life of the value that holds it

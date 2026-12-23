@@ -270,7 +270,7 @@ mock.module("@/components/DataProfiler", () => ({ DataProfiler: () => null }));
 mock.module("@/components/CodeGenerator", () => ({ CodeGenerator: () => null }));
 mock.module("@/components/CreateTableModal", () => ({ CreateTableModal: () => null }));
 mock.module("@/components/SaveQueryModal", () => ({ SaveQueryModal: () => null }));
-mock.module("@/components/agent/AgentRail", () => ({ AgentRail: () => null }));
+mock.module("@/components/agent/AgentPanel", () => ({ AgentPanel: () => null, AgentNotSetUp: () => null }));
 
 mock.module("@/components/studio/index", () => {
   // oxlint-disable-next-line typescript/no-require-imports

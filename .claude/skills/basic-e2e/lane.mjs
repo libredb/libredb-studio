@@ -42,7 +42,6 @@ const BASE = `http://127.0.0.1:${P.studioPort}`;
 const CONTAINER = `basic-e2e-${opt.provider}`;
 const UI_NAME = `E2E ${P.engineButton} (UI)`;
 const SEED_NAME = `E2E ${P.engineButton} (agent)`;
-const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 // A file the lane writes into its work dir, so a mistyped --work path is never deleted.
 const WORK_MARKER = ".basic-e2e-lane";
 // Set as soon as each exists, so a signal handler can tear down what was started.
@@ -385,78 +384,48 @@ async function clickRun(name) {
   return { status: r.status(), body, safety };
 }
 
-// Waits on the run this lane opened, by the id POST /api/agent/runs answered, so a finished earlier
-// run still on the rail can never be read as this one.
-async function waitForRunEnd(name, runId) {
-  const until = Date.now() + 600_000;
-  let midShot = false;
-  const started = Date.now();
-  for (;;) {
-    const shown = (
-      (await page
-        .getByTestId("agent-run-id")
-        .first()
-        .textContent()
-        .catch(() => "")) ?? ""
-    ).trim();
-    const status = (
-      (await page
-        .getByTestId("agent-run-status")
-        .first()
-        .textContent()
-        .catch(() => "")) ?? ""
-    ).trim();
-    if (shown === runId && TERMINAL.has(status)) break;
-    if (!midShot && Date.now() - started > 8000) {
-      await shot(`${name}-b-running`);
-      midShot = true;
-    }
-    if (Date.now() > until) throw new Error("the agent run did not reach a terminal status within 10 minutes");
-    await page.waitForTimeout(2000);
-  }
-  await page.waitForTimeout(2500);
-  const res = await page.request.get(`/api/agent/runs/${runId}`);
-  const report = await res.json().catch(() => ({}));
-  return { runId, http: res.status(), record: report.record ?? {}, seconds: Math.round((Date.now() - started) / 1000) };
-}
+const turnOf = (question) => page.getByRole("article", { name: question, exact: true });
 
-async function startAgent(mode, objective, { analyze = false, tickAutoExecute = false } = {}) {
+// Asks on the seed connection and waits for the end of the run POST /api/agent/runs answered, so a finished earlier
+// run can never be read as this one. `permission` is a line of the menu under the box, or null for what it is set to.
+async function askAgent(question, name, permission = null) {
   await selectConnection(SEED_NAME);
-  await page.getByTestId("agent-objective").waitFor({ timeout: 60_000 });
-  await page.getByTestId(`agent-mode-${mode}`).click();
-  await page.getByTestId("agent-objective").fill(objective);
-  if (analyze) {
-    await page.getByTestId("agent-advanced-toggle").click();
-    await page.getByTestId("agent-workflow-data-analysis").click();
+  const box = page.getByTestId("agent-box");
+  await box.waitFor({ timeout: 60_000 });
+  if (permission !== null) {
+    await page.getByTestId("agent-permission").click();
+    await page.getByRole("menuitemradio", { name: new RegExp(`^${escapeRe(permission)}`) }).click();
   }
-  const start = page.getByTestId("agent-start");
-  if (await start.isDisabled()) {
-    const rail = (
-      await page
-        .getByTestId("agent-rail-panel")
-        .innerText()
-        .catch(() => "")
-    ).replace(/\s+/g, " ");
-    throw new Error(`Start is disabled on the seed connection: ${rail.slice(0, 300)}`);
-  }
+  const chosen = (await page.getByTestId("agent-permission").innerText()).trim();
   const opened = page.waitForResponse(
     (r) => new URL(r.url()).pathname === "/api/agent/runs" && r.request().method() === "POST",
     { timeout: 120_000 },
   );
-  await start.click();
-  // The consent step appears for agent-mode runs; plan runs usually open directly.
-  const consent = page.getByTestId("agent-consent");
-  let offered = false;
-  if (await visible(consent, mode === "agent" ? 30_000 : 5000)) {
-    offered = await visible(page.getByTestId("agent-auto-execute"));
-    if (offered && tickAutoExecute) await page.getByTestId("agent-auto-execute").check();
-    await page.getByTestId("agent-consent-open").click();
-  }
+  const started = Date.now();
+  await box.fill(question);
+  await box.press("Enter");
   const r = await opened;
   const body = await r.json().catch(() => ({}));
   if (r.status() !== 202 || typeof body.runId !== "string")
     throw new Error(`POST /api/agent/runs answered ${r.status()}: ${String(body.error ?? "").slice(0, 300)}`);
-  return { offered, runId: body.runId };
+
+  const turn = turnOf(question);
+  await turn.waitFor({ timeout: 30_000 });
+  let midShot = false;
+  while ((await turn.getAttribute("data-state")) === "working") {
+    if (!midShot && Date.now() - started > 8000) {
+      await shot(`${name}-a-working`);
+      midShot = true;
+    }
+    if (Date.now() - started > 600_000) throw new Error("the answer did not end within 10 minutes");
+    await page.waitForTimeout(1000);
+  }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  await page.waitForTimeout(2500);
+  const res = await page.request.get(`/api/agent/runs/${body.runId}`);
+  const record = (await res.json().catch(() => ({}))).record ?? {};
+  await shot(`${name}-b-answered`);
+  return { runId: body.runId, http: res.status(), record, chosen, turn, state: await turn.getAttribute("data-state"), seconds };
 }
 
 // ---------- steps ----------
@@ -592,154 +561,71 @@ async function stepObjects(check, s) {
   s.evidence.push(await shot("08-object-list-columns"));
 }
 
-function eventsOf(record) {
-  const events = record.events ?? [];
-  return { events, kinds: events.map((e) => e.kind), finished: events.find((e) => e.kind === "run-finished") };
-}
-
-async function stepPlan(check, s) {
-  const { runId } = await startAgent("planning", AGENT.planObjective);
-  s.evidence.push(await shot("09-plan-a-started"));
-  const run = await waitForRunEnd("09-plan", runId);
-  const { events, kinds, finished } = eventsOf(run.record);
-  const drafted = events.find((e) => e.kind === "plan-statement-drafted");
+// What both agent steps hold a run to, whatever it was allowed to do.
+function checkRun(check, s, run) {
+  const events = run.record.events ?? [];
   s.runId = run.runId;
-  s.notes.push(`run ${run.runId}, ${run.seconds} s, events: ${kinds.join(", ")}`);
+  s.notes.push(`run ${run.runId}, ${run.seconds} s, events: ${events.map((e) => e.kind).join(", ")}`);
   check(
     "a real run was opened",
     /^arun_[0-9a-f]+$/.test(run.runId) && run.http === 200 && events.length > 0,
-    `${run.runId || "no run id"}, HTTP ${run.http}, ${events.length} events`,
+    `${run.runId}, HTTP ${run.http}, ${events.length} events`,
   );
   check("the run succeeded", run.record.status === "succeeded", run.record.status);
-  check(
-    "it drafted a statement",
-    typeof drafted?.sql === "string" && drafted.sql.trim().length > 0,
-    drafted?.sql?.slice(0, 200),
-  );
-  check(
-    "it executed nothing",
-    !kinds.includes("tool-invoked"),
-    `${kinds.filter((k) => k === "tool-invoked").length} tool calls`,
-  );
-  check(
-    "the goal verifier says answered",
-    finished?.goalVerdict?.outcome === "answered",
-    JSON.stringify(finished?.goalVerdict ?? null),
-  );
-  const card = page.getByTestId("agent-answer-plan");
-  check("the rail renders the drafted plan", await visible(card, 10_000));
-  s.evidence.push(await shot("09-plan-c-finished"));
-  // The draft must also run as the user would run it: Open in new tab, then RUN.
-  await page.getByTestId("agent-answer-plan-apply").click();
+  check("the panel shows it as answered", run.state === "answered", run.state);
+  return {
+    events,
+    reads: events.filter((e) => e.kind === "tool-invoked" && e.tool === "run_read_query"),
+  };
+}
+
+// Opens a query of the answer in a tab of its own, as a person would, and runs it there.
+async function openAndRun(check, opener, name) {
+  const tabs = await page.getByRole("tab").count();
+  await opener.click();
   await page.waitForTimeout(1000);
-  const ran = await clickRun("09-plan-d-applied-and-run");
+  const now = await page.getByRole("tab").count();
+  check("the query opens in a new tab", now === tabs + 1, `${tabs} tabs before, ${now} after`);
+  const ran = await clickRun(name);
   check(
-    "the draft runs in the tab it was opened in",
+    "the opened query runs in the editor",
     ran.status === 200 && !ran.body.error,
     `HTTP ${ran.status}, ${ran.body.rows?.length ?? 0} rows${ran.body.error ? `, ${ran.body.error}` : ""}`,
   );
-  s.notes.push(
-    `applied draft answer mentions Istanbul: ${JSON.stringify(ran.body.rows ?? []).includes("Istanbul")} (model quality, not a pass criterion)`,
-  );
-  s.evidence.push("09-plan-b-running.png", "09-plan-d-applied-and-run.png");
+  return JSON.stringify(ran.body.rows ?? []);
 }
 
-async function agentRun(check0, s, { objective, answer, prefix, expectHandover, label = "" }) {
-  const check = (name, ...rest) => check0(`${label}${name}`, ...rest);
-  const ae = P.autoExecute;
-  const { offered, runId } = await startAgent("agent", objective, { analyze: true, tickAutoExecute: true });
-  // Armed as soon as the run id is known: the rail posts the hand-over only after the run ends.
-  const handover = page
-    .waitForResponse((r) => new URL(r.url()).pathname === `/api/agent/runs/${runId}/handover`, {
-      timeout: 660_000,
-    })
-    .catch(() => null);
-  check(
-    `auto-execute is ${ae.offered ? "offered" : "not offered"} on the consent card`,
-    offered === ae.offered,
-    `offered: ${offered}`,
-  );
-  const run = await waitForRunEnd(prefix, runId);
-  const { events, kinds, finished } = eventsOf(run.record);
-  const reads = events.filter((e) => e.kind === "tool-invoked" && e.tool === "run_read_query");
-  const composed = events.find((e) => e.kind === "answer-composed");
-  s.notes.push(
-    `run ${run.runId}, ${run.seconds} s, handover ${composed?.handover ?? "-"}, events: ${kinds.join(", ")}`,
-  );
-  if (composed?.handoverWarning) s.notes.push(`gate warning: ${composed.handoverWarning.slice(0, 200)}`);
-  check(
-    "a real run was opened",
-    /^arun_[0-9a-f]+$/.test(run.runId) && run.http === 200 && events.length > 0,
-    `${run.runId || "no run id"}, HTTP ${run.http}, ${events.length} events`,
-  );
-  check("the run succeeded", run.record.status === "succeeded", run.record.status);
-  check(
-    "it executed read-only statements itself",
-    reads.length > 0 && kinds.includes("tool-completed"),
-    `${reads.length} run_read_query calls`,
-  );
-  check(
-    "it composed an answer on a statement",
-    typeof composed?.sql === "string" && composed.sql.length > 0,
-    composed?.sql?.slice(0, 200),
-  );
-  check(
-    "the goal verifier says answered",
-    finished?.goalVerdict?.outcome === "answered",
-    JSON.stringify(finished?.goalVerdict ?? null),
-  );
-  check(
-    "the run recorded the auto-execute setting",
-    run.record.autoExecute === ae.offered,
-    `autoExecute: ${run.record.autoExecute}`,
-  );
-  const allowed = expectHandover ?? ae.handover;
-  check(`the hand-over is ${allowed.join(" or ")}`, allowed.includes(composed?.handover), composed?.handover);
-  if (composed?.handover === "applied") check("a declined hand-over says why", Boolean(composed.handoverWarning));
-  const rendered = (
-    await page
-      .getByTestId("agent-answer")
-      .first()
-      .innerText()
-      .catch(() => "")
-  ).trim();
-  check(
-    "the rail renders an answer with the right figure",
-    rendered.length > 0 && answer.test(norm(rendered)),
-    rendered.replace(/\s+/g, " ").slice(0, 200),
-  );
-  if (composed?.handover === "auto-executed") {
-    const h = await Promise.race([handover, sleep(30_000).then(() => null)]);
-    const body = h ? await h.json().catch(() => ({})) : {};
-    check(
-      "the editor replayed the answer",
-      h?.status() === 200 && answer.test(norm(JSON.stringify(body.result?.rows ?? []))),
-      h
-        ? `HTTP ${h.status()}, ${body.result?.rowCount ?? "?"} rows`
-        : "no hand-over response within 30 s of the run's end",
-    );
-  }
-  s.evidence.push(`${prefix}-b-running.png`, await shot(`${prefix}-c-finished`));
-  return run.runId;
+async function stepSuggest(check, s) {
+  const run = await askAgent(AGENT.suggestQuestion, "09-suggest", "Only suggests queries");
+  const { events, reads } = checkRun(check, s, run);
+  const drafted = events.find((e) => e.kind === "plan-statement-drafted");
+  check("it wrote a query", typeof drafted?.sql === "string" && drafted.sql.trim() !== "", drafted?.sql?.slice(0, 200));
+  check("it ran no query", reads.length === 0, `${reads.length} run_read_query calls`);
+  const card = run.turn.getByTestId("agent-query-card").first();
+  check("the answer shows the query", await visible(card, 10_000));
+  const rows = await openAndRun(check, card.getByRole("button", { name: /^Open in new tab/ }), "09-suggest-c-opened");
+  s.notes.push(`its rows mention Istanbul: ${rows.includes("Istanbul")} (model quality, not a pass criterion)`);
+  s.evidence.push("09-suggest-a-working.png", "09-suggest-b-answered.png", "09-suggest-c-opened.png");
 }
 
-async function stepAgent(check, s) {
-  s.runId = await agentRun(check, s, {
-    objective: AGENT.agentObjective,
-    answer: AGENT.agentAnswer,
-    prefix: "10-agent",
-  });
-  if (P.autoExecute.probe) {
-    // The aggregate's plan holds a SCAN, so its hand-over is declined; a primary-key lookup is a SEARCH.
-    await gotoStudio();
-    s.probeRunId = await agentRun(check, s, {
-      objective: AGENT.probeObjective,
-      answer: AGENT.probeAnswer,
-      prefix: "11-agent-probe",
-      expectHandover: ["auto-executed"],
-      label: "probe: ",
-    });
-  }
+async function stepRead(check, s) {
+  // A conversation of its own, so nothing of the step before is in it.
+  await page.getByTestId("agent-panel").getByRole("button", { name: "New", exact: true }).click();
+  const run = await askAgent(AGENT.readQuestion, "10-read", "Can read data");
+  const { events, reads } = checkRun(check, s, run);
+  check(
+    "it read the database itself",
+    reads.length > 0 && events.some((e) => e.kind === "tool-completed"),
+    `${reads.length} run_read_query calls, permission: ${run.chosen}`,
+  );
+  const said = (await run.turn.innerText()).replace(/\s+/g, " ");
+  check("the answer holds the right figure", AGENT.readAnswer.test(norm(said)), said.slice(0, 200));
+  const card = run.turn.getByTestId("agent-result-card").first();
+  check("the answer shows its rows", await visible(card.getByRole("table"), 15_000));
+  await card.getByRole("button", { name: "Query", exact: true }).click();
+  const rows = await openAndRun(check, card.getByRole("button", { name: "Open in new tab" }), "10-read-c-opened");
+  s.notes.push(`its rows hold the figure: ${AGENT.readAnswer.test(norm(rows))}`);
+  s.evidence.push("10-read-a-working.png", "10-read-b-answered.png", "10-read-c-opened.png");
 }
 
 // ---------- report ----------
@@ -913,9 +799,9 @@ try {
   }
   if (!connected) await login().catch(() => {});
   await gotoStudio();
-  await runStep(4, "Agent, Plan mode", stepPlan);
+  await runStep(4, "Agent, only suggests queries", stepSuggest);
   await gotoStudio();
-  await runStep(5, "Agent, Agent mode with auto-execute", stepAgent);
+  await runStep(5, "Agent, can read data", stepRead);
 } catch (e) {
   if (!interrupted) {
     setupError = e;

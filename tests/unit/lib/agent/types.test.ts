@@ -294,7 +294,6 @@ const RUN: AgentRunRecord = {
   workflowType: "query-optimization",
   workflowSource: "chosen",
   workflowReading: "unrecorded",
-  autoExecute: false,
   status: "succeeded",
   actor: { sessionId: "sess_1", role: "user" },
   connectionId: "conn_1",

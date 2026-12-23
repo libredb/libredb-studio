@@ -14,7 +14,7 @@
  * Identity is held open for the same reason: the session reader and the MCP token's owner check admit the caller, so
  * every answer here is the hold's and never an identity refusal.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test, beforeAll } from "bun:test";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,8 +70,13 @@ const SEGMENT_VALUES: Readonly<Record<string, string>> = {
   resultId: "r1",
 };
 
-/** One body every agent handler can read: a run to open, an objective to classify and an action to take. */
-const AGENT_BODY = { mode: "agent", objective: "why is checkout slow", connectionId: "seed:shop", action: "pause" };
+/** One body every agent handler can read: a question to ask and an action to take. */
+const AGENT_BODY = {
+  permission: "read-data",
+  objective: "why is checkout slow",
+  connectionId: "seed:shop",
+  action: "pause",
+};
 
 const SESSION: auth.UserPayload = {
   role: "admin",
@@ -112,7 +117,7 @@ beforeEach(() => {
       return s ? { kind: "authenticated", session: s } : { kind: "anonymous" };
     }),
     spyOn(accountCheck, "mcpTokenOwnerAllowed").mockResolvedValue(true),
-    // The classifier and the classify route log a model they could not build; the count is what is read.
+    // The start of a run logs a model it could not build; the count is what is read.
     spyOn(logger, "warn").mockImplementation(() => {}),
   ];
 });
@@ -231,24 +236,39 @@ describe("control 0.3: governance holds MCP and the agent off", () => {
     expect(existsSync(ledgerDir)).toBe(false);
   });
 
-  test("the control: with governance off, the same MCP call connects, classify builds a model and the probe opens the ledger", async () => {
+  test("the control: with governance off, the same MCP call connects, a question builds a model and the probe opens the ledger", async () => {
     const token = await mintTestToken();
-    const classify = AGENT_ROUTES.find(([key]) => key === "classify");
+    const runs = AGENT_ROUTES.find(([key]) => key === "runs");
     const config = AGENT_ROUTES.find(([key]) => key === "config");
-    if (classify === undefined || config === undefined) throw new Error("the classify and config agent routes moved");
+    if (runs === undefined || config === undefined) throw new Error("the runs and config agent routes moved");
 
     const builds = await countBuilds(async () => {
       expect((await readJsonRpc(await mcpServe(runReadQuery(token)))).error).toBeUndefined();
-      const classified = await callAgentHandler("classify", "POST", (await classify[1]()).POST as unknown as Handler);
-      expect(await classified.json()).toEqual({ workflowType: "investigation", outcome: "unclassified" });
+      const asked = await callAgentHandler("runs", "POST", (await runs[1]()).POST as unknown as Handler);
+      expect(asked.status).toBe(202);
+      // Its drive goes on behind the answer and needs the ledger's directory, so the test waits for its end.
+      await endOfRun(((await asked.json()) as { runId: string }).runId);
       const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler);
       expect(await probe.json()).toMatchObject({ enabled: true, ledgerVerified: true });
     });
 
-    expect(builds).toEqual({ connects: 1, models: 1 });
+    expect(builds).toEqual({ connects: 1, models: 2 });
     expect(existsSync(ledgerDir)).toBe(true);
   });
 });
+
+/** Waits until the run has ended, which it does soon: its model cannot be built. */
+async function endOfRun(runId: string): Promise<void> {
+  const { GET } = (await import("@/app/api/agent/runs/[runId]/route")) as unknown as { GET: Handler };
+  for (let read = 0; read < 200; read += 1) {
+    const request = new Request(`http://localhost:3000/api/agent/runs/${runId}`);
+    const answer = await GET(request, { params: Promise.resolve({ runId }) });
+    const { record } = (await answer.json()) as { record: { events: readonly { kind: string }[] } };
+    if (record.events.some(({ kind }) => kind === "run-finished")) return;
+    await Bun.sleep(10);
+  }
+  throw new Error("the run has not ended");
+}
 
 /** A GET or DELETE to /api/mcp with the token as its bearer. */
 function withBearer(method: string, token: string): Request {

@@ -24,7 +24,6 @@ function record(overrides: Partial<AgentRunRecord> = {}): AgentRunRecord {
     workflowType: "data-analysis",
     workflowSource: "chosen",
     workflowReading: "unrecorded",
-    autoExecute: false,
     status: "succeeded",
     actor: ACTOR,
     connectionId: "conn_1",

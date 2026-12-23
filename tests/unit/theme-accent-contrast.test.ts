@@ -100,8 +100,8 @@ const rgb = (palettes: Map<string, string>, token: string) => parseColor(value(p
  * selected-engine tile in `ConnectionModal`, `bg-blue-600/10`).
  *
  * The alpha ladder runs to `/30`. An earlier draft stopped at `/20` on the claim
- * that nothing heavier carried text — which was wrong: `AgentRail` and
- * `ConsentCard` put `-bright` text on a `/25` hover wash, including the very pill
+ * that nothing heavier carried text, which was wrong: the agent
+ * panel put `-bright` text on a `/25` hover wash, including the very pill
  * this issue is about. The ladder is now a round ceiling rather than a survey, so
  * it cannot go stale the next time a call site picks a heavier wash.
  */
@@ -119,7 +119,7 @@ const GROUNDS = [
  * Derived from `src`, not asserted about it.
  *
  * The first draft hard-coded a `/20` ceiling on the claim that nothing heavier
- * carried text. That was wrong — `AgentRail` and `ConsentCard` put `-bright` text
+ * carried text. That was wrong, the agent panel put `-bright` text
  * on a `/25` hover wash, including the very pill this issue is about — and it was
  * wrong in the way a comment is always wrong: silently, and only until someone
  * reads it. Scanning for the alphas that a wash is actually painted at means the
@@ -572,9 +572,7 @@ const FADED_LIGHT_ONLY = [
   "--studio-hue-emerald/90",
   "--studio-hue-yellow/90",
   "--studio-success/80",
-  "--studio-success/90",
   "--studio-warning/80",
-  "--studio-warning/90",
 ];
 
 const FADED_BOTH = [
@@ -605,7 +603,6 @@ const FADED_BOTH = [
   "--studio-hue-yellow/70",
   "--studio-success/50",
   "--studio-warning/60",
-  "--studio-warning/70",
 ];
 
 /**

@@ -36,6 +36,7 @@ import {
   isStudioRefusal,
   type ProviderTextScrub,
   scrubProviderText,
+  secretsTextScrub,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import { LLMAuthError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
@@ -51,6 +52,7 @@ import { deriveDriveCeilings } from "./drive-budget";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import { type AgentInvestigationResult, runInvestigation } from "./investigation";
 import { createAgentModel } from "./model-adapter";
+import { loggedModelFailure, modelErrorOf } from "./model-error";
 import { windowForQuestion } from "./model-window";
 import { AgentRepairLedger } from "./repair-ledger";
 import { runActorIdentity } from "./run-actor";
@@ -177,14 +179,14 @@ export type AgentDriveOutcome =
 /**
  * Drives one run to its conclusion, for the callers that only log a failure (the start, unpause and resume paths):
  * the result of `driveAgentRunOutcome`, or its failure withheld with the run's scrub, so a log line never holds a
- * credential of the run's connection.
+ * credential of the run's connection, nor the key of the model's server (`loggedModelFailure`).
  *
  * @throws what `driveAgentRunOutcome` throws, and a failure it answers, withheld (`withholdProviderError`).
  */
 export async function driveAgentRun(runId: string): Promise<AgentInvestigationResult> {
   const outcome = await driveAgentRunOutcome(runId);
   if (outcome.kind === "finished") return outcome.result;
-  throw withholdProviderError(outcome.scrub, outcome.error);
+  throw withholdProviderError(outcome.scrub, loggedModelFailure(outcome.error, outcome.scrub));
 }
 
 /**
@@ -338,7 +340,7 @@ async function recordUnlessDrivenElsewhere(
  *
  * Beside the reason it records the provider package's own sentence for a profile refusal the package raised, where
  * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
- * name the category of.
+ * name the category of. A failure of the model's server records what that server said (`modelErrorOf`).
  *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
@@ -352,14 +354,16 @@ async function recordDriveFailure(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  const reason = classifyDriveFailure(error);
+  const reason = classifyDriveFailure(error, words?.scrub ?? NO_CONNECTION);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
   const modelWindow = modelWindowOf(error);
+  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub);
   try {
     await service.finish(runId, "failed", {
       reason,
       ...(sentence === undefined ? {} : { packageSentence: sentence }),
       ...(modelWindow === undefined ? {} : { modelWindow }),
+      ...(modelError === undefined ? {} : { modelError }),
     });
   } catch (recordingError) {
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
@@ -438,6 +442,9 @@ const PROFILE_REFUSAL_REASON: Readonly<Record<ExecutionProfileDenyCode, AgentRun
   READ_ROOTS_REQUIRED: "read-roots-required",
 } satisfies Record<ExecutionProfileDenyCode, AgentRunFailureReason>);
 
+/** The scrub of a failure before the connection resolved: there is no credential of it to hold. */
+const NO_CONNECTION = secretsTextScrub([]);
+
 /**
  * Chooses the label a user sees from the error's TYPE.
  *
@@ -447,7 +454,7 @@ const PROFILE_REFUSAL_REASON: Readonly<Record<ExecutionProfileDenyCode, AgentRun
  * one message that also crosses is a provider package's own profile refusal sentence, recorded beside the label under
  * the engine's grant and through core's scrub (`packageRefusalSentence`), never read to choose it.
  */
-function classifyDriveFailure(error: unknown): AgentRunFailureReason {
+function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): AgentRunFailureReason {
   // `instanceof` rather than the marker checks `mapAgentModelError` needs: both of
   // these are this repository's own classes, so there is one copy of each in the
   // bundle. The SDK's errors are the ones that arrive in duplicate.
@@ -491,7 +498,7 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
     These were one label until 2026-08-12, on the reasoning that the user's next move
     is the same for all of them — look at the model settings. A live run falsified it.
     A Gemini free-tier quota (15 requests a minute) was exhausted by testing, and the
-    rail told the user the provider "is not configured or could not be reached" about a
+    panel told the user the provider "is not configured or could not be reached" about a
     provider that was configured and had answered seconds earlier. For a quota the next
     move is to wait a minute; for a refused key it is to fix the key; only the rest send
     anyone to the settings. The subclasses are checked before `LLMError` itself, which
@@ -517,18 +524,19 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
       An operator reading a run that died "model-unavailable" is in the same position. So the error
       is named at warn level - its class and the first 200 characters, which is what distinguishes a
       refused connection from a model that was pulled mid-run - while the
-      reason returned to the run is unchanged.
+      reason returned to the run is unchanged. The text is scrubbed before it is cut: a server may repeat the key.
     */
+    const logged = loggedModelFailure(error, connection) as Error;
     logger.warn("LLMError mapped to model-unavailable", {
       route: "agent/runtime",
       error: error.name,
-      message: error.message.slice(0, 200),
+      message: logged.message.slice(0, 200),
     });
     return "model-unavailable";
   }
 
   // Everything else, deliberately unnamed: a provider that could not be built and a
   // programming error are both "this server could not carry the run", and guessing
-  // between them would put a claim on the rail that this function cannot support.
+  // between them would put a claim on the panel that this function cannot support.
   return "internal";
 }

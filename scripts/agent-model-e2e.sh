@@ -1,10 +1,10 @@
 #!/bin/bash
-# Drives every supported model through the application's own rail, one after another.
+# Asks every supported model in the application's own panel, one after another.
 #
 # The measurements behind `docs/llms/` were taken over HTTP: real runs, real database, real
 # models, and never once through the interface a person uses. This closes that gap. For each
 # model it points the server at it, restarts, and runs `e2e/agent-models.spec.ts`, which logs in,
-# opens the embedded sample, types an objective into the rail and waits for the run to finish on
+# opens the embedded sample, types its questions into the agent's panel and waits for the answers on
 # screen.
 #
 # The model is an environment variable and the product has no picker, so switching it means
@@ -26,7 +26,7 @@ fi
 HEADED="${HEADED:---headed}"
 # Slowed down on purpose. Watched live, the fast models finish a run in six seconds and the
 # window opens and closes before anything is readable; this puts a beat between actions so the
-# login, the connection, the objective and the run itself are all visible.
+# login, the connection, the question and the answer itself are all visible.
 export PWSLOWMO="${PWSLOWMO:-350}"
 
 # The hosted model's key lives outside the repo and is NOT copied into a worktree by git. A sweep
@@ -113,9 +113,10 @@ do
     [ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/db/health)" = "200" ] && break
   done
 
+  # The administrator: the embedded sample is offered to nobody else.
   AGENT_MODEL_E2E=1 \
-    E2E_EMAIL="$(grep -E '^USER_EMAIL=' .env.local | cut -d= -f2-)" \
-    E2E_PASSWORD="$(grep -E '^USER_PASSWORD=' .env.local | cut -d= -f2-)" \
+    E2E_EMAIL="$(grep -E '^ADMIN_EMAIL=' .env.local | cut -d= -f2-)" \
+    E2E_PASSWORD="$(grep -E '^ADMIN_PASSWORD=' .env.local | cut -d= -f2-)" \
     npx playwright test e2e/agent-models.spec.ts --project=chromium --reporter=line --workers=1 $HEADED 2>&1 |
     sed "s/^/[$MODEL] /"
   # Read IMMEDIATELY after the pipeline, because $? here is sed's and sed always succeeds.

@@ -140,7 +140,8 @@ import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { suggestedQueryEffect } from "./suggested-query";
-import { composeTextAnswer, readAnswerText, type ShownRows } from "./text-answer";
+import { readAnswerText } from "./answer-markers";
+import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
   JSON_AGAIN,
@@ -599,7 +600,7 @@ function planningEngine(context: AgentToolContext): PlanningEngine {
  *
  * A workflow offered `present_answer` is one whose whole point is the answer: the goal
  * verifier scores it `no-answer` when the report lands with nothing presented beside
- * it, and the rail shows a report with an empty answer pane. Measured on three models
+ * it, and the panel shows a report with an empty answer pane. Measured on three models
  * (three models, one of them supported), each read the data, got a
  * result, and then went straight to `compose_report`: the reading was taken and the
  * answer was one call away.
@@ -1252,7 +1253,7 @@ const PLANNING_TOOLLESS_RULE =
  * has a schema and no way to answer from it must refuse exactly as loudly as a run
  * that has no schema at all. `NO STATEMENT:` is a convention in the OUTPUT and not a
  * tool, which is what lets a toolless mode make its two outcomes mechanically
- * distinguishable — the verdict (item 5 of the design) and the rail (item 7) both key
+ * distinguishable: the verdict (item 5 of the design) and the panel (item 7) both key
  * on this marker, so the wording is load-bearing rather than stylistic.
  *
  * The last sentence names the defect this whole contract exists to remove. A plan
@@ -1658,7 +1659,7 @@ const planningProseEngineRule = (type: string): string =>
  * paths used to assert "there is no statement to write here and no fenced block to
  * produce", and a plan-mode Operate run driven in a browser on 2026-08-17 — Automatic
  * classification, dvdrental, 22 tables, grounded — closed with a fenced
- * `pg_stat_user_indexes` read ordered by `idx_scan`, which the rail duly offered as
+ * `pg_stat_user_indexes` read ordered by `idx_scan`, which the panel duly offered as
  * "Open in new tab". A rule the run visibly disobeys is the #350/#356 failure class:
  * the code asserts one thing while every live run does another, and the assertion is
  * the part that is wrong here.
@@ -1774,26 +1775,6 @@ function workflowToolRules(record: AgentRunRecord, engine: PlanningEngine): stri
  * which TOOLS a run is offered, not on what the run is about.
  */
 /**
- * The auto-execute gate, stated to the model that has to satisfy it.
- *
- * #350's lesson at the moment the rule is written: the gate's second condition is a
- * plan of the answer's own statement, and no tool obtains one on the model's behalf.
- * A run that never calls `inspect_plan` therefore cannot pass a gate it was never
- * told about — the setting would look broken while every gate stayed green.
- *
- * The plan costs one statement out of the workflow's budget, which is the price
- * §2.4.0 names for the condition. It is asked of the model rather than taken by the
- * server because a statement the server ran here would have no `tool-invoked` and no
- * `tool-completed` behind it, and the ledger invariant is that everything a run did
- * is in its ledger.
- */
-const AUTO_EXECUTE_RULE = [
-  "AUTO-EXECUTE IS ON for this run: the answer's statement is also placed in the user's editor and run there, on their connection and without the time limit your own reads have.",
-  "It is only run when three things hold: this run executed that exact statement itself, this run holds an inspect_plan of that same statement and the plan reads as cheap, and the run measured that execution as quick.",
-  "So call inspect_plan on the statement that IS the answer before you present it. Without one, the statement is placed in the editor unrun and the run says why.",
-].join(" ");
-
-/**
  * The rules, given what this drive was able to give the run.
  *
  * `schemaKnown` bears on planning alone: agent mode already tells the model about a
@@ -1847,27 +1828,13 @@ function systemPrompt(
     return `${agentRules(copy, inText ? TEXT_ANSWER_RULES : REPORT_RULES)}${languageSentence}${toolRules}${schemaToolsRule}${queryRule}`;
   };
   const rules = record.mode === "agent" ? agentModeRules() : planningRules;
-  // Said only where it can happen, on all THREE counts. A planning run has no tools;
-  // a run opened without the setting hands nothing anywhere; and a workflow that is
-  // not offered `present_answer` has no way to make the presentation this rule is
-  // about — it would be told to call `inspect_plan` "on the statement that IS the
-  // answer before you present it" and then have no tool with which to present one.
-  // The third check is the #350/#356 rule: never state a rule to a model whose tool
-  // set cannot satisfy it. The variant's `canAutoExecute` is what the rail and the
-  // route read too, so the setting cannot be offered where it is unsaid; on SQL it
-  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and a declared language's variant hands over only where it says so.
-  const canHandOver =
-    record.mode === "agent" &&
-    record.autoExecute &&
-    requiredVariant(record.statementLanguage, record.workflowType, servedClientPacks()).canAutoExecute;
-  const handover = canHandOver ? ` ${AUTO_EXECUTE_RULE}` : "";
   // An agent-mode run without its variant is an error; a plan reads `planObjectiveOf`,
   // which never is, because planning is never gated by a language.
   const objective =
     record.mode === "agent"
       ? requiredVariant(record.statementLanguage, record.workflowType, servedClientPacks()).objective
       : planObjectiveOf(record.statementLanguage, record.workflowType, servedClientPacks());
-  return `You are the LibreDB Studio database investigator. ${rules}${handover} ${objective} ${sharedRules(inText ? "conversation" : "run")}`;
+  return `You are the LibreDB Studio database investigator. ${rules} ${objective} ${sharedRules(inText ? "conversation" : "run")}`;
 }
 
 // ============================================================================
@@ -2811,7 +2778,7 @@ async function takeTurn(
   const sampling = samplingFor(agentModel.modelId, workflow);
   /*
     The options every call to a model sends come from one place, `agentProviderOptions`, so
-    the capability probe and the classifier send what a turn sends: `store: false` and the
+    the capability probe sends what a turn sends: `store: false` and the
     configured effort on the `openai` kind, and on the three OpenAI-compatible kinds the quiet
     switch below, which yields to `LLM_MODEL_EFFORT` on `openai`. Keyed `openai` whatever the
     provider is called, for the reason that function records.
@@ -2888,10 +2855,10 @@ async function takeTurn(
       else if (part.type === "abort") aborted = true;
     }
   } catch (error) {
-    throw mapAgentModelError(error, agentModel.provider);
+    throw mapAgentModelError(error, agentModel.provider, request.messages);
   }
 
-  if (failure !== undefined) throw mapAgentModelError(failure, agentModel.provider);
+  if (failure !== undefined) throw mapAgentModelError(failure, agentModel.provider, request.messages);
   if (aborted) return { text, toolCalls: [], aborted: true, finishReason: null, assistantMessages: [] };
 
   // Only awaited on the path where the request succeeded; the SDK's own assistant
@@ -3056,7 +3023,7 @@ export async function runInvestigation(
 
   // A run already paused before its drive is not driven: it has no turn to take,
   // and every ledger write below is gated on RUNNING. Stopping here leaves it
-  // paused, exactly as the rail asked, instead of throwing at `recordDriver`.
+  // paused, exactly as the panel asked, instead of throwing at `recordDriver`.
   if (resumed.record.status === "paused") {
     return { runId, status: "paused", stopReason: null, turns: 0, text: "" };
   }
@@ -3503,7 +3470,7 @@ export async function runInvestigation(
           says the reading has not been taken yet.
         */
         // What the reused reading did not read, through core's scrub as the prompt is shown it: the entry carries no
-        // snapshot, so this is how the rail can say which parts the run was not given (#3377).
+        // snapshot, so this is how the panel can say which parts the run was not given (#3377).
         const unread = inventoryGaps(scrubSnapshotSentences(held, runTextScrub(context)));
         await service.recordEvent(runId, {
           kind: "context-reused",
@@ -3535,7 +3502,7 @@ export async function runInvestigation(
           tableCount: snapshot.objects.length,
           snapshot,
           // The same noun this run's own prompt blocks are written with, recorded
-          // where the timeline can read it: the rail has no provider to ask.
+          // where the timeline can read it: the panel has no provider to ask.
           noun: engine.noun,
           // And what the reading cost, so the meter is not short by the two or three
           // catalog statements this run has already spent (B13).
@@ -3996,7 +3963,7 @@ export async function runInvestigation(
      * Records the statement a PLAN run drafted, when it drafted one (item 5 of the
      * plan-mode SQL-generator design of 2026-08-15).
      *
-     * Here rather than in the rail, because the ledger is the only thing that outlives
+     * Here rather than in the panel, because the ledger is the only thing that outlives
      * the drive: #389's control reads SQL out of a markdown fence in the BROWSER, which
      * works when the model fences its SQL, offers nothing when it does not, and leaves
      * the run's own record with no statement in it to check, cite or verify.
@@ -4011,9 +3978,8 @@ export async function runInvestigation(
      *    (`planningProseStatementRule`), and that changes nothing here: what is welcome is
      *    not what was asked for, so recording it as this run's drafted statement would file
      *    a deliverable the contract never named and put it in front of the plan verdict,
-     *    which is prose-judged on purpose. The user still gets the block — #389's fence
-     *    reading in the browser is what offers "Open in new tab", and it is withheld only
-     *    on a closing entry this layer read a statement out of.
+     *    which is prose-judged on purpose. The user still gets the block, in the
+     *    text of the answer, with a Copy control of its own.
      *  - a run that refused, or that fenced nothing. A refusal is an outcome the verdict
      *    reads for itself; it is not a statement, and recording one would be this layer
      *    inventing a deliverable the model declined to write.
@@ -4041,7 +4007,7 @@ export async function runInvestigation(
         // The engine this drive was given, not one read off the record: a statement is
         // written for the connection it would actually be run against.
         dialect: context.connection.type,
-        // The language its editor renders it in, because the rail's answer card has none to read it from
+        // The language its editor renders it in, because the panel's answer card has none to read it from
         // and tinted every key-value command draft "unknown" (#1089): the Monaco id the served records state for the
         // tab type the engine's record states, as the web editor's tab renders it, so a package engine whose dialect
         // and console are its own is tinted in its own language, never in its query language's (a console request as
@@ -4051,7 +4017,7 @@ export async function runInvestigation(
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
         // both were wrong at once — the guard marking every correct draft as not
         // classified as a read, and the identifier check affirming an inventory it never
-        // consulted. It declines to judge instead, and the rail says which check could
+        // consulted. It declines to judge instead, and the panel says which check could
         // not reach this draft rather than what it found. Where the guard cannot read it, the
         // engine's own request check does, where its provider package states one (#3379): the
         // editor's reader of its statement language row, else its language's agent request rules

@@ -570,14 +570,14 @@ export const BottomPanel = React.memo(function BottomPanel({
     /*
       A container, not the viewport: everything in this header is sized against the
       PANEL's width, and the panel loses width to things the viewport knows nothing
-      about — the agent rail opening, the sidebar staying open, a narrowed window.
+      about: the agent panel opening, the sidebar staying open, a narrowed window.
     */
     <div className="h-full flex flex-col bg-sunken @container/panel">
       <div className="h-9 bg-surface border-b border-hairline flex items-center justify-between gap-2 px-2">
         {/*
           The tab strip is the part that yields. It scrolls (without a visible bar in
           a 36px-tall row) rather than pushing the export group out of the header:
-          nine mode tabs plus a rail plus a sidebar is enough to clip the right-hand
+          nine mode tabs plus a panel plus a sidebar is enough to clip the right-hand
           side entirely, and what got clipped was the only way to save a result.
         */}
         <div className="flex items-center h-full gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -683,7 +683,7 @@ export const BottomPanel = React.memo(function BottomPanel({
       </div>
 
       {/*
-        Provenance, stated where the rows are read rather than only in the rail: these
+        Provenance, stated where the rows are read rather than only in the panel: these
         rows were produced by a run, not by the statement in the editor above them.
       */}
       {hydratedHere && agentArtifact !== null && (
@@ -691,13 +691,19 @@ export const BottomPanel = React.memo(function BottomPanel({
           data-testid="agent-provenance"
           className="flex items-center justify-between gap-2 px-3 py-1 border-b border-hue-blue-tint/20 bg-hue-blue-tint/5"
         >
-          <span className="text-xs text-hue-blue-alt/90">
-            Stored by agent run <span className="font-mono text-[0.625rem]">{agentArtifact.runId}</span> via{" "}
-            <span className="font-mono text-[0.625rem]">{agentArtifact.operationId}</span>{" "}
-            {/* The audit correlation id: what joins these rows to the audit line for
-                the statement that produced them. */}
-            <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span> — read-only
-          </span>
+          {agentArtifact.provenance === undefined ? (
+            <span className="text-xs text-hue-blue-alt/90">
+              Stored by agent run <span className="font-mono text-[0.625rem]">{agentArtifact.runId}</span> via{" "}
+              <span className="font-mono text-[0.625rem]">{agentArtifact.operationId}</span>{" "}
+              {/* The audit correlation id: what joins these rows to the audit line for
+                  the statement that produced them. */}
+              <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span>, read-only
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-xs text-hue-blue-alt/90" title={agentArtifact.provenance}>
+              {agentArtifact.provenance}
+            </span>
+          )}
           <button
             type="button"
             data-testid="agent-provenance-dismiss"

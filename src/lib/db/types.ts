@@ -1920,7 +1920,7 @@ export interface ProviderLabels {
  *
  * Which of these an engine uses is its provider package's own code.
  *
- * On the agent statement path, the hand-over replay and every MCP statement tool, core holds the provider's answer to
+ * On the agent statement path and every MCP statement tool, core holds the provider's answer to
  * the same caps again (`runReadOnlyExecute` in `src/lib/api/read-only-execute.ts`): it refuses an answer past the row
  * cap (an estimating plan excepted, whose rows are operators), sums each served row's UTF-8 JSON bytes against the
  * byte cap, and stops waiting at the timeout, which for an MCP statement is the call's own deadline. Stopping the wait
@@ -1929,8 +1929,7 @@ export interface ProviderLabels {
  * ended, so no timer of core's bounds it, and its own check once the statement returns is the time bound there.
  *
  * The three caps bound one statement. `readAllowance` is the one bound that spans statements:
- * the billed-read allowance of the agent run, or of the single call (an MCP statement call, the
- * editor's replay of a run's answer), the statement belongs to.
+ * the billed-read allowance of the agent run, or of the single call (an MCP statement call), the statement belongs to.
  */
 export interface ReadOnlyStatementBudget {
   statementTimeoutMs: number;
@@ -1939,8 +1938,8 @@ export interface ReadOnlyStatementBudget {
   /**
    * The billed reads the run this statement belongs to may still spend (`read-allowance.ts`).
    * The same object rides in every budget one agent drive hands out, grounding and catalog
-   * reads included, opened with what the run's earlier drives spent; an MCP call and a
-   * hand-over replay each get their own. So it carries the run identity that a provider shared
+   * reads included, opened with what the run's earlier drives spent; an MCP call
+   * gets its own. So it carries the run identity that a provider shared
    * by many runs cannot keep. An engine that bills every read charges it
    * before each request it sends, with what that request may cost at most, and refuses a
    * budget that carries none; every other engine ignores it. Optional, like every field added

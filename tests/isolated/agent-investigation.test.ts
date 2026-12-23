@@ -474,7 +474,6 @@ async function startRun(
   boot: Boot,
   mode: "agent" | "planning" = "agent",
   workflowType?: AgentRunWorkflowType,
-  autoExecute?: boolean,
   /*
     The PROSE protocol, which had no test coverage at all until now.
 
@@ -491,7 +490,6 @@ async function startRun(
     connectionId: "conn_1",
     objective: OBJECTIVE,
     ...(workflowType === undefined ? {} : { workflowType }),
-    ...(autoExecute === undefined ? {} : { autoExecute }),
     ...(toolProtocol === undefined ? {} : { toolProtocol }),
   });
 }
@@ -6133,75 +6131,6 @@ describe("the run reads its schema context through the catalog tool", () => {
 });
 
 /*
-  The gate the model has to satisfy, told to the model. #350 and #356 are the same
-  failure twice: a rule stated only in the server is a rule live runs fail. The
-  auto-execute gate needs a plan of the answer's own statement, and nothing obtains
-  one on the model's behalf — so a run never told to ask for one could never pass a
-  gate the user had ticked, and every gate here would stay green while it happened.
-*/
-describe("a run opened with auto-execute is told what the gate needs", () => {
-  const rulesOf = (turn: Turn): string => {
-    const messages = (turn.body.messages ?? []) as { role?: string; content?: unknown }[];
-    const system = messages.find((message) => message.role === "system");
-    return typeof system?.content === "string" ? system.content : "";
-  };
-
-  test("the rule names the plan the gate reads, and the bound the editor does not have", async () => {
-    const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: b.resources,
-    });
-
-    const rules = rulesOf(script.turns[0] as Turn);
-    expect(rules).toContain("AUTO-EXECUTE IS ON");
-    expect(rules).toContain("call inspect_plan on the statement that IS the answer");
-    expect(rules).toContain("without the time limit");
-  });
-
-  test("a run opened without it is told nothing: a rule about what cannot happen is noise", async () => {
-    const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis");
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: b.resources,
-    });
-
-    expect(rulesOf(script.turns[0] as Turn)).not.toContain("AUTO-EXECUTE IS ON");
-  });
-
-  test("a workflow with no present_answer is told nothing either, whatever the record says", async () => {
-    // The third condition, and the one that shipped wrong: the record can carry
-    // `autoExecute: true` on a run whose tool set has no `present_answer` — a ledger
-    // written before the route refused it, or a workflow that loses the tool later.
-    // Stating the rule there would tell the model to "call inspect_plan on the
-    // statement that IS the answer before you present it" and then offer it no way to
-    // present one, which is a rule stated to a model whose tool set cannot satisfy it
-    // (#350/#356). Asserted over every non-presenting workflow, not a sample.
-    for (const workflowType of ["investigation", "query-optimization", "database-assessment", "operations"] as const) {
-      const b = boot(freshDataDir());
-      const run = await startRun(b, "agent", workflowType, true);
-      const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: b.resources,
-      });
-
-      expect(rulesOf(script.turns[0] as Turn), workflowType).not.toContain("AUTO-EXECUTE IS ON");
-    }
-  });
-});
-
-/*
   A run that sends statements and whose grounding the execution profile refuses ends before its first model turn, on
   every engine (#1614). Every database tool such a run holds acquires the same profile and would be refused the same
   way, so a model turn there buys nothing but a drafted statement that never runs. Plan mode and the operations workflow
@@ -6309,7 +6238,7 @@ describe("a run that would report an answer it never presented", () => {
 
   test("its compose_report is not run, and the answer it then presents is on the ledger", async () => {
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       // Reports without presenting: this call is the one that gets intercepted.
@@ -6344,7 +6273,7 @@ describe("a run that would report an answer it never presented", () => {
   */
   test("the hold records which notice it answered with, in the vocabulary every delivery shares", async () => {
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       reportOn("Orders were read."),
@@ -6386,7 +6315,7 @@ describe("a run that would report an answer it never presented", () => {
   */
   test("a report arriving inside the turn reserve is filed rather than held", async () => {
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       reportOn("Orders were read."),
@@ -6409,7 +6338,7 @@ describe("a run that would report an answer it never presented", () => {
     // The one-shot matters: without it a model that never presents would have every
     // report intercepted and the run would spend its turns rather than ending.
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       reportOn("Orders were read."),
@@ -6434,7 +6363,7 @@ describe("a run that would report an answer it never presented", () => {
     // instead — which the repository's own data-analysis eval caught. So a run whose
     // ledger holds no completed read must never see the notice at all.
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     // Cites the schema snapshot rather than a result, which is what a run with no
     // reading has: `reportOn` looks for an artifact reference and there is none.
     const reportsWithoutReading = (): Response =>
@@ -6462,7 +6391,7 @@ describe("a run that would report an answer it never presented", () => {
       presents nor reports.
     */
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("describe_tables", { tables: ["orders"] }),
       reportOnSchema("The schema was described."),
@@ -6518,7 +6447,7 @@ describe("a run that would report an answer it never presented", () => {
   */
   test("a run that read nothing of its own is told to read, not to present what it cannot", async () => {
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("describe_tables", { tables: ["orders"] }),
       reportOnSchema("The schema was described."),
@@ -6558,7 +6487,7 @@ describe("a statement argument the model sends as an object", () => {
     // The step identity reads an object argument through the language's canonicalize, which reads text only: the
     // object stays the step's input, and the tool's own schema refuses it.
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", false);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: { select: "id", from: "orders" }, rationale: "the question, as an object" }),
       answersProse("done"),
@@ -6582,7 +6511,7 @@ describe("a statement argument the model sends as an object", () => {
   });
 });
 
-describe("the handover an answer records comes from the run's own setting", () => {
+describe("an answer is recorded once, and sends its statement nowhere", () => {
   /** Presents whatever result this run has already read, as a table. */
   const presentsTheRead =
     (callId = "call_answer") =>
@@ -6593,9 +6522,9 @@ describe("the handover an answer records comes from the run's own setting", () =
         callId,
       );
 
-  async function answerOf(autoExecute: boolean) {
+  test("the entry says that nothing was handed over", async () => {
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", autoExecute);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       presentsTheRead(),
@@ -6612,36 +6541,19 @@ describe("the handover an answer records comes from the run's own setting", () =
 
     const composed = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "answer-composed");
     if (composed?.kind !== "answer-composed") throw new Error("this drive composed no answer");
-    return composed;
-  }
-
-  test("a run opened without it hands nothing anywhere, and says so", async () => {
-    const composed = await answerOf(false);
-
     expect(composed.handover).toBe("none");
     expect(composed.handoverWarning).toBeUndefined();
-  });
-
-  test("a run opened with it, whose gate declined, records the refusal rather than a silent skip", async () => {
-    // This drive inspected no plan, so condition 2 cannot hold — which is the point:
-    // the setting reached the tool from the RUN RECORD, and the gate still refused.
-    const composed = await answerOf(true);
-
-    expect(composed.handover).toBe("applied");
-    expect(composed.handoverWarning).toContain("Not run for you");
   });
 
   test("a model that presents twice leaves ONE answer on the ledger, and is told why", async () => {
     /*
       The tool is non-terminal, so the loop lets the model keep going after an answer —
       and before #373 the second call succeeded exactly like the first. Two
-      `answer-composed` entries mean two statements the rail delivers to the editor and,
-      on an auto-execute run, two it RUNS there with no timeout, under a checkbox that
-      promised the final answer. The guard is server-side and reads the run's own events,
+      `answer-composed` entries mean two results that each claim to be the answer. The guard is server-side and reads the run's own events,
       so it holds however the second call is worded.
     */
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "data-analysis", true);
+    const run = await startRun(b, "agent", "data-analysis");
     const script = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT id FROM orders", rationale: "the question, in SQL" }),
       presentsTheRead("call_answer_1"),
@@ -6879,8 +6791,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     expect(invocationsOf(events)).toHaveLength(1);
     expect(b.queryReadOnly).not.toHaveBeenCalled();
     // `runtime.ts` is what turns that error into a terminal reason, and the reason it
-    // gives an `ExecutionProfileError` is `engine-unsupported` — pinned where the
-    // classifier lives, in `tests/isolated/agent-runtime.test.ts`.
+    // gives an `ExecutionProfileError` is `engine-unsupported`, pinned in `tests/isolated/agent-runtime.test.ts`.
   });
 });
 
@@ -7019,7 +6930,7 @@ describe("a run that will not record what it read is narrowed to what would fini
       the native path gets for free by handing the SDK a smaller set.
     */
     const b = boot(freshDataDir());
-    const run = await startRun(b, "agent", "database-assessment", undefined, "prompted");
+    const run = await startRun(b, "agent", "database-assessment", "prompted");
     // Driven in the protocol this run actually speaks: a prompted call is a JSON object in
     // ordinary text, and a native `tool_calls` reply would leave the SDK waiting for a tool
     // result this path never writes. Narrowing is tripped by the report reminder rather than
@@ -7447,7 +7358,7 @@ describe("a model that thinks instead of answering is told not to", () => {
         `native`. It is gated on the run's MODE, which is what it was always about.
       */
       const b = boot(freshDataDir());
-      const run = await startRun(b, "agent", undefined, undefined, protocol);
+      const run = await startRun(b, "agent", undefined, protocol);
       const script = scriptedModel(answersProse("nothing to add"), answersProse("nothing to add"));
 
       await runInvestigation(run.runId, {
@@ -7483,7 +7394,7 @@ describe("a model that thinks instead of CALLING is told not to, on its agent tu
       // Both protocols, because a prompted agent turn is handed no tools and would otherwise be
       // indistinguishable from a planning turn at the gate.
       const b = boot(freshDataDir());
-      const run = await startRun(b, "agent", undefined, undefined, protocol);
+      const run = await startRun(b, "agent", undefined, protocol);
       const script = scriptedModel(answersProse("nothing to add"), answersProse("nothing to add"));
 
       await runInvestigation(run.runId, {
@@ -8575,7 +8486,7 @@ describe("the text of each turn while it is written (#3890)", () => {
     "a report that a %s model wrote as text is ended as not the answer",
     async (protocol) => {
       const b = boot(freshDataDir());
-      const { runId } = await startRun(b, "agent", undefined, undefined, protocol);
+      const { runId } = await startRun(b, "agent", undefined, protocol);
       const report = (turn: Turn) => {
         const claims = [
           {

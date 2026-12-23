@@ -73,7 +73,7 @@ describe("no component paints a colour Tailwind chose", () => {
 
   test("the sweep actually reaches the components (guard against an empty walk)", () => {
     expect(owned.length).toBeGreaterThan(100);
-    expect(owned.some(({ path }) => path === "src/components/agent/AgentRail.tsx")).toBe(true);
+    expect(owned.some(({ path }) => path === "src/components/agent/AgentPanel.tsx")).toBe(true);
   });
 
   test("every accent is a token", () => {

@@ -36,7 +36,7 @@ import type { QueryResult } from "@/lib/types";
 let world = localWorldAt(ledgerFolder("agent-ask-"));
 let sessionUser = "ada";
 /** The connection a request's id names: its engine and the database it points at. */
-let resolved = { type: "postgres", database: "sales" };
+let resolved: { type: string; database: string; role?: string } = { type: "postgres", database: "sales" };
 const driven: string[] = [];
 
 mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
@@ -70,7 +70,6 @@ const { PATCH } = runRoute;
 const streamRoute = await import("@/app/api/agent/runs/[runId]/stream/route");
 const artifactRoute = await import("@/app/api/agent/runs/[runId]/artifacts/[correlationId]/route");
 const readAgainRoute = await import("@/app/api/agent/runs/[runId]/results/[resultId]/read/route");
-const handoverRoute = await import("@/app/api/agent/runs/[runId]/handover/route");
 const conversationsRoute = await import("@/app/api/agent/conversations/route");
 const conversationRoute = await import("@/app/api/agent/conversations/[conversationId]/route");
 
@@ -166,7 +165,7 @@ describe("what a permission opens", () => {
     const response = await ask({ permission });
     const answer = await response.json();
     expect(response.status, JSON.stringify(answer)).toBe(202);
-    expect(answer).toMatchObject({ permission, mode, workflowType, autoExecute: false });
+    expect(answer).toMatchObject({ permission, status: "queued" });
     expect(await recordOf(answer.runId)).toMatchObject({ permission, mode, workflowType });
     expect(driven).toEqual([answer.runId]);
 
@@ -175,14 +174,18 @@ describe("what a permission opens", () => {
     expect(shown.turns.map((turn) => turn.permission)).toEqual([permission as never]);
   });
 
-  test("a run opened by mode and workflow has none", async () => {
-    const answer = await (await ask({ mode: "agent" })).json();
-    expect(answer).not.toHaveProperty("permission");
-    expect(await recordOf(answer.runId)).not.toHaveProperty("permission");
-    expect(await conversation(answer.runId)).toMatchObject({ permission: null, turns: [{ permission: null }] });
+  test("a run recorded before there was a permission has none", async () => {
+    const { runId } = await at().service.start({
+      mode: "agent",
+      actor: ADA,
+      connectionId: "seed:sales",
+      objective: QUESTION,
+    });
+    expect(await recordOf(runId)).not.toHaveProperty("permission");
+    expect(await conversation(runId)).toMatchObject({ permission: null, turns: [{ permission: null }] });
   });
 
-  test("one that is not known is refused, and so is everything it decides itself", async () => {
+  test("one that is not known is refused, and so is a body that names none", async () => {
     for (const permission of ["toString", "agent", "", null, 1, ["read-data"]]) {
       const response = await ask({ permission });
       expect(response.status, String(permission)).toBe(400);
@@ -190,29 +193,17 @@ describe("what a permission opens", () => {
         error: "permission must be one of read-data, suggest-only, server-activity",
       });
     }
-    for (const beside of [
-      { mode: "agent" },
-      { workflowType: "operations" },
-      { workflowSource: "chosen" },
-      { workflowReading: "classified" },
-      { autoExecute: false },
-    ]) {
-      const response = await ask({ permission: "suggest-only", ...beside });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({
-        error: `permission decides ${Object.keys(beside)[0]}, so the two are not sent together`,
-      });
-    }
+    // What a client of an earlier Studio sends: a mode and a workflow, and no permission.
+    expect((await ask({ mode: "agent", workflowType: "data-analysis", autoExecute: true })).status).toBe(400);
     expect(await runCount()).toBe(0);
   });
 
-  test("one the engine cannot give is refused in the sentence a mode and workflow are refused in", async () => {
+  test("one the engine cannot give is refused under the engine marker, and the one that only suggests still opens", async () => {
     await withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), async () => {
       resolved = { type: AGENT_PACKAGE_ENGINES.BARE, database: "sales" };
-      const byMode = await ask({ mode: "agent" });
-      const byPermission = await ask({ permission: "read-data" });
-      expect(byMode.status).toBe(400);
-      expect(await bytes(byPermission)).toEqual(await bytes(byMode));
+      const refused = await ask({ permission: "read-data" });
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ refused: "engine-unsupported" });
       expect((await ask({ permission: "suggest-only" })).status).toBe(202);
     });
   });
@@ -389,6 +380,38 @@ describe("a question in a conversation", () => {
     expect((await conversation(first)).turns.map(({ runId }) => runId)).toEqual([first, moved, alone, foreign, after]);
   });
 
+  test("one question is not carried after the connection was pointed elsewhere, and the one after it is again", async () => {
+    const first = await asked();
+    await answered(first);
+    resolved = { type: "postgres", database: "sales-copy" };
+    const moved = await asked({ conversationId: first });
+    await answered(moved);
+    // The run of the declined question recorded the database it read, which is what the next one is compared with.
+    expect((await recordOf(moved)).connectionIdentity).not.toBe((await recordOf(first)).connectionIdentity);
+
+    const after = (await recordOf(await asked({ conversationId: first }))).thread;
+    expect(after.declined).toBeUndefined();
+    expect(after.steps.map((step) => step.runId)).toEqual([moved]);
+  });
+
+  test("a question under another role of the connection is not carried, because the role decides what a read may see", async () => {
+    resolved = { type: "postgres", database: "sales", role: "a" };
+    const first = await asked();
+    await answered(first);
+    resolved = { ...resolved, role: "b" };
+    const second = await asked({ conversationId: first });
+    expect((await recordOf(second)).thread).toEqual({ threadId: first, steps: [], text: "", declined: "repointed" });
+  });
+
+  test("a question on a person's own connection is carried, and refused on another one of theirs", async () => {
+    const first = await asked({ connectionId: "own:c1" });
+    await answered(first);
+    const second = await asked({ connectionId: "own:c1", conversationId: first });
+    expect((await recordOf(second)).thread.steps.map((step) => step.runId)).toEqual([first]);
+    await answered(second);
+    expect((await ask({ permission: "read-data", connectionId: "own:c2", conversationId: first })).status).toBe(400);
+  });
+
   test("a question that was indexed and never opened neither makes a conversation nor ends one", async () => {
     const index = async (runId: string, threadId: string) => {
       const line = {
@@ -452,33 +475,7 @@ describe("a question in a conversation", () => {
     expect(driven).toEqual([last]);
   });
 
-  test("a question that names the previous run waits for the one at work in its conversation too", async () => {
-    const first = await asked();
-    await answered(first);
-    const working = await asked({ conversationId: first });
-    const refused = await ask({ mode: "agent", previousRunId: first });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({
-      error: "A question of this conversation is still being answered",
-      workingRunId: working,
-    });
-    expect(await runCount()).toBe(2);
-
-    await answered(working);
-    const both = await Promise.all([1, 2].map(() => ask({ mode: "agent", previousRunId: first })));
-    expect(both.map(({ status }) => status).toSorted()).toEqual([202, 409]);
-    expect((await conversation(first)).turns).toHaveLength(3);
-
-    // Where conversations are off, the question starts one of its own.
-    process.env[AGENT_THREAD_CONTEXT_ENV] = "false";
-    expect((await ask({ mode: "agent", previousRunId: first })).status).toBe(202);
-    delete process.env[AGENT_THREAD_CONTEXT_ENV];
-  });
-
-  test("a conversation and a previous run are not named together, and an id is a string", async () => {
-    const both = await ask({ permission: "read-data", conversationId: "arun_1", previousRunId: "arun_1" });
-    expect(both.status).toBe(400);
-    expect(await both.json()).toEqual({ error: "conversationId and previousRunId are not sent together" });
+  test("a conversation is named by a string", async () => {
     for (const conversationId of ["", " ", 5, null]) {
       const response = await ask({ permission: "read-data", conversationId });
       expect(response.status).toBe(400);
@@ -538,10 +535,6 @@ describe("what a request is counted as", () => {
       "the rows of a result read again",
       () =>
         readAgainRoute.POST(under(`runs/${NOBODY}/results/r1/read`, "POST"), params({ runId: NOBODY, resultId: "r1" })),
-    ],
-    [
-      "the answer's statement run in the editor",
-      () => handoverRoute.POST(under(`runs/${NOBODY}/handover`, "POST"), ofRun),
     ],
   ];
   const questions: readonly (readonly [string, () => Promise<Response>])[] = [

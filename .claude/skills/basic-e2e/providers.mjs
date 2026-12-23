@@ -35,12 +35,9 @@ export const ORDERS = [
 // What the agent steps ask, and what a correct run must show.
 // Istanbul has four customers and no other city ties it; the shipped orders total 4321.
 export const AGENT = {
-  planObjective: "Which city has the most customers, and how many customers live there?",
-  agentObjective: "What is the combined total value of all orders whose status is shipped?",
-  agentAnswer: /4321/,
-  // SQLite only: a primary-key lookup, whose plan is a SEARCH, so the auto-execute gate can pass.
-  probeObjective: "What are the name and city of the customer whose id is 8?",
-  probeAnswer: /Marco Rossi/,
+  suggestQuestion: "Which city has the most customers, and how many customers live there?",
+  readQuestion: "What is the combined total value of all orders whose status is shipped?",
+  readAnswer: /4321/,
 };
 
 const sqlRows = (rows) =>
@@ -87,9 +84,6 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO libredb_agent;
     treePath: ["public", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries(),
-    // The gate weighs PostgreSQL plans, but a 10-row table always plans a sequential scan, so the run
-    // places the answer unrun with the gate's warning. Either outcome is accepted; the lane records which.
-    autoExecute: { offered: true, handover: ["applied", "auto-executed"] },
   },
 
   mysql: {
@@ -118,8 +112,6 @@ GRANT SELECT, SHOW VIEW ON shop.* TO 'libredb_agent'@'%';
     treePath: ["shop", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries(),
-    // Measured: on MySQL the gate never fires, so a ticked run is always `applied`.
-    autoExecute: { offered: true, handover: ["applied"] },
   },
 
   mssql: {
@@ -161,8 +153,6 @@ GO
     treePath: ["shopdb", "dbo", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries("dbo."),
-    // Measured: on SQL Server the gate never fires.
-    autoExecute: { offered: true, handover: ["applied"] },
   },
 
   mongodb: {
@@ -221,8 +211,6 @@ print("customers=" + shop.customers.countDocuments() + " orders=" + shop.orders.
         expect: ["E2E Probe", "Trabzon"],
       },
     },
-    // Auto-execute is not offered on MongoDB, so the control is absent.
-    autoExecute: { offered: false, handover: ["none"] },
   },
 
   sqlite: {
@@ -241,9 +229,6 @@ ${insertOrders("orders")}
     treePath: ["Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries(),
-    // SQLite's gate needs every plan step to be a SEARCH: the aggregate is placed unrun, and the
-    // primary-key probe must actually run in the editor. This is the one lane that proves the hand-over.
-    autoExecute: { offered: true, handover: ["applied", "auto-executed"], probe: true },
   },
 };
 

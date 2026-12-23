@@ -1250,7 +1250,7 @@ export function useConnectionForm({
       and password, and a port parsed out of an empty string. That looks harmless and
       is not: a seed descriptor carries none of them, so a copy the editor had touched
       stopped matching its seed, which discarded the user's edit on the next load and
-      made the agent rail refuse a connection it had just accepted.
+      made the agent panel refuse a connection it had just accepted.
     */
     const addressedFields = new Set<string>(config.connectionFields);
     const savedFields: Partial<DatabaseConnection> = {};

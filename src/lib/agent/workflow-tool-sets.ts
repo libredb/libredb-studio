@@ -44,11 +44,9 @@ export const READ_CLASS_TOOLS: readonly AgentCoreToolName[] = Object.freeze<Agen
 export const OPERATIONS_VARIANT: AgentCoreWorkflowVariant = Object.freeze({
   tools: Object.freeze<AgentCoreToolName[]>(["inspect_operations", "recommend_change", "compose_report"]),
   narrowedExtras: Object.freeze<AgentToolName[]>([]),
-  classifierDescription: "how the database is RUNNING right now: connections, waits, blocking, space and index usage",
   objective:
     "Your objective is how this database is RUNNING right now: what is connected to it, what it is spending its time on, what is blocked, and where its space and its indexes are going.",
   planDeliverable: Object.freeze({ kind: "prose" }),
-  canAutoExecute: false,
   // An engine that offers agent mode no curated reading would hand this workflow a reading tool with nothing to offer.
   requires: Object.freeze<AgentVariantRequirement[]>(["agent-readings"]),
   verifier: "agent-operations.2",

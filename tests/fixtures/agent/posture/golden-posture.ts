@@ -4,8 +4,7 @@
  * resolved connection. The published catalog, not the bundled one alone, since PostgreSQL moved into its provider
  * package (#3177): the bundled catalog then holds no engine whose schema capture is a catalog read.
  *
- * The arms are the ones `posture.ts` orders: plan mode, with and without the hand-over ticked; agent mode without the
- * hand-over (reads), with it (widened), and on a connection whose last run was refused for the connection itself;
+ * The arms are the ones `posture.ts` orders: plan mode; agent mode (reads), and agent mode on a connection whose last run was refused for the connection itself;
  * an engine with no statement language is blocked in each agent-mode arm. Each engine is named by its product label,
  * as the strip is. Distinct answers are written once and each engine's arm names its answer by index, because one
  * language's engines read alike and the file would otherwise repeat each answer per engine.
@@ -27,7 +26,7 @@ const POSTURE_REFUSAL =
   "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain.";
 
 /** The arms of an engine's posture, in the order the golden file lists them. */
-export const POSTURE_ARMS = ["plan", "plan-handover", "reads", "widened", "refused"] as const;
+export const POSTURE_ARMS = ["plan", "reads", "refused"] as const;
 export type PostureArm = (typeof POSTURE_ARMS)[number];
 
 /** The arms with no resolved connection: plan mode, and agent mode, which cannot name an engine. */
@@ -52,15 +51,11 @@ export function postureOf(engine: string, arm: PostureArm) {
   const base = { engine, engineLabel: labelOf(engine) };
   switch (arm) {
     case "plan":
-      return agentPosture({ catalog: CATALOG, ...base, mode: "planning", handover: false });
-    case "plan-handover":
-      return agentPosture({ catalog: CATALOG, ...base, mode: "planning", handover: true });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "planning" });
     case "reads":
-      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: false });
-    case "widened":
-      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: true });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "agent" });
     case "refused":
-      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: false, refusedHere: POSTURE_REFUSAL });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", refusedHere: POSTURE_REFUSAL });
   }
 }
 
@@ -71,7 +66,6 @@ export function unresolvedPostureOf(arm: UnresolvedArm) {
     mode: arm === "plan" ? "planning" : "agent",
     engine: null,
     engineLabel: "",
-    handover: false,
   });
 }
 

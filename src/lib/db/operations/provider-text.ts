@@ -1,5 +1,5 @@
 /**
- * The one core scrub of a provider's text on the agent, hand-over and MCP paths, every database route that resolves the
+ * The one core scrub of a provider's text on the agent and MCP paths, every database route that resolves the
  * calling connection and reaches its provider, the object routes, the fleet health check, the query events those
  * routes record, the provider factory's log lines about a provider's or a tunnel's failure and the VS Code extension's
  * backend child.
@@ -97,8 +97,8 @@ export interface ProviderTextScrub {
 /**
  * Which providers of a connection a scrub covers, so it holds only the values those providers receive: a value a
  * provider never received is no credential of its own text, and is left out.
- * - `"profiled"`: a provider `acquireExecutionProfileProvider` builds, the statement paths' (the agent's tools, the
- *   hand-over, MCP). Where the connection configures an agent password the factory hands that provider the agent
+ * - `"profiled"`: a provider `acquireExecutionProfileProvider` builds, the statement paths' (the agent's tools and
+ *   MCP). Where the connection configures an agent password the factory hands that provider the agent
  *   password in place of the connection's own (`resolveAgentCredential`), so the connection's own is left out.
  * - `"any"`: every provider core builds for the connection, the editor's handle and a capability read included, so
  *   the connection's own password is kept beside the agent's.
@@ -138,6 +138,11 @@ export function connectionTextScrub(
     values.push(value);
   }
   return { type, forms: secretForms(values) };
+}
+
+/** The scrub of secrets that belong to no connection, such as the key of the model's server. */
+export function secretsTextScrub(secrets: readonly string[]): ProviderTextScrub {
+  return { type: undefined, forms: secretForms(secrets) };
 }
 
 /** The text itself, or `PROVIDER_TEXT_WITHHELD` when it holds any form of the connection's credential. */

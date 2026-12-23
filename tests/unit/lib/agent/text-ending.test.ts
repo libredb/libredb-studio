@@ -7,7 +7,7 @@ import {
   TEXT_ANSWER_NOTICES,
   TEXT_ANSWER_RULES,
 } from "@/lib/agent/text-ending";
-import { readAnswerText } from "@/lib/agent/text-answer";
+import { readAnswerText } from "@/lib/agent/answer-markers";
 
 /** The words of a run that ends in text (#3889). */
 

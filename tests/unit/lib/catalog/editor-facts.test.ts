@@ -7,13 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  editorLanguageOfTabType,
-  executionUiOf,
-  languageAccent,
-  planOfferOf,
-  tabTypeOf,
-} from "@/lib/catalog/editor-facts";
+import { editorLanguageOfTabType, executionUiOf, planOfferOf, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
 import { craftedCatalog, engineIn } from "../../../helpers/planted-editor-engine";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -21,8 +15,6 @@ import { valueImportClosure, valueImportsOf } from "../../../helpers/value-impor
 
 /** The editor's per-engine fact readers this change moves onto the catalog entry. */
 const FACT_READERS: readonly string[] = [
-  "src/components/agent/AnswerCard.tsx",
-  "src/components/agent/ConsentCard.tsx",
   "src/hooks/use-tab-manager.ts",
   "src/hooks/use-query-execution.ts",
   "src/components/Studio.tsx",
@@ -49,8 +41,6 @@ describe("the editor's entry readers", () => {
       const imported = valueImportsOf(reader);
       expect([reader, imported.filter((path) => path.endsWith(".generated.ts"))]).toEqual([reader, []]);
     }
-    // The answer card reads its accent from the entry, not from the editor language registry.
-    expect(valueImportsOf("src/components/agent/AnswerCard.tsx")).not.toContain("src/lib/db/editor-language/index.ts");
   });
 
   test("a restored tab of a type no served engine states, or of a value that is not a string, renders in sql and never throws", () => {
@@ -64,14 +54,7 @@ describe("the editor's entry readers", () => {
     }
   });
 
-  test("a language no served engine states is drawn untinted", () => {
-    const catalog = publishedClientCatalog();
-    for (const language of [`acme-${randomUUID()}`, "", "constructor", "__proto__", "toString"]) {
-      expect([language, languageAccent(catalog, language)]).toEqual([language, undefined]);
-    }
-  });
-
-  test("a catalog stating two Monaco ids for one tab type, or two accents for one Monaco id, is refused by name", () => {
+  test("a catalog stating two Monaco ids for one tab type is refused by name", () => {
     // The published catalog, every package the distribution lists.
     const published = publishedClientCatalog();
     const first = published.engines.find((engine) =>
@@ -93,13 +76,6 @@ describe("the editor's entry readers", () => {
     });
     expect(() => editorLanguageOfTabType(twoLanguages, first.client.editor.tabType)).toThrow(
       new RegExp(`tab type ${JSON.stringify(first.client.editor.tabType)}`),
-    );
-
-    const twoAccents = craftedCatalog(published, (catalog) => {
-      engineIn(catalog, second.id).client.editor.language.accent = otherLanguage.client.editor.language.accent;
-    });
-    expect(() => languageAccent(twoAccents, first.client.editor.tabEditor.monacoId)).toThrow(
-      new RegExp(`Monaco id ${JSON.stringify(first.client.editor.tabEditor.monacoId)}`),
     );
   });
 

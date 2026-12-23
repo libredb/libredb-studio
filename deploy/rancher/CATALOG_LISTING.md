@@ -29,8 +29,8 @@ What gets mailed is `pcsc-listing.html` beside this file, not the sections below
 > Do NOT write that the database itself refuses the write: on some engines Studio's request allowlist, the identity's permissions or the connection's user proven at open are the boundary.
 > Do NOT write "in a read-only session": not every engine has one.
 > "Never writes" is engine-independent and is the sentence to use.
-> "Executes nothing it recommends" is an overclaim this product already rejected: the consented editor hand-over runs exactly the recommended statement (`src/app/api/agent/runs/[runId]/handover/route.ts`).
-> `src/lib/agent/posture.ts` carries the wording settled in #449 and a listing may reuse it as written: plan mode "executes nothing it **drafts**", and the consented hand-over is "reads only, and one statement in your editor".
+> "Executes nothing it recommends" is an overclaim this product already rejected: an agent that may read data can run the rewrite it recommends, as a read, before it recommends it (`recommendedQuery` in `src/components/agent/turn-queries.ts`).
+> A listing may say that with "Only suggests queries" the agent "executes nothing it **drafts**" (`src/lib/agent/posture.ts`), and that a query reaches the editor only when the person opens it in a new tab or puts it in the place of their own, and never runs by itself.
 >
 > **The chart's own `description`.** `charts/libredb-studio/` is a packaged path, so editing its description or README costs a `Chart.yaml` version bump (#167's required check), the README `--version` examples and the `operator/helm-charts` mirror.
 > Run `bun run chart:bump` rather than editing `operator/helm-charts/libredb-studio/` by hand, or the sync guard fails the required check.
@@ -64,7 +64,7 @@ LibreDB Studio brings a full SQL IDE to Rancher-managed Kubernetes clusters: bro
 Every engine the image bundles is listed at https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md.
 Editing data follows the engine rather than the IDE: inline row editing and table creation are offered where the engine's provider declares them, and everywhere else the controls are reported as unsupported rather than offered and then failed.
 An optional AI assistant (bring your own key: Gemini, OpenAI, or a local model) writes up a query in plain English from the engine's own EXPLAIN plan, on every engine that returns one.
-It also runs a read-only investigation agent whose every claim cites the result it came from, and that never writes, on the engines whose provider grants it, under the read-only boundary documented for each engine.
+It also runs a read-only investigation agent that shows the queries it ran and their rows beside its answer, and that never writes, on the engines whose provider grants it, under the read-only boundary documented for each engine.
 It stays off unless configured.
 
 The Helm chart installs from the Rancher Apps catalog with default values: first-run admin credentials are generated automatically and printed to the pod log, so a working instance is one click away, while production installs can supply their own secrets, an existing Kubernetes Secret, or strict fail-closed mode.

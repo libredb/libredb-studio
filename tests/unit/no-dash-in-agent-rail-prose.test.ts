@@ -54,7 +54,7 @@ describe("no dash in the agent rail's prose", () => {
 
   test("the rail's files are the rail's directory and the library modules it reaches by value", async () => {
     const files = await railProseFiles(ROOT);
-    expect(files).toContain("src/components/agent/AgentRail.tsx");
+    expect(files).toContain("src/components/agent/AgentPanel.tsx");
     expect(files).toContain("src/lib/agent/posture.ts");
     expect(files.every((file) => file.startsWith("src/components/agent/") || file.startsWith("src/lib/agent/"))).toBe(
       true,

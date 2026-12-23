@@ -1,6 +1,6 @@
 /**
  * The connection a run reads and whether its engine still serves it, for everything that goes back to a run's database:
- * a drive, the hand-over's replay and the reading of a result again.
+ * a drive and the reading of a result again.
  *
  * Always from the id on the run's own ledger, never from a request, so nobody can keep a run's id and point it at
  * another server.

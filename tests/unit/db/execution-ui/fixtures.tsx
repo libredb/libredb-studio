@@ -10,7 +10,6 @@ import {
 } from "../../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 
-import { ConsentCard } from "@/components/agent/ConsentCard";
 import { VisualExplain } from "@/components/VisualExplain";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { Plan } from "@libredb/provider-sdk/plan";
@@ -21,8 +20,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch
 
 /**
  * Today's execution UI per engine, through the real hook and the real components: the keyword the rolled-back
- * transaction notice names (as `tests/hooks/use-query-execution.test.ts` drives it), the hand-over consent chips and
- * SQLite deadline sentence (as `tests/components/agent/ConsentCard.test.tsx` renders it), and the engine hint the AI
+ * transaction notice names (as `tests/hooks/use-query-execution.test.ts` drives it), and the engine hint the AI
  * explain request carries (as `tests/components/VisualExplain.test.tsx` sends it). Every engine id, then the one key
  * that is no engine: no connection. Every other value outside the type-id union is refused by name (FND-1), which the
  * registry census pins.
@@ -145,32 +143,6 @@ async function commitLine(engine: string | undefined): Promise<string> {
   }
 }
 
-function consentLine(engine: string | undefined, autoExecute: boolean): string {
-  render(
-    <ConsentCard
-      workflowType="data-analysis"
-      workflowLabel="Analyze"
-      connectionName="Sales"
-      engine={engine === undefined ? null : engine}
-      language="sql"
-      autoExecute={autoExecute}
-      onAutoExecuteChange={() => {}}
-      onOpen={() => {}}
-      onCancel={() => {}}
-      regionRef={{ current: null }}
-    />,
-  );
-  try {
-    const sentenceNode = screen.queryByTestId("agent-auto-execute-deadline");
-    const sentence = sentenceNode === null ? null : sentenceNode.textContent;
-    if (!autoExecute) return JSON.stringify({ sentence });
-    const chips = Array.from(screen.getByTestId("agent-consent-bounds").children).map((span) => span.textContent);
-    return JSON.stringify({ chips, sentence });
-  } finally {
-    cleanup();
-  }
-}
-
 /** A costed plan of one step: the AI tab sends whatever plan it is handed, and only the engine hint is read here. */
 const samplePlan: Plan = {
   root: {
@@ -225,11 +197,6 @@ async function explainLine(engine: string | undefined): Promise<string> {
 
 export async function renderExecutionUiGolden(key: string): Promise<string> {
   const engine = engineOf(key);
-  const lines = [
-    `commit => ${await commitLine(engine)}`,
-    `consent ticked => ${consentLine(engine, true)}`,
-    `consent unticked => ${consentLine(engine, false)}`,
-    `explain => ${await explainLine(engine)}`,
-  ];
+  const lines = [`commit => ${await commitLine(engine)}`, `explain => ${await explainLine(engine)}`];
   return `${lines.join("\n")}\n`;
 }

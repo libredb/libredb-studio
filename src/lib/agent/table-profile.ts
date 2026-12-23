@@ -7,7 +7,7 @@
  * acceptable at all: every statistic is an aggregate — how many rows, how many are
  * present, how many are distinct, how many match a shape — so no name, address or
  * account number is ever written to the ledger, shown to the model, or rendered in
- * the rail. A `min`/`max` of a text column would return an actual value, which is
+ * the panel. A `min`/`max` of a text column would return an actual value, which is
  * why neither is here even though both are conventional in a profiler.
  *
  * Three further decisions:

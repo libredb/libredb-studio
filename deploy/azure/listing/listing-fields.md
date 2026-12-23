@@ -73,7 +73,7 @@ and engineering contact (name + phone + email; never shown publicly).
 Planned captions:
 
 1. `hero-editor` — "Write and run SQL with schema-aware autocomplete and a virtualized result grid."
-2. `agent-rail` — "Ask the read-only agent a question; every claim in its answer cites the result it came from."
+2. `agent-rail`: "Ask the read-only agent a question; its answer has the queries it ran and their rows beside it."
 3. `erd-diagram` — "Explore relationships with an automatically generated ERD."
 4. `connection-modal`: "Connect to PostgreSQL, SQL Server, Apache Cassandra and many more engines."
 5. `data-profiler` — "Profile table data: distributions, null ratios and outliers at a glance."

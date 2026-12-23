@@ -813,7 +813,7 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
     for (const workflow of WORKFLOWS) {
       expect(samplingFor(row.id, workflow)).toEqual(row.samplingOverrides?.[workflow] ?? own);
     }
-    // A run with no surface yet — the classifier has not answered — takes the model's own
+    // A caller that names no surface takes the model's own
     // sampling and never a surface's.
     expect(samplingFor(row.id, undefined)).toEqual(own);
   });

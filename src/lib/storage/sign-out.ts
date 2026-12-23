@@ -17,6 +17,7 @@
 
 import {
   claimAccountWorkspace,
+  forgetAgentConversations,
   forgetAgentThread,
   isServerStorageRefused,
   resetAccountWorkspace,
@@ -109,7 +110,10 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
   });
   if (mode !== "server") {
     const ended = await endSession(signOut, null, false);
-    if (ended.signedOut) forgetAgentThread();
+    if (ended.signedOut) {
+      forgetAgentThread();
+      forgetAgentConversations();
+    }
     return ended;
   }
 

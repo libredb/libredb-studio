@@ -1455,6 +1455,14 @@ describe("BottomPanel", () => {
       expect(capturedResultsGridProps.result).toEqual(ARTIFACT_RESULT);
     });
 
+    test("rows of an answer in the conversation are named by their question, without the run's ids", () => {
+      const provenance = 'Rows from the agent\'s answer to "Who?". Read-only.';
+      const props = hydratedProps({ agentArtifact: { ...RESULTS_ARTIFACT, provenance } });
+      const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(getByTestId("agent-provenance").textContent).toContain(provenance);
+      expect(getByTestId("agent-provenance").textContent).not.toContain("arun_1");
+    });
+
     test("a hydrated result still wins over the tab's own failed run", () => {
       const props = hydratedProps({
         currentTab: {

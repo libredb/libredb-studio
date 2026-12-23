@@ -20,9 +20,15 @@ const ENTRIES = [
   "src/lib/agent/agent-manifest.ts",
   "src/lib/agent/posture.ts",
   "src/lib/agent/engine-support.ts",
-  "src/components/agent/AgentRail.tsx",
-  "src/components/agent/SafetyStrip.tsx",
-  "src/components/agent/ConsentCard.tsx",
+  "src/lib/agent/statement-tables.ts",
+  "src/components/agent/AgentPanel.tsx",
+  "src/components/agent/use-agent-shell.ts",
+  "src/components/agent/fold-turn.ts",
+  "src/components/agent/AnswerText.tsx",
+  "src/components/agent/ResultCard.tsx",
+  "src/components/agent/QueryCard.tsx",
+  "src/components/agent/StepsLine.tsx",
+  "src/components/agent/Notice.tsx",
 ];
 /** The database driver packages a provider opens a connection with. */
 const DRIVERS = [
@@ -127,6 +133,13 @@ describe("client modules reach no server module", () => {
   test.each(ENTRIES)("%s", (entry) => {
     const reached = walk(entry);
     expect(reached.filter((file) => SERVER.some((pattern) => pattern.test(file)))).toEqual([]);
+  });
+
+  test("the reader of a statement's tables reaches neither the statement guard nor zod, which the page's policy blocks", () => {
+    const reached = walk("src/lib/agent/statement-tables.ts");
+    expect(reached).not.toContain("zod");
+    expect(reached).not.toContain("src/lib/db/operations/statement-guard.ts");
+    expect(walk("src/lib/agent/plan-statement.ts")).toContain("src/lib/db/operations/statement-guard.ts");
   });
 
   test("the walker sees a server import when one is there, the control", () => {

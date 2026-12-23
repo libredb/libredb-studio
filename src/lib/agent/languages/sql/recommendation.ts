@@ -293,9 +293,9 @@ const CREATE_INDEX_STATEMENT = /^\s*CREATE\s+(UNIQUE\s+)?INDEX\b/i;
 /**
  * Does the statement match the card it is offered under? Found by review on #344.
  *
- * The headline the rail renders — "Index recommended" — is the APP's own words, and
+ * The headline the panel renders, "Index recommended", is the APP's own words, and
  * it has to be true. Without this, a model could file a `DROP TABLE` under an index
- * card, and the rail would assert the app's claim over it and offer the statement to
+ * card, and the panel would assert the app's claim over it and offer the statement to
  * the user's editor. Nothing here executes anything, so this is not a security
  * boundary; it is the app refusing to say something it cannot support.
  *

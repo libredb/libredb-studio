@@ -372,7 +372,7 @@ A request for a seed the caller's roles exclude is answered 403 with no credenti
 | Removed from the file | Disappears for everyone | The copy stays listed and no longer opens (404) |
 | User deletes it | Not possible | Dismissed for good |
 
-The server opens an unmanaged copy by its `seed:<id>` from the file and ignores the copy's own fields, and the agent rail does not start a run on a copy whose fields no longer reach the seed's database.
+The server opens an unmanaged copy by its `seed:<id>` from the file and ignores the copy's own fields, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
 
 `GET /api/connections/managed` removes from a managed connection every field Studio classes as secret: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `ssl.clientKey`, and each field the engine declares secret; the server resolves them when the connection is opened.
 That covers what the API returns, not what a database answers: an engine that reveals its own configuration to a statement can reveal the seed's password, so give a managed seed a least-privilege login.
@@ -840,7 +840,7 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 ### Credentials not updating after config change
 
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, or after `VAULT_CACHE_TTL_MS` for a Vault value.
-An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent rail does not start a run on a copy whose fields no longer reach the seed's database.
+An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
 To bring a copy up to date with browser storage, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
 With server storage the next load restores both from the server, so edit the copy's fields to match the file instead, or, with `ALLOW_CUSTOM_CONNECTIONS` off and Edit hidden, delete the copy and undo its dismissal as below.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: with browser storage, remove its id there and reload.

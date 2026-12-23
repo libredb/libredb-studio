@@ -47,7 +47,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import { describeRunFailure, foldLedgerEntries } from "@/components/agent/timeline";
+import { foldLedgerEntries } from "@/components/agent/timeline";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@libredb/provider-sdk/digests";
@@ -702,8 +702,7 @@ interface Driven {
 
 /**
  * A run planted in the ledger as the start route would record it on `on`, with the engine's id, and `catalog`,
- * `statementLanguage` and `toolProtocol` where one is named, and the hand-over consented where `autoExecute` is true,
- * then driven from its ledger by the composition root with `turns` as its model.
+ * `statementLanguage` and `toolProtocol` where one is named, then driven from its ledger by the composition root with `turns` as its model.
  */
 async function drive(
   on: EngineConnection,
@@ -713,7 +712,6 @@ async function drive(
   catalog?: string,
   statementLanguage?: string,
   toolProtocol?: AgentToolProtocol,
-  autoExecute?: boolean,
 ): Promise<Driven> {
   const service = await getAgentRunService();
   const { runId } = await service.start({
@@ -725,7 +723,6 @@ async function drive(
     ...(catalog === undefined ? {} : { catalog }),
     ...(statementLanguage === undefined ? {} : { statementLanguage: statementLanguage as never }),
     ...(toolProtocol === undefined ? {} : { toolProtocol }),
-    ...(autoExecute === undefined ? {} : { autoExecute }),
     objective: "Is the engine healthy?",
   });
   const script = scriptedModel(...turns);
@@ -1916,40 +1913,25 @@ describe("an agent run's drive on a provider package's engine", () => {
     }
   });
 
-  test("an agent-mode data-analysis run opens with the hand-over consented on a package SQL engine", async () => {
-    // The start route's reading: the workflow opens on the engine, from the variant that may hand its answer over.
+  test("an agent-mode data-analysis run opens on a package SQL engine", async () => {
+    // The start route's reading: the workflow opens on the engine.
     const availability = workflowAvailability(
       "agent",
       "data-analysis",
       servedEngineRecord(SQL_ARM),
       servedAvailabilityTables(),
     );
-    expect(availability).toMatchObject({ open: true, variant: { canAutoExecute: true } });
-    for (const autoExecute of [true, false]) {
-      hooksFor(SQL_ARM, { execute: sqlArmAnswer, functions: sqlArmFunctions() });
-      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
-      const run = await drive(
-        connectionOf(SQL_ARM),
-        "agent",
-        "data-analysis",
-        [reportCitingWhatWasOffered("The engine holds two collections.")],
-        undefined,
-        undefined,
-        undefined,
-        autoExecute,
-      );
+    expect(availability).toMatchObject({ open: true });
+    hooksFor(SQL_ARM, { execute: sqlArmAnswer, functions: sqlArmFunctions() });
+    const run = await drive(connectionOf(SQL_ARM), "agent", "data-analysis", [
+      reportCitingWhatWasOffered("The engine holds two collections."),
+    ]);
 
-      // The run opens and reaches its model: no refusal of the engine before its first turn.
-      expect(run.thrown, `${autoExecute}`).toBeUndefined();
-      expect(createAgentModel, `${autoExecute}`).toHaveBeenCalledTimes(1);
-      expect(run.turns.length, `${autoExecute}`).toBeGreaterThan(0);
-      expect(finishedOf(run.events).reason, `${autoExecute}`).not.toBe("engine-unsupported");
-      // The model is told the hand-over is on exactly where the run was opened with it consented.
-      expect(promptText(run.turns[0] as Turn).includes("AUTO-EXECUTE IS ON for this run"), `${autoExecute}`).toBe(
-        autoExecute,
-      );
-      createAgentModel.mockClear();
-    }
+    // The run opens and reaches its model: no refusal of the engine before its first turn.
+    expect(run.thrown).toBeUndefined();
+    expect(createAgentModel).toHaveBeenCalledTimes(1);
+    expect(run.turns.length).toBeGreaterThan(0);
+    expect(finishedOf(run.events).reason).not.toBe("engine-unsupported");
   });
 
   test("an agent-mode run on a package SQL engine answers a schema question from the inventory it captured, and a call of the catalog read composes and sends nothing", async () => {
@@ -2141,8 +2123,6 @@ describe("an agent run's drive on a provider package's engine", () => {
             [answersProse("No report.")],
             undefined,
             language,
-            undefined,
-            engine === SQL_ARM ? true : undefined,
           );
           opens = linesOf(error, "A provider package's open failed").length;
         } finally {
@@ -2254,8 +2234,9 @@ describe("an agent run's drive on a provider package's engine", () => {
         })),
       );
       expect(unspoken.packageRefusal, code).toBeNull();
-      expect(describeRunFailure(timeline), code).not.toBeNull();
-      expect(describeRunFailure(timeline), code).not.toBe(describeRunFailure(unspoken));
+      const described = timeline.items.at(-1)?.detail;
+      expect(described, code).toBeString();
+      expect(described, code).not.toBe(unspoken.items.at(-1)?.detail);
     }
 
     // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own

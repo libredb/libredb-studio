@@ -1,0 +1,755 @@
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import "../../setup-dom";
+
+import React from "react";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
+import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
+import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import { ResultRows } from "@/components/agent/result-rows";
+import { wholeTab } from "@/components/agent/turn-attachments";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import {
+  AgentConversationServer,
+  closing,
+  DRIVER,
+  ended,
+  json,
+  type Json,
+} from "../../helpers/agent-conversation-server";
+import { defaultClientCatalog } from "../../helpers/engine-catalog";
+import { restoreGlobalFetch } from "../../helpers/mock-fetch";
+
+const WINDOW = "GET /api/agent/window";
+const SHOP: ConversationPlace = { connectionId: "seed:shop" };
+const CRM: ConversationPlace = { connectionId: "seed:crm" };
+const NAMES = new Map([
+  ["seed:shop", "shop_db"],
+  ["seed:crm", "crm_db"],
+]);
+const engine =
+  defaultClientCatalog().engines.find(({ grants }) => grants.agentExecution && grants.statementLanguage !== null) ??
+  null;
+
+let server: AgentConversationServer;
+let close: (() => void) | null = null;
+const windowOf = (total: number, over: Json = {}) =>
+  json({ model: "qwen3.6", window: { total, basis: "served", overflow: "error" }, ...over });
+
+beforeEach(() => {
+  localStorage.clear();
+  window.sessionStorage.clear();
+  server = new AgentConversationServer();
+  server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW));
+});
+afterEach(() => {
+  close?.();
+  close = null;
+  cleanup();
+  restoreGlobalFetch();
+});
+
+type Props = Partial<Parameters<typeof AgentPanel>[0]>;
+async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, person: string | null = "ada") {
+  const settings = (at: ConversationPlace | null, who = person): ConversationSettings => ({
+    person: who,
+    place: at,
+    saveOwnConnections: async () => ({ ok: true }),
+    readingOf: () => ({}),
+  });
+  const store = new ConversationStore(settings(place), 1);
+  close = store.mount();
+  const [onSwitchTo, onSignIn] = [mock((_: ConversationPlace) => {}), mock(() => {})];
+  const rows = new ResultRows();
+  const nameOf = (id: string) => NAMES.get(id) ?? null;
+  const drawn = (over: Props, at: ConversationPlace | null) => (
+    <AgentPanel
+      conversation={store}
+      rows={rows}
+      target={at === null ? null : { name: nameOf(at.connectionId) ?? "", engine, refusals: [] }}
+      place={at}
+      table="orders"
+      host={{ masking: null }}
+      nameOf={nameOf}
+      asks={0}
+      isPersonUnread={false}
+      onSwitchTo={onSwitchTo}
+      onSignIn={onSignIn}
+      {...over}
+    />
+  );
+  const view = render(drawn(first, place));
+  await act(async () => {});
+  return {
+    ...view,
+    store,
+    onSwitchTo,
+    onSignIn,
+    box: () => view.getByTestId("agent-box") as HTMLTextAreaElement,
+    known: () => act(async () => store.use(settings(place, "ada"))),
+    again: async (over: Props, at: ConversationPlace | null = place) => {
+      act(() => store.use(settings(at)));
+      view.rerender(drawn(over, at));
+      await act(async () => {});
+    },
+  };
+}
+type Panel = Awaited<ReturnType<typeof panel>>;
+
+const press = (view: Pick<Panel, "getByRole">, name: string | RegExp) =>
+  act(async () => {
+    fireEvent.click(view.getByRole("button", { name }));
+  });
+async function ask(view: Panel, question: string): Promise<void> {
+  fireEvent.change(view.box(), { target: { value: question } });
+  await act(async () => {
+    fireEvent.keyDown(view.box(), { key: "Enter" });
+  });
+}
+/** Chooses in the menu, as a person does. */
+async function choose(view: Panel, name: string): Promise<void> {
+  fireEvent.keyDown(view.getByTestId("agent-permission"), { key: "Enter" });
+  await act(async () => {
+    fireEvent.click(await view.findByRole("menuitemradio", { name: new RegExp(`^${name}`) }));
+  });
+}
+const READS = "Can read data";
+const SUGGESTS = "Only suggests queries";
+const shownPermission = (view: Panel) => view.getByTestId("agent-permission").textContent;
+const answer = (runId: string, text: string) => act(async () => server.record(runId, DRIVER, closing(text), ended()));
+
+describe("asking in the panel", () => {
+  test("a package's sentence that Studio withheld is shown as the marker the scrub left, under the package's label", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    const packageSentence = PROVIDER_TEXT_WITHHELD;
+    const refused = ended({ status: "failed", reason: "agent-principal-refused", packageSentence });
+    await act(async () => server.record("arun_1", DRIVER, refused));
+    expect(view.getByText("The provider package says:").querySelector("blockquote")?.textContent).toBe(packageSentence);
+  });
+
+  test("a question is typed and sent, stands beside its answer, and the box is empty again", async () => {
+    const view = await panel();
+    expect(view.box().placeholder).toBe("Ask about shop_db");
+    expect(view.getByRole("region", { name: "Agent" }).textContent).toContain("shop_db");
+    await ask(view, "Who spent the most?");
+    expect(server.questions).toEqual([
+      { objective: "Who spent the most?", connectionId: "seed:shop", permission: "read-data" },
+    ]);
+    expect(view.box().value).toBe("");
+    fireEvent.change(view.box(), { target: { value: "And then" } });
+    await answer("arun_1", "Acme.");
+    const article = await view.findByRole("article", { name: "Who spent the most?" });
+    await within(article).findByText("Acme.");
+    expect(view.box().value).toBe("And then");
+    expect(view.box().placeholder).toBe("Ask a follow-up");
+  });
+
+  test("a suggestion is a question, and what leaves for the model is said before", async () => {
+    const view = await panel();
+    expect(view.getByTestId("agent-first-open").textContent).toContain(
+      "Sent to qwen3.6: your questions, table and column names, and the rows it reads.",
+    );
+    await press(view, "Show the newest rows in orders");
+    expect(server.questions).toMatchObject([{ objective: "Show the newest rows in orders" }]);
+    expect(document.activeElement).toBe(view.box());
+  });
+
+  test("the chosen permission goes with the question and stays with the turn", async () => {
+    const view = await panel();
+    act(() => view.store.choose("suggest-only"));
+    expect(view.getByTestId("agent-first-open").textContent).not.toContain("rows it reads");
+    await ask(view, "Who?");
+    expect(server.questions).toMatchObject([{ permission: "suggest-only" }]);
+    await answer("arun_1", "Acme.");
+    expect(view.getByRole("button", { name: "What the agent may do: Only suggests queries" })).toBeTruthy();
+  });
+
+  test("a refused question leaves every answer and the text", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await answer("arun_1", "Acme.");
+    await view.findByText("Acme.");
+    const refusal = { error: "Too many questions.", code: ApiErrorCode.RATE_LIMITED };
+    server.instead.set("POST /api/agent/runs", () => json(refusal, 429));
+    await ask(view, "And since?");
+    expect((await view.findByRole("alert")).textContent).toContain("Too many questions.");
+    expect(view.getByText("Acme.")).toBeTruthy();
+    expect(view.box().value).toBe("And since?");
+  });
+
+  test("a session that ended offers the way to sign in", async () => {
+    const view = await panel();
+    server.instead.set("POST /api/agent/runs", () => json({ error: "x", code: ApiErrorCode.AUTH_REQUIRED }, 401));
+    await ask(view, "Who?");
+    await press(view, "Sign in");
+    expect(view.onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed question is asked again with its own words and the permission the menu shows", async () => {
+    const view = await panel();
+    act(() => view.store.choose("suggest-only"));
+    await ask(view, "Who?");
+    act(() => view.store.choose("read-data"));
+    await act(async () => server.record("arun_1", DRIVER, ended({ status: "failed" })));
+    await press(view, "Ask again");
+    expect(server.questions).toMatchObject([
+      { objective: "Who?", permission: "suggest-only" },
+      { objective: "Who?", permission: "read-data", conversationId: "arun_1" },
+    ]);
+  });
+
+  test("a model that cannot read is offered the permission it can work with, with the question, and nothing is sent", async () => {
+    const view = await panel();
+    server.instead.set("POST /api/agent/runs", () => json({ error: "x", disproved: ["tool-calling"] }, 422));
+    await ask(view, "Who?");
+    await press(view, 'Use "Only suggests queries"');
+    expect(view.box().value).toBe("Who?");
+    expect(document.activeElement).toBe(view.box());
+    expect(view.getByRole("button", { name: "What the agent may do: Only suggests queries" })).toBeTruthy();
+    expect(server.questions).toHaveLength(1);
+    server.instead.delete("POST /api/agent/runs");
+    act(() => view.store.choose("read-data"));
+    await ask(view, "Who?");
+    const cannot = ended({ status: "failed", reason: "profile-target-unsupported" });
+    await act(async () => server.record("arun_1", DRIVER, cannot));
+    await press(view, 'Use "Only suggests queries"');
+    expect([view.box().value, view.store.permission()]).toEqual(["Who?", "suggest-only"]);
+    expect(server.questions).toHaveLength(2);
+  });
+
+  test("Correct this answer takes the person to the box, which says what to write", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await answer("arun_1", "Acme.");
+    await press(view, "Correct this answer");
+    expect(document.activeElement).toBe(view.box());
+    expect(view.box().placeholder).toBe("Say what is wrong, for example: only this year");
+    await ask(view, "only this year");
+    expect(view.box().placeholder).toBe("Ask a follow-up");
+  });
+});
+
+describe("the permission", () => {
+  const failed = (runId: string) => act(async () => server.record(runId, DRIVER, ended({ status: "failed" })));
+
+  test("Ask again reads no rows once the person chose Only suggests queries", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await failed("arun_1");
+    await choose(view, SUGGESTS);
+    await press(view, "Ask again");
+    expect(server.questions.map(({ permission }) => permission)).toEqual(["read-data", "suggest-only"]);
+  });
+
+  test("is remembered for its connection: over a question, New and a reload, and for no other connection", async () => {
+    const view = await panel();
+    await choose(view, SUGGESTS);
+    await ask(view, "Who?");
+    await answer("arun_1", "Acme.");
+    await press(view, "New");
+    expect(shownPermission(view)).toBe(SUGGESTS);
+    await ask(view, "Why?");
+    expect(server.questions.map(({ permission }) => permission)).toEqual(["suggest-only", "suggest-only"]);
+    await view.again({}, CRM);
+    expect(shownPermission(view)).toBe(READS);
+    close?.();
+    cleanup();
+    expect(shownPermission(await panel())).toBe(SUGGESTS);
+  });
+
+  test("of the question being answered stands in the menu, which does not open and says when it does", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    act(() => view.store.choose("suggest-only"));
+    const menu = view.getByRole("button", {
+      name: "What the agent may do: Can read data. You can change it when this answer is done.",
+    });
+    expect(menu.getAttribute("aria-disabled")).toBe("true");
+    menu.focus();
+    expect(document.activeElement).toBe(menu);
+    fireEvent.keyDown(menu, { key: "Enter" });
+    expect(view.queryByRole("menu")).toBeNull();
+    await answer("arun_1", "Acme.");
+    await waitFor(() => expect(shownPermission(view)).toBe(SUGGESTS));
+    expect(view.queryByRole("menu")).toBeNull();
+    expect([document.activeElement, menu.getAttribute("aria-disabled")]).toEqual([menu, "false"]);
+  });
+
+  test("a menu that was open when the question was taken stays closed after the answer, and leaves the focus", async () => {
+    const view = await panel();
+    await choose(view, SUGGESTS);
+    const taken = Promise.withResolvers<Response>();
+    server.instead.set("POST /api/agent/runs", () => taken.promise);
+    await ask(view, "Who?");
+    fireEvent.keyDown(view.getByTestId("agent-permission"), { key: "Enter" });
+    expect(await view.findByRole("menu")).toBeTruthy();
+    const runId = server.keep("Who?", [], { permission: "suggest-only" });
+    await act(async () => taken.resolve(json({ runId, permission: "suggest-only" }, 202)));
+    await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
+    fireEvent.change(view.box(), { target: { value: "my follow up" } });
+    act(() => view.box().focus());
+    await answer(runId, "Acme.");
+    await waitFor(() => expect(view.getByTestId("agent-send")).toBeTruthy());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([view.queryByRole("menu"), document.activeElement, view.box().value]).toEqual([
+      null,
+      view.box(),
+      "my follow up",
+    ]);
+  });
+
+  test("nothing is sent before it is known who asks, and then the remembered choice is in the menu", async () => {
+    const before = await panel();
+    await choose(before, SUGGESTS);
+    before.unmount();
+    close?.();
+    const view = await panel({}, SHOP, null);
+    await ask(view, "Who?");
+    expect([server.questions.length, view.box().value]).toEqual([0, "Who?"]);
+    expect(view.getByTestId("agent-send").getAttribute("aria-disabled")).toBe("true");
+    await view.known();
+    expect(shownPermission(view)).toBe(SUGGESTS);
+    await ask(view, "Who?");
+    expect(server.questions).toMatchObject([{ objective: "Who?", permission: "suggest-only" }]);
+  });
+
+  test("a conversation opened before it is known who asks sends nothing, and can send as soon as it is", async () => {
+    server.keep("Who called?", [DRIVER, ended({ status: "failed" })]);
+    const view = await panel({}, SHOP, null);
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByRole("article", { name: "Who called?" });
+    fireEvent.change(view.box(), { target: { value: "And since?" } });
+    const early = { question: "And since?", permission: "read-data", attachments: [] } as const;
+    expect(await act(() => view.store.send(early))).toBe(false);
+    expect(server.questions).toEqual([]);
+    const sendIsOff = () => view.getByTestId("agent-send").getAttribute("aria-disabled");
+    expect(sendIsOff()).toBe("true");
+    await view.known();
+    expect([sendIsOff(), view.box().value]).toEqual(["false", "And since?"]);
+  });
+
+  test("where it could not be read who is signed in, the panel says so and offers nothing that would send", async () => {
+    server.keep("Who called?", [DRIVER, ended({ status: "failed" })]);
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW - 1, { fix: "Set it larger." }));
+    const view = await panel({ isPersonUnread: true }, SHOP, null);
+    const says = "Studio could not read who is signed in, so nothing can be sent. Reload the page.";
+    expect(view.getByText(says)).toBeTruthy();
+    const reasons = (view.getByTestId("agent-send").getAttribute("aria-describedby") ?? "").split(" ");
+    const read = reasons.map((id) => document.getElementById(id)?.textContent ?? "");
+    expect([read.length, read[0], read[1]?.includes("16,383")]).toEqual([2, says, true]);
+
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByRole("article", { name: "Who called?" });
+    expect(view.queryByRole("button", { name: "Ask again" })).toBeNull();
+    await view.known();
+    expect(view.getByRole("button", { name: "Ask again" })).toBeTruthy();
+  });
+
+  test("a question asked again and refused late changes nothing where the person went", async () => {
+    const view = await panel();
+    act(() => view.store.attach(wholeTab({ id: "t1", name: "Query 1" }, "SELECT * FROM shop_salaries")));
+    await ask(view, "Why is shop slow?");
+    await failed("arun_1");
+    const answered = Promise.withResolvers<Response>();
+    server.instead.set("POST /api/agent/runs", () => answered.promise);
+    await press(view, "Ask again");
+    await view.again({}, CRM);
+    await choose(view, SUGGESTS);
+    await act(async () => answered.resolve(json({ error: "Not now." }, 503)));
+    expect([view.box().value, shownPermission(view)]).toEqual(["", SUGGESTS]);
+    expect([view.store.draft().attachments, view.queryByRole("alert")]).toEqual([[], null]);
+  });
+
+  test("a question asked again and refused says so once, writes nothing in the box and can be asked once more", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await failed("arun_1");
+    server.instead.set("POST /api/agent/runs", () => json({ error: "Not now." }, 503));
+    await press(view, "Ask again");
+    expect(view.box().value).toBe("");
+    expect(view.getAllByText("Not now.")).toHaveLength(1);
+    server.instead.delete("POST /api/agent/runs");
+    await press(view, "Ask again");
+    expect(server.questions).toHaveLength(3);
+  });
+});
+
+describe("a conversation that could not be read", () => {
+  test("has no suggestions in its place, and says where the next question goes", async () => {
+    const first = await panel();
+    await ask(first, "Who?");
+    await answer("arun_1", "Acme.");
+    close?.();
+    cleanup();
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "boom" }, 500));
+    const view = await panel();
+    expect(view.queryByTestId("agent-first-open")).toBeNull();
+    expect((await view.findByRole("alert")).textContent).toBe("The conversation could not be read.");
+    expect(view.getByText("Your next question still goes to this conversation.")).toBeTruthy();
+    expect(view.queryByText("boom")).toBeNull();
+    close?.();
+    cleanup();
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "A later release made it." }, 409));
+    const other = await panel();
+    expect((await other.findByRole("alert")).textContent).toBe(
+      "This version of Studio cannot read the conversation. New starts another one.",
+    );
+    expect(other.queryByText("Your next question still goes to this conversation.")).toBeNull();
+  });
+});
+
+describe("where nothing can be asked", () => {
+  test("a connection the server cannot use has its reasons and no box", async () => {
+    const refusals = ["The server does not have it.", "Another reason."];
+    const view = await panel({ target: { name: "shop_db", engine, refusals } }, null);
+    for (const sentence of refusals) expect(view.getAllByText(sentence)).toHaveLength(1);
+    expect(view.queryByTestId("agent-box")).toBeNull();
+  });
+
+  test("without a connection the panel asks for one", async () => {
+    expect((await panel({}, null)).getByText("Choose a connection to ask about it.")).toBeTruthy();
+  });
+
+  test("a refusal stays with its connection", async () => {
+    const view = await panel();
+    server.instead.set("POST /api/agent/runs", () => json({ error: "No role for you." }, 403));
+    await ask(view, "Who?");
+    await view.findByRole("alert");
+    await view.again({}, CRM);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.box().placeholder).toBe("Ask about crm_db");
+  });
+});
+
+describe("New, and the day", () => {
+  test("New starts another conversation and takes the focus to the box", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await answer("arun_1", "Acme.");
+    await press(view, "New");
+    expect(view.queryByRole("article")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(view.box()));
+    await ask(view, "Why?");
+    expect(server.questions[1]).not.toHaveProperty("conversationId");
+  });
+
+  test("New waits for the question that is being sent", async () => {
+    const view = await panel();
+    const answered = Promise.withResolvers<Response>();
+    server.instead.set("POST /api/agent/runs", () => answered.promise);
+    await ask(view, "Who?");
+    const button = view.getByRole("button", { name: "New" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await press(view, "New");
+    await act(async () => answered.resolve(json({ error: "Not now." }, 503)));
+    expect(view.box().value).toBe("Who?");
+  });
+
+  test("a conversation of another day says so and offers a new one", async () => {
+    const yesterday = Date.now() - 86_400_000;
+    server.keep("Who?", [DRIVER, closing("Acme."), ended()], { askedAtMs: yesterday });
+    const view = await panel();
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who\?/ })));
+    expect(await view.findByText(/yesterday/)).toBeTruthy();
+    await press(view, "Start new");
+    expect(view.queryByRole("article")).toBeNull();
+    expect(view.queryByText(/yesterday/)).toBeNull();
+  });
+});
+
+describe("History", () => {
+  test("a conversation of another connection says which, offers the switch and has no box", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()], { connectionId: "seed:crm" });
+    server.keep("Gone?", [DRIVER, closing("Yes."), ended()], { connectionId: "seed:gone" });
+    const view = await panel();
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByText("Birch.");
+    expect(view.getByText("This conversation is about crm_db.")).toBeTruthy();
+    expect(view.queryByTestId("agent-box")).toBeNull();
+    expect(view.queryByRole("button", { name: "Correct this answer" })).toBeNull();
+    await press(view, "Switch to crm_db");
+    expect(view.onSwitchTo).toHaveBeenCalledWith(expect.objectContaining(CRM));
+    await view.again({}, CRM);
+    await view.findByText("Birch.");
+    expect(view.box().placeholder).toBe("Ask a follow-up");
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Gone/ })));
+    expect(await view.findByText("The connection of this conversation is no longer here.")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Switch/ })).toBeNull();
+  });
+
+  test("Back and Escape return to the conversation, and the focus to History", async () => {
+    const view = await panel();
+    await press(view, "History");
+    expect(view.queryByTestId("agent-box")).toBeNull();
+    await press(view, "Back");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("History"));
+    await press(view, "History");
+    fireEvent.keyDown(view.getByRole("searchbox"), { key: "a" });
+    expect(view.queryByTestId("agent-box")).toBeNull();
+    fireEvent.keyDown(view.getByRole("searchbox"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("History"));
+    expect(view.box()).toBeTruthy();
+  });
+
+  test.each(["Back", "New"])("Escape closes it from its %s button too", async (name) => {
+    const view = await panel();
+    await press(view, "History");
+    fireEvent.keyDown(view.getByRole("button", { name }), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("History"));
+    expect(view.box()).toBeTruthy();
+  });
+
+  test("a conversation of another database of the open connection names the database", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()], { catalog: "eu" });
+    const view = await panel({}, { ...SHOP, catalog: "us" });
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    expect(await view.findByText("This conversation is about shop_db, database eu.")).toBeTruthy();
+    await press(view, "Switch to shop_db, database eu");
+    expect(view.onSwitchTo).toHaveBeenCalledWith({ ...SHOP, catalog: "eu" });
+  });
+
+  test("what is attached goes to the open database, not to the conversation of another one on the screen", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()], { connectionId: "seed:crm" });
+    const view = await panel();
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByText("This conversation is about crm_db.");
+    await act(async () => view.store.attach(wholeTab({ id: "t1", name: "Query 1" }, "SELECT * FROM shop_salaries")));
+    expect(view.box().placeholder).toBe("Ask about shop_db");
+    expect(view.getByRole("list", { name: "Attached to your question" }).textContent).toContain("Query 1");
+    await view.again({}, CRM);
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await waitFor(() => expect(view.box().placeholder).toBe("Ask a follow-up"));
+    expect(view.queryByRole("list", { name: "Attached to your question" })).toBeNull();
+  });
+
+  test("a conversation that names no database says so where one is open, and offers no switch", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()]);
+    const view = await panel({}, { ...SHOP, catalog: "us" });
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    expect(
+      await view.findByText("This conversation names no database. New starts one about shop_db, database us."),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Switch/ })).toBeNull();
+    await press(view, "New");
+    expect(view.box().placeholder).toBe("Ask about shop_db");
+  });
+
+  test("a failure is an alert once, not again after the list", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_1", DRIVER, ended({ status: "failed" })));
+    const said = (await view.findByRole("alert")).textContent ?? "";
+    await press(view, "History");
+    await press(view, "Back");
+    expect(view.getByText(said)).toBeTruthy();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  test("one that cannot be opened keeps the list", async () => {
+    server.keep("Who?", [DRIVER, closing("Acme."), ended()]);
+    const view = await panel();
+    await press(view, "History");
+    const item = await view.findByRole("button", { name: /^Who/ });
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "No such conversation" }, 404));
+    await act(async () => fireEvent.click(item));
+    expect((await view.findByRole("alert")).textContent).toBe("This conversation is no longer on this server.");
+  });
+});
+
+describe("the window of the model", () => {
+  const status = (view: Panel) => view.getByTestId("agent-window-status").textContent;
+
+  test("one token too few cannot send and says why, the minimum can, the tested size says nothing", async () => {
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW - 1, { fix: "Set it larger." }));
+    const view = await panel();
+    await ask(view, "Who?");
+    expect(server.questions).toEqual([]);
+    const reason = view.getByTestId("agent-send").getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(reason)?.textContent).toContain("16,383");
+    expect(view.queryByRole("button", { name: "What is in this database?" })).toBeNull();
+    await press(view, "How to fix it");
+    expect(view.getAllByText("Set it larger.")).toHaveLength(1);
+
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW, { fix: "Set it larger." }));
+    await press(view, "Check again");
+    expect(view.getByTestId("agent-window-notice")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+    await ask(view, "Who?");
+    expect(server.questions).toHaveLength(1);
+    cleanup();
+    server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW));
+    expect((await panel()).queryByTestId("agent-window-notice")).toBeNull();
+  });
+
+  test("Check again reads the window, says the result and returns the focus", async () => {
+    server.instead.set(WINDOW, () => windowOf(8_192));
+    const view = await panel();
+    const reading = Promise.withResolvers<Response>();
+    server.instead.set(WINDOW, () => reading.promise);
+    const button = view.getByRole("button", { name: "Check again" });
+    button.focus();
+    await press(view, "Check again");
+    await press(view, "Check again");
+    expect([status(view), document.activeElement]).toEqual(["Reading the window again.", button]);
+    expect(server.count("GET", "/api/agent/window")).toBe(2);
+    await act(async () => reading.resolve(windowOf(AGENT_TESTED_WINDOW)));
+    expect(status(view)).toContain("32,768");
+    expect(document.activeElement).toBe(view.box());
+  });
+
+  test("Check again does not take a focus that moved", async () => {
+    server.instead.set(WINDOW, () => windowOf(8_192));
+    const view = await panel();
+    const reading = Promise.withResolvers<Response>();
+    server.instead.set(WINDOW, () => reading.promise);
+    await press(view, "Check again");
+    const elsewhere = view.getByRole("button", { name: "History" });
+    elsewhere.focus();
+    await act(async () => reading.resolve(windowOf(AGENT_TESTED_WINDOW)));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  test("the window is read again when a question changes its state, and one that grew by itself announces nothing", async () => {
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW));
+    const view = await panel();
+    await ask(view, "Who?");
+    server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW));
+    const before = server.count("GET", "/api/agent/window");
+    await answer("arun_1", "Acme.");
+    await waitFor(() => expect(view.queryByTestId("agent-window-notice")).toBeNull());
+    expect(server.count("GET", "/api/agent/window")).toBe(before + 1);
+    expect(status(view)).toBe("");
+  });
+
+  test.each([
+    ["not in memory yet", () => json({ model: "qwen3.6", notLoaded: true }), "read when the first question starts"],
+    ["not answered", () => Promise.reject<Response>(new TypeError("offline")), "The context window could not be read."],
+    ["refused", () => json({ error: "x" }, 500), "The context window could not be read."],
+    ["of another shape", () => json({ model: 1 }), "The context window could not be read."],
+  ])("a window that is %s is never a number and refuses nothing", async (_, answered, sentence) => {
+    server.instead.set(WINDOW, answered);
+    const view = await panel();
+    expect(view.getByTestId("agent-first-open").textContent).toContain(sentence);
+    expect(view.getByTestId("agent-panel").textContent).not.toContain("tokens");
+    await ask(view, "Who?");
+    expect(server.questions).toHaveLength(1);
+  });
+});
+
+describe("the panel as a sheet, and asked from outside", () => {
+  const sheet = (open: boolean) => ({ open, onOpenChange: mock((_: boolean) => {}) });
+
+  test("the sheet closes through its caller, from the header and with Escape, and the panel beside the editor has no such button", async () => {
+    const closed = await panel({ sheet: sheet(false) });
+    expect(closed.queryByTestId("agent-panel")).toBeNull();
+    const opened = sheet(true);
+    await closed.again({ sheet: opened });
+    await press(closed, "Close the agent");
+    expect(opened.onOpenChange).toHaveBeenLastCalledWith(false);
+    fireEvent.keyDown(closed.box(), { key: "Escape" });
+    expect(opened.onOpenChange).toHaveBeenCalledTimes(2);
+    await closed.again({});
+    expect(closed.queryByRole("button", { name: "Close the agent" })).toBeNull();
+  });
+
+  test("a sheet that closes gives the focus back to what opened it", async () => {
+    const view = await panel({ sheet: sheet(false) });
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    await view.again({ sheet: sheet(true) });
+    expect(document.activeElement).not.toBe(opener);
+    await view.again({ sheet: sheet(false) });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+
+  test("in a sheet, Escape leaves History first", async () => {
+    const opened = sheet(true);
+    const view = await panel({ sheet: opened });
+    await press(view, "History");
+    fireEvent.keyDown(await view.findByRole("searchbox"), { key: "Escape" });
+    expect(view.box()).toBeTruthy();
+    expect(opened.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  test("a change of width keeps the text and the answer", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await answer("arun_1", "Acme.");
+    fireEvent.change(view.box(), { target: { value: "And then" } });
+    await view.again({ sheet: sheet(true) });
+    expect(view.getByText("Acme.")).toBeTruthy();
+    expect(view.box().value).toBe("And then");
+  });
+
+  test("an ask leaves History and takes the focus to the box, each time it is made, and sends nothing", async () => {
+    const view = await panel();
+    await press(view, "History");
+    act(() => view.store.attach(wholeTab({ id: "t", name: "Query 1" }, "select 1")));
+    await view.again({ asks: 1 });
+    await waitFor(() => expect(document.activeElement).toBe(view.box()));
+    expect(view.getByRole("list", { name: "Attached to your question" }).textContent).toBe("Query 1");
+    fireEvent.change(view.box(), { target: { value: "Why slow?" } });
+    view.getByRole("button", { name: "History" }).focus();
+    act(() => view.store.attach(wholeTab({ id: "t", name: "Query 1" }, "select 1")));
+    await view.again({ asks: 2 });
+    await waitFor(() => expect(document.activeElement).toBe(view.box()));
+    expect(view.box().value).toBe("Why slow?");
+    expect(view.getAllByRole("button", { name: "Remove Query 1" })).toHaveLength(1);
+    expect(server.questions).toEqual([]);
+  });
+
+  test("an ask made while the sheet is closed is served when it opens", async () => {
+    const view = await panel({ sheet: sheet(false), asks: 1 });
+    await view.again({ sheet: sheet(true), asks: 1 });
+    await waitFor(() => expect(document.activeElement).toBe(view.box()));
+  });
+});
+
+describe("for an administrator", () => {
+  const REFUSED_KEY = ended({ status: "failed", reason: "model-unauthorized" });
+
+  test("Details name the model, its address and what the server said", async () => {
+    server.instead.set(WINDOW, () => windowOf(AGENT_TESTED_WINDOW, { asked: { address: "http://model.test/v1" } }));
+    const view = await panel();
+    await ask(view, "Who?");
+    await act(async () =>
+      server.record(
+        "arun_1",
+        DRIVER,
+        ended({ status: "failed", reason: "model-unauthorized", modelError: { status: 401, message: "Bad key." } }),
+      ),
+    );
+    await press(view, "Details");
+    expect(view.getByText(/http:\/\/model\.test\/v1/)).toBeTruthy();
+    expect(view.getByText("Bad key.")).toBeTruthy();
+  });
+
+  test("anyone else is sent to an administrator, without Details", async () => {
+    const view = await panel();
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_1", DRIVER, REFUSED_KEY));
+    await waitFor(() => expect(view.getByText("An administrator can check the model settings.")).toBeTruthy());
+    expect(view.queryByRole("button", { name: "Details" })).toBeNull();
+  });
+
+  test("without a model the panel says so, with the server's reason in Details", async () => {
+    const view = render(<AgentNotSetUp details="LLM_PROVIDER is not set." />);
+    expect(view.getByText("No model is set up on this server.")).toBeTruthy();
+    expect(view.queryByRole("alert")).toBeNull();
+    await press(view, "Details");
+    expect(view.getByText("LLM_PROVIDER is not set.")).toBeTruthy();
+  });
+});

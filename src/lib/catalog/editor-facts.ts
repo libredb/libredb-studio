@@ -1,8 +1,7 @@
 /**
  * The editor's per-engine facts, read from the served engines' entries in the page's engine catalog (`ClientCatalog`,
  * ./client-catalog; `useEngineCatalog` in src/hooks/use-client-catalog.ts) and never from a generated record or by
- * type: the tab type an engine's tabs open under, the Monaco language a tab type renders in, the accent an agent
- * answer's statement block takes in a Monaco language, the execution UI (the rolled-back notice's commit keyword
+ * type: the tab type an engine's tabs open under, the Monaco language a tab type renders in, the execution UI (the rolled-back notice's commit keyword
  * and the consent card's deadline), and how the engine's plan is asked and when (`planOfferOf`). Query history's mask is the dialect row of the same entry
  * (`historyMaskOf` in src/lib/history-mask.ts). The server composes each entry from its package's declaration.
  *
@@ -47,48 +46,38 @@ export interface EditorFactsCatalog {
 /** The Monaco language a tab type no served engine states renders in, and the tab type no connection opens. */
 const SQL = "sql";
 
-/** A catalog's editor facts keyed across its engines: each tab type's Monaco id, and each Monaco id's accent. */
-interface EditorIndex {
-  readonly monacoIdOfTabType: ReadonlyMap<string, string>;
-  readonly accentOfMonacoId: ReadonlyMap<string, string>;
-}
-
-/** Each catalog's editor index, built on its first read; a catalog is never changed once read. */
-const INDEXES = new WeakMap<EditorFactsCatalog, EditorIndex>();
+/** Each catalog's Monaco id of every tab type, built on its first read; a catalog is never changed once read. */
+const INDEXES = new WeakMap<EditorFactsCatalog, ReadonlyMap<string, string>>();
 
 /**
  * `map` with `value` set at `key`, refusing by name a key `map` already holds with another value.
  *
  * @throws {Error} For a second, different value of one key: a host defect, which the server's composition refuses.
  */
-function stateOnce(map: Map<string, string>, key: string, value: string, sentence: string): void {
+function stateOnce(map: Map<string, string>, key: string, value: string): void {
   const known = map.get(key);
   if (known !== undefined && known !== value) {
     throw new Error(
-      `The engine catalog states ${sentence} ${JSON.stringify(key)} as both ${JSON.stringify(known)} and ${JSON.stringify(value)}: a host defect, since the server's composition refuses either.`,
+      `The engine catalog states the Monaco id of the tab type ${JSON.stringify(key)} as both ${JSON.stringify(known)} and ${JSON.stringify(value)}: a host defect, since the server's composition refuses either.`,
     );
   }
   map.set(key, value);
 }
 
 /**
- * `catalog`'s editor index.
+ * Each tab type of `catalog` with its Monaco id.
  *
- * @throws {Error} For two Monaco ids of one tab type, or two accents of one Monaco id.
+ * @throws {Error} For two Monaco ids of one tab type.
  */
-function indexOf(catalog: EditorFactsCatalog): EditorIndex {
+function indexOf(catalog: EditorFactsCatalog): ReadonlyMap<string, string> {
   const known = INDEXES.get(catalog);
   if (known !== undefined) return known;
   const monacoIdOfTabType = new Map<string, string>();
-  const accentOfMonacoId = new Map<string, string>();
   for (const { client } of catalog.engines) {
-    const { tabType, tabEditor, language } = client.editor;
-    stateOnce(monacoIdOfTabType, tabType, tabEditor.monacoId, "the Monaco id of the tab type");
-    stateOnce(accentOfMonacoId, tabEditor.monacoId, language.accent, "the accent of the Monaco id");
+    stateOnce(monacoIdOfTabType, client.editor.tabType, client.editor.tabEditor.monacoId);
   }
-  const index = { monacoIdOfTabType, accentOfMonacoId };
-  INDEXES.set(catalog, index);
-  return index;
+  INDEXES.set(catalog, monacoIdOfTabType);
+  return monacoIdOfTabType;
 }
 
 /**
@@ -109,20 +98,9 @@ export function tabTypeOf(engine: ClientEngine | null): QueryTab["type"] {
  * server's composition refuses by its set rules (`catalogConflicts` in src/lib/db/server-catalog-compose.ts).
  */
 export function editorLanguageOfTabType(catalog: EditorFactsCatalog, type: unknown): EditorLanguage {
-  const monacoId = typeof type === "string" ? indexOf(catalog).monacoIdOfTabType.get(type) : undefined;
+  const monacoId = typeof type === "string" ? indexOf(catalog).get(type) : undefined;
   // A member of the union for every served engine; see the module's docblock.
   return (monacoId ?? SQL) as EditorLanguage;
-}
-
-/**
- * The border class a statement block in Monaco language `language` takes: the accent the catalog's engines state for
- * it, or undefined for a language no served engine states, which a ledger written by a later release can name, drawn
- * untinted.
- *
- * @throws {Error} For a catalog in which two engines state two accents for one Monaco id: a host defect.
- */
-export function languageAccent(catalog: ClientCatalog, language: string): string | undefined {
-  return indexOf(catalog).accentOfMonacoId.get(language);
 }
 
 /** The execution UI the active engine's entry states, or `NO_CONNECTION_EXECUTION_UI` with no connection open. */

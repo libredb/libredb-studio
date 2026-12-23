@@ -6,7 +6,8 @@ import {
   type PlanDraftConnection,
   readPlanStatement,
 } from "@/lib/agent/plan-draft";
-import { type PlanDraftRequestCheck, readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
+import { type PlanDraftRequestCheck, validatePlanStatement } from "@/lib/agent/plan-statement";
+import { readStatementTables } from "@/lib/agent/statement-tables";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";

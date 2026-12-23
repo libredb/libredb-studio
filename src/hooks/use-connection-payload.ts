@@ -266,7 +266,7 @@ function reachesSameDatabase(
 
 /**
  * Whether a connection came from the operator's seed file: it carries a seedId. A stored record whose seedId is null
- * or empty is the user's own, read the same by the agent rail and the connection dialog's AI access panel (#3632).
+ * or empty is the user's own, read the same by the agent panel and the connection dialog's AI access panel (#3632).
  */
 export function hasSeedOrigin(conn: Pick<DatabaseConnection, "seedId">): boolean {
   return Boolean(conn.seedId);

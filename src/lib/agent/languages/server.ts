@@ -2,7 +2,7 @@
  * What the server does differently for each statement language agent mode reads in.
  *
  * Server only. `agent-manifest.ts` holds the facts a browser may read (which engine speaks which language, which
- * workflows a language offers, the copy the rail shows); the server packs hold the behaviour that must stay on the
+ * workflows a language offers, the copy the panel shows); the server packs hold the behaviour that must stay on the
  * server: the statement text a model's argument is read as, the descriptor a model-written read is evaluated under,
  * the repair ledger's identity of one call, and the advice a refused read carries back. The adapters reach
  * `node:crypto`, which is why they are separate modules and why nothing a client component imports may reach them.
@@ -230,7 +230,7 @@ export function languageServer(language: AgentStatementLanguageId): AgentLanguag
  * from the data the installed catalog grants (`clientPacksOf` in `declared-registry.ts`), the very registry object the
  * server's client catalog composes an engine's agent rail words from; frozen, composed once per installed catalog. Every server reader of a language's client
  * facts is handed it: the run header check, the granted language of an engine, the engine packs, the run loop's
- * variants and copy, the workflow classifier, and the start and classify routes through `servedAvailabilityTables`.
+ * variants and copy, and the start route through `servedAvailabilityTables`.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
@@ -242,7 +242,7 @@ export function servedClientPacks(): AgentClientPacks {
 }
 
 /**
- * The tables the server decides a workflow's availability from (`workflowAvailability` and `openWorkflows` in
+ * The tables the server decides a workflow's availability from (`workflowAvailability` in
  * `agent-manifest.ts`): its registry of client facets (`servedClientPacks`) and the engines each listed requirement
  * holds on, a served provider package SQL engine's among them (`servedRequirementEngines`); frozen, composed once per
  * installed catalog.

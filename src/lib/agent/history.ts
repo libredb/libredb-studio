@@ -127,7 +127,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Reads one index line back, or `null` when the line is not a usable entry.
  *
- * Narrowed rather than trusted, for the reason `use-agent-run.ts`'s wire readers
+ * Narrowed rather than trusted, for the reason `conversation-wire.ts`'s readers
  * narrow: an index survives an upgrade, so a line written by a later build must
  * read as absent rather than as a half-read entry behind a sentence about it.
  */

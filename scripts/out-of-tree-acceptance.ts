@@ -246,8 +246,8 @@ export const STUDIO = Object.freeze({
   }),
   agent: Object.freeze({
     planning: "planning",
-    agent: "agent",
-    workflow: "investigation",
+    suggestOnly: "suggest-only",
+    readData: "read-data",
     refused: "engine-unsupported",
     driveFailureLine: "Agent run drive ended in failure",
     provider: "custom",
@@ -2913,13 +2913,12 @@ async function planAgentRun(ctx: Context): Promise<string> {
       port,
       async (server) => {
         const cookie = await signIn(server, ctx.credentials.adminPassword);
-        const start = (mode: string) => ({
-          mode,
-          workflowType: STUDIO.agent.workflow,
+        const start = (permission: string) => ({
+          permission,
           objective: agent.objective,
           connectionId,
         });
-        const started = await postJson(server, STUDIO.routes.agentRuns, start(STUDIO.agent.planning), cookie);
+        const started = await postJson(server, STUDIO.routes.agentRuns, start(STUDIO.agent.suggestOnly), cookie);
         const { runId } = started.body;
         if (started.status !== 202 || !isText(runId)) {
           throw new Error(
@@ -2934,7 +2933,7 @@ async function planAgentRun(ctx: Context): Promise<string> {
         );
         assertNone(endpointRequestProblems(endpoint.requests, 1));
         // Agent mode would send statements, which Studio has not reviewed for the engine: refused before any run opens.
-        const refused = await postJson(server, STUDIO.routes.agentRuns, start(STUDIO.agent.agent), cookie);
+        const refused = await postJson(server, STUDIO.routes.agentRuns, start(STUDIO.agent.readData), cookie);
         assertNone(notReviewedProblems(refused, agent.notReviewed));
         assertNone(
           endpointRequestProblems(endpoint.requests, 1).map((problem) => `after the agent-mode start, ${problem}`),

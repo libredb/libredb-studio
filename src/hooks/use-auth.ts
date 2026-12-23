@@ -10,11 +10,17 @@ import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 
 interface AuthUser {
   role?: string;
+  username?: string;
+  /** Whose session it is at an identity provider, where the username is a label (`sessionPrincipal`). */
+  idpSubject?: string;
+  idpIssuer?: string;
 }
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
+  /** The server did not say who is signed in, which stays so until the page is loaded again. */
+  const [isUserUnread, setUserUnread] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
 
@@ -27,8 +33,11 @@ export function useAuth() {
           setUser(data.user);
         } else if (res.status === 401) {
           setSessionEnded(true);
+        } else {
+          setUserUnread(true);
         }
       } catch (error) {
+        setUserUnread(true);
         logger.warn("Failed to fetch the signed-in user", {
           route: "use-auth",
           error: error instanceof Error ? error.message : String(error),
@@ -74,5 +83,5 @@ export function useAuth() {
     }
   }, [toast, router]);
 
-  return { user, isAdmin, handleLogout };
+  return { user, isUserUnread, isAdmin, handleLogout };
 }

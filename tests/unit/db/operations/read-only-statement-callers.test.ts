@@ -7,15 +7,14 @@ import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 /**
  * The protected read path has one core caller.
  *
- * A provider's `queryReadOnly` is the read-only statement path the agent, the hand-over replay and MCP run statements
- * on. All three reach a provider package's read-only statement session through the host core's read-only execute
+ * A provider's `queryReadOnly` is the read-only statement path the agent and MCP run statements on. Both reach a provider package's read-only statement session through the host core's read-only execute
  * (`runReadOnlyExecute`, src/lib/api/read-only-execute.ts), which holds the answer to the budget handed out. A reader
  * of the method would be a path where the caps are only the provider's claim, so no module reads it except to test that
  * it exists (`typeof`). Any read counts, not only a call: a read is how a call, a `.bind`, a `.call`, an `.apply` or an
  * alias begins. `runReadOnlyStatement`, MCP's own reader until its statements moved onto the host core, is declared by
  * no module.
  *
- * The same paths never fall back to the writable path: under the agent, hand-over and MCP sources no function calls a
+ * The same paths never fall back to the writable path: under the agent and MCP sources no function calls a
  * method named `query`. There the rule counts calls, since other objects on those paths carry a plain `query` field.
  * The one plain statement on those paths is the statistics read's, which sends a statement the statement guard has
  * admitted through the host core's composed statement facade (`runComposedSessionStatement`,
@@ -289,7 +288,7 @@ describe("control 3.4: the protected read path", () => {
     ]);
   });
 
-  test("the agent, hand-over and MCP sources call query() nowhere: the statistics read sends its statement through the host core's composed statement facade", () => {
+  test("the agent and MCP sources call query() nowhere: the statistics read sends its statement through the host core's composed statement facade", () => {
     // The scan is not vacuous: the case above plants every form of a call and finds each.
     const files = AGENT_AND_MCP_SOURCES.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
@@ -298,7 +297,6 @@ describe("control 3.4: the protected read path", () => {
   });
 });
 
-const HANDOVER_ROUTE = join("src", "app", "api", "agent", "runs", "[runId]", "handover", "route.ts");
 /** MCP's statement core, whose one helper sends every statement tool's statement through the read-only execute. */
 const MCP_STATEMENT = join("src", "lib", "mcp", "tools", "run-statement.ts");
 const MCP_STATEMENT_HELPER = "statementOnHost";
@@ -384,8 +382,8 @@ function sourceCalls(name: string): FunctionCall[] {
   return SOURCE_ROOTS.flatMap(sourceFiles).flatMap((file) => functionCalls(file, sourceTree(file), name));
 }
 
-describe("control 3.4: the agent's statements and the hand-over replay on the host core", () => {
-  test("the agent, the hand-over and MCP call no runReadOnlyStatement, and no module declares it: every statement runs through the host core's read-only execute", () => {
+describe("control 3.4: the agent's statements on the host core", () => {
+  test("the agent and MCP call no runReadOnlyStatement, and no module declares it: every statement runs through the host core's read-only execute", () => {
     const files = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
     const named = files.filter((file) => declaresOrCalls(sourceTree(file), RETIRED));
@@ -395,13 +393,11 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
         .flatMap((file) => functionCalls(file, sourceTree(file), facade))
         .map((call) => `${call.file} in ${call.declaration}`)
         .sort();
-    expect(callersOf("runReadOnlyExecute")).toEqual(
-      [`${HANDOVER_ROUTE} in POST`, `${AGENT_TOOLS} in runStatement`].sort(),
-    );
+    expect(callersOf("runReadOnlyExecute")).toEqual([`${AGENT_TOOLS} in runStatement`]);
     expect(callersOf(PAGE_FACADE)).toEqual([`${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`]);
   }, 60_000);
 
-  test("only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each one the factory opened under the read-only statement policy", () => {
+  test("only the agent's statement path, MCP's statement path and the published library's session-backed provider open a read-only statement session, each one the factory opened under the read-only statement policy", () => {
     // The session is read-only for statements because the factory opened it under a policy that has both readOnly and
     // sendsStatements; the host trusts the facade's word, so the callers are held here.
     // The paged facade is called by the facade of every row and by MCP's statement helper alone.
@@ -412,13 +408,12 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
         .sort(),
     ).toEqual([`${EXECUTE_FACADE} in runReadOnlyExecute`, mcpCaller].sort());
     const facade = sourceCalls("runReadOnlyExecute");
-    // Each caller names the one function that hands it its target: the agent's and the hand-over's read the read-only
+    // Each caller names the one function that hands it its target: the agent's reads the read-only
     // statement session opened below; the library's provider runs one only where it was built as a read-only statement
     // session, which its own flag names, and its embedder hands it the execution context
     // (src/lib/provider-host/session-backed-provider.ts).
     const openers: Record<string, string> = {
       [`${AGENT_TOOLS} in runStatement`]: "packageStatements",
-      [`${HANDOVER_ROUTE} in POST`]: "packageReplayStatements",
       [`${SESSION_BACKED_PROVIDER} in queryReadOnly`]: "readOnlyStatementSession",
     };
     expect(facade.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(Object.keys(openers).sort());
@@ -433,8 +428,7 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
       -1,
     );
     // A provider package's read-only statement session is opened by the factory under the read-only statement policy,
-    // through one builder, which agent mode's drive, in the sessions it hands a run, the hand-over route's replay on a
-    // package engine and MCP's statement target alone call; that builder and the published library's session-backed
+    // through one builder, which agent mode's drive, in the sessions it hands a run, and MCP's statement target alone call; that builder and the published library's session-backed
     // provider, over the session it opened under that policy, alone read an entry as a facade target.
     expect(sourceCalls(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
@@ -446,7 +440,6 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     ).toEqual(
       [
         `${join("src", "lib", "agent", "run-sessions.ts")} in readOnlyStatements`,
-        `${HANDOVER_ROUTE} in packageReplayStatements`,
         `${join("src", "lib", "mcp", "context.ts")} in statementTarget`,
       ].sort(),
     );

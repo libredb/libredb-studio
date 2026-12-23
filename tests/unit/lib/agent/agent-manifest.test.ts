@@ -159,10 +159,6 @@ describe("the SQL variants", () => {
     expect(hasGoalRule(verifier as string)).toBe(true);
   });
 
-  test.each([...WORKFLOWS])("%s may auto-execute exactly where it presents an answer", (workflow) => {
-    expect(AGENT_WORKFLOW_VARIANTS.sql[workflow]?.canAutoExecute).toBe(AGENT_WORKFLOW_PRESENTS_ANSWER[workflow]);
-  });
-
   /*
     What each statement workflow needs of the dialect, measured from its verdict rather than from its offer. Only the
     optimization verdict cites an estimating plan (a plan comparison, or an index recommendation resting on a plan), so
@@ -271,19 +267,6 @@ function servedTables(): AgentAvailabilityTables {
 
 describe("control 3.42: workflowAvailability", () => {
   const statementWorkflows = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
-
-  // The workflow classifier is offered exactly these (F2), so a run is never classified into one Start refuses.
-  test.each([...PUBLISHED_IDS])("openWorkflows lists exactly the workflows %s opens, in each mode", (id) => {
-    const tables = publishedTables();
-    for (const mode of ["agent", "planning"] as const) {
-      const expected = WORKFLOWS.filter(
-        (workflow) => workflowAvailability(mode, workflow, publishedAgentEngine(id), tables).open,
-      );
-      const listed = openWorkflows(mode, publishedAgentEngine(id), tables);
-      expect([...listed]).toEqual(expected);
-      expect(Object.isFrozen(listed)).toBe(true);
-    }
-  });
 
   test("agent mode opens no operations workflow on an engine whose grant states no agent reading, and plan mode opens all five there", () => {
     const tables = publishedTables();

@@ -61,7 +61,7 @@
  * - the sentences of the members of an engine's `statementLanguageData.agent` that only a server facet reads, the
  *   closed list `SERVER_ONLY_AGENT_MEMBERS` naming the reader of each. Its other members (`text.copy`,
  *   `text.investigation`, `text.posture`, `text.dataAnalysis`, `readings`, `card`) and the language's `confirmation`
- *   are served to the browser (the agent rail of src/lib/catalog/client-catalog.ts, read by
+ *   are served to the browser (the agent panel of src/lib/catalog/client-catalog.ts, read by
  *   src/lib/agent/languages/declared-client.ts), so their words are no marker. Each string under a listed member
  *   yields one marker: its longest run holding no character a JavaScript or JSON writer may escape (a quote, a
  *   backslash, a backtick, a dollar sign, a control character or any character past U+007E), so the marker is found

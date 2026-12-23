@@ -115,8 +115,6 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
     "resolves every item through resolveServedConnection before the factory sees it; the fleet health case below sends it a caller's connection",
   "agent/runs":
     "admits a run's catalog through admitCatalog only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/runs.test.ts)",
-  "agent/runs/[runId]/handover":
-    "opens a read-only statement session through readOnlyStatementSession only on the connection it resolved from the run's recorded connectionId through resolveServedConnection under the run's actor, and reads no connection from the request",
 };
 
 /**

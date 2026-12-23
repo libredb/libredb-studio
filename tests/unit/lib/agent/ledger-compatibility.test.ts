@@ -125,20 +125,9 @@ afterAll(async () => {
   expect(await releaseLedgerFolders()).toEqual([]);
 });
 
-describe("a ledger written before autoExecute existed", () => {
-  test("reads as auto-execute off, because no run written then handed a statement anywhere", async () => {
-    // The same reading `workflowType` gets, and for a stronger reason: the setting
-    // gives away the editor's time limit, so a header that does not carry it must
-    // fold to the answer that gives nothing away.
-    const view = await foldFixture();
-
-    expect(view?.record.autoExecute).toBe(false);
-  });
-});
-
 describe("a ledger written before workflowSource existed", () => {
   test("reads as a chosen workflow, because every run written then carried the workflow it was sent", async () => {
-    // The opposite reading to `autoExecute`'s, and deliberately so. Nothing inferred
+    // Nothing inferred
     // a workflow when this header was written — the client sent one on every open
     // request — so `"inferred"` would be inventing a classification that never ran.
     const view = await foldFixture();

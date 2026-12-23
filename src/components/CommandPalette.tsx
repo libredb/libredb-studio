@@ -167,7 +167,7 @@ export function CommandPalette({
           {onAskAgent && (
             /*
               Named for the ask, not for the surface: `MobileNav` has a control
-              called "Agent" that opens the rail and asks nothing, and this one
+              called "Agent" that opens the panel and asks nothing, and this one
               carries the editor's statement in with it (review of #331 T3).
             */
             <CommandItem onSelect={() => runAction(onAskAgent)}>

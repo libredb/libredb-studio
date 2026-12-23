@@ -25,6 +25,7 @@ import type { QueryResult } from "@/lib/types";
 
 let world = localWorldAt(ledgerFolder("agent-conversations-"));
 let sessionUser: string | null = "ada";
+let sessionRole: "admin" | "user" = "user";
 
 mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
 mock.module("@/lib/auth", () => ({
@@ -32,11 +33,13 @@ mock.module("@/lib/auth", () => ({
   readSession: async () =>
     sessionUser === null
       ? { kind: "anonymous" }
-      : { kind: "authenticated", session: { username: sessionUser, role: "user" } },
+      : { kind: "authenticated", session: { username: sessionUser, role: sessionRole } },
 }));
 
 const listRoute = await import("@/app/api/agent/conversations/route");
 const oneRoute = await import("@/app/api/agent/conversations/[conversationId]/route");
+const runRoute = await import("@/app/api/agent/runs/[runId]/route");
+const streamRoute = await import("@/app/api/agent/runs/[runId]/stream/route");
 
 const MINUTE = 60_000;
 
@@ -94,6 +97,7 @@ const one = (conversationId: string) =>
   oneRoute.GET(createMockRequest(`/api/agent/conversations/${conversationId}`), {
     params: Promise.resolve({ conversationId }),
   });
+const run = (runId: string) => ({ params: Promise.resolve({ runId }) });
 const listed = async (query = "") => (await (await list(query)).json()) as AgentConversationPage;
 const opened = async (id: string) => (await (await one(id)).json()) as AgentConversationView;
 
@@ -107,6 +111,7 @@ beforeEach(() => {
   configureAgentModel();
   clearRateLimitState();
   sessionUser = "ada";
+  sessionRole = "user";
   world = localWorldAt(ledgerFolder("agent-conversations-"));
 });
 
@@ -446,5 +451,33 @@ describe("one conversation", () => {
       notes: [],
       answerText: null,
     });
+  });
+});
+
+describe("the model server's error", () => {
+  const SAID = { status: 401, code: "invalid_api_key", message: "Incorrect key." };
+  const RESUME = { method: "PATCH", body: { action: "resume" } };
+
+  test.each([
+    ["one conversation", (id: string) => one(id)],
+    ["one run", (id: string) => runRoute.GET(createMockRequest(`/api/agent/runs/${id}`), run(id))],
+    ["a run asked to stop", (id: string) => runRoute.DELETE(createMockRequest(`/api/agent/runs/${id}`), run(id))],
+    [
+      "a run asked to go on",
+      (id: string) => runRoute.PATCH(createMockRequest(`/api/agent/runs/${id}`, RESUME), run(id)),
+    ],
+    ["the stream", (id: string) => streamRoute.GET(createMockRequest(`/api/agent/runs/${id}/stream`), run(id))],
+  ])("%s hands it to an administrator, and anyone else is not told there is one", async (_, read) => {
+    const runId = await ask();
+    await at().service.markRunning(runId);
+    await at().service.finish(runId, "failed", { reason: "model-unauthorized", modelError: SAID });
+
+    sessionRole = "admin";
+    expect(await (await read(runId)).text()).toContain(`"modelError":${JSON.stringify(SAID)}`);
+    sessionRole = "user";
+    const others = await (await read(runId)).text();
+    expect(others).toContain('"reason":"model-unauthorized"');
+    expect(others).not.toContain("modelError");
+    expect(others).not.toContain(SAID.message);
   });
 });

@@ -70,7 +70,6 @@ mock.module("@/lib/agent/model-adapter", () => ({
 const runRoute = await import("@/app/api/agent/runs/[runId]/route");
 const streamRoute = await import("@/app/api/agent/runs/[runId]/stream/route");
 const artifactRoute = await import("@/app/api/agent/runs/[runId]/artifacts/[correlationId]/route");
-const handoverRoute = await import("@/app/api/agent/runs/[runId]/handover/route");
 
 const store = new realRunStore.AgentRunStore({ world });
 
@@ -101,7 +100,6 @@ async function open(
     runId,
     mode: "agent",
     workflowType,
-    autoExecute: true,
     ...(header.statementLanguage === undefined ? {} : { statementLanguage: header.statementLanguage as never }),
     ...(header.verifier === undefined ? {} : { verifier: header.verifier as never }),
     actor: ACTOR,
@@ -119,7 +117,7 @@ async function paused(runId: string): Promise<void> {
   await store.appendEvent(runId, event({ kind: "run-paused", atMs: 2 }));
 }
 
-/** A finished run whose answer was auto-executed, so the hand-over would replay it and its artifact is named. */
+/** A finished run whose answer names its artifact. */
 async function finished(runId: string): Promise<void> {
   await started(runId);
   const artifact = {
@@ -138,7 +136,7 @@ async function finished(runId: string): Promise<void> {
       sql: "SELECT COUNT(*) AS n FROM orders",
       artifact,
       presentation: { kind: "table" },
-      handover: "auto-executed",
+      handover: "none",
     }),
   );
   await store.appendEvent(runId, event({ kind: "run-finished", atMs: 5, status: "succeeded" }));
@@ -168,8 +166,6 @@ const ROUTES: Readonly<Record<string, Call>> = {
     artifactRoute.GET(createMockRequest(`/api/agent/runs/${runId}/artifacts/corr_${runId}`), {
       params: Promise.resolve({ runId, correlationId: `corr_${runId}` }),
     }),
-  "POST handover": (runId) =>
-    handoverRoute.POST(createMockRequest(`/api/agent/runs/${runId}/handover`, { method: "POST" }), params(runId)),
   DELETE: (runId) =>
     runRoute.DELETE(createMockRequest(`/api/agent/runs/${runId}`, { method: "DELETE" }), params(runId)),
   "PATCH pause": (runId) =>
@@ -208,7 +204,6 @@ describe("a run whose ledger names an id this Studio does not have", () => {
     ["GET", "finished", "cobol"],
     ["GET stream", "finished", "cobol"],
     ["GET artifact", "finished", "cobol"],
-    ["POST handover", "finished", "cobol"],
     ["DELETE", "paused", "cobol"],
     ["DELETE", "queued", "cobol"],
     ["DELETE", "running", "cobol"],
@@ -272,12 +267,12 @@ describe("a run whose ledger names an id this Studio does not have", () => {
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: string };
     expect(body.error).toBe(
-      'This run is judged by the goal rule "agent-operations.1", which this LibreDB Studio has retired. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
+      'This answer is checked by the rule "agent-operations.1", which this LibreDB Studio has retired. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
     );
     expect(warn.mock.calls[0]?.[1]).toMatchObject({ field: "verifier", reason: "retired" });
   });
 
-  test.each(["GET", "POST handover"] as const)(
+  test.each(["GET", "GET artifact"] as const)(
     "someone else's run answers %s 404, exactly as a run that does not exist",
     async (route) => {
       const runId = `arun_foreign_${route.replace(" ", "")}`.toLowerCase();

@@ -180,7 +180,6 @@ import {
   INVENTORY_TRUNCATION_REASON,
   PAIR_TRUNCATION_REASON,
 } from "@/lib/db/inventory-bounds";
-import { hasOptimizerHint } from "@/lib/sql/optimizer-hints";
 import {
   type AgentStatementArgument,
   AgentManifestError,
@@ -241,7 +240,6 @@ import {
 import type { AgentDeadlineDenyCode, AgentRunDeadline } from "./deadline";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "./execution-policy";
 import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
-import { fingerprintStatement } from "./repair-ledger";
 import { statementFamilyOf } from "./languages/client";
 import { engineServerDialect } from "./package-dialect";
 import type {
@@ -262,8 +260,7 @@ import {
   runServerPack,
   serverLanguageClientPack,
 } from "./languages/server";
-import { type AgentAutoExecutePlan, evaluateAutoExecute } from "./auto-execute";
-import { type AgentPlanSummary, agentPlanReading, summarisePlan } from "./plan-summary";
+import { agentPlanReading, summarisePlan } from "./plan-summary";
 import {
   MAX_PROFILE_COLUMNS,
   type AgentProfileDepth,
@@ -4652,7 +4649,7 @@ function estimatedPlansOf(events: readonly AgentRunEvent[]): ReadonlyMap<string,
   const plans = new Map<string, { stepId: string; sql: string }>();
   for (const event of events) {
     // Every language's plan-estimate operation (`PLAN_ESTIMATE_OPERATIONS`), not one id: the
-    // notion a comparison or the auto-execute gate holds - "the run inspected the plan of a
+    // notion a comparison holds - "the run inspected the plan of a
     // statement" - is about the KIND of artifact, not the language it was asked in.
     if (event.kind !== "tool-completed" || !PLAN_ESTIMATE_OPERATIONS.has(event.artifact.operationId)) continue;
     const sql = sqlByStep.get(event.stepId);
@@ -4669,11 +4666,6 @@ function runPlanReading(
   context: Pick<AgentToolContext, "connection" | "capabilities">,
 ): AgentPlanReading | "unverified" {
   return agentPlanReading(context.connection.type, context.capabilities.explainFormat);
-}
-
-/** The plan the auto-execute gate weighs: `summary`, and whether `reading` is costed, left out where it is unverified. */
-function weighedPlan(reading: AgentPlanReading | "unverified", summary: AgentPlanSummary): AgentAutoExecutePlan {
-  return reading === "unverified" ? { summary } : { costed: reading.costed, summary };
 }
 
 /**
@@ -5452,136 +5444,6 @@ function refuseChartSpec(
 }
 
 /**
- * The statements this run EXECUTED on its own bounded path, verbatim.
- *
- * Read-class results only, which is the whole of condition 1's content here: an
- * `inspect_plan` step carries a drafted statement too, and that statement was
- * described rather than run. Handing one over as though the run had measured it
- * would be auto-executing a statement whose row count, size and duration nobody has
- * ever seen — the exact case the condition exists for.
- *
- * A profile's statement is composed by the server from the run's own inventory and
- * is not the model's text, so it is not offered here either.
- */
-function executedStatements(events: readonly AgentRunEvent[]): readonly string[] {
-  const sqlByStep = new Map<string, string>();
-  for (const event of events) {
-    if (event.kind === "statement-drafted") sqlByStep.set(event.stepId, event.sql);
-  }
-  const executed: string[] = [];
-  for (const event of events) {
-    if (event.kind !== "tool-completed" || !isStatementReadOperation(event.artifact.operationId)) continue;
-    const sql = sqlByStep.get(event.stepId);
-    if (sql !== undefined) executed.push(sql);
-  }
-  return executed;
-}
-
-/**
- * The estimating plan this run holds for that exact statement, or nothing.
- *
- * The join is the ledger's, never the model's, exactly as `compare_plans` makes it:
- * `statement-drafted` says what a step asked and `tool-completed` says what it
- * produced. A plan of some other statement says nothing about this one.
- *
- * Where the run holds no plan — it never inspected one, or the store has released
- * its rows — the answer is nothing, and the gate reads nothing as risky. The run
- * can obtain one at the cost of one statement out of its budget by calling
- * `inspect_plan` before it answers, which is what the workflow's rules tell it to do
- * when the setting is on; a plan obtained HERE would be a statement executed with no
- * `tool-invoked` and no `tool-completed` behind it, and the ledger invariant is that
- * everything a run did is in its ledger.
- */
-function heldPlanFor(context: AgentToolContext, events: readonly AgentRunEvent[], sql: string): AgentPlanSide | null {
-  const plans = estimatedPlansOf(events);
-  /*
-    The one comment that is not trivia (#373 review).
-
-    A statement carrying an optimizer directive takes no part in this join, on either
-    side. Under `pg_hint_plan` a `+`-marked comment block is not a note about the
-    statement, it is an instruction to the planner: the cheap indexed plan taken for
-    the unhinted text says nothing about a statement whose hint forces a sequential
-    scan, and the canonical form below normalises the difference away. So the gate
-    would have passed condition 2 with a plan that is not the plan of the statement
-    the editor will run — which is the whole of what condition 2 promises.
-
-    Fixed HERE and deliberately not in `fingerprintStatement`. That function is the
-    repair ledger's canonical identity and is consulted before EVERY statement, where
-    treating a comment as trivia is not a bug but a bound: a model that re-sent a
-    statement the ledger had already refused, with a comment added, would otherwise
-    fingerprint differently and be admitted again. Making a directive significant
-    there would widen "the same statement" for repair accounting in the one direction
-    that layer exists to close. The join is the only place the distinction matters,
-    so the distinction lives at the join.
-
-    Refused rather than joined on the hint text. Joining would assert that the plan
-    the run holds IS the hinted plan, and `inspect_plan` obtains that plan by sending
-    the statement under an `EXPLAIN` prefix — whether `pg_hint_plan` still reads a
-    hint from behind one is a property of an extension this repository does not ship,
-    does not test against and cannot verify. The cost of refusing is that a hinted
-    answer is placed in the editor unrun with the gate's own warning, which is what
-    every other unweighable statement already gets.
-  */
-  if (hasOptimizerHint(sql)) return null;
-  // Joined on the canonical form, not on the exact characters. The two statements
-  // being compared were drafted INDEPENDENTLY — one as `run_read_query`'s argument
-  // and one as `inspect_plan`'s — so a model that formats its aggregate over four
-  // lines and then re-emits it on one has written the same statement twice and typed
-  // it differently. Exact equality missed those, and the gate then resolved to
-  // `plan-risky`: fail-closed and safe, but it made the feature inert far more often
-  // than §2.4.0 implies, and a user reads a working gate as a broken one.
-  //
-  // `fingerprintStatement` is the repair ledger's own canonical form rather than a
-  // second normalisation invented here, which matters in both directions: whitespace,
-  // comments, unquoted case and a trailing terminator normalise away, while literals
-  // and quoted names keep their exact spelling — so this cannot join a plan of
-  // `WHERE id = 1` to an answer of `WHERE id = 2`.
-  const wanted = fingerprintStatement(sql);
-  for (const [correlationId, plan] of plans) {
-    if (hasOptimizerHint(plan.sql)) continue;
-    if (fingerprintStatement(plan.sql) !== wanted) continue;
-    const side = readPlanSide(context, plans, correlationId);
-    if (typeof side !== "string") return side;
-  }
-  return null;
-}
-
-/** What the model is told about where its statement went. Total, so a new outcome cannot go unsaid. */
-const HANDOVER_MODEL_TEXT: Readonly<Record<AgentComposedAnswer["handover"], string>> = Object.freeze({
-  none: "Nothing was executed and nothing was sent to the editor.",
-  applied: "The statement is handed to the user's editor, NOT to be run there.",
-  "auto-executed": "The statement is handed to the user's editor to be run there.",
-});
-
-/**
- * Whether this answer's statement is also handed to the editor to be RUN.
- *
- * The setting comes from the RUN RECORD, decided by the request that opened the run
- * and unwidenable afterwards; the three conditions come from `auto-execute.ts`,
- * which is pure and enumerable. All this does is gather what that gate weighs: the
- * statements the run executed, the plan it holds for this one, and the elapsed time
- * the ledger recorded for this very result.
- */
-function decideHandover(
-  context: AgentToolContext,
-  run: Pick<AgentRunRecord, "events" | "autoExecute">,
-  sql: string,
-  artifact: AgentArtifactReference,
-): Pick<AgentComposedAnswer, "handover" | "handoverWarning"> {
-  if (!run.autoExecute) return { handover: "none" };
-  const plan = heldPlanFor(context, run.events, sql);
-  const decision = evaluateAutoExecute({
-    sql,
-    executedStatements: executedStatements(run.events),
-    elapsedMs: artifact.summary.elapsedMs,
-    ...(plan === null ? {} : { plan: weighedPlan(runPlanReading(context), plan.summary) }),
-  });
-  return decision.handover === "auto-executed"
-    ? { handover: "auto-executed" }
-    : { handover: "applied", handoverWarning: decision.warning };
-}
-
-/**
  * Which result IS the answer, and how it should be shown.
  *
  * Reaches no database: the read already happened and is on the ledger. What this adds
@@ -5598,7 +5460,7 @@ function decideHandover(
  */
 export function presentAnswerTool(
   context: AgentToolContext,
-  run: Pick<AgentRunRecord, "runId" | "events" | "autoExecute">,
+  run: Pick<AgentRunRecord, "runId" | "events">,
   input: unknown,
 ): AgentAnswerOutcome {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
@@ -5614,10 +5476,9 @@ export function presentAnswerTool(
 
     The tool is non-terminal — only `compose_report` ends the loop — so nothing stopped
     a model calling it twice, and the second call was as successful as the first: two
-    `answer-composed` entries, two statements the rail delivered to the editor, and on
-    an auto-execute run BOTH of them run there without a timeout, under a checkbox that
-    promised the final answer. The verdict reads the same ledger and is satisfied by
-    one entry, so the second was never buying anything either.
+    `answer-composed` entries, and two results that each claim to be the answer. The
+    verdict reads the same ledger and is satisfied by one entry, so the second was
+    never buying anything either.
 
     Refused BEFORE the arguments are parsed, and that order is the point: an
     `INVALID_TOOL_INPUT` would invite the model to correct its arguments and call
@@ -5631,7 +5492,7 @@ export function presentAnswerTool(
 
     The consequence across a resumed drive is deliberate rather than incidental: the
     entry is durable, so a run resumed after answering is told it has answered rather
-    than being allowed to answer again for a second hand-over.
+    than being allowed to answer again.
   */
   if (run.events.some((event) => event.kind === "answer-composed")) {
     return unavailable("ANSWER_ALREADY_RECORDED");
@@ -5699,7 +5560,7 @@ export function presentAnswerTool(
     question for a CITATION and the wrong one for an answer. A claim may rest on a plan
     the run read (that is what `recommend_change` is built on), so narrowing that path
     would make an honest report uncomposable. An answer is a different act: it nominates
-    one result as WHAT THE QUESTION ASKED FOR, hands its statement to the rail, and is
+    one result as WHAT THE QUESTION ASKED FOR, and is
     what `agent-data-analysis.1` counts. Without this, a run could present a
     `sql.explain.estimate` artifact, the engine's DESCRIPTION of a statement, with no
     data read, no rows and no measured duration, and satisfy the workflow's verdict
@@ -5709,8 +5570,8 @@ export function presentAnswerTool(
     profile IS a real reading of data, so the question is honest. Three things settle it:
     it returns COUNTS the server composed from the run's own inventory rather than rows
     the model asked for, so what would be shown is not an answer to the user's question
-    but an aggregate about a table; its statement is the server's, so there is nothing of
-    the model's to hand to an editor, which is why it could never have been presented
+    but an aggregate about a table; its statement is the server's and not the model's,
+    which is why it could never have been presented
     anyway (`statementBehind` returns null for it, and today that is the refusal it
     gets); and its single aggregate row fails `CHART_TOO_FEW_ROWS` on every chart. So
     admitting it would only change which refusal it is given, and the refusal it is
@@ -5719,14 +5580,6 @@ export function presentAnswerTool(
 
     The check goes BEFORE `statementBehind`, because a plan step DOES carry a drafted
     statement: a check placed after it would have accepted the plan outright.
-
-    One consequence, recorded rather than left to be discovered: the auto-execute gate's
-    first condition, "this run executed that exact statement", can no longer FAIL from
-    this layer, because the only artifact presentable is a read whose own drafted
-    statement is by construction among `executedStatements`. Presenting a plan was the
-    one way to reach it. The condition stays in `auto-execute.ts` anyway: it is pure and
-    enumerated over every combination there, and a gate guarding an unbounded execution
-    path must not depend on which artifacts some other layer happens to admit.
   */
   if (!isStatementReadOperation(artifact.operationId)) {
     /*
@@ -5780,21 +5633,19 @@ export function presentAnswerTool(
     presentation = { kind: "chart", spec };
   }
 
-  const handover = decideHandover(context, run, sql, artifact);
   return {
     kind: "answered",
-    answer: { sql, artifact, presentation, ...handover },
+    // A run hands nothing over: the field is the event's, whose older entries hold the other values.
+    answer: { sql, artifact, presentation, handover: "none" },
     // The caption is the model's prose and the columns are the engine's text, so
     // neither is echoed here. What the model is told is what happens next: the chart
-    // shows the result, and the claims are what say what it means — and, when the
-    // gate declined, why, so the report it writes next is not written beside a
-    // statement the user can see was not run.
+    // shows the result, and the claims are what say what it means.
     //
     // It also names the id to cite, which is the verdict's third arm said at the one
     // moment it is free to satisfy (#350). The model is holding that id; being told to
     // cite it "somewhere" and being handed the characters are different instructions,
     // and the second is the one a confused model can act on.
-    modelText: `Answer recorded against result ${name}, shown as a ${presentation.kind}. ${HANDOVER_MODEL_TEXT[handover.handover]}${handover.handoverWarning === undefined ? "" : ` ${handover.handoverWarning}`} Now call compose_report: the presentation shows the result, the claims are the answer. At least one claim must cite ${name}.`,
+    modelText: `Answer recorded against result ${name}, shown as a ${presentation.kind}. Nothing was executed and nothing was sent to the editor. Now call compose_report: the presentation shows the result, the claims are the answer. At least one claim must cite ${name}.`,
   };
 }
 

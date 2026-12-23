@@ -526,13 +526,6 @@ export interface EvalRunOptions {
   /** The run this one is the next question of: its ledger is read from the same folder, by a process of its own. */
   readonly continues?: EvalRun;
   readonly actor?: AgentRunActor;
-  /**
-   * Whether the run may also hand its answer to the editor. Defaults to off, as the
-   * store does — which is the setting §4.4's third case is about: a run with this
-   * unticked must still score `answered`, because the verdict asks what the run
-   * PRODUCED and the hand-over is only where that answer was delivered.
-   */
-  readonly autoExecute?: boolean;
   /** What the scripted engine answers a MODEL statement with. Catalog reads are served by the preset. */
   readonly answer?: (sql: string) => Promise<QueryResult>;
   /**
@@ -638,7 +631,6 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       ...(options.permission === undefined ? {} : { permission: options.permission }),
       ...(options.workflowType === undefined ? {} : { workflowType: options.workflowType }),
       ...(options.verifier === undefined ? {} : { verifier: options.verifier }),
-      ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
       ...(thread === undefined ? {} : { thread }),
       actor,
       connectionId: engine.connection.id,

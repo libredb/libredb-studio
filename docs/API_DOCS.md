@@ -41,7 +41,7 @@ An error is answered with a JSON body and the HTTP status:
 | 401 | No session, or the database refused the credentials (`AUTH_ERROR`, sometimes with a `fixStatement`) |
 | 403 | Not allowed: the role, the origin, or the database's own permission |
 | 404 | No such route or record, or a feature this server has turned off |
-| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`), a storage route has nothing to serve an OIDC user yet (`STORAGE_OWNER_PENDING`, `STORAGE_OWNER_ISSUER`, [STORAGE.md](STORAGE.md#oidc-users)), an `own:` connection holds a secret the server could not open, or a hand-over's `own:` connection was changed since its run started ([Naming a connection](#naming-a-connection)) |
+| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`), a storage route has nothing to serve an OIDC user yet (`STORAGE_OWNER_PENDING`, `STORAGE_OWNER_ISSUER`, [STORAGE.md](STORAGE.md#oidc-users)) or an `own:` connection holds a secret the server could not open ([Naming a connection](#naming-a-connection)) |
 | 413 | The body is larger than the route reads |
 | 429 | Rate limited (`RATE_LIMITED`) |
 | 499 | The query was cancelled (`QUERY_CANCELLED`) |
@@ -65,7 +65,6 @@ An `own:` id is opened only from the caller's own storage row, while `GET /api/c
 While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
 An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
 A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
-The hand-over of an agent run on an `own:` connection whose address, login or connection string changed since the run started is answered 409; a new run starts on the connection as it is now.
 
 ## Routes
 
@@ -138,14 +137,12 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/ai/query-safety` | POST | session | Asks the configured model whether a statement is risky. |
 | `/api/agent/config` | GET | session | Whether this server runs agents. |
 | `/api/agent/window` | GET | session | How many tokens the configured model is served with, who said so, and under 32,768 how to raise it (`fix`). |
-| `/api/agent/classify` | POST | session | Names the workflow a run for an objective would open as. |
 | `/api/agent/conversations` | GET | session | Lists the session's conversations, newest first, one that is being answered included, each with its `state`: `working`, `answered`, `not-answered`, `failed` or `stopped`. Pages by `limit` and `cursor`, as the list of runs does. |
-| `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its `permission` (null for a run opened by mode and workflow), its `attachments`, its state, what the run recorded, the `notes` on its work and the answer's text. `earlierShortened` is how many earlier questions the model did not get in full, and is absent where it got all of them, where the run has not ended and where it recorded nothing. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. |
-| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. A run is opened with `mode` and `workflowType`, or with a `permission` in their place: `read-data`, `suggest-only` or `server-activity`. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. |
-| `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. |
-| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. |
+| `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its `permission` (null for a run an earlier Studio opened), its `attachments`, its state, what the run recorded, the `notes` on its work and the answer's text. `earlierShortened` is how many earlier questions the model did not get in full, and is absent where it got all of them, where the run has not ended and where it recorded nothing. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. The end of a run that failed because of the model's server holds `modelError`, for an administrator only: [what the model's server said](#what-the-models-server-said). |
+| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. A run is opened with a `permission`: `read-data`, `suggest-only` or `server-activity`; a body without one is a 400. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. |
+| `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. An administrator also gets [what the model's server said](#what-the-models-server-said). |
+| `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
-| `/api/agent/runs/[runId]/handover` | POST | session | Runs the statement a run handed to the editor, read-only. |
 | `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence. |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
@@ -153,3 +150,15 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage` | GET | session | All of the user's stored collections. |
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
+
+## What the model's server said
+
+When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
+`status` and `code` are there only when the server stated them, and `message` is cut at 512 characters and says so.
+A message that holds the model's key, a user name or a password of `LLM_API_URL` or a credential of the connection is replaced whole, and a key the server masked in part is written `***`.
+A message that repeats 24 or more characters in a row of what the request held (the question, an attachment, a query or a result) is replaced whole too, and its status and code stay.
+The headers are never recorded.
+A connection that failed may name the server's address.
+
+Only an administrator's session is sent the field, and only for a run of its own, because no other session can read one.
+For anyone else the answer has no `modelError` and does not say that one was recorded.

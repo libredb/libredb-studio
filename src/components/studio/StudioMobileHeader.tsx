@@ -302,7 +302,7 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
             {/*
               Says what it DOES, not what it opens (review of #331 T3). Labelling it
               "Agent" put a second control with that name and that icon on the editor
-              tab, beside `MobileNav`'s — which opens the rail and asks nothing — and
+              tab, beside `MobileNav`'s, which opens the panel and asks nothing, and
               the two were told apart by nothing a user can see. This one carries the
               editor's statement in with it, so it names the statement.
 

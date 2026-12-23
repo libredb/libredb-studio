@@ -1,17 +1,14 @@
 /**
  * What the SELECTED MODE does to the database, on one axis: what does it execute?
  *
- * The rail used to answer that question in six places at once - a mode description, a
+ * The panel used to answer that question in six places at once - a mode description, a
  * consent paragraph, a budget note, a guard line, a refusal and a claim under the answer -
  * and a user comparing two of them could not tell which one bounded the run. This module is
  * the single reading, in four levels, and it is the ONLY thing the safety strip renders.
  *
  * It states nothing new. Every claim here is a claim some other module enforces: the engines the
  * engine catalog grants agent execution are the review record the profile gate reads, the figures come from the
- * workflow policy rows and from `AGENT_HANDOVER_BUDGET`, and the hand-over paragraph IS the
- * sentence the consent step shows - `autoExecuteTerms` below is that one source, exported so
- * the strip and the consent card cannot drift into two versions of a sentence a user agrees
- * to.
+ * workflow policy rows.
  *
  * Four properties are load-bearing and easy to lose:
  *
@@ -22,8 +19,7 @@
  *  - **Client-safe imports only** - types, the browser's engine catalog store (`servedEngine` in
  *    `src/lib/catalog/client-catalog.ts`, which reads each engine's grants from its catalog entry and refuses a type
  *    the catalog does not serve by name), the agent manifest, the module languages' client facets
- *    (`languageClientPack` in `languages/client.ts`, where each module language's reads, widened and hand-over words
- *    live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
+ *    (`languageClientPack` in `languages/client.ts`, where each module language's reads words live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
  *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below) and the policy constants. A provider module here would drag its database driver toward a bundle
  *    that must not have them, which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records.
  *  - **Every engine name and every number is DERIVED.** Not one is typed as a literal, and
@@ -61,14 +57,14 @@ import {
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
 import type { AgentPostureCopy } from "@/lib/agent/languages/pack";
-import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
+import type { AgentRunMode } from "@/lib/agent/types";
 
 /**
  * The four levels, named by what they say about execution rather than by a colour: a tone
  * is chosen by this module and a palette is chosen by the strip, so a restyle cannot change
  * a claim.
  */
-export type AgentPostureTone = "safe" | "reads" | "widened" | "blocked";
+export type AgentPostureTone = "safe" | "reads" | "blocked";
 
 export interface AgentPosture {
   readonly tone: AgentPostureTone;
@@ -123,31 +119,7 @@ type PostureEngine = {
 };
 
 /**
- * The terms of the auto-execute consent, as ONE sentence-run rather than as JSX prose: the
- * figures are interpolated and a formatter is free to reflow JSX text around them, which is
- * how "500-row limit" becomes "500 -row limit" without anyone touching the copy. This is the
- * sentence a user consents to, so it is written and rendered as written.
- *
- * It takes the workflow rather than reading a selection, because there is no longer a
- * selection to read at the moment it is shown: the consent step is reached with a workflow
- * already decided — by the classifier or by the user under Advanced — and the bounds it names
- * are that workflow's own.
- *
- * It lives here, beside the posture that quotes it, so the strip's widened body and the
- * checkbox's accessible description are one string with one author.
- *
- * The language has no default. The terms are that language's own, and a caller that named
- * none would be shown SQL's on whatever engine it is on; a language whose variants offer no
- * hand-over says so in its own sentence rather than borrowing another language's terms. It is
- * a module language: only a module language's variants hand an answer over (`handoverLanguageOf`),
- * so the consent step is never raised in a language declared as data.
- */
-export function autoExecuteTerms(workflowType: AgentRunWorkflowType, language: AgentModuleLanguageId): string {
-  return languageClientPack(language).posture.handoverTerms(AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets);
-}
-
-/**
- * How the rail reads an engine's granted statement language: a module language, whose words are Studio's code
+ * How the panel reads an engine's granted statement language: a module language, whose words are Studio's code
  * (`languageClientPack`), or a language declared as data, whose reads words its engine's catalog entry carries, with
  * its plan posture's words where the language states them.
  */
@@ -166,7 +138,7 @@ function isModuleLanguage(language: string): language is AgentModuleLanguageId {
 }
 
 /**
- * The rail's reading of `engine`'s granted statement language, from its catalog entry: null where it is granted none, a
+ * The panel's reading of `engine`'s granted statement language, from its catalog entry: null where it is granted none, a
  * module language by its id, and a language declared as data with the words its entry carries (`agentRail`).
  *
  * @throws {Error} Naming the engine and the language, where the grant names no module language and the entry carries
@@ -186,32 +158,6 @@ export function railLanguageOf(engine: ClientEngine): RailLanguage | null {
 }
 
 /**
- * Whether some workflow variant of the module language `language` hands a statement to the editor, for `workflow` or,
- * with none named, for any workflow: read off the language's variants rather than off its posture words, so a pack
- * cannot widen or narrow the strip by its copy.
- */
-function moduleHandsOver(language: AgentModuleLanguageId, workflow?: AgentRunWorkflowType): boolean {
-  const variants: Partial<Record<AgentRunWorkflowType, { readonly canAutoExecute: boolean }>> =
-    languageClientPack(language).variants;
-  if (workflow === undefined) return Object.values(variants).some((variant) => variant?.canAutoExecute === true);
-  return Object.hasOwn(variants, workflow) && variants[workflow]?.canAutoExecute === true;
-}
-
-/**
- * The module language `language` hands `workflow`'s answer over in, or null: the language itself where its variant of
- * the workflow may auto-execute. A language declared as data hands nothing over (`composeDeclaredClientPack` fixes
- * `canAutoExecute` false on every variant it composes, which `agentRailOf` asserts when the server composes its words).
- * The rail offers the hand-over, and raises the consent step in that language's terms, only where this answers one.
- */
-export function handoverLanguageOf(
-  language: RailLanguage,
-  workflow: AgentRunWorkflowType,
-): AgentModuleLanguageId | null {
-  if (language.module === null) return null;
-  return moduleHandsOver(language.module, workflow) ? language.module : null;
-}
-
-/**
  * The agent rail's words `engine` is served for its granted statement language, composed from the registry `packs`
  * that granted it (the server's `servedClientPacks()`, as the server's client catalog hands it): null where the
  * engine is granted no language or a module language, whose words the browser holds as Studio's code; for a declared
@@ -222,8 +168,6 @@ export function handoverLanguageOf(
  *
  * @throws {Error} `agentLanguageOfGrant`'s, naming the engine and the language, where `packs` holds no facet for the
  *   granted language.
- * @throws {Error} Naming the language, where its facet offers words the catalog entry does not carry (a widened arm,
- *   or a variant that hands an answer over): a host defect, since Studio composes no such declared facet.
  */
 export function agentRailOf(
   engine: { readonly id: string; readonly grants: Pick<EngineGrants, "statementLanguage"> },
@@ -232,15 +176,6 @@ export function agentRailOf(
   const language = grantedAgentStatementLanguage(engine, packs);
   if (language === null || isModuleLanguage(language)) return null;
   const pack = packs[language];
-  const offered = [
-    pack.posture.widened === undefined ? [] : ["a widened arm"],
-    Object.values(pack.variants).some((variant) => variant?.canAutoExecute === true) ? ["a hand-over"] : [],
-  ].flat();
-  if (offered.length > 0) {
-    throw new Error(
-      `The statement language ${JSON.stringify(language)} declared as data offers ${offered.join(", ")}, which the engine catalog's agent rail words do not carry: a host defect, since Studio composes no such declared facet.`,
-    );
-  }
   const reads = pack.posture.reads(STATEMENT_BOUNDS);
   const plan = pack.posture.plan?.();
   return Object.freeze({
@@ -287,9 +222,9 @@ function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
 }
 
 /**
- * Plan mode, on every engine, with or without the hand-over ticked: the shared words, or the language's own where the
+ * Plan mode, on every engine: the shared words, or the language's own where the
  * shared ones are not true of it (a module language's pack's `posture.plan`, or the plan words a declared language's
- * catalog entry carries). Safe either way, because plan mode never executes what it drafts.
+ * catalog entry carries). Safe, because plan mode never executes what it drafts.
  */
 function planPosture(language: RailLanguage | null, catalog: ClientCatalog): AgentPosture {
   const own =
@@ -450,22 +385,6 @@ function unresolvedPosture(catalog: ClientCatalog): AgentPosture {
 }
 
 /**
- * Agent mode with the editor hand-over consented, in the module language's own words (its client pack's `widened`).
- *
- * @throws {Error} When the language offers the hand-over and its pack supplies no widened words: its reads words
- *   would say nothing reaches the editor, which is false under a consented hand-over.
- */
-function widenedPosture(language: AgentModuleLanguageId): AgentPosture {
-  const widened = languageClientPack(language).posture.widened;
-  if (widened === undefined) {
-    throw new Error(
-      `The "${language}" language pack offers the editor hand-over and supplies no widened posture copy.`,
-    );
-  }
-  return rendered("widened", "Reads only, and one statement in your editor", widened(STATEMENT_BOUNDS));
-}
-
-/**
  * Agent mode, executing on its own path and nowhere else, in the language's own words: a module language's client
  * pack's `reads`, or the words a declared language's engine entry carries, which the server composed from the same
  * bounds.
@@ -477,20 +396,16 @@ function readsPosture(language: RailLanguage): AgentPosture {
 }
 
 /**
- * The rail's reading of the selected mode, in the order the arms EXCLUDE each other.
+ * The panel's reading of the selected mode, in the order the arms EXCLUDE each other.
  *
- * Plan mode first, because the hand-over cannot widen it - there is no statement of the run's
- * to hand over. It is safe on every engine, in the shared words except where the engine's language pack
+ * Plan mode first: it is safe on every engine, in the shared words except where the engine's language pack
  * says its own, because the shared ones are not true of it (an engine whose grounding sends no
  * request). Then the arms that know no bounds to state: no connection, an engine with no statement
  * language, and an engine whose language the review record does not back. Only then does a refusal
- * of this connection, and only then the hand-over, which is why a ticked hand-over on an unsupported
- * engine still reads as blocked rather than as widened. The hand-over widens only in a language some
- * of whose variants hand a statement over; elsewhere a tick consents to nothing and the reading stays
- * the reads one.
+ * of this connection.
  *
  * Each arm decides its tone and its headline here; a language pack supplies the words of the plan,
- * reads and widened arms and nothing that ranks them: a module language's from Studio's code, a language declared as
+ * and reads arms and nothing that ranks them: a module language's from Studio's code, a language declared as
  * data's reads words, and its plan words where it states them, from the engine's catalog entry (`railLanguageOf`),
  * composed by the server.
  *
@@ -517,7 +432,6 @@ export function agentPosture(input: {
   readonly catalog: ClientCatalog;
   readonly engine: string | null;
   readonly engineLabel: string;
-  readonly handover: boolean;
   /** The refusal the last run on THIS connection met for the connection itself, if it met one. */
   readonly refusedHere?: string | null;
 }): AgentPosture {
@@ -530,10 +444,5 @@ export function agentPosture(input: {
   if (typeof input.refusedHere === "string") {
     return refusedPosture(engine, input.engineLabel, input.refusedHere);
   }
-  // A tick widens only in a module language some of whose variants hand a statement over: the same fact the start
-  // route refuses `autoExecute` from, read off the variants rather than off the posture words, so a pack cannot widen
-  // or narrow the strip by its copy. A language declared as data hands nothing over.
-  return input.handover && language.module !== null && moduleHandsOver(language.module)
-    ? widenedPosture(language.module)
-    : readsPosture(language);
+  return readsPosture(language);
 }

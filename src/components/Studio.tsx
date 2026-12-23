@@ -2,7 +2,7 @@
 
 import type { CsvDelimiter } from "@/lib/export/csv";
 
-import { appFetch } from "@/lib/config/base-path";
+import { appFetch, currentAppPath } from "@/lib/config/base-path";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Sidebar, ConnectionsList } from "@/components/sidebar";
 import { type TreeRowActionHandlers } from "@/components/object-tree";
@@ -20,7 +20,7 @@ import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
 import { StorageOwnerNotice } from "@/components/studio/StorageOwnerNotice";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
-import { AgentRail } from "@/components/agent/AgentRail";
+import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
@@ -53,11 +53,17 @@ import { writeToClipboard } from "@/components/copy-button";
 import { newLocalId } from "@/lib/ids";
 import { buildConnectionPayload, catalogField, resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { useStudioMigration } from "@/hooks/use-studio-migration";
-import { isMobileViewport, useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
-import { useAgentPrefill } from "@/components/agent/use-agent-prefill";
+import { connectionOfId } from "@/components/agent/agent-target";
+import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import type { AgentTurnResult } from "@/components/agent/turn";
+import { wholeTab } from "@/components/agent/turn-attachments";
+import { useAgentShell } from "@/components/agent/use-agent-shell";
+import { signInPath } from "@/lib/api/session-ended";
+import { relationObjects } from "@/lib/db/detailed-object";
 import { useToast } from "@/hooks/use-toast";
 import { useProviderMetadata } from "@/hooks/use-provider-metadata";
 import { useConnectionPulse } from "@/hooks/use-connection-pulse";
@@ -70,7 +76,6 @@ import {
   type ServerRequestWriter,
   type ServerRowActionWriter,
   useTabManager,
-  type OpenedTab,
 } from "@/hooks/use-tab-manager";
 import {
   httpServerRequestWriter,
@@ -84,6 +89,7 @@ import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useInlineEditing } from "@/hooks/use-inline-editing";
 import { useStorageSync } from "@/hooks/use-storage-sync";
 import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
@@ -136,6 +142,9 @@ const STATEMENT_CAPTURE_NOTICE = "Statements you run are recorded in full in thi
 const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
   "The request was answered while an object apply was in flight, so no tab was opened.";
 
+/** The agent's panel beside the editor. A bare number is pixels: its text needs the width, whatever the window has. */
+const AGENT_WIDTH_PX = 400;
+
 export default function Studio() {
   const queryEditorRef = useRef<QueryEditorRef>(null);
   const shortcutsDialogRef = useRef<ShortcutsDialogRef>(null);
@@ -143,7 +152,7 @@ export default function Studio() {
   const { toast } = useToast();
 
   // 1. Auth
-  const { user, isAdmin, handleLogout } = useAuth();
+  const { user, isUserUnread, isAdmin, handleLogout } = useAuth();
 
   // 1.5. Storage sync (write-through cache for server mode)
   const {
@@ -301,7 +310,7 @@ export default function Studio() {
    *   and `SavedQueries`' `onSelectQuery`. That makes it the plainest desktop gesture in the
    *   class: open a Source tab, open History in the bottom panel, click a past query.
    *
-   * The AGENT RAIL was on this list and is not any more (#3881): its queries open tabs of their
+   * The AGENT was on this list and is not any more (#3881): its queries open tabs of their
    * own, so they address no tab that is open and work over a Source tab too.
    *
    * MEASURED before this existed: `updateCurrentTab({ query })` leaves a Source tab a Source
@@ -462,8 +471,7 @@ export default function Studio() {
    * the router is a double in the harness. They leave the page rather than reshuffle it, which is
    * an act with its own confirmation and is not this guard's to intercept.
    *
-   * The AGENT opens tabs too (#3881). Its button takes this refusal. Its automatic hand-over has no
-   * gesture to answer, so `openHandedOver` below declines it and the rail says so at the run's entry.
+   * The AGENT opens tabs too (#3881). Its button takes this refusal.
    *
    * So the guard is bound to the handlers that OPEN AND ACTIVATE A TAB, and the message is one
    * string for all: a gesture and its keyboard twin refusing on different words is the drift this
@@ -805,38 +813,17 @@ export default function Studio() {
   );
   const openImport = useCallback(() => setImportOpenedOn({ connectionId: openConnectionId }), [openConnectionId]);
 
-  // === Agent rail (#329 T10a) ===
-  // Server-side flag, discovered at runtime the way the storage mode is: the pages
-  // are statically prerendered, so a build-time read would answer for the build
-  // rather than for the operator's container. Off (and absent) until it answers.
-  const agentEnabled = useAgentCapability();
-  const [isAgentSheetOpen, setIsAgentSheetOpen] = useState(false);
+  // === The agent ===
+  // Discovered at runtime the way the storage mode is: the pages are statically prerendered, so a build-time read would
+  // answer for the build rather than for the operator's container. Off, and absent, until it answers. Without a model an
+  // administrator is told so, and nobody else sees anything (#3891).
+  const agentCapability = useAgentCapability();
+  const agentEnabled = agentCapability.enabled;
+  const agentMissing = isAdmin ? agentCapability.noModel : null;
+  const showsAgent = agentEnabled || agentMissing !== null;
 
-  /*
-    The prefill seam (#331 T1). The shell owns the ask because a shortcut can be
-    anywhere in the shell — the command palette, the mobile header, a bottom-panel tab —
-    while the rail is ONE instance behind both of its presentations; the rail applies it
-    as a prop, the direction `isAgentSheetOpen` already runs in. T2 and T3 hand
-    `agentPrefill.requestPrefill` to those entry points; a prefill fills the rail and
-    starts nothing when they do.
-  */
-  const agentPrefill = useAgentPrefill();
-
-  // Artifact hydration (#329 T11). The rail cites what a run stored; showing it puts
-  // the rows into the bottom panel that already renders rows, and opening a drafted
-  // statement puts it into a new tab of the editor that already holds statements. There is no
-  // second grid, no second chart component and no second editor. Which surface opens
-  // is the hydration's answer, and it comes from what the run recorded — the operation
-  // for a read or a plan, the composed answer for a chart — never from the shape of
-  // the rows.
-  //
-  // HYDRATION happens on a user action — a click on a citation. The HAND-OVER below
-  // does not, and this comment used to claim otherwise. The rail's handover effect
-  // calls `onPlaceStatement` (for `handover: "applied"`) and `onRunStatement` (for
-  // `"auto-executed"`) from a `useEffect` over ledger entries, so an auto-execute run
-  // opens a tab with no click at that moment. The consent was given once, when the run
-  // was opened with the checkbox ticked. It covers a tab of the run's own and never the
-  // text of a tab that is open (#3881).
+  // The rows of an answer open in the bottom panel that already draws rows, always by a press. Which of its surfaces is
+  // the hydration's answer, from what was recorded and never from the shape of the rows.
   const agentArtifact = useAgentArtifact({
     onShown: (surface) => queryExec.setBottomPanelMode(surface),
     onError: (message) => toast({ title: "The agent result could not be shown", description: message }),
@@ -856,23 +843,18 @@ export default function Studio() {
     keep showing the run's plan after the user asked for their own.
   */
   const agentArtifactDismiss = agentArtifact.dismiss;
-  // The tab a hand-over just opened. It comes to the front together with the run's own result, so that one change of the
-  // active tab is not the user's and leaves the result on screen; the next change, or rows in the tab, ends the view.
-  const tabOfHandOver = useRef<string | null>(null);
   useEffect(() => {
-    const openedByHandOver = tabOfHandOver.current === tabMgr.activeTabId;
-    tabOfHandOver.current = null;
-    if (!openedByHandOver) agentArtifactDismiss();
+    agentArtifactDismiss();
   }, [tabMgr.activeTabId, tabMgr.currentTab.result, tabMgr.currentTab.explainPlan, agentArtifactDismiss]);
 
   // A run persists a connection ID and no credential, so the process that resumes it
   // re-resolves the connection server-side. Only a connection the server can rebuild
   // to the SAME database has an id that survives that, which is why anything else
-  // reaches the rail as null: the rail says why instead of posting a request the route
+  // reaches the panel as null: the panel says why instead of posting a request the route
   // could only refuse — or, worse, accept while meaning a different database.
   //
-  // Memoized because the resolver answers a new object on every call, and the rail is
-  // memoized: a fresh one per keystroke re-rendered the whole rail (X5).
+  // Memoized because the resolver answers a new object on every call, and the panel is
+  // memoized: a fresh one per keystroke re-rendered the whole panel (X5).
   const agentConnectionId = useMemo(
     () =>
       conn.activeConnection === null
@@ -886,58 +868,28 @@ export default function Studio() {
     [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
   );
 
+  const agent = useAgentShell({
+    enabled: agentEnabled,
+    person: user?.username === undefined ? null : sessionPrincipal({ ...user, username: user.username }),
+    connection: conn.activeConnection,
+    resolved: agentConnectionId,
+    catalog: conn.activeCatalog,
+    connections: conn.connections,
+    engineCatalog,
+    saveOwnConnections: flushStorage,
+  });
+
   /*
-    What the two standalone AI entry points do now (#331 T3). The in-editor chat is
-    gone; the command palette's item and the mobile header's button open the RAIL on
-    the statement the editor is holding. Both go through this one handler, because a
-    decision made at each caller is a decision made twice.
-
-    The workflow is INVESTIGATION, not query-optimization, and that is deliberate.
-    The control being replaced was a general assistant, not an optimizer, so choosing
-    the optimizer would commit the user to a goal they never asked for: that
-    workflow's verifier requires the run to PROPOSE a change and back it with a plan
-    it read — a comparison, or an index citing the plan it diagnosed
-    (`src/lib/agent/goal-verifier.ts`) — and a run that perfectly explained what the
-    statement does proposes nothing, so it would still be recorded as "did not
-    answer". The workflow control is one click away in the rail, and investigation is
-    the general one.
-
-    The objective is the statement and nothing composed around it. Writing prose like
-    "why is this slow?" on the user's behalf would put words in a box that is theirs
-    and stays editable. It is read from the tab this shell already owns rather than
-    from the editor handle: `QueryEditor`'s `onContentChange` writes every keystroke
-    into that tab through `updateTabById` (see the mount below), and `use-tab-manager`
-    derives `currentTab` from the tabs it writes to — so the tab is current, and
-    `getEditorValue` was the AI hook's private callback rather than a second source of
-    truth. The seam bounds the length; nothing here has to.
-
-    An empty editor mints no ask. An objective saying nothing would still be recorded
-    as APPLIED by the rail, so it would clear a standing offer and overwrite nothing
-    to no purpose. The entry point still opens the rail — which below `md` means
-    opening the sheet here, since the seam only opens it when it has an ask to apply,
-    and above `md` means nothing at all: the rail is already the panel, and arming the
-    sheet flag there would pop a sheet open the first time the window narrows.
+    The command palette's item and the mobile header's button open the agent with the tab's text attached. Nothing is
+    sent, and what the person typed in the box stays. An empty editor attaches nothing.
   */
-  /*
-    The statement is passed as the user wrote it, minus the whitespace around it. That
-    trim is not a liberty taken with their text: the rail sends `objective.trim()` when
-    Start is pressed, so anything this kept would be dropped a moment later anyway, and
-    keeping it would only spend the seam's length budget on blanks. What is deliberately
-    NOT done is composing anything around the statement — no "Why is this query slow?"
-    written on the user's behalf. Raised in review on #351, where "verbatim" read as a
-    promise this makes about bytes rather than about authorship.
-  */
-  const { requestPrefill } = agentPrefill;
-  // One identity for the memoized header and palette (X5): the statement is read at the point
-  // of use, the button press, so a keystroke that only rewrites the tab's query must not mint
-  // a new handler and re-render the header.
-  const askAgentAboutStatement = useStableCallback(() => {
-    const statement = tabMgr.currentTab.query.trim();
-    if (statement.length === 0) {
-      if (isMobileViewport()) setIsAgentSheetOpen(true);
-      return;
-    }
-    requestPrefill("investigation", statement);
+  const [agentAsks, setAgentAsks] = useState(0);
+  // One identity for the memoized header and palette (X5): the tab is read at the press.
+  const askAgentAboutTab = useStableCallback(() => {
+    const { id, name, query } = tabMgr.currentTab;
+    if (query.trim() !== "") agent.conversation.attach(wholeTab({ id, name }, query));
+    agent.show();
+    setAgentAsks((asks) => asks + 1);
   });
 
   // Data Masking
@@ -1066,7 +1018,6 @@ export default function Studio() {
   const handleNavigateMonitoring = useCallback(() => router.push("/monitoring"), [router]);
   const handleFormatQuery = useCallback(() => queryEditorRef.current?.format(), []);
   const handleShowShortcuts = useCallback(() => shortcutsDialogRef.current?.open(), []);
-  const openAgentSheet = useCallback(() => setIsAgentSheetOpen(true), []);
   const handleLoadSavedQuery = useCallback(
     (q: string) => {
       if (!runsTheActiveTab) return;
@@ -1529,82 +1480,71 @@ export default function Studio() {
     setPendingDeleteConnectionId(null);
   };
 
-  /**
-   * One rail, two mounts: a panel of the group above the breakpoint, a bare child of
-   * the shell below it. Declared once so the two placements cannot drift apart.
-   */
+  const setAgentSheetOpen = agent.sheet.onOpenChange;
+  /** The agent's query in a tab of its own, where the person reads it and runs it. */
   const handleApplyStatement = useCallback(
     (sql: string) => {
       if (!openInNewTab(sql)) return;
       // On a phone the sheet covers the editor, and the editor may not be the view under it.
-      setIsAgentSheetOpen(false);
+      setAgentSheetOpen(false);
       setActiveMobileTab("editor");
     },
-    [openInNewTab],
+    [openInNewTab, setAgentSheetOpen],
   );
 
-  /** Opens the tab of a statement a run handed over, or answers null while an apply waits (`refuseWhileApplying`). */
-  const openHandedOver = (sql: string): OpenedTab | null => {
-    if (applyInFlightNow.current) return null;
-    const opened = openQueryTab(sql);
-    tabOfHandOver.current = opened.id;
-    return opened;
-  };
-  // Stable (X5), and current for the rail's hand-over effect, which calls both. They answer whether the statement was taken.
-  const handlePlaceStatement = useStableCallback((sql: string): boolean => openHandedOver(sql) !== null);
-  const handleRunStatement = useStableCallback((sql: string, runId: string): boolean => {
-    const opened = openHandedOver(sql);
-    if (opened === null) return false;
-    void queryExec.executeHandedOverStatement(runId, sql, opened);
-    return true;
+  const showAgentRows = useStableCallback(async (result: AgentTurnResult, question: string) => {
+    if (!(await agentArtifact.show(agent.rows.forPanel(result, question)))) return;
+    setAgentSheetOpen(false);
+    setActiveMobileTab("editor");
   });
 
-  const agentRail = useMemo(
-    () => (
-      <AgentRail
-        connectionId={agentConnectionId}
-        connectionName={conn.activeConnection?.name ?? null}
-        flushStorage={flushStorage}
-        catalog={conn.activeCatalog}
-        sheetOpen={isAgentSheetOpen}
-        onSheetOpenChange={setIsAgentSheetOpen}
-        prefill={agentPrefill.request}
-        connectionType={conn.activeConnection?.type ?? null}
-        onApplyStatement={handleApplyStatement}
-        /*
-          The handover a run's answer can record (§2.1): the statement gets a
-          tab of its own AND is run there. Through the hook's own entry point
-          rather than `executeQuery`, and the difference is the boundary
-          (#373 review): `executeQuery` goes to the editor's read-WRITE route,
-          where a `SELECT` calling a VOLATILE function that writes would
-          succeed. `executeHandedOverStatement` asks the run's own hand-over
-          route instead, which runs the ledger's statement under the engine's
-          read-only session at the editor's default row limit and with no
-          statement timeout.
+  /** Makes a conversation's database the open one. Its connection's own memory of a database is what a switch reads. */
+  const switchToAgentPlace = useStableCallback(({ connectionId, catalog }: ConversationPlace) => {
+    const connection = connectionOfId(conn.connections, connectionId);
+    if (connection === null) return;
+    if (connection.id === conn.activeConnection?.id) {
+      if (catalog !== undefined) conn.setActiveCatalog(catalog);
+      return;
+    }
+    if (catalog !== undefined) storage.setActiveCatalog(connection.id, catalog);
+    conn.setActiveConnection(connection);
+  });
+  const signInAgain = useCallback(() => router.push(signInPath(currentAppPath())), [router]);
 
-          The statement is put in the editor first so the user reads what is
-          running while it runs; the RUN is what is sent, because the text the
-          server executes is the ledger's, not this component's copy of it.
-        */
-        onRunStatement={handleRunStatement}
-        onPlaceStatement={handlePlaceStatement}
-        onShowArtifact={agentArtifact.show}
-      />
-    ),
-    [
-      agentConnectionId,
-      conn.activeConnection?.name,
-      flushStorage,
-      conn.activeCatalog,
-      conn.activeConnection?.type,
-      isAgentSheetOpen,
-      agentPrefill.request,
-      handleApplyStatement,
-      handleRunStatement,
-      handlePlaceStatement,
-      agentArtifact.show,
-    ],
+  const agentHost = useMemo(
+    () => ({
+      masking: effectiveMasking ? maskingConfig : null,
+      onOpenInTab: handleApplyStatement,
+      onShowRows: (result: AgentTurnResult, question: string) => void showAgentRows(result, question),
+    }),
+    [effectiveMasking, maskingConfig, handleApplyStatement, showAgentRows],
   );
+  const agentTable = useMemo(
+    () => relationObjects(conn.schema, metadata?.capabilities)[0]?.name ?? null,
+    [conn.schema, metadata?.capabilities],
+  );
+
+  /** One panel, two places: beside the editor, and under 768 px a sheet. What it holds is above both. */
+  const agentSheet = isMobile ? agent.sheet : undefined;
+  const agentPanel =
+    agentMissing === null ? (
+      <AgentPanel
+        conversation={agent.conversation}
+        rows={agent.rows}
+        target={agent.target}
+        place={agent.place}
+        table={agentTable}
+        host={agentHost}
+        nameOf={agent.nameOf}
+        asks={agentAsks}
+        sheet={agentSheet}
+        isPersonUnread={isUserUnread}
+        onSwitchTo={switchToAgentPlace}
+        onSignIn={signInAgain}
+      />
+    ) : (
+      <AgentNotSetUp details={agentMissing} sheet={agentSheet} />
+    );
 
   const tabBarTabs = useTabSummaries(tabMgr.tabs);
 
@@ -1612,7 +1552,7 @@ export default function Studio() {
     <div className="flex h-screen w-full bg-canvas text-fg overflow-hidden font-sans select-none">
       <ResizablePanelGroup id="studio-main" orientation="horizontal" className="h-full">
         {/* A stable `id` is what keeps the layout attached to the right panel once
-            a sibling is conditional (the agent rail); it replaces v3's `order`,
+            a sibling is conditional (the agent); it replaces v3's `order`,
             since v4 keys its layout by panel id. Sizes are strings on purpose:
             v4 reads a bare number as pixels and a unitless string as a percentage. */}
         {/*
@@ -1661,7 +1601,7 @@ export default function Studio() {
             <ResizableHandle className="w-1 bg-transparent hover:bg-brand-tint/30 transition-colors" />
           </>
         )}
-        <ResizablePanel id="studio-body" defaultSize={agentEnabled ? "54" : "78"}>
+        <ResizablePanel id="studio-body" defaultSize={showsAgent ? undefined : "78"}>
           <div className="flex-1 flex flex-col min-w-0 h-full bg-surface pb-16 md:pb-0">
             <StudioMobileHeader
               connections={conn.connections}
@@ -1689,8 +1629,8 @@ export default function Studio() {
               onExplain={metadata?.capabilities.supportsExplain ? handleMobileExplain : undefined}
               offersFormat={metadata?.capabilities.supportsSqlFormat !== false}
               // Absent while the runtime is off, so the header carries no control
-              // that would open a rail that does not exist.
-              onAskAgent={agentEnabled ? askAgentAboutStatement : undefined}
+              // that would open a panel that does not exist.
+              onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
             />
 
             <StudioDesktopHeader
@@ -2022,43 +1962,20 @@ export default function Studio() {
           </div>
         </ResizablePanel>
 
-        {/*
-          The agent rail. Absent — not hidden, not disabled — while the server says
-          the runtime is off, which is the default. One instance serves both
-          presentations: this panel above `md`, and a sheet below it, where the panel
-          is display:none and the mobile nav is what opens the rail.
-
-          The imports above are static, so with the flag off the rail's modules and the
-          two hydration modules beside them are still in the standalone bundle — as is
-          `execution-policy.ts`,
-          which the rail and the timeline import as VALUES for the budget meter's
-          ceilings. What does NOT reach a browser is any agent RUNTIME module (the
-          ledger, the run service, the tool layer, the model adapter — those are
-          server-only and the rail imports nothing from them but types), and no agent
-          request is made beyond the discovery probe. `docs/AGENT.md` states the same
-          boundary for a reader who never opens this file.
-          The rail is NOT one of the views split out with `React.lazy` (the diagram,
-          the connection dialog, the schema explorer and the bottom panel's views), so
-          its modules load with the shell. The package boundary is pinned separately
-          in T12.
-        */}
-        {agentEnabled && !isMobile && (
+        {/* The agent, absent and not only hidden while this server has none to show. No request but the discovery is
+            made then. */}
+        {showsAgent && !isMobile && (
           <>
             <ResizableHandle className="w-1 bg-transparent hover:bg-brand-tint/30 transition-colors" />
-            <ResizablePanel id="studio-agent" defaultSize="24" minSize="18" maxSize="45">
-              {agentRail}{" "}
+            <ResizablePanel id="studio-agent" defaultSize={AGENT_WIDTH_PX} minSize={300} maxSize="45">
+              {agentPanel}
             </ResizablePanel>
           </>
         )}
       </ResizablePanelGroup>
 
-      {/*
-        Below the breakpoint the rail is not a panel — see the sidebar's note above —
-        but it must still be MOUNTED: its mobile presentation is a sheet it renders
-        itself, and `MobileNav`'s Agent control is what opens it. Dropping it with the
-        panel would take the phone's only agent surface with it.
-      */}
-      {agentEnabled && isMobile && agentRail}
+      {/* Under the breakpoint the panel is a sheet that `MobileNav` opens. */}
+      {showsAgent && isMobile && agentPanel}
 
       {/* The modal surface both shells draw, in `StudioModals`. */}
       <StudioModals
@@ -2124,14 +2041,14 @@ export default function Studio() {
         onShowDiagram={handleShowDiagram}
         onFormatQuery={handleFormatQuery}
         onOpenSaveQuery={openSaveQuery}
-        onAskAgent={agentEnabled ? askAgentAboutStatement : undefined}
+        onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
         onShowShortcuts={handleShowShortcuts}
         onLogout={handleLogout}
         shortcutsDialogRef={shortcutsDialogRef}
         activeMobileTab={activeMobileTab}
         onMobileTabChange={changeMobileTab}
         hasResult={!!tabMgr.currentTab.result}
-        onOpenAgent={agentEnabled ? openAgentSheet : undefined}
+        onOpenAgent={showsAgent ? agent.show : undefined}
       />
     </div>
   );

@@ -975,7 +975,7 @@ export type EngineGrants = EngineGrant & {
    * Studio's grant of agent execution: whether agent mode executes statements on the engine itself. Every agent and MCP
    * statement gate reads it at run time, and an engine it does not grant is refused by name whatever its provider
    * implements: the start of a statement-sending agent run (`workflowAvailability`, src/lib/agent/agent-manifest.ts),
-   * the factory's `agent-read-only` and `agent-handover` acquisition, the core read path every agent, hand-over and
+   * the factory's `agent-read-only` acquisition, the core read path every agent and
    * MCP read-only statement passes (`runReadOnlyPage` in src/lib/api/read-only-execute.ts) and plan mode's statistics
    * read (`readStatisticsForGrounding`), all through `assertStatementsReviewed` (src/lib/db/statement-review.ts,
    * `PROFILE_ENGINE_NOT_REVIEWED`), and

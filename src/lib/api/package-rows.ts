@@ -2,7 +2,7 @@
  * The rows of a provider package's pumped page, in Studio's row form, the form rows of the same data held in process
  * when Studio served engines itself, so every reader of a result (the grid, the row detail, the exports, copy, the
  * inline edit, the VS Code results
- * view, the agent's row text, the artifact and hand-over routes, MCP and the library) reads a package's result with the
+ * view, the agent's row text, the artifact route, MCP and the library) reads a package's result with the
  * code it already has, and no reader learns a second cell form.
  *
  * A package answers each cell as a value of the value codec's domain, which the host's pump measured

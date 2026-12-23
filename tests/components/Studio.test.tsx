@@ -37,7 +37,7 @@ let capturedSchemaExplorerProps: Record<string, unknown> = {};
 let capturedConnectionsListProps: Record<string, unknown> = {};
 let capturedQueryEditorProps: Record<string, unknown> = {};
 let capturedMobileNavProps: Record<string, unknown> = {};
-let capturedAgentRailProps: Record<string, unknown> = {};
+let capturedAgentPanelProps: Record<string, unknown> = {};
 // The three modals the row menu opens. What they were HANDED is the whole of Task 35: the
 // shell used to hand them a label and resolve it with a find-by-name (#789).
 let capturedProfilerProps: Record<string, unknown> = {};
@@ -80,8 +80,6 @@ const mockExecuteQuery = mock(() => {});
 const mockRunEditorStatement = mock((_query: string) => {});
 const mockForceExecuteQuery = mock(() => {});
 const mockProceedSafetyCheck = mock(() => {});
-const mockExecuteHandedOverStatement = mock(() => {});
-const mockOpenQueryTab = mock((_query: string) => ({ id: "tab-new", name: "Query 2" }));
 const mockCancelQuery = mock(() => {});
 const mockSetSafetyCheckQuery = mock(() => {});
 const mockSetBottomPanelMode = mock(() => {});
@@ -147,8 +145,9 @@ mock.module("@/hooks/use-auth", () => ({
   })),
 }));
 
-const mockSetActiveCatalog = mock(() => {});
-/** Stable, as the hook's own are, so the memoized rail keeps its props. */
+const mockSetActiveCatalog = mock((_: string) => {});
+const mockStorageSetActiveCatalog = mock((_id: string, _catalog: string) => {});
+/** Stable, as the hook's own are, so the memoized panel keeps its props. */
 const OWN_CONNECTIONS_PENDING = { state: "pending" } as const;
 const mockStorageFlush = mock(async () => ({ ok: true }) as const);
 
@@ -221,7 +220,6 @@ mock.module("@/hooks/use-tab-manager", () => ({
     setEditingTabId: mockSetEditingTabId,
     setEditingTabName: mockSetEditingTabName,
     addTab: mockAddTab,
-    openQueryTab: mockOpenQueryTab,
     closeTab: mockCloseTab,
     updateCurrentTab: mockUpdateCurrentTab,
     updateTabById: mockUpdateTabById,
@@ -262,7 +260,6 @@ mock.module("@/hooks/use-query-execution", () => ({
     cancelQuery: mockCancelQuery,
     forceExecuteQuery: mockForceExecuteQuery,
     proceedSafetyCheck: mockProceedSafetyCheck,
-    executeHandedOverStatement: mockExecuteHandedOverStatement,
     safetyCheckQuery: null,
     setSafetyCheckQuery: mockSetSafetyCheckQuery,
     handleLoadMore: mockHandleLoadMore,
@@ -318,6 +315,7 @@ mock.module("@/lib/storage", () => ({
     setConnectionOrder: mockStorageSetConnectionOrder,
     getConnectionGroups: mockStorageGetConnectionGroups,
     setConnectionGroups: mockStorageSetConnectionGroups,
+    setActiveCatalog: mockStorageSetActiveCatalog,
   },
 }));
 
@@ -519,47 +517,20 @@ mock.module("@/components/SaveQueryModal", () => ({
   },
 }));
 
-// The agent rail (#329 T10a). Mocked like every other child so this file tests the
-// SHELL's decisions — whether the rail exists at all, and what connection it is
-// handed — while the rail's own behaviour is covered in
-// tests/components/agent/AgentRail.test.tsx. The capability hook is deliberately NOT
-// mocked: "the flag is off" has to be proven through the real discovery path.
-mock.module("@/components/agent/AgentRail", () => ({
-  AgentRail: (props: Record<string, unknown>) => {
+// The agent's panel, mocked like every other child: this file holds what the SHELL decides, tests/components/agent/ what
+// the panel does. The capability hook and the store of the conversation are the real ones.
+mock.module("@/components/agent/AgentPanel", () => ({
+  AgentPanel: (props: Record<string, unknown>) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
-    capturedAgentRailProps = props;
-    return React.createElement("div", { "data-testid": "agent-rail" }, "AgentRail");
+    capturedAgentPanelProps = props;
+    return React.createElement("div", { "data-testid": "agent-panel" });
   },
-}));
-
-/**
- * The prefill seam's shell half (#331 T1), stubbed to a value nothing else could
- * produce.
- *
- * The T1 adversarial review found the wiring untested: the test below asserted only
- * that the request starts null, which is also what a Studio that never called the hook
- * and hard-coded `prefill={null}` would report. So the hook is replaced by one that
- * always holds an ask, and what the rail is handed has to BE it. The hook's own
- * behaviour — that nothing is asked for until a shortcut asks, and what an ask
- * contains — is covered in tests/hooks/use-agent-prefill.test.ts, which runs in a
- * different process: `mock.module` is process-wide, and the runner gives every test
- * file a bun process of its own, so no other suite ever sees this stub.
- */
-const PREFILL_SENTINEL = {
-  id: 7,
-  workflowType: "query-optimization",
-  objective: "why is checkout slow",
-} as const;
-
-/**
- * Hoisted out of the factory (#331 T3) so what a shortcut ASKS FOR is observable.
- * Left inside, every render minted a fresh mock and the calls were unreachable.
- */
-const mockRequestPrefill = mock((_workflowType: string, _objective: string) => {});
-
-mock.module("@/components/agent/use-agent-prefill", () => ({
-  useAgentPrefill: () => ({ request: PREFILL_SENTINEL, requestPrefill: mockRequestPrefill }),
+  AgentNotSetUp: ({ details }: { details: string }) => {
+    // oxlint-disable-next-line typescript/no-require-imports
+    const React = require("react");
+    return React.createElement("div", { "data-testid": "agent-not-set-up" }, details);
+  },
 }));
 
 mock.module("@/components/ui/resizable", () => {
@@ -585,6 +556,7 @@ const { default: Studio } = await import("@/components/Studio");
 const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
   await import("../helpers/package-engine-capabilities");
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
+import type { ConversationStore } from "@/components/agent/conversation-store";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
@@ -644,7 +616,7 @@ describe("Studio", () => {
     capturedConnectionsListProps = {};
     capturedQueryEditorProps = {};
     capturedMobileNavProps = {};
-    capturedAgentRailProps = {};
+    capturedAgentPanelProps = {};
     capturedProfilerProps = {};
     capturedCodeGenProps = {};
     capturedTestDataProps = {};
@@ -660,6 +632,8 @@ describe("Studio", () => {
     metadataOverride = {};
     txnOverride = {};
     storageSyncOverride = {};
+    // The question a test left in the agent's box.
+    window.sessionStorage.clear();
     failingSplitViews.clear();
 
     // Clear trackable mocks
@@ -683,8 +657,9 @@ describe("Studio", () => {
     mockRunEditorStatement.mockClear();
     mockForceExecuteQuery.mockClear();
     mockProceedSafetyCheck.mockClear();
-    mockExecuteHandedOverStatement.mockClear();
-    mockOpenQueryTab.mockClear();
+    mockSetActiveCatalog.mockClear();
+    mockStorageSetActiveCatalog.mockClear();
+    mockRouterPush.mockClear();
     mockCancelQuery.mockClear();
     mockSetSafetyCheckQuery.mockClear();
     mockSetBottomPanelMode.mockClear();
@@ -717,7 +692,6 @@ describe("Studio", () => {
     mockCreateObjectURL.mockClear();
     mockRevokeObjectURL.mockClear();
     mockRouterPush.mockClear();
-    mockRequestPrefill.mockClear();
 
     // URL mocks (may not exist in happy-dom)
     originalFetch = globalThis.fetch;
@@ -3811,7 +3785,7 @@ describe("Studio", () => {
   });
 
   // =========================================================================
-  // Agent rail (#329 T10a)
+  // The agent (#329 T10a, #3891)
   // =========================================================================
 
   /**
@@ -3834,7 +3808,7 @@ describe("Studio", () => {
 
   const managedConn = { ...pgConn, id: "seed:sales", name: "Sales", managed: true, seedId: "sales" };
 
-  test("with the agent runtime off there is no rail and no agent run is asked for", async () => {
+  test("with the agent runtime off there is no panel and no agent run is asked for", async () => {
     const fetchMock = mockAgentConfig(false);
     const { queryByTestId } = render(<Studio />);
 
@@ -3842,7 +3816,7 @@ describe("Studio", () => {
       expect(fetchMock).toHaveBeenCalled();
     });
 
-    expect(queryByTestId("agent-rail")).toBeNull();
+    expect(queryByTestId("agent-panel")).toBeNull();
     // Every agent URL, not just today's run routes: a leak to a route added later
     // would otherwise pass this test vacuously. The discovery probe is the one
     // agent request a disabled server is allowed to receive.
@@ -3851,60 +3825,87 @@ describe("Studio", () => {
     expect(capturedMobileNavProps.onOpenAgent).toBeUndefined();
   });
 
-  test("with the agent runtime on the rail renders in the shell", async () => {
-    mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
+  test("a server without a model says so to an administrator and shows nobody else anything", async () => {
+    const answer = { enabled: false, reason: "NO_MODEL_CONFIGURED", detail: "LLM_PROVIDER is not set." };
+    const fetchMock = mock(async () => new Response(JSON.stringify(answer), { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const { findByTestId, queryByTestId, unmount } = render(<Studio />);
+    expect((await findByTestId("agent-not-set-up")).textContent).toBe("LLM_PROVIDER is not set.");
+    expect(queryByTestId("agent-panel")).toBeNull();
+    expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
+    expect(capturedMobileNavProps.onOpenAgent).toBeDefined();
+    unmount();
 
-    expect(await findByTestId("agent-rail")).toBeTruthy();
+    authOverride = { isAdmin: false };
+    fetchMock.mockClear();
+    const other = render(<Studio />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(other.queryByTestId("agent-not-set-up")).toBeNull();
+    expect(capturedMobileNavProps.onOpenAgent).toBeUndefined();
   });
 
-  test("the rail is handed the active connection as the id a resumed run can re-resolve", async () => {
+  const agentTargetName = () => (capturedAgentPanelProps.target as { name: string } | null)?.name;
+  const agentRefusals = () => (capturedAgentPanelProps.target as { refusals: string[] }).refusals;
+
+  test("the panel is handed the open connection by the id the server knows, with its database", async () => {
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn], activeCatalog: "eu" };
+    const { findByTestId } = render(<Studio />);
+    await findByTestId("agent-panel");
+
+    expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales", catalog: "eu" });
+    expect(agentTargetName()).toBe("Sales");
+    expect(agentRefusals()).toEqual([]);
+    expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:sales")).toBe("Sales");
+    expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:gone")).toBeNull();
+  });
+
+  test("two people an identity provider gives one username share nothing the agent remembers", async () => {
     mockAgentConfig(true);
     connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionId).toEqual({ id: "seed:sales" });
-    expect(capturedAgentRailProps.connectionName).toBe("Sales");
+    const idpIssuer = "https://login.example.test";
+    const signedInAs = (idpSubject: string) => {
+      authOverride = { user: { ...STABLE_USER, idpSubject, idpIssuer } };
+    };
+    const conversation = () => capturedAgentPanelProps.conversation as ConversationStore;
+    signedInAs("subject-1");
+    const first = render(<Studio />);
+    await first.findByTestId("agent-panel");
+    act(() => conversation().writeDraft({ text: "unsent" }));
+    first.unmount();
+    signedInAs("subject-2");
+    const second = render(<Studio />);
+    await second.findByTestId("agent-panel");
+    expect(conversation().draft().text).toBe("");
+    second.unmount();
+    signedInAs("subject-1");
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(conversation().draft().text).toBe("unsent");
   });
 
-  // A connection of the user's own is opened by the server from the copy it stores (#3632): the rail gets its own: id
-  // while the policy offers that, and the storage flush a start on it waits for.
-  test("a user's own connection reaches the rail by its own: id while the server offers it, with the storage flush", async () => {
+  // A connection of the user's own is opened by the server from the copy it stores (#3632).
+  test("a user's own connection is asked about by its own: id while the server offers it, else with what keeps it off", async () => {
     mockAgentConfig(true);
-    connMgrOverride = {
+    const own = (availability: unknown) => ({
       activeConnection: pgConn,
       connections: [pgConn],
-      ownConnections: { state: "answered", availability: { available: true, unmet: [] } },
-    };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionId).toEqual({ id: "own:c1" });
-    expect(capturedAgentRailProps.connectionName).toBe("TestPG");
-    expect(capturedAgentRailProps.flushStorage).toBe(mockStorageFlush);
-  });
-
-  test("a user's own connection reaches the rail with what keeps it off", async () => {
-    mockAgentConfig(true);
-    connMgrOverride = {
-      activeConnection: pgConn,
-      connections: [pgConn],
-      ownConnections: { state: "answered", availability: { available: false, unmet: ["SWITCH_OFF"] } },
-    };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionId).toEqual({
-      id: null,
-      reason: "own-connections-unavailable",
-      unmet: ["SWITCH_OFF"],
+      ownConnections: { state: "answered", availability },
     });
+    connMgrOverride = own({ available: true, unmet: [] });
+    const { findByTestId, unmount } = render(<Studio />);
+    await findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.place).toEqual({ connectionId: "own:c1" });
+    unmount();
+
+    connMgrOverride = own({ available: false, unmet: ["SWITCH_OFF"] });
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.place).toBeNull();
+    expect(agentRefusals()).toHaveLength(1);
   });
 
-  // The two connections a default deployment ships are editable seed copies, so this
-  // is the path that decides whether the rail can start anything at all out of the
-  // box.
+  // The two connections a default deployment ships are editable seed copies, so this is the path that decides whether
+  // the agent can be asked anything out of the box.
   const servedSeed = {
     ...pgConn,
     id: "seed:sample",
@@ -3915,125 +3916,87 @@ describe("Studio", () => {
   };
   const seedCopy = { ...servedSeed, createdAt: new Date(0) };
 
-  test("an untouched copy of an editable seed reaches the rail as startable", async () => {
+  test("an untouched copy of an editable seed can be asked about, one edited to reach another database cannot", async () => {
     mockAgentConfig(true);
-    connMgrOverride = {
-      activeConnection: seedCopy,
-      connections: [seedCopy],
-      servedSeeds: { loaded: true, seeds: [servedSeed] },
-    };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    const servedSeeds = { loaded: true, seeds: [servedSeed] };
+    connMgrOverride = { activeConnection: seedCopy, connections: [seedCopy], servedSeeds };
+    const { findByTestId, unmount } = render(<Studio />);
+    await findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sample" });
+    unmount();
 
-    expect(capturedAgentRailProps.connectionId).toEqual({ id: "seed:sample" });
-  });
-
-  test("a seed copy edited to reach another database reaches the rail as unresolvable", async () => {
-    mockAgentConfig(true);
     const edited = { ...seedCopy, database: "somewhere-else" };
-    connMgrOverride = {
-      activeConnection: edited,
-      connections: [edited],
-      servedSeeds: { loaded: true, seeds: [servedSeed] },
-    };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionId).toEqual({ id: null, reason: "browser-only" });
+    connMgrOverride = { activeConnection: edited, connections: [edited], servedSeeds };
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.place).toBeNull();
+    expect(agentRefusals()[0]).toContain("The server does not have Sample");
   });
 
-  test("with no connection selected the rail is told so", async () => {
-    mockAgentConfig(true);
-    connMgrOverride = { activeConnection: null, connections: [] };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionId).toBeNull();
-    expect(capturedAgentRailProps.connectionName).toBeNull();
-  });
-
-  // What a long read costs is not the same fact on every engine, and the rail says
-  // SQLite's where a user consents to auto-execute — so the shell has to tell it
-  // which engine this connection speaks.
-  test("the rail is told which engine the connection speaks", async () => {
+  test("the panel is told when it could not be read who is signed in", async () => {
     mockAgentConfig(true);
     connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.connectionType).toBe("postgres");
+    authOverride = { user: null, isUserUnread: true };
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.isPersonUnread).toBe(true);
   });
 
-  test("with no connection selected the rail is told there is no engine either", async () => {
+  test("with no connection selected there is nothing to ask about", async () => {
     mockAgentConfig(true);
     connMgrOverride = { activeConnection: null, connections: [] };
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await render(<Studio />).findByTestId("agent-panel");
 
-    expect(capturedAgentRailProps.connectionType).toBeNull();
+    expect(capturedAgentPanelProps.target).toBeNull();
+    expect(capturedAgentPanelProps.place).toBeNull();
   });
 
-  /**
-   * The handover the answer's `auto-executed` outcome names (see the "Handing the answer
-   * to the editor (auto-execute)" section of `docs/AGENT.md`). The shell does both
-   * halves — the statement gets a tab of its own AND is run there — through the hook's
-   * own capped entry point,
-   * which is what keeps the run's answer off the tab's widened execution options.
-   */
-  test("a statement the run handed over gets its own tab and is run through the run's own route", async () => {
+  test("a conversation's connection becomes the open one, in the conversation's database", async () => {
     mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn] };
+    await render(<Studio />).findByTestId("agent-panel");
+    const switchTo = (place: unknown) =>
+      act(() => (capturedAgentPanelProps.onSwitchTo as (place: unknown) => void)(place));
 
-    let taken: boolean | undefined;
-    act(() => {
-      taken = (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => boolean)("SELECT 1", "arun_1");
-    });
-
-    expect(taken).toBe(true);
-    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT 1");
-    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
-    // The RUN is what is executed against, not the text (#373 review): the text is
-    // put in the editor so the user can read what is running. The rows are for the tab
-    // that was opened for them (#3881).
-    expect(mockExecuteHandedOverStatement).toHaveBeenCalledWith("arun_1", "SELECT 1", {
-      id: "tab-new",
-      name: "Query 2",
-    });
-    // Never the general entry point: that one posts to the editor's read-WRITE route,
-    // which is the boundary this hand-over exists to keep.
-    expect(mockExecuteQuery).not.toHaveBeenCalled();
+    switchTo({ connectionId: "own:gone" });
+    // Nothing to switch to, so the panel offers no button for it: the open connection, and no database.
+    switchTo({ connectionId: "seed:sales" });
+    expect(mockSetActiveCatalog).not.toHaveBeenCalled();
+    expect(mockSetActiveConnection).not.toHaveBeenCalled();
+    switchTo({ connectionId: "own:c1", catalog: "eu" });
+    expect(mockStorageSetActiveCatalog).toHaveBeenCalledWith("c1", "eu");
+    expect(mockSetActiveConnection).toHaveBeenCalledWith(pgConn);
+    mockSetActiveConnection.mockClear();
+    switchTo({ connectionId: "seed:sales", catalog: "us" });
+    expect(mockSetActiveCatalog).toHaveBeenCalledWith("us");
+    expect(mockSetActiveConnection).not.toHaveBeenCalled();
   });
 
-  test("a statement the run handed over unrun gets its own tab and is not run", async () => {
+  test("signing in again comes back to this page", async () => {
     mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    let taken: boolean | undefined;
-    act(() => {
-      taken = (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
-    });
-
-    expect(taken).toBe(true);
-    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT 2");
-    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
-    expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
-    expect(mockExecuteQuery).not.toHaveBeenCalled();
+    await render(<Studio />).findByTestId("agent-panel");
+    act(() => (capturedAgentPanelProps.onSignIn as () => void)());
+    expect(mockRouterPush).toHaveBeenCalledWith(expect.stringMatching(/^\/login/));
   });
 
-  test("below md, Open in new tab leaves the sheet and shows the editor, where the tab is", async () => {
+  const agentHost = () =>
+    capturedAgentPanelProps.host as {
+      onOpenInTab: (sql: string) => void;
+      onShowRows: (result: unknown, question: string) => void;
+    };
+
+  test("a query of the agent opens in a tab of its own and is not run", async () => {
+    setViewportMobile(true);
     mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-    act(() => (capturedMobileNavProps.onTabChange as (tab: string) => void)("schema"));
+    const openQueryTab = mock((_: string) => {});
+    tabMgrOverride = { openQueryTab };
+    await render(<Studio />).findByTestId("agent-panel");
     act(() => (capturedMobileNavProps.onOpenAgent as () => void)());
-    expect(capturedAgentRailProps.sheetOpen).toBe(true);
-    expect(capturedMobileNavProps.activeTab).toBe("schema");
+    act(() => agentHost().onOpenInTab("SELECT 2"));
 
-    act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT 3"));
-
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
+    expect(openQueryTab.mock.calls).toEqual([["SELECT 2"]]);
+    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+    // The sheet covers the editor the query went to.
+    expect(sheetOpen()).toBe(false);
     expect(capturedMobileNavProps.activeTab).toBe("editor");
   });
 
@@ -4042,9 +4005,8 @@ describe("Studio", () => {
    * show the query must not be handed a new prop because of it. The hooks are stubbed
    * here, so the stub does what the real ones do on a keystroke: new `tabs` and
    * `currentTab`, and a new identity for each hook function whose dependencies include
-   * the tabs (`handleTableClick`, `openSourceTab`, `executeHandedOverStatement`,
-   * `handleLoadMore`). `closeTab` is NOT among them: it is stable (`useStableCallback`),
-   * which is what this test pins on the bar.
+   * the tabs (`handleTableClick`, `openSourceTab`, `handleLoadMore`). `closeTab` is NOT among
+   * them: it is stable (`useStableCallback`), which is what this test pins on the bar.
    */
   test("a keystroke hands the bar, the panel and the mobile header the props they already had", async () => {
     mockAgentConfig(true);
@@ -4063,8 +4025,6 @@ describe("Studio", () => {
         openSourceTab: () => {},
       };
       queryExecOverride = {
-        executeHandedOverStatement: (...args: unknown[]) =>
-          (mockExecuteHandedOverStatement as (...a: unknown[]) => void)(...args),
         handleLoadMore: () => {},
       };
     };
@@ -4073,9 +4033,9 @@ describe("Studio", () => {
 
     typed("SELECT 1");
     const { findByTestId, rerender } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
     const sidebar = { ...capturedSidebarProps };
-    const rail = { ...capturedAgentRailProps };
+    const agentPanel = { ...capturedAgentPanelProps };
     const toolbar = { ...capturedQueryToolbarProps };
     const tabBar = { ...capturedTabBarProps };
     const bottomPanel = { ...capturedBottomPanelProps };
@@ -4089,7 +4049,7 @@ describe("Studio", () => {
     // The control: the shell did re-render with the new text.
     expect(capturedQueryEditorProps.value).toBe("SELECT 12");
     expect(changed(sidebar, capturedSidebarProps)).toEqual([]);
-    expect(changed(rail, capturedAgentRailProps)).toEqual([]);
+    expect(changed(agentPanel, capturedAgentPanelProps)).toEqual([]);
     expect(changed(toolbar, capturedQueryToolbarProps)).toEqual([]);
     // The three children the shell hands the keystroke's own state to: the bar receives a
     // summary array keyed on the fields it draws, the panel receives granular fields and no
@@ -4118,166 +4078,98 @@ describe("Studio", () => {
     expect(capturedBottomPanelProps.explainQuery).toBeUndefined();
   });
 
-  test("below md the mobile nav opens the rail as a sheet", async () => {
-    mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+  const sheetOpen = () => (capturedAgentPanelProps.sheet as { open: boolean } | undefined)?.open;
 
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
+  test("below md the mobile nav opens the panel as a sheet, and a wider window ends it", async () => {
+    mockAgentConfig(true);
+    const viewport = setViewportMobile(true);
+    await render(<Studio />).findByTestId("agent-panel");
+
+    expect(sheetOpen()).toBe(false);
     act(() => (capturedMobileNavProps.onOpenAgent as () => void)());
-    expect(capturedAgentRailProps.sheetOpen).toBe(true);
+    expect(sheetOpen()).toBe(true);
+    act(() => (capturedAgentPanelProps.sheet as { onOpenChange: (open: boolean) => void }).onOpenChange(false));
+    expect(sheetOpen()).toBe(false);
 
-    act(() => (capturedAgentRailProps.onSheetOpenChange as (open: boolean) => void)(false));
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
-  });
-
-  /**
-   * Who owns a prefill ask (#331 T1). The shell holds it because a shortcut can be
-   * anywhere in the shell while the rail is ONE instance behind both presentations,
-   * and the rail applies it as a prop — the direction `sheetOpen` already runs in.
-   *
-   * Asserted against the stubbed hook's sentinel rather than against null, because
-   * null is what a Studio that dropped the hook entirely would also hand over — the
-   * T1 adversarial review's point: deleting the import, the call and the prop kept
-   * the old assertion green. T2 and T3 hand `requestPrefill` to the legacy AI entry
-   * points; what this pins is that whatever the shell's holder says is what the one
-   * rail instance is given.
-   */
-  test("the shell owns the prefill request and hands it to the one rail instance", async () => {
-    mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    expect(capturedAgentRailProps.prefill).toBe(PREFILL_SENTINEL);
+    act(() => (capturedMobileNavProps.onOpenAgent as () => void)());
+    const conversation = capturedAgentPanelProps.conversation;
+    act(() => viewport.become(false));
+    expect(sheetOpen()).toBeUndefined();
+    act(() => viewport.become(true));
+    expect(sheetOpen()).toBe(false);
+    // What the panel shows is held above both of its places.
+    expect(capturedAgentPanelProps.conversation).toBe(conversation);
   });
 
   // =========================================================================
-  // The two standalone AI entry points, rewired to the rail (#331 T3)
+  // The two entries that ask the agent about the open tab
   // =========================================================================
 
-  /**
-   * The in-editor chat is gone, and the command palette item and mobile header
-   * button that opened it now open the RAIL on the statement the editor holds.
-   *
-   * The statement is read from the tab the shell owns rather than from the editor
-   * handle, and that tab is keystroke-current: "QueryEditor onContentChange updates
-   * the owning tab by id" above pins the write, and `use-tab-manager` derives
-   * `currentTab` from the tabs that write lands in.
-   *
-   * The breakpoint is driven through `window.matchMedia` rather than by mocking
-   * `@/hooks/use-mobile`, because `isMobileViewport` reads the platform directly and
-   * a module mock here would be process-wide.
-   */
+  /** `window.matchMedia` rather than a mock of `@/hooks/use-mobile`, whose hook and function both ask it. */
   function setViewportMobile(matches: boolean) {
+    const state = { matches, listeners: new Set<() => void>() };
     window.matchMedia = ((query: string) => ({
-      matches,
+      get matches() {
+        return state.matches;
+      },
       media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, listener: () => void) => state.listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => state.listeners.delete(listener),
     })) as unknown as typeof window.matchMedia;
+    return {
+      become: (next: boolean) => {
+        state.matches = next;
+        for (const listener of state.listeners) listener();
+      },
+    };
   }
 
   async function renderWithAgent(query: string) {
     mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
     tabMgrOverride = {
       currentTab: { id: "tab-1", name: "Query 1", query, result: null, isExecuting: false, type: "sql" },
     };
     const view = render(<Studio />);
-    await view.findByTestId("agent-rail");
+    await view.findByTestId("agent-panel");
     return view;
   }
+  const agentDraft = () => (capturedAgentPanelProps.conversation as ConversationStore).draft();
 
-  test("the palette's agent shortcut asks the rail about the statement the editor holds", async () => {
-    await renderWithAgent("SELECT * FROM checkout");
-
-    act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
-
-    expect(mockRequestPrefill).toHaveBeenCalledTimes(1);
-    expect(mockRequestPrefill.mock.calls[0]).toEqual(["investigation", "SELECT * FROM checkout"]);
-  });
-
-  /**
-   * Investigation and NOT query-optimization, deliberately: the control being
-   * replaced was a general assistant, and the optimizer's verifier requires a plan
-   * comparison (`src/lib/agent/goal-verifier.ts`), so a run that perfectly explained
-   * what the statement does would be recorded as not having answered.
-   */
-  test("the ask names the general workflow, not the optimizer", async () => {
-    await renderWithAgent("SELECT 1");
+  test("the palette and the mobile header attach the tab's text, send nothing and ask for the box", async () => {
+    await renderWithAgent("SELECT *\nFROM checkout");
+    act(() => (capturedAgentPanelProps.conversation as ConversationStore).writeDraft({ text: "Why slow?" }));
 
     act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
-
-    expect(mockRequestPrefill.mock.calls[0][0]).toBe("investigation");
-  });
-
-  test("the mobile header's agent shortcut makes the same ask", async () => {
-    await renderWithAgent("SELECT * FROM checkout");
-
+    expect(capturedAgentPanelProps.asks).toBe(1);
     act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
+    expect(capturedAgentPanelProps.asks).toBe(2);
 
-    expect(mockRequestPrefill.mock.calls[0]).toEqual(["investigation", "SELECT * FROM checkout"]);
+    expect(agentDraft()).toMatchObject({
+      text: "Why slow?",
+      attachments: [
+        {
+          kind: "editor-text",
+          tab: { id: "tab-1", name: "Query 1" },
+          range: { startLine: 1, startColumn: 1, endLine: 2, endColumn: 14 },
+          whole: true,
+          text: "SELECT *\nFROM checkout",
+        },
+      ],
+    });
+    const asked = (globalThis.fetch as unknown as ReturnType<typeof mock>).mock.calls;
+    expect(asked.filter(([url]) => String(url).includes("/api/agent/runs"))).toEqual([]);
+    // Beside the editor there is no sheet, and none that would open once the window is narrow.
+    expect(sheetOpen()).toBeUndefined();
   });
 
-  /** Nothing is composed on the user's behalf — the objective is the statement. */
-  test("the ask carries the statement and no prose invented around it", async () => {
-    await renderWithAgent("  SELECT 1  ");
-
-    act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
-
-    expect(mockRequestPrefill.mock.calls[0][1]).toBe("SELECT 1");
-  });
-
-  test("an empty editor mints no ask", async () => {
-    await renderWithAgent("   \n  ");
-
-    act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
-    act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
-
-    expect(mockRequestPrefill).toHaveBeenCalledTimes(0);
-  });
-
-  test("below md an empty editor still opens the sheet", async () => {
+  test("an empty editor attaches nothing, and below md the sheet opens all the same", async () => {
     setViewportMobile(true);
-    await renderWithAgent("");
-
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
-    act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
-
-    expect(capturedAgentRailProps.sheetOpen).toBe(true);
-  });
-
-  test("below md the mobile header's shortcut opens the sheet too", async () => {
-    setViewportMobile(true);
-    await renderWithAgent("");
-
+    await renderWithAgent("  \n ");
     act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
 
-    expect(capturedAgentRailProps.sheetOpen).toBe(true);
-  });
-
-  /**
-   * Above `md` the rail IS the panel, so there is nothing to open — and setting the
-   * flag anyway would arm a sheet that pops open the first time the window narrows,
-   * the R1 defect `AgentRail`'s prefill comment records.
-   */
-  test("above md an empty editor opens no sheet", async () => {
-    setViewportMobile(false);
-    await renderWithAgent("");
-
-    act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
-
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
-  });
-
-  /** With an ask to apply, opening the sheet is the seam's job, not the shell's. */
-  test("an ask leaves the sheet to the seam that applies it", async () => {
-    setViewportMobile(true);
-    await renderWithAgent("SELECT 1");
-
-    act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
-
-    expect(mockRequestPrefill).toHaveBeenCalledTimes(1);
-    expect(capturedAgentRailProps.sheetOpen).toBe(false);
+    expect(agentDraft().attachments).toEqual([]);
+    expect(sheetOpen()).toBe(true);
   });
 
   test("with the agent runtime off neither shortcut is offered", async () => {
@@ -4295,12 +4187,7 @@ describe("Studio", () => {
   // Agent artifact hydration (#329 T11)
   // =========================================================================
 
-  /**
-   * What the shell does with what a run produced: it puts the rows into the bottom
-   * panel that already renders rows, and a drafted statement into the editor that
-   * already holds statements. Both only when the user asks — the rail hands over
-   * identifiers, and nothing here reaches for a result on its own.
-   */
+  /** The rows of an answer go to the bottom panel, which draws rows already, and only when the person asks. */
   function mockAgentArtifactFetch(status: number, body: unknown) {
     const fetchMock = mock(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -4320,10 +4207,25 @@ describe("Studio", () => {
     result: { rows: [{ id: 7 }], fields: ["id"], rowCount: 1, executionTime: 4 },
   };
 
+  const agentResult = (over: Record<string, unknown> = {}) => ({
+    runId: "arun_1",
+    correlationId: "corr_9",
+    resultId: null,
+    kind: "query",
+    statement: "SELECT id FROM t",
+    rowCount: 1,
+    columns: ["id"],
+    elapsedMs: 4,
+    chart: null,
+    ...over,
+  });
+  const showAgentRows = (over: Record<string, unknown> = {}) =>
+    act(async () => agentHost().onShowRows(agentResult(over), "Which ids?"));
+
   test("nothing is hydrated until the user asks for a result", async () => {
     const fetchMock = mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
     expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/artifacts/"))).toEqual(
@@ -4334,19 +4236,20 @@ describe("Studio", () => {
   test("showing a result hydrates the bottom panel and switches to the surface it belongs in", async () => {
     const fetchMock = mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
 
     const requested = fetchMock.mock.calls.map(([input]) => String(input));
     expect(requested).toContain("/api/agent/runs/arun_1/artifacts/corr_9");
-    const hydrated = capturedBottomPanelProps.agentArtifact as { result: { rows: unknown[] }; runId: string };
+    const hydrated = capturedBottomPanelProps.agentArtifact as {
+      result: { rows: unknown[] };
+      runId: string;
+      provenance: string;
+    };
     expect(hydrated.runId).toBe("arun_1");
     expect(hydrated.result.rows).toEqual([{ id: 7 }]);
+    expect(hydrated.provenance).toBe('Rows from the agent\'s answer to "Which ids?". Read-only.');
     expect(mockSetBottomPanelMode).toHaveBeenCalledWith("results");
   });
 
@@ -4359,12 +4262,8 @@ describe("Studio", () => {
       capabilitiesOverride = { maskingExemptColumns: open };
       mockAgentArtifactFetch(200, { ...ARTIFACT_BODY, ...(own !== undefined && { maskingExemptColumns: own }) });
       const { findByTestId, unmount } = render(<Studio />);
-      await findByTestId("agent-rail");
-      await act(async () => {
-        await (
-          capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
-        )({ runId: "arun_1", correlationId: "corr_9" });
-      });
+      await findByTestId("agent-panel");
+      await showAgentRows();
       mockApplyMaskingToRows.mockClear();
       act(() =>
         (capturedBottomPanelProps.onExportResults as (format: string, hydrated: unknown) => void)(
@@ -4381,23 +4280,15 @@ describe("Studio", () => {
   });
 
   test("an answer composed as a chart opens the charts surface, carrying the run's own chart", async () => {
-    // The rail hands over the presentation the run RECORDED, and the shell switches
+    // The panel hands over the presentation the run RECORDED, and the shell switches
     // to the surface the hydration named. Nothing in this path looks at the rows to
     // decide that a chart would suit them.
     const spec = { type: "bar", x: "id", y: ["total"], caption: "Total by id." };
     mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (
-        capturedAgentRailProps.onShowArtifact as (ref: {
-          runId: string;
-          correlationId: string;
-          chartSpec: unknown;
-        }) => Promise<void>
-      )({ runId: "arun_1", correlationId: "corr_9", chartSpec: spec });
-    });
+    await showAgentRows({ chart: spec });
 
     expect(mockSetBottomPanelMode).toHaveBeenCalledWith("charts");
     const hydrated = capturedBottomPanelProps.agentArtifact as { surface: string; chartSpec: unknown };
@@ -4408,13 +4299,9 @@ describe("Studio", () => {
   test("a released result is reported to the user rather than hydrated as empty", async () => {
     mockAgentArtifactFetch(410, { error: "This result is no longer held.", reason: "released" });
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
 
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
     expect(mockToast).toHaveBeenCalled();
@@ -4438,21 +4325,10 @@ describe("Studio", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-    const show = capturedAgentRailProps.onShowArtifact as (ref: {
-      runId: string;
-      correlationId: string;
-    }) => Promise<void>;
-
-    let slow: Promise<void> = Promise.resolve();
-    await act(async () => {
-      slow = show({ runId: "arun_1", correlationId: "corr_slow" });
-      await show({ runId: "arun_1", correlationId: "corr_9" });
-    });
-    await act(async () => {
-      (releaseSlow as unknown as () => void)();
-      await slow;
-    });
+    await findByTestId("agent-panel");
+    await showAgentRows({ correlationId: "corr_slow" });
+    await showAgentRows();
+    await act(async () => (releaseSlow as unknown as () => void)());
 
     expect((capturedBottomPanelProps.agentArtifact as { correlationId: string }).correlationId).toBe("corr_9");
   });
@@ -4472,22 +4348,11 @@ describe("Studio", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-    const show = capturedAgentRailProps.onShowArtifact as (ref: {
-      runId: string;
-      correlationId: string;
-    }) => Promise<void>;
-
-    let pending: Promise<void> = Promise.resolve();
-    await act(async () => {
-      pending = show({ runId: "arun_1", correlationId: "corr_9" });
-    });
+    await findByTestId("agent-panel");
+    await showAgentRows();
     act(() => (capturedBottomPanelProps.onDismissAgentArtifact as () => void)());
 
-    await act(async () => {
-      (releaseSlow as unknown as () => void)();
-      await pending;
-    });
+    await act(async () => (releaseSlow as unknown as () => void)());
 
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
     // And the panel is not switched under the user by an answer they walked away from.
@@ -4500,13 +4365,9 @@ describe("Studio", () => {
     // plan is the only thing that says the user has done something of their own.
     mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId, rerender } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
     expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
 
     tabMgrOverride = {
@@ -4530,13 +4391,9 @@ describe("Studio", () => {
   test("dismissing a hydrated result takes it away again", async () => {
     mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
     expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
 
     act(() => (capturedBottomPanelProps.onDismissAgentArtifact as () => void)());
@@ -4551,13 +4408,9 @@ describe("Studio", () => {
   test("the user's own result takes the panel back", async () => {
     mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId, rerender } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
     expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
 
     // What the execution hook does when a query finishes: the tab carries a new result.
@@ -4581,13 +4434,9 @@ describe("Studio", () => {
   test("switching tabs takes it away too", async () => {
     mockAgentArtifactFetch(200, ARTIFACT_BODY);
     const { findByTestId, rerender } = render(<Studio />);
-    await findByTestId("agent-rail");
+    await findByTestId("agent-panel");
 
-    await act(async () => {
-      await (capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>)(
-        { runId: "arun_1", correlationId: "corr_9" },
-      );
-    });
+    await showAgentRows();
     expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
 
     tabMgrOverride = { activeTabId: "tab-2" };
@@ -4596,68 +4445,6 @@ describe("Studio", () => {
     });
 
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
-  });
-
-  describe("the run's own result, when its hand-over opens a tab", () => {
-    /**
-     * The answer is handed over and shown in the same pass, so its request is under way when the new tab comes to the
-     * front. That change is not the person leaving the result.
-     */
-    async function shownInItsNewTab() {
-      mockAgentArtifactFetch(200, ARTIFACT_BODY);
-      const { findByTestId, rerender } = render(<Studio />);
-      await findByTestId("agent-rail");
-      const goTo = (override: Record<string, unknown>) =>
-        act(async () => {
-          tabMgrOverride = override;
-          rerender(<Studio />);
-        });
-
-      let shown: Promise<void> | undefined;
-      act(() => {
-        (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
-        shown = (
-          capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
-        )({ runId: "arun_1", correlationId: "corr_9" });
-      });
-      await goTo({ activeTabId: "tab-new" });
-      await act(async () => shown);
-      expect(capturedBottomPanelProps.agentArtifact ?? null).not.toBeNull();
-      return goTo;
-    }
-
-    test("stays on screen until the person goes to another tab", async () => {
-      const goTo = await shownInItsNewTab();
-
-      await goTo({ activeTabId: "tab-1" });
-
-      expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
-    });
-
-    test("gives way to the rows that arrive in the tab", async () => {
-      const goTo = await shownInItsNewTab();
-      const result = { rows: [], fields: [], rowCount: 0, executionTime: 1 };
-
-      await goTo({
-        activeTabId: "tab-new",
-        currentTab: { id: "tab-new", name: "Query 2", query: "SELECT 2", type: "sql", isExecuting: false, result },
-      });
-
-      expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
-    });
-  });
-
-  test("a drafted statement the person opens reaches a new tab, and only that", async () => {
-    mockAgentConfig(true);
-    const { findByTestId } = render(<Studio />);
-    await findByTestId("agent-rail");
-
-    act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT count(*) FROM orders"));
-
-    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT count(*) FROM orders");
-    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
-    // Opening is not executing: nothing runs until the user runs it.
-    expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
   // ===========================================================================
@@ -4669,7 +4456,7 @@ describe("Studio", () => {
    * "Class is applied to nested HTMLDivElement to avoid styles that interfere with
    * Flex layout", its own types say — so `hidden md:block` on a panel never hid the
    * panel. It hid the panel's CONTENTS and left the panel itself holding its desktop
-   * share of the row: at 390px the sidebar kept 22% and the agent rail 24%, which is
+   * share of the row: at 390px the sidebar kept 22% and the agent 24%, which is
    * why the studio body was 211px wide and its header overlapped itself.
    *
    * No class can fix that, on either element. A panel the viewport cannot show must
@@ -4687,20 +4474,14 @@ describe("Studio", () => {
     expect(queryByTestId("sidebar")).not.toBeNull();
   });
 
-  /**
-   * The agent rail leaves the GROUP on a phone but stays MOUNTED, because its mobile
-   * presentation is a sheet it renders itself — `MobileNav`'s Agent control opens it
-   * through `sheetOpen`. Dropping the rail with the panel would take the phone's only
-   * agent surface with it.
-   */
-  test("the agent rail leaves the panel group on a phone but keeps rendering", async () => {
+  test("the agent's panel leaves the panel group on a phone but keeps rendering", async () => {
     setViewportMobile(true);
     mockAgentConfig(true);
     const { findByTestId, container } = render(<Studio />);
 
-    const rail = await findByTestId("agent-rail");
-    expect(rail.closest('[data-testid="resizable-panel"]')).toBeNull();
-    expect(container.querySelector('[data-testid="agent-rail"]')).not.toBeNull();
+    const panel = await findByTestId("agent-panel");
+    expect(panel.closest('[data-testid="resizable-panel"]')).toBeNull();
+    expect(container.querySelector('[data-testid="agent-panel"]')).not.toBeNull();
   });
 
   test("and above the breakpoint it is a panel of the group again", async () => {
@@ -4708,7 +4489,7 @@ describe("Studio", () => {
     mockAgentConfig(true);
     const { findByTestId } = render(<Studio />);
 
-    const rail = await findByTestId("agent-rail");
-    expect(rail.closest('[data-testid="resizable-panel"]')).not.toBeNull();
+    const panel = await findByTestId("agent-panel");
+    expect(panel.closest('[data-testid="resizable-panel"]')).not.toBeNull();
   });
 });

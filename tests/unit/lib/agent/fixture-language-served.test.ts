@@ -364,8 +364,7 @@ test("with the row's digest off by one byte it is served on none", async () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        mode: "agent",
-        workflowType: "investigation",
+        permission: "read-data",
         objective: "Which names does the store hold?",
         connectionId: CONNECTION_ID,
       }),

@@ -136,7 +136,7 @@ describe("control 3.42: an engine the review record does not list, though its pr
   // move into its provider package (#3182): a package engine's statements run on its read-only statement session,
   // whose open reads the same grant, so this case holds that open, and the agent-operations half, a legacy acquisition
   // only, left with it (backlog PP398).
-  test("the agent-read-only and agent-handover acquisitions of a connection of the narrowed engine are refused by name though its provider implements queryReadOnly, and nothing is connected; agent-operations still opens it", async () => {
+  test("a read-only statement session on a connection of the narrowed engine is refused by name though its provider implements queryReadOnly, and nothing is connected", async () => {
     const connection: DatabaseConnection = {
       id: "review-narrowed",
       name: "review narrowed",

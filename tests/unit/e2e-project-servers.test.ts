@@ -266,16 +266,23 @@ describe("the storage mode spec runs against the store-mode server", () => {
 // The specs that drive an answer of the agent (#3884) need a server whose model is the stand-in they start themselves.
 // No other server may have a model, or the agent's panel would open in every other spec.
 describe("the agent specs run against a server of their own whose model is the stand-in", () => {
-  const SPEC = "agent-window.spec.ts";
+  // Every spec that drives the stand-in through e2e/helpers/agent-panel.ts. The model sweep starts a server of its own.
+  const SPECS = readdirSync(path.join(import.meta.dir, "../../e2e")).filter(
+    (file) => /^agent-.*\.spec\.ts$/.test(file) && file !== "agent-models.spec.ts",
+  );
   const AGENT_SERVER = `http://localhost:${Number(process.env.E2E_AGENT_PORT ?? 3016)}`;
   const MODEL_SERVER = `http://127.0.0.1:${Number(process.env.E2E_AGENT_MODEL_PORT ?? 3017)}/v1`;
   const projects = config.projects ?? [];
   const servers = Array.isArray(config.webServer) ? config.webServer : [];
   const agent = servers.find((server) => server.url === AGENT_SERVER);
 
-  test("the spec is left out of the shared chromium project and runs only on the agent server", () => {
-    expect(matches(projects.find((project) => project.name === "chromium")?.testIgnore, SPEC)).toBe(true);
-    const owners = projects.filter((project) => matches(project.testMatch, SPEC));
+  test("there are such specs, so the check below cannot pass empty", () => {
+    expect(SPECS).toContain("agent-window.spec.ts");
+  });
+
+  test.each(SPECS)("%s is left out of the shared chromium project and runs only on the agent server", (file) => {
+    expect(matches(projects.find((project) => project.name === "chromium")?.testIgnore, file)).toBe(true);
+    const owners = projects.filter((project) => matches(project.testMatch, file));
     expect(owners.map((project) => [project.name, project.use?.baseURL, project.workers])).toEqual([
       ["chromium-agent", AGENT_SERVER, 1],
     ]);

@@ -197,7 +197,7 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
   //
   // They share the `SIDE_EFFECT_KEYWORD` code, which under-names them: this set is
   // "words no bounded read may contain", and a code of their own would put a new word in
-  // the vocabulary the model and the rail both read for a refusal whose repair is the
+  // the vocabulary the model and the panel both read for a refusal whose repair is the
   // same one, dropping the hint.
   "NOLOCK",
   "READUNCOMMITTED",

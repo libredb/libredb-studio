@@ -1,0 +1,387 @@
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { useStableCallback } from "@/hooks/use-stable-callback";
+import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
+import type { AgentTarget } from "./agent-target";
+import { Composer } from "./Composer";
+import { Conversation } from "./Conversation";
+import { ConversationList } from "./ConversationList";
+import type { ConversationStore } from "./conversation-store";
+import { type AskedQuestion, type ConversationPlace, failureOfCause, nowNamed, samePlace } from "./conversation-wire";
+import {
+  aboutConnection,
+  askedAt,
+  boxPlaceholder,
+  BUTTONS,
+  CONNECTION_GONE,
+  continuesDay,
+  CORRECT_PLACEHOLDER,
+  dayName,
+  GOES_TO_UNREAD,
+  HISTORY,
+  ITS_CONNECTION,
+  namesNoDatabase,
+  NO_CONNECTION,
+  PERSON_UNREAD,
+  switchTo,
+} from "./copy";
+import { FirstOpen } from "./FirstOpen";
+import { type AgentActions, Notice } from "./Notice";
+import { type AgentSheet, PanelFrame } from "./PanelFrame";
+import { permissionChoices, permissionInForce } from "./permissions";
+import type { ResultRows } from "./result-rows";
+import type { TurnHost } from "./Turn";
+import { useDraft, useShownConversation } from "./use-conversation";
+import { useModelWindow } from "./use-model-window";
+import { useNow } from "./use-now";
+import { WindowNotice } from "./WindowNotice";
+
+const headerButton = "h-7 px-2 text-xs font-normal text-fg-secondary aria-disabled:opacity-50";
+
+/** What the panel calls a model whose name it could not read. */
+const SOME_MODEL = "the model";
+
+/** The box of the conversation. It alone draws again when somebody types. */
+function Ask({
+  conversation,
+  ...box
+}: { readonly conversation: ConversationStore; readonly onSend: (asked: AskedQuestion) => void } & Omit<
+  Parameters<typeof Composer>[0],
+  "draft" | "onChange" | "onChoose" | "onSend"
+>) {
+  const draft = useDraft(conversation);
+  const { onSend, permission } = box;
+  return (
+    <Composer
+      {...box}
+      draft={draft}
+      onChange={conversation.writeDraft}
+      onChoose={conversation.choose}
+      onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
+    />
+  );
+}
+
+/** One conversation with the agent: its questions and answers, the box, and the list of the others in their place. */
+export const AgentPanel = memo(function AgentPanel({
+  conversation,
+  rows,
+  target,
+  place,
+  table,
+  host,
+  nameOf,
+  asks,
+  sheet,
+  isPersonUnread,
+  onSwitchTo,
+  onSignIn,
+}: {
+  readonly conversation: ConversationStore;
+  readonly rows: ResultRows;
+  /** The open connection, null while there is none. */
+  readonly target: AgentTarget | null;
+  /** Where the next question goes, null where nothing can be asked. */
+  readonly place: ConversationPlace | null;
+  /** A table to suggest a question about. */
+  readonly table: string | null;
+  readonly host: TurnHost;
+  readonly nameOf: (connectionId: string) => string | null;
+  /** How often something outside the panel asked for the box, which then gets the focus. */
+  readonly asks: number;
+  readonly sheet?: AgentSheet;
+  /** It could not be read who is signed in, so nothing can be sent on this page. */
+  readonly isPersonUnread: boolean;
+  readonly onSwitchTo: (place: ConversationPlace) => void;
+  readonly onSignIn: () => void;
+}) {
+  const shown = useShownConversation(conversation);
+  const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
+  const isKnown = useSyncExternalStore(conversation.subscribeToDraft, conversation.knowsPerson);
+  const last = shown.turns.at(-1);
+  const window = useModelWindow(last === undefined ? "" : `${last.turn.runId} ${last.turn.state}`);
+  const [listed, setListed] = useState(false);
+  /** The answer that is being corrected, by its question. */
+  const [corrected, setCorrected] = useState<string | null>(null);
+  const nowMs = useNow(60_000);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const reason = useId();
+  const unread = useId();
+  const servedAsk = useRef(0);
+
+  const focusBox = useCallback(() => box.current?.focus(), []);
+  const isOpen = sheet === undefined || sheet.open;
+  useEffect(() => {
+    if (!isOpen || servedAsk.current === asks) return;
+    servedAsk.current = asks;
+    setListed(false);
+    // After the sheet has given the focus to its first button.
+    const timer = setTimeout(focusBox);
+    return () => clearTimeout(timer);
+  }, [asks, isOpen, focusBox]);
+
+  const answer = window.answer === null || window.answer === "unreadable" ? null : window.answer;
+  const model = answer?.model ?? SOME_MODEL;
+  const details = answer?.asked === undefined ? undefined : askedAt(answer.model, answer.asked.address);
+  const engine = target?.engine ?? null;
+  const choices = useMemo(
+    () => (engine === null || target === null ? [] : permissionChoices(engine, target.name)),
+    [engine, target],
+  );
+  const isElsewhere = shown.id !== null && !samePlace(shown.place, place);
+  // Recorded before its connection named one, so there is no database to switch to.
+  const isUnnamed = isElsewhere && nowNamed(shown.place, place);
+  const isAsking = place !== null && target !== null && !isElsewhere;
+  const working = last?.turn.state === "working";
+  // While a question is answered the menu says what that one may do, and is changed for the next one after it.
+  const asked = last?.turn.permission;
+  const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
+  const canSend = isKnown && !shown.sending && !shown.opening && !window.tooSmall;
+  const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
+  const isUnread = shown.id !== null && !shown.opening && last === undefined;
+
+  const askAgain = useStableCallback(async () => {
+    if (last === undefined) return false;
+    focusBox();
+    return conversation.send({ question: last.turn.question, permission, attachments: last.attached });
+  });
+  const suggestOnly = useStableCallback(() => {
+    if (last !== undefined && shown.trouble === null) {
+      conversation.offer({ text: last.turn.question, attachments: last.attached });
+    }
+    conversation.choose("suggest-only");
+    focusBox();
+  });
+  const { checkAgain, tooSmall } = window;
+  const actions = useMemo((): AgentActions => {
+    if (!isAsking) return { "sign-in": onSignIn };
+    return {
+      ...(isKnown ? { "ask-again": askAgain } : {}),
+      "suggest-only": suggestOnly,
+      "sign-in": onSignIn,
+      // The notice above the box has the button while the window is too small.
+      ...(tooSmall ? {} : { "check-again": checkAgain }),
+    };
+  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, tooSmall, checkAgain]);
+  const correct = useStableCallback(() => {
+    setCorrected(last?.turn.runId ?? null);
+    focusBox();
+  });
+
+  const send = (asked: AskedQuestion): void => {
+    setCorrected(null);
+    void conversation.send(asked);
+  };
+  const startNew = (): void => {
+    if (shown.sending) return;
+    conversation.startNew();
+    setListed(false);
+    setTimeout(focusBox);
+  };
+  const closeList = useCallback((): void => {
+    setListed(false);
+    setTimeout(() => historyButton.current?.focus());
+  }, [setListed]);
+
+  const buttons = (
+    <>
+      <Button
+        ref={historyButton}
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={headerButton}
+        onClick={() => (listed ? closeList() : setListed(true))}
+      >
+        {listed ? BUTTONS.back : BUTTONS.history}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={headerButton}
+        aria-disabled={shown.sending}
+        onClick={startNew}
+      >
+        {BUTTONS.new}
+      </Button>
+    </>
+  );
+
+  if (listed) {
+    return (
+      <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} onEscape={closeList}>
+        <ConversationList
+          nameOf={nameOf}
+          onOpen={async (id, signal) => {
+            const failure = await conversation.open(id, signal);
+            if (failure === null) {
+              setListed(false);
+              setTimeout(focusBox);
+            }
+            return failure;
+          }}
+        />
+      </PanelFrame>
+    );
+  }
+
+  const refusals = target === null ? [NO_CONNECTION] : target.refusals;
+  const lastAskedAtMs = last?.turn.state === "working" ? null : (last?.startedAtMs ?? null);
+  const day = lastAskedAtMs === null ? HISTORY.today : dayName(lastAskedAtMs, nowMs);
+
+  return (
+    <PanelFrame about={(isElsewhere ? connection : target?.name) ?? null} buttons={buttons} sheet={sheet}>
+      <Conversation
+        shown={shown}
+        connection={connection ?? ITS_CONNECTION}
+        model={model}
+        rows={rows}
+        host={host}
+        actions={actions}
+        fix={tooSmall ? undefined : answer?.fix}
+        details={details}
+        onCorrect={isAsking ? correct : undefined}
+      >
+        {refusals.map((sentence) => (
+          <p key={sentence} className="break-words text-sm text-fg-secondary">
+            {sentence}
+          </p>
+        ))}
+        {isAsking && refusals.length === 0 && shown.id === null && (
+          <FirstOpen
+            connection={target.name}
+            table={table}
+            permission={permission}
+            hasActivity={engine !== null && operationsWorkflowOpens(engine)}
+            model={model}
+            window={window}
+            onAsk={
+              canSend
+                ? (question) => {
+                    send({ question, permission, attachments: [] });
+                    focusBox();
+                  }
+                : undefined
+            }
+          />
+        )}
+      </Conversation>
+      {shown.trouble !== null && (
+        <div className="border-t border-hairline px-3 py-2">
+          <Notice
+            failure={shown.trouble}
+            connection={target?.name ?? ITS_CONNECTION}
+            model={model}
+            keeps={false}
+            details={details}
+            actions={{ ...actions, "ask-again": undefined, "check-again": conversation.readAgain }}
+          />
+        </div>
+      )}
+      {isElsewhere && (
+        <Line
+          says={
+            connection === null
+              ? CONNECTION_GONE
+              : isUnnamed
+                ? namesNoDatabase(connection, place?.catalog)
+                : aboutConnection(connection, shown.place?.catalog)
+          }
+        >
+          {connection !== null && !isUnnamed && (
+            <LineButton
+              label={switchTo(connection, shown.place?.catalog)}
+              onPress={() => {
+                conversation.keepForItsPlace();
+                if (shown.place !== null) onSwitchTo(shown.place);
+              }}
+            />
+          )}
+        </Line>
+      )}
+      {isAsking && day !== HISTORY.today && (
+        <Line says={continuesDay(day)}>
+          <LineButton label={BUTTONS.startNew} onPress={startNew} />
+        </Line>
+      )}
+      {isAsking && (
+        <>
+          {isUnread && shown.trouble?.cause === "conversation-not-read" && <Line says={GOES_TO_UNREAD} />}
+          {isPersonUnread && <Line id={unread} says={PERSON_UNREAD} />}
+          <WindowNotice id={reason} view={window} onRoom={focusBox} />
+          <Ask
+            conversation={conversation}
+            box={box}
+            placeholder={
+              corrected !== null && corrected === last?.turn.runId
+                ? CORRECT_PLACEHOLDER
+                : boxPlaceholder(target.name, last !== undefined)
+            }
+            choices={choices}
+            permission={permission}
+            working={working}
+            stopping={shown.stopping}
+            canSend={canSend}
+            describedBy={[isPersonUnread && unread, tooSmall && reason].filter(Boolean).join(" ") || undefined}
+            onSend={send}
+            onStop={() => void conversation.stop()}
+          />
+        </>
+      )}
+    </PanelFrame>
+  );
+});
+
+function Line({
+  id,
+  says,
+  children,
+}: {
+  readonly id?: string;
+  readonly says: string;
+  readonly children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-2 text-xs text-fg-secondary">
+      <span id={id} className="min-w-0 break-words">
+        {says}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function LineButton({ label, onPress }: { readonly label: string; readonly onPress: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-auto min-h-7 max-w-full whitespace-normal px-2.5 text-xs"
+      onClick={onPress}
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** What an administrator sees while no model is set up. Nobody else is shown a panel then. */
+export function AgentNotSetUp({ details, sheet }: { readonly details: string; readonly sheet?: AgentSheet }) {
+  return (
+    <PanelFrame about={null} sheet={sheet}>
+      <div className="p-3">
+        <Notice
+          failure={failureOfCause("model-not-set-up")}
+          connection={ITS_CONNECTION}
+          model={SOME_MODEL}
+          keeps={false}
+          announced={false}
+          details={details}
+          actions={{}}
+        />
+      </div>
+    </PanelFrame>
+  );
+}

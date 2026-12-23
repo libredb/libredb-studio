@@ -78,6 +78,7 @@ import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
   AgentArtifactReference,
   AgentContextUse,
+  AgentModelError,
   AgentModelWindow,
   AgentThreadHeader,
   AgentRunActor,
@@ -109,6 +110,7 @@ export interface AgentRunEnding {
   readonly stopReason?: AgentRunStopReason;
   readonly packageSentence?: string;
   readonly modelWindow?: AgentModelWindow;
+  readonly modelError?: AgentModelError;
   readonly contextUse?: AgentContextUse;
   /** What a run that ends in text answered with, and what the server attached to it (#3889). */
   readonly answer?: AgentTextAnswer;
@@ -223,8 +225,6 @@ export interface AgentRunStartInput {
   readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to `DEFAULT_AGENT_WORKFLOW_TYPE`. */
   readonly workflowType?: AgentRunWorkflowType;
-  /** Whether the run may hand its answer to the editor to run. Defaults to `false`. */
-  readonly autoExecute?: boolean;
   /** Defaults to `native`; see `AgentRunRecord.toolProtocol`. */
   readonly toolProtocol?: AgentToolProtocol;
   /** Defaults to `sql`; see `AgentRunRecord.statementLanguage`. */
@@ -1004,7 +1004,7 @@ export class AgentRunService {
     const ending: AgentRunEnding = stopped
       ? { stopReason: "cancelled", contextUse: reportedEnding.contextUse, answer: reportedEnding.answer }
       : reportedEnding;
-    const { reason, stopReason, packageSentence, modelWindow, contextUse, answer } = ending;
+    const { reason, stopReason, packageSentence, modelWindow, modelError, contextUse, answer } = ending;
     // Spread rather than the fields outright: an ending that has none of them writes the
     // entry it always wrote, so a ledger from before these fields and one after them
     // are the same bytes for the same event. The finish timestamp is computed once
@@ -1018,6 +1018,7 @@ export class AgentRunService {
       ...(reason === undefined ? {} : { reason }),
       ...(packageSentence === undefined ? {} : { packageSentence }),
       ...(modelWindow === undefined ? {} : { modelWindow }),
+      ...(modelError === undefined ? {} : { modelError }),
       ...(contextUse === undefined ? {} : { contextUse }),
       ...(stopReason === undefined ? {} : { stopReason }),
       ...answer,

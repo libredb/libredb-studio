@@ -5,7 +5,7 @@ import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib
 
 /**
  * Every sentence Studio shows about Agent, Plan and MCP on a user's own connections (#3632), in one
- * place, so the connection dialog, the agent rail and the MCP settings page say the same thing.
+ * place, so the connection dialog, the agent panel and the MCP settings page say the same thing.
  *
  * Import-free except the vocabulary and types, so the browser reads it. The three hold sentences are the
  * agent's own: `src/lib/agent/config.ts` returns these constants as the detail of its holds, so the

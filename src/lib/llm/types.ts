@@ -3,7 +3,7 @@
  * Strategy Pattern implementation for multi-provider LLM support
  */
 
-import { type ContextOverflowTokens, readContextOverflow } from "./context-overflow";
+import { type ContextOverflowTokens, type EndpointStatement, readContextOverflow } from "./context-overflow";
 
 // ============================================================================
 // Provider Types
@@ -116,6 +116,11 @@ export interface LLMProvider {
  * Base error class for LLM-related errors
  */
 export class LLMError extends Error {
+  /** What the endpoint itself answered, where the agent's adapter could read it. Never the request or a header. */
+  public stated?: EndpointStatement;
+  /** The endpoint's words repeat what a person asked or what was read for them, so they are kept nowhere. */
+  public repeatsSent?: true;
+
   constructor(
     message: string,
     public readonly provider?: LLMProviderType,

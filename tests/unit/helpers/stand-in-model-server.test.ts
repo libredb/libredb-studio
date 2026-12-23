@@ -113,29 +113,16 @@ describe("what the stand-in answers", () => {
     expect(performance.now() - began).toBeGreaterThan(110);
   });
 
-  test("the capability probe and the classifier are answered without the script", async () => {
+  test("the capability probe is answered without the script", async () => {
     await start();
 
     expect((await probeAgentModel(await createAgentModel())).supported).toBe(true);
-    const classified = await fetch(`${server.baseUrl}/chat/completions`, {
-      method: "POST",
-      body: JSON.stringify({
-        messages: [{ role: "system", content: "You classify a database task into exactly one workflow.\n..." }],
-      }),
-    });
-
-    expect(await classified.json()).toMatchObject({ choices: [{ message: { content: "investigation" } }] });
-    expect(server.requests.map((request) => request.purpose)).toEqual(["probe", "classification"]);
+    expect(server.requests.map((request) => request.purpose)).toEqual(["probe"]);
   });
 
-  test("the words it knows the probe and the classifier by are the ones Studio sends", () => {
+  test("the tool it knows the probe by is the one Studio sends", () => {
     const helper = readFileSync(path.join(import.meta.dir, "../../helpers/stand-in-model-server.ts"), "utf8");
-    const classifier = readFileSync(
-      path.join(import.meta.dir, "../../../src/lib/agent/workflow-classifier.ts"),
-      "utf8",
-    );
     expect(helper).toContain(`"${PROBE_TOOL_NAME}"`);
-    expect(classifier).toContain(`"${/CLASSIFIER_WORDS = "(.+)"/.exec(helper)![1]}"`);
   });
 });
 

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as realAuth from "@/lib/auth";
 import * as capabilityGate from "@/lib/agent/capability-gate";
-import * as workflowClassifier from "@/lib/agent/workflow-classifier";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { ALL_ROUTES, CONNECTION_ROUTES } from "../../security/helpers/provider-routes";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -17,7 +16,7 @@ afterAll(forgetServerCatalog);
 
 /**
  * A seed entry whose type names no provider this Studio has (FND-1) is listed, and refused by name wherever it is
- * opened: every route that resolves a connection, the fleet health check and the agent's run and classify routes answer
+ * opened: every route that resolves a connection, the fleet health check and the agent's run route answer
  * a `seed:` id that names it 400 PROVIDER_UNKNOWN with the sentence that quotes its type, before any provider is built
  * or any model asked. The seed file's other entries still resolve.
  *
@@ -27,8 +26,8 @@ afterAll(forgetServerCatalog);
  * Only the session reader is replaced, with an admin session. `resolveServedConnection`, the seed loader and the
  * factory are the real ones, reading a seed file in a temp directory named by SEED_CONFIG_PATH. A provider is counted
  * where it is built, by the legacy adapter's open's `[DB] Creating <type> provider` line, as
- * tests/api/db/inline-connection-record.test.ts counts it. The model gate and the classifier are spied on, never
- * replaced, to prove neither is reached.
+ * tests/api/db/inline-connection-record.test.ts counts it. The model gate is spied on, never
+ * replaced, to prove it is not reached.
  */
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
@@ -181,7 +180,7 @@ describe("a seed whose type names no provider, on the agent routes", () => {
     const gate = spyOn(capabilityGate, "admitAgentModel");
     try {
       const { result, built } = await counted(() =>
-        answer("agent/runs", { mode: "agent", objective: "why is checkout slow", connectionId: "seed:acme" }),
+        answer("agent/runs", { permission: "read-data", objective: "why is checkout slow", connectionId: "seed:acme" }),
       );
 
       expect(result).toEqual(PROVIDER_UNKNOWN);
@@ -190,22 +189,6 @@ describe("a seed whose type names no provider, on the agent routes", () => {
       expect(built).toBe(0);
     } finally {
       gate.mockRestore();
-    }
-  });
-
-  test("POST /api/agent/classify answers it 400 PROVIDER_UNKNOWN and classifies nothing", async () => {
-    const classify = spyOn(workflowClassifier, "classifyAgentWorkflow");
-    try {
-      const result = await answer("agent/classify", {
-        objective: "why is checkout slow",
-        connectionId: "seed:acme",
-        mode: "agent",
-      });
-
-      expect(result).toEqual(PROVIDER_UNKNOWN);
-      expect(classify).not.toHaveBeenCalled();
-    } finally {
-      classify.mockRestore();
     }
   });
 });

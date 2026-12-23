@@ -4,7 +4,6 @@ import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction, type RefObject } from "react";
 import type { DatabaseConnection, QueryTab, ResultSource } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { OpenedTab } from "@/hooks/use-tab-manager";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import { useToast } from "@/hooks/use-toast";
@@ -28,7 +27,7 @@ import {
 } from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
-import { NO_ROWS_READ, reachSource, rowsRead, sameSource } from "@/lib/results/result-source";
+import { NO_ROWS_READ, reachSource, rowsRead } from "@/lib/results/result-source";
 import { keepJsonTexts } from "@/lib/results/json-texts";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
@@ -377,8 +376,8 @@ export function useQueryExecution({
    * The statement the safety dialog shows, and what the person types before it runs: the local verdict's ask, the
    * server's, or `undefined` where the dialog reads the ask itself. `raisedOn` is the connection it was raised on (null
    * where none was open), so Proceed (`proceedSafetyCheck`) runs it on no other: the connection manager can open
-   * another one while the dialog is open. `tabId` is the tab it was raised for, and Proceed runs it there: a hand-over
-   * of the agent, or the new-tab shortcut, can bring another tab to the front meanwhile (#3881).
+   * another one while the dialog is open. `tabId` is the tab it was raised for, and Proceed runs it there: the
+   * new-tab shortcut can bring another tab to the front meanwhile (#3881).
    */
   const [safetyCheck, showSafetyCheck] = useState<{
     readonly query: string;
@@ -1171,12 +1170,6 @@ export function useQueryExecution({
         commitToTab((t) => {
           // Load More mode: append rows
           if (isLoadMore && t.result) {
-            // An agent run's hand-over can replace the rows while their next page loads, and claims the tab from no
-            // run. The page is of the rows it was asked for: under others it would put its own statement's name on them,
-            // and an edit of one would be written to that statement's table.
-            if ((t.resultQuery ?? t.query) !== queryToExecute || !sameSource(t.resultSource, source)) {
-              return { ...t, isLoadingMore: false };
-            }
             const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the shape they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`.
@@ -1408,104 +1401,6 @@ export function useQueryExecution({
   );
 
   /**
-   * Run a statement an agent run handed to this editor (#329, see the "Handing the
-   * answer to the editor (auto-execute)" section of `docs/AGENT.md`; reshaped by the
-   * #373 review).
-   *
-   * It takes a RUN, not a statement to execute. The statement is named only so this
-   * hook can label the history entry with the text the user is looking at; what is
-   * sent is the run id, and the server reads the statement off that run's ledger.
-   *
-   * That is the whole of the security fix. This used to call `executeQuery`, which
-   * goes to `POST /api/db/query` — the editor's ordinary, read-WRITE path, guarded
-   * only by `isDangerousQuery`, a check on the statement's text. The agent's own read
-   * is bounded by the ENGINE (`BEGIN READ ONLY`, `PRAGMA query_only`), and a `SELECT`
-   * that calls a VOLATILE function performing an `INSERT` is refused there and
-   * performed here. No inspection of the text can tell those apart, so the replay is
-   * no longer served by a route that lacks the boundary: it goes to
-   * `POST /api/agent/runs/[runId]/handover`, which runs it on the engine's read-only
-   * statement session at the editor's default row limit and with no
-   * statement timeout — the bounds the checkbox names, enforced by the database.
-   *
-   * The route is named as a literal rather than imported: `src/lib/agent/*` is out of
-   * the published package's module graph by construction
-   * (`tests/unit/agent-package-boundary.test.ts`), and this hook is in it.
-   *
-   * `target` is the tab the shell opened for the statement (#3881). It is named by the caller because that tab is not
-   * in this render's `tabs` yet, and because the person may be in another tab when the rows arrive.
-   *
-   * Nothing here appends a `LIMIT`, and nothing refreshes the schema afterwards: the
-   * text stays the text the run's ledger holds, and a read that the engine itself
-   * holds read-only cannot have changed one.
-   */
-  const executeHandedOverStatement = useCallback(
-    async (runId: string, sql: string, target: OpenedTab) => {
-      if (!activeConnection) {
-        toast(NO_CONNECTION);
-        return;
-      }
-      const engine = servedEngine(engineCatalog, activeConnection.type);
-
-      setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: true } : t)));
-      setBottomPanelMode("results");
-
-      const startTime = Date.now();
-      try {
-        const response = await appFetch(`/api/agent/runs/${encodeURIComponent(runId)}/handover`, { method: "POST" });
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "The hand-over could not be run");
-        }
-
-        const result = keepJsonTexts(payload.result);
-        storage.addToHistory({
-          id: newLocalId(),
-          connectionId: activeConnection.id,
-          connectionName: activeConnection.name,
-          tabName: target.name,
-          query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
-          executionTime: result.executionTime ?? Date.now() - startTime,
-          status: "success",
-          executedAt: new Date(),
-          rowCount: result.rowCount,
-        });
-        setHistoryKey((prev) => prev + 1);
-
-        // The statement and the database are the run's own, as the server answers them: the tab may have run another
-        // one before, and an edit of these rows, or their export, is about the table they came from.
-        const source: ResultSource = {
-          connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
-          ...(payload.catalog !== undefined && { catalog: payload.catalog }),
-        };
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === target.id
-              ? { ...t, ...rowsRead(result, payload.sql, source), runError: undefined, isExecuting: false }
-              : t,
-          ),
-        );
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : "Unknown error";
-        storage.addToHistory({
-          id: newLocalId(),
-          connectionId: activeConnection.id,
-          connectionName: activeConnection.name,
-          tabName: target.name,
-          query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
-          executionTime: Date.now() - startTime,
-          status: "error",
-          executedAt: new Date(),
-          errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(engine.client.editor.dialect)),
-        });
-        setHistoryKey((prev) => prev + 1);
-        setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: false } : t)));
-        toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
-      }
-    },
-    [activeConnection, engineCatalog, setTabs, toast],
-  );
-
-  /**
    * Cancel the run on one tab — the active one unless a caller names another.
    *
    * The Cancel button belongs to a tab, so cancelling has to name the tab too;
@@ -1654,7 +1549,6 @@ export function useQueryExecution({
     runEditorStatement,
     forceExecuteQuery,
     proceedSafetyCheck,
-    executeHandedOverStatement,
     cancelQuery,
     handleLoadMore,
     safetyCheckQuery: safetyCheck?.query ?? null,

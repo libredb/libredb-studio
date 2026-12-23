@@ -55,7 +55,7 @@
 import { APICallError, streamText, ToolChoiceViolationError, tool } from "ai";
 import { z } from "zod";
 import { type LLMConfigError, type LLMProviderType, LLMError, LLMStreamError } from "@/lib/llm/types";
-// The labels moved out so the rail can name a missing capability without importing
+// The labels moved out so the panel can name a missing capability without importing
 // this module — and with it the AI SDK — into the browser (#331 T4).
 import { describeAgentCapability } from "./capability-labels";
 import { type AgentModel, agentProviderOptions, mapAgentModelError, untakenEffortError } from "./model-adapter";
@@ -162,7 +162,7 @@ const DETAIL_LIMIT = 200;
 // the way forward.
 //
 // This is why the sentence names no surface even though one survives (#331 T4): the
-// rail does offer planning mode, and that is an offer of a DIFFERENT question the
+// panel does offer planning mode, and that is an offer of a DIFFERENT question the
 // user may choose to ask, not this question answered elsewhere. Which surfaces exist
 // is also the client's fact, not this module's - the same message is read by anything
 // that reaches the run route.

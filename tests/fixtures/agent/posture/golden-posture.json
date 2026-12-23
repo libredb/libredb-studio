@@ -2,316 +2,228 @@
   "engines": {
     "bigquery": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 1,
-      "widened": 1,
       "refused": 1
     },
     "cassandra": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 4
+      "refused": 3
     },
     "clickhouse": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 5
+      "refused": 4
     },
     "couchbase": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 6
+      "refused": 5
     },
     "databend": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 7,
-      "widened": 7,
-      "refused": 7
+      "reads": 6,
+      "refused": 6
     },
     "db2": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 8
+      "refused": 7
     },
     "druid": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 9
+      "refused": 8
     },
     "duckdb": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 10
+      "refused": 9
     },
     "elasticsearch": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 11
+      "refused": 10
     },
     "opensearch": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 12
+      "refused": 11
     },
     "etcd": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 13,
-      "widened": 13,
-      "refused": 14
+      "reads": 12,
+      "refused": 13
     },
     "firebird": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 15,
-      "widened": 15,
-      "refused": 15
+      "reads": 14,
+      "refused": 14
     },
     "firestore": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 16,
-      "widened": 16,
-      "refused": 17
+      "reads": 15,
+      "refused": 16
     },
     "influxdb": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 18,
-      "widened": 18,
-      "refused": 19
+      "reads": 17,
+      "refused": 18
     },
     "influxdb3": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 20
+      "refused": 19
     },
     "kafka": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 21,
-      "widened": 21,
-      "refused": 22
+      "reads": 20,
+      "refused": 21
     },
     "kubernetes": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 23,
-      "widened": 23,
-      "refused": 24
+      "reads": 22,
+      "refused": 23
     },
     "libredb": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 25,
-      "widened": 25,
-      "refused": 26
+      "reads": 24,
+      "refused": 25
     },
     "libsql": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 27
+      "refused": 26
     },
     "milvus": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 28,
-      "widened": 28,
-      "refused": 29
+      "reads": 27,
+      "refused": 28
     },
     "modbus": {
-      "plan": 30,
-      "plan-handover": 30,
-      "reads": 31,
-      "widened": 31,
-      "refused": 32
+      "plan": 29,
+      "reads": 30,
+      "refused": 31
     },
     "mongodb": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 33,
-      "widened": 33,
-      "refused": 34
+      "reads": 32,
+      "refused": 33
     },
     "mqtt": {
-      "plan": 35,
-      "plan-handover": 35,
-      "reads": 36,
-      "widened": 36,
-      "refused": 37
+      "plan": 34,
+      "reads": 35,
+      "refused": 36
     },
     "mssql": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 38
+      "refused": 37
     },
     "mtconnect": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 39,
-      "widened": 39,
-      "refused": 40
+      "reads": 38,
+      "refused": 39
     },
     "mysql": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 41
+      "refused": 40
     },
     "neo4j": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 42,
-      "widened": 42,
-      "refused": 43
+      "reads": 41,
+      "refused": 42
     },
     "netconf": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 44,
-      "widened": 44,
-      "refused": 45
+      "reads": 43,
+      "refused": 44
     },
     "opcua": {
-      "plan": 46,
-      "plan-handover": 46,
-      "reads": 47,
-      "widened": 47,
-      "refused": 48
+      "plan": 45,
+      "reads": 46,
+      "refused": 47
     },
     "oracle": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 49
+      "refused": 48
     },
     "oxia": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 50,
-      "widened": 50,
-      "refused": 51
+      "reads": 49,
+      "refused": 50
     },
     "postgres": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 52
+      "refused": 51
     },
     "prometheus": {
-      "plan": 53,
-      "plan-handover": 53,
-      "reads": 54,
-      "widened": 54,
-      "refused": 55
+      "plan": 52,
+      "reads": 53,
+      "refused": 54
     },
     "qdrant": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 56,
-      "widened": 56,
-      "refused": 57
+      "reads": 55,
+      "refused": 56
     },
     "rabbitmq": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 58,
-      "widened": 58,
-      "refused": 59
+      "reads": 57,
+      "refused": 58
     },
     "redis": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 60,
-      "widened": 60,
-      "refused": 61
+      "reads": 59,
+      "refused": 60
     },
     "s3": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 62,
-      "widened": 62,
-      "refused": 63
+      "reads": 61,
+      "refused": 62
     },
     "snmp": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 64,
-      "widened": 64,
-      "refused": 65
+      "reads": 63,
+      "refused": 64
     },
     "snowflake": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 66,
-      "widened": 66,
-      "refused": 66
+      "reads": 65,
+      "refused": 65
     },
     "spark": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 67,
-      "widened": 67,
-      "refused": 67
+      "reads": 66,
+      "refused": 66
     },
     "sparkplug": {
-      "plan": 68,
-      "plan-handover": 68,
-      "reads": 69,
-      "widened": 69,
-      "refused": 70
+      "plan": 67,
+      "reads": 68,
+      "refused": 69
     },
     "sqlite": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 71
+      "refused": 70
     },
     "trino": {
       "plan": 0,
-      "plan-handover": 0,
       "reads": 2,
-      "widened": 3,
-      "refused": 72
+      "refused": 71
     },
     "weaviate": {
       "plan": 0,
-      "plan-handover": 0,
-      "reads": 73,
-      "widened": 73,
-      "refused": 74
+      "reads": 72,
+      "refused": 73
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 75
+    "agent": 74
   },
   "answers": [
     {
@@ -333,14 +245,7 @@
       "headline": "Reads only",
       "qualifier": "200 rows and 10 s per statement, enforced by the engine",
       "title": "Agent mode reads, under a boundary the engine enforces",
-      "body": "Agent mode runs statements it wrote itself, in a read-only session the database enforces, bounded to 200 rows and 10 seconds each. Writes and DDL are refused by the engine rather than by reading the statement. Nothing reaches your editor unless you tick the hand-over when the run opens."
-    },
-    {
-      "tone": "widened",
-      "headline": "Reads only, and one statement in your editor",
-      "qualifier": "500 rows, no time limit, same read-only session",
-      "title": "Reads only, and one statement lands in your editor",
-      "body": "The run always produces its answer on its own read-only path, bounded to 200 rows and 10 seconds. Tick this and it will also put that statement in your editor and run it there, on the connection the run was opened on, at the editor's 500-row limit and with no time limit. It is the same database-enforced read-only session either way, so writes and DDL are refused by the engine rather than by reading the statement. Statements whose plan reads as expensive, or which the run measured as slow, are put in the editor without being run."
+      "body": "Agent mode runs statements it wrote itself, in a read-only session the database enforces, bounded to 200 rows and 10 seconds each. Writes and DDL are refused by the engine rather than by reading the statement. Nothing reaches your editor by itself."
     },
     {
       "tone": "blocked",

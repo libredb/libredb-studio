@@ -2,7 +2,7 @@
  * Colour arithmetic for the theme tests.
  *
  * Every contrast figure this repository has ever recorded — the chart palette's
- * header, the login showcase comment, `AgentRail`'s "3.98:1" — is PROSE. It was
+ * header, the login showcase comment, the agent panel's "3.98:1", is PROSE. It was
  * measured once, by hand, in a browser, and written down. Prose does not fail when
  * somebody changes the value it describes, which is how a token tuned against a
  * near-black ground survived into a light theme at 1.46:1 (#402).

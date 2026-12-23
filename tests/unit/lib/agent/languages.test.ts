@@ -408,7 +408,6 @@ describe("the module languages' registries, against their own modules", () => {
       "src/lib/agent/languages/pack.ts",
       "src/lib/agent/languages/server.ts",
       "src/lib/agent/agent-manifest.ts",
-      "src/components/agent/ConsentCard.tsx",
     ];
     // No module language but SQL is left since LibreDB's libredbkv became its provider package's data (#3182), so the
     // registries are read for a planted id as well.

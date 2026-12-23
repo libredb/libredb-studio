@@ -1,5 +1,5 @@
 import type { AgentFollowedEntry } from "@/lib/agent/run-follow";
-import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
+import { readerEntry, streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 
 /**
@@ -8,7 +8,7 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  *
  * Newline-delimited JSON rather than Server-Sent Events. The entries ARE JSON
  * objects — one ledger line each — so NDJSON carries them with no framing to
- * invent, and the reader is a `fetch` the rail already has a session cookie for,
+ * invent, and the reader is a `fetch` the panel already has a session cookie for,
  * where SSE's `EventSource` would buy reconnection this stream does not want
  * (a reconnect must resume at an index, which is what the ledger's own cursor is
  * for).
@@ -19,6 +19,7 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  *
  * One entry is not sent as recorded: a capture's inventory goes with its objects counted and not listed
  * (`streamedLedgerEntry`), because no reader of the timeline reads one and they are over a megabyte on a large schema.
+ * What the model's server said when it failed the run goes to an administrator only (`readerEntry`).
  */
 
 type RunParams = { params: Promise<{ runId: string }> };
@@ -38,7 +39,9 @@ export async function GET(req: Request, { params }: RunParams) {
   const body = entries.pipeThrough(
     new TransformStream<AgentFollowedEntry, Uint8Array>({
       transform(entry, controller) {
-        controller.enqueue(encoder.encode(`${JSON.stringify(streamedLedgerEntry(entry))}\n`));
+        controller.enqueue(
+          encoder.encode(`${JSON.stringify(readerEntry(streamedLedgerEntry(entry), access.session.role))}\n`),
+        );
       },
     }),
   );

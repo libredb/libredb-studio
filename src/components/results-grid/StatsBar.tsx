@@ -76,7 +76,7 @@ const ORDER_NOTICE = "Without an ORDER BY the engine may return rows that repeat
  * depending on a tooltip.
  *
  * "10 of 50" and not "10 of 50 loaded", MEASURED in the running app rather than chosen:
- * with the agent rail open, the longer wording wrapped this strip from 55px to 71px while
+ * with the agent panel open, the longer wording wrapped this strip from 55px to 71px while
  * every shorter candidate held 55px, and a strip whose height changes with the query is
  * what the footer was deleted to stop. The count it is "of" is the loaded row count, which
  * the strip already names as "50 rows" at its left edge, and the sentence below says which

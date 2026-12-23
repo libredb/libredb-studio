@@ -9,8 +9,8 @@
  * engine's catalog entry, composed by the server), while tests of the server's readers, of the language drives and of
  * the manifest read the default set by name. So the names those tests read of the browser's former composition are
  * restated here over the default registry: `DECLARED_AGENT_LANGUAGES`, `BUNDLED_CLIENT_PACKS`, `languageClientPack`,
- * `projectClientPacks`, the manifest's three projections, and `workflowAvailability` and `openWorkflows` with the
- * default tables as their default, so a test changes its import line only. Studio's own readers take their tables
+ * `projectClientPacks`, the manifest's three projections, and `workflowAvailability` with the
+ * default tables as its default, so a test changes its import line only; `openWorkflows` lists what it opens. Studio's own readers take their tables
  * with no default.
  *
  * `registryOf` composes the registry of any set of engine records with the same selection, and `agentRailOfRecords`
@@ -29,10 +29,9 @@ import {
   type AgentStatementLanguageId,
   type AgentWorkflowAvailability,
   type AgentWorkflowVariant,
-  openWorkflows as manifestOpenWorkflows,
   workflowAvailability as manifestWorkflowAvailability,
 } from "@/lib/agent/agent-manifest";
-import type { AgentClientPacks } from "@/lib/agent/languages/client";
+import { type AgentClientPacks, DEFAULT_STATEMENT_LANGUAGE } from "@/lib/agent/languages/client";
 import type { DeclaredAgentLanguage } from "@/lib/agent/languages/declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
@@ -133,11 +132,12 @@ export function workflowAvailability(
   return manifestWorkflowAvailability(mode, workflow, engine, tables);
 }
 
-/** The manifest's `openWorkflows`, over the default tables unless the test names others. */
+/** The workflows `workflowAvailability` opens on `engine` in `mode`, in the SQL record's order, which is the union's. */
 export function openWorkflows(
   mode: AgentRunMode,
   engine: AgentEngine,
   tables: AgentAvailabilityTables = BUNDLED_AVAILABILITY_TABLES,
 ): readonly AgentRunWorkflowType[] {
-  return manifestOpenWorkflows(mode, engine, tables);
+  const order = Object.keys(tables.packs[DEFAULT_STATEMENT_LANGUAGE].variants) as AgentRunWorkflowType[];
+  return order.filter((workflow) => manifestWorkflowAvailability(mode, workflow, engine, tables).open);
 }

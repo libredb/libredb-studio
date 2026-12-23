@@ -26,8 +26,7 @@ beforeAll(serveEvalPostgres);
 afterAll(forgetEvalPostgres);
 
 /**
- * The `data-analysis` template, driven end to end (see the Analyze row of the "Workflows"
- * section and the "What "answered" means" section of `docs/AGENT_GUIDE.md`).
+ * The `data-analysis` template, driven end to end (see the "Workflows" section of `docs/AGENT.md`).
  *
  * This eval names three runs as prerequisites to shipping this workflow, and they are the
  * three describe blocks below. Each exists because it is a way the workflow could
@@ -42,11 +41,8 @@ afterAll(forgetEvalPostgres);
  *    says a table is a complete answer and not a lesser one; a verdict that scored
  *    it `unanswered` would be a rule stated in terms of an artifact only some valid
  *    answers can produce.
- * 3. **A run with auto-execute unticked** must still score `answered`. This is the
- *    direct regression test for §4.3: the verdict asks what a run PRODUCED, and the
- *    hand-over is only where that answer was delivered. An earlier draft of the
- *    design made the verdict depend on the hand-over, which would have scored a run
- *    `unanswered` for having a checkbox switched off — the #356 shape exactly.
+ * 3. **An answer that is sent nowhere** must score `answered`: the verdict asks what
+ *    a run PRODUCED.
  *
  * Scripted rather than live, as every `tests/evals/*.test.ts` is: the live-model
  * counterpart is `tests/evals/real-model.ts`, which is deliberately not a test file
@@ -94,13 +90,12 @@ const ONE_ROW: EvalResult = {
   executionTime: 3,
 };
 
-async function open(options: { readonly result?: EvalResult; readonly autoExecute?: boolean } = {}) {
+async function open(options: { readonly result?: EvalResult } = {}) {
   const payload = options.result ?? BY_REGION;
   const run = await openEvalRun({
     engine: "postgres",
     workflowType: "data-analysis",
     objective: "Which region brought in the most revenue last quarter?",
-    ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
     // Copied per call, because the pipeline owns the rows it is handed.
     answer: async () => ({ ...payload, fields: [...payload.fields], rows: payload.rows.map((row) => ({ ...row })) }),
   });
@@ -149,7 +144,7 @@ describe("a run whose present_answer was REFUSED is still asked to present", () 
     presented successfully never reaches this branch at all.
   */
   test("the refusal is followed, the read is taken, and the report is held until it is presented", async () => {
-    const run = await open({ autoExecute: true });
+    const run = await open();
 
     const drive = await run.drive([
       READS,
@@ -201,7 +196,7 @@ describe("a run that reports having read nothing is told to read", () => {
     tool it names is in the run's hands when it lands.
   */
   test("the report is held, and the tool the notice names is still in the run's hands", async () => {
-    const run = await open({ autoExecute: true });
+    const run = await open();
 
     const drive = await run.drive([
       // The schema is the catalog, not the data: the shape two of the three models hit.
@@ -341,12 +336,9 @@ describe("§4.4 case 2: a result of one row", () => {
   });
 });
 
-describe("§4.4 case 3: auto-execute unticked", () => {
+describe("§4.4 case 3: an answer that is sent nowhere", () => {
   test("still scores answered — the verdict asks what was produced, not where it went", async () => {
-    // The direct regression test for §4.3. This is the default setting, so it is the
-    // shape almost every real run has: if the verdict depended on the hand-over, the
-    // ordinary run would be the one scored `unanswered`.
-    const run = await open({ autoExecute: false });
+    const run = await open();
 
     const drive = await run.drive([READS, asChart, reportOn("The north region brought in the most revenue.")]);
 
@@ -356,21 +348,6 @@ describe("§4.4 case 3: auto-execute unticked", () => {
     // Nothing was handed anywhere, and the ledger says so in as many words rather
     // than leaving the absence to be inferred.
     expect(answer.handover).toBe("none");
-  });
-
-  test("and the verdict is the same with it ticked, so the setting moves nothing", async () => {
-    // The pair is the point. One run scoring `answered` proves little; two runs that
-    // differ ONLY in the setting and reach the same verdict prove the verdict does
-    // not read it.
-    const off = await open({ autoExecute: false });
-    const on = await open({ autoExecute: true });
-    const arc = [READS, asChart, reportOn("The north region brought in the most revenue.")];
-
-    const without = await off.drive(arc);
-    const with_ = await on.drive(arc);
-
-    expect(without.verdict).toEqual(with_.verdict);
-    expect(with_.verdict.outcome).toBe("answered");
   });
 });
 

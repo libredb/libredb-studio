@@ -318,7 +318,7 @@ describe("DatabaseDocs", () => {
         "Item one",
         "Item two",
       ]);
-      expect(container.querySelector("p strong")?.textContent).toBe("Numbered");
+      expect(container.querySelector("ol > li strong")?.textContent).toBe("Numbered");
       expect(queryByText("Plain text paragraph")).not.toBeNull();
       expect(container.querySelector("pre")?.textContent).toBe("- 1");
     });

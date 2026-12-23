@@ -109,7 +109,7 @@ export type AgentDeclaredCardChange = string & { readonly [declaredCardChange]: 
  * and `GET /api/agent/runs/[runId]` serves that record — with its events — to the run's OWNER, who
  * is an ordinary user: `agent-run-access.ts` matches on `actor.sessionId` and asks for no role. An
  * absolute server path here would be topology handed to every user who starts a run, and hiding it
- * in the rail would not help, because the API is where it would leak. The digest identifies WHICH
+ * in the panel would not help, because the API is where it would leak. The digest identifies WHICH
  * version drove the run without saying where the file lives, and which file that is belongs to
  * `GET /api/agent/config`, which is admin-only and says so.
  */
@@ -172,10 +172,10 @@ export const DEFAULT_AGENT_WORKFLOW_TYPE: AgentRunWorkflowType = "investigation"
  *
  * Not a second way to say what the workflow IS — nothing downstream branches on this,
  * and `selectAgentTools` never sees it. It exists because the surface owes the user a
- * different sentence in each case. A workflow the user chose needs no explanation; a
+ * different sentence in each case, which the panel up to #3891 showed. A workflow the user chose needs no explanation; a
  * workflow inferred from their objective needs both the claim ("opened as Optimize")
  * and the way out of it ("change"), and that affordance has to survive a page reload,
- * which is only possible if the provenance is on the run rather than in the rail's
+ * which is only possible if the provenance is on the run rather than in the panel's
  * memory of the request it sent.
  */
 export type AgentRunWorkflowSource = "inferred" | "chosen";
@@ -206,14 +206,14 @@ export const DEFAULT_AGENT_WORKFLOW_SOURCE: AgentRunWorkflowSource = "chosen";
  *  - `"classified"` — a classifier read the objective and named this workflow.
  *  - `"unclassified"` — a classifier was asked and reached its documented fallback: a
  *    model failure, a timeout, an empty reply, or a reply naming no workflow this
- *    build serves (`workflow-classifier.ts`).
+ *    build served. Only runs of an earlier Studio carry it: a question names its permission.
  *  - `"unrecorded"` — no classifier outcome is recorded for this run. That is the
  *    truth for every run somebody CHOSE the workflow of, since nothing classified
  *    anything, and it is also the only honest answer for a header written before this
  *    field existed.
  *
- * Nothing downstream branches on it; like `workflowSource` it exists so the surface can
- * say a true sentence about a run it did not itself open.
+ * Nothing downstream branches on it, and no surface shows it today: a question names its
+ * permission, so nothing is inferred any more. It is kept for the runs that recorded it.
  */
 export type AgentRunWorkflowReading = "classified" | "unclassified" | "unrecorded";
 
@@ -224,14 +224,14 @@ export type AgentRunWorkflowReading = "classified" | "unclassified" | "unrecorde
  * Both alternatives are claims the record cannot support. `"classified"` would present
  * a fallback as a verdict on every run written by a writer that had a classifier and
  * did not record its outcome — the exact defect this field was added to end, since a
- * rail that reloads reads the record and nothing else. `"unclassified"` is the mirror
+ * panel that reloads reads the record and nothing else. `"unclassified"` is the mirror
  * error and is worse where it is visible: it asserts that a reading FAILED, and it can
  * contradict the very workflow beside it, saying "your objective could not be
  * classified, so the run investigates" over a run whose header says `operations`.
  *
  * So the absent case is folded to the one answer that is true of it: nothing here
  * records how the workflow was read. A surface owes such a run a third sentence rather
- * than one of the two it has, and `AgentRail` writes one.
+ * than one of the two it has.
  *
  * Note what this does NOT cost. A ledger written before the classifier existed folds
  * its SOURCE to `"chosen"` (`DEFAULT_AGENT_WORKFLOW_SOURCE`), and a chosen run is owed
@@ -241,28 +241,10 @@ export type AgentRunWorkflowReading = "classified" | "unclassified" | "unrecorde
 export const DEFAULT_AGENT_WORKFLOW_READING: AgentRunWorkflowReading = "unrecorded";
 
 /**
- * Which workflows can hand a user an answer — and therefore which ones auto-execute
- * is a meaningful setting for.
+ * Which workflows present an answer: `tools.ts` offers `present_answer` to a run of one of these and to no other.
  *
- * ONE fact, read by four layers that would otherwise each decide for themselves: the
- * rail decides whether to offer the checkbox, `POST /api/agent/runs` decides whether
- * to accept the field, `investigation.ts` decides whether to state
- * `AUTO_EXECUTE_RULE` to the model, and `tools.ts` decides whether to offer
- * `present_answer` at all. It lives HERE rather than in `tools.ts` because the rail
- * is a client component and `tools.ts` is the server's database seam; a total record
- * of booleans is the part both sides can hold.
- *
- * The binding to the tool set is not left to prose. `tools.test.ts` asserts, over
- * every workflow, that `selectAgentTools` offers `present_answer` exactly when this
- * record says true — so a workflow that gains the tool without gaining the flag, or
- * the reverse, fails rather than shipping the mismatch.
- *
- * The mismatch is worth naming because it shipped once: the checkbox rendered for
- * every workflow while `present_answer` was offered to one, so ticking it on an
- * Investigate run promised the user a hand-over that could not happen and told the
- * model to `inspect_plan` before a presentation it had no tool to make. That is the
- * #350/#356 shape — a rule stated to a model whose tool set cannot satisfy it — and
- * a total record is what stops it recurring silently.
+ * A total record of booleans, because the browser reads it too and `tools.ts` is the server's database seam. The
+ * binding to the tool set is held by `tools.test.ts`, over every workflow.
  */
 export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowType, boolean>> = Object.freeze({
   investigation: false,
@@ -373,7 +355,7 @@ export function isStudioRecommendation(
  * and on the follow-up path that is a legitimate conversation refused with a message
  * that names nothing — the caller is told only that the run may not be continued.
  *
- * The rail's `OPEN_STATUSES` is deliberately NOT derived from this: `queued |
+ * The panel's `OPEN_STATUSES` is deliberately NOT derived from this: `queued |
  * running | paused` is drift-safe on its own, since a new terminal status correctly
  * reads as not open. This one is the direction that needed pinning.
  */
@@ -389,6 +371,14 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 
 /** The parts of a request to the model, as `context/assemble.ts` counts them (#3887). */
 export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "attachments" | "question" | "steps";
+
+/** What the model's server said of its own failure, each part only where it stated one. */
+export interface AgentModelError {
+  readonly status?: number;
+  /** The server's own name for the error, as `invalid_api_key`. */
+  readonly code?: string;
+  readonly message: string;
+}
 
 /**
  * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
@@ -420,7 +410,7 @@ export interface AgentContextUse {
  * A closed union rather than the error's own message, and that is the point: the
  * text of a failure is written by a model provider, a driver or a connection
  * resolver, and none of them promise to keep a credential, a host name or an
- * internal path out of it. What reaches the rail is one of these labels, chosen
+ * internal path out of it. What reaches the panel is one of these labels, chosen
  * from the error's TYPE; the message stays in the server log where the operator
  * who can act on it already looks. The one exception is a provider package's own
  * profile refusal sentence, recorded beside the label under the engine's grant of
@@ -584,8 +574,8 @@ export type AgentRunFailureReason =
  * This is the run's own account of itself, and it is what makes the difference between
  * "succeeded" and "answered" legible. A run that stops because the model composed a
  * cited report and a run that stops because the model simply had nothing more to say
- * are both `succeeded`; only this says which. Recording it is what lets a reader — the
- * rail, or a later verifier — tell a finished investigation from an abandoned one.
+ * are both `succeeded`; only this says which. Recording it is what lets a reader, the
+ * panel, or a later verifier, tell a finished investigation from an abandoned one.
  */
 export type AgentRunStopReason =
   /** The model called `compose_report`; the run answered with citations. */
@@ -1050,7 +1040,7 @@ export type AgentReadingDenyCode =
  * span against `maxTotalRunMs` on the failure path exactly as it does on the success
  * one; a policy denial and an approval requirement return before `beginExecution` and
  * are charged nothing at all, so a duration on either would be a spend nobody made.
- * It was absent, and the consequence was concrete: the rail folds its database-time
+ * It was absent, and the consequence was concrete: the panel folds its database-time
  * meter out of this ledger, so a run whose statement failed reported LESS than the
  * tracker had already charged it — and under-reporting a spend a bound has taken is
  * the direction that misleads, since it reads as room the run does not have.
@@ -1157,9 +1147,9 @@ interface AgentRunEventBase {
  *  - a notice delivered as a TOOL RESULT, instead of running the call, is the `notice`
  *    field of the `call-held` entry that already records the hold. A second entry for one
  *    delivery would be the only place in this ledger where one thing writes twice, and the
- *    rail would render both.
+ *    panel would render both.
  *
- * The rail's own reading of these ids is `GUIDANCE_HEADLINE`; the wording lives in
+ * The panel's own reading of these ids is `GUIDANCE_HEADLINE`; the wording lives in
  * `models/notices.ts` and in `investigation.ts` for the two that name artifact ids.
  */
 export type AgentGuidanceNotice =
@@ -1278,7 +1268,8 @@ export type AgentRunReadsSpent = number;
  * its ledger, because an older release refuses a ledger with a kind it does not know. None of them goes into a request
  * to the model or counts as evidence.
  *
- * Its place among the ledger's entries is its time: a note stands before an entry of the same time or a later one.
+ * Its place among the ledger's entries is its time: a note stands after a step that ended at that very time
+ * (`tool-completed`, `tool-refused`), and before every other entry of that time and every entry of a later one.
  */
 export type AgentRunNote = AgentRunEventBase &
   (
@@ -1303,7 +1294,7 @@ export type AgentRunNote = AgentRunEventBase &
   );
 
 /**
- * The semantic events one run emits, in the vocabulary a user reads in the rail
+ * The semantic events one run emits, in the vocabulary a user reads in the panel
  * and a resumed run replays. Deliberately coarse: one entry per thing that
  * HAPPENED, not per token or per SDK stream chunk.
  *
@@ -1399,7 +1390,7 @@ export type AgentRunEvent =
        * What the reading COST this run, measured off the tracker around the capture
        * (B13).
        *
-       * The capture's catalog reads are charged against exactly the ceilings the rail
+       * The capture's catalog reads are charged against exactly the ceilings the panel
        * shows and go through `executeAuditedOperation` rather than the run loop's
        * `runStep`, which is the only writer of `tool-completed` — so a run that had
        * spent three statements before its first model turn folded to a meter reading
@@ -1454,7 +1445,7 @@ export type AgentRunEvent =
       readonly ageMs: number;
       /**
        * What that inventory's reading did not read (#3377), since the entry carries no snapshot: the reused reading's
-       * gaps through core's scrub, so the rail can say which parts the run was not given. Absent where it read every
+       * gaps through core's scrub, so the panel can say which parts the run was not given. Absent where it read every
        * part.
        */
       readonly unread?: AgentInventoryGaps;
@@ -1760,7 +1751,7 @@ export type AgentRunEvent =
        * The editor language this connection's statements render in: the Monaco id the served
        * records state for the tab type the engine's record states (`servedEditorLanguageOf`, #1089).
        *
-       * Recorded because the rail renders the answer card with no engine, so without it the
+       * Recorded because the panel renders the answer card with no engine, so without it the
        * card had only `guardApplicable` to go on and drew every key-value command or metrics query draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */
@@ -1817,7 +1808,7 @@ export type AgentRunEvent =
        *
        * `statement` is DDL or SQL that is never executed by anything in this
        * runtime — no tool maps onto a write, and this event reaches no database at
-       * all. It exists so the rail can offer it to the user, who owns the decision;
+       * all. It exists so the panel can offer it to the user, who owns the decision;
        * "Open in new tab" hands them the statement, and nothing else happens.
        *
        * `evidence` is non-empty by type for the same reason a claim's is: a
@@ -1910,7 +1901,7 @@ export type AgentRunEvent =
        */
       readonly kind: "answer-composed";
       /**
-       * The statement the answer rests on — what "Open in new tab" hands over.
+       * The statement the answer rests on, which the surface offers to open in the editor.
        *
        * Read from this run's own ledger, never supplied by the model: a statement the
        * model described about its own work could name a read that produced something
@@ -1926,24 +1917,12 @@ export type AgentRunEvent =
        */
       readonly presentation: { readonly kind: "table" } | { readonly kind: "chart"; readonly spec: AgentChartSpec };
       /**
-       * Whether the run also sent the statement to the editor, and how far.
-       *
-       * The OUTCOME of the setting, not the setting: a run opened with auto-execute
-       * whose gate declined records `applied`, so a reader can see both that the
-       * setting was on and that the gate said no — which is exactly what someone
-       * asking "why didn't it run" needs. `none` is a run that was never opened with
-       * it at all.
-       *
-       * `auto-executed` records that the run HANDED THE STATEMENT OVER. What the
-       * editor then did with it is the editor's own business, against a route this
-       * runtime does not own, and it produces no ledger event because it cannot.
+       * Whether the run also sent the statement to the editor, and how far. A run sends nothing since #3891 and
+       * records `none`; a run opened before with the setting ticked recorded `applied` where the statement was only put
+       * in the editor and `auto-executed` where it was run there, and those entries still read.
        */
       readonly handover: "none" | "applied" | "auto-executed";
-      /**
-       * Why the gate declined, in the run's own words. Present exactly when
-       * `handover` is `applied`: a refusal that says nothing is indistinguishable
-       * from the feature being broken.
-       */
+      /** Why an earlier run only put its statement in the editor. Present exactly when `handover` is `applied`. */
       readonly handoverWarning?: string;
     })
   | (AgentRunEventBase & {
@@ -1976,6 +1955,12 @@ export type AgentRunEvent =
        * and when nothing was stated.
        */
       readonly modelWindow?: AgentModelWindow;
+      /**
+       * What the model's server said when it ended the run by failing, scrubbed and bounded (`modelErrorOf`). For an
+       * administrator: the routes leave it out for anyone else (`readerEvent`). Absent on every other ending and on
+       * every ledger written before it existed.
+       */
+      readonly modelError?: AgentModelError;
       /**
        * What the last request took of the model's window. Written where the drive itself ended the run after a request
        * was answered, and absent on every other ending and on every ledger written before it existed.
@@ -2080,7 +2065,7 @@ export interface AgentThreadStep {
 /**
  * The conversation a run belongs to, as its header names it.
  *
- * `steps` is what the rail draws the conversation from with no further request, and where the runs are found again when
+ * `steps` is what the panel draws the conversation from with no further request, and where the runs are found again when
  * the model is told of them: that is read from their own ledgers when the run is driven (`context/history.ts`, #3888).
  * `text` is empty since then. A release before it wrote a note for the model there, which nothing reads any more.
  *
@@ -2116,9 +2101,8 @@ export interface AgentThreadContext {
    * remedy. It was written as one — the decline was said to persist until the connection
    * is pointed back — and that was false: the route writes the CURRENT identity onto the
    * run this question opens (`route.ts`, the `connectionIdentity` field of its `start`
-   * call), and an ordinary follow-up continues THAT run (`AgentRail.tsx`,
-   * `continueTarget`), so the next question matches and carries. The decline is exactly
-   * one question long, and pointing the connection back afterwards does not restore the
+   * call), and the next question of the conversation continues THAT run, so it matches and
+   * carries. The decline is exactly one question long, and pointing the connection back afterwards does not restore the
    * old conversation either — it declines once more, in the other direction.
    *
    * What earns the split is that this is the only code here that does not report a
@@ -2130,18 +2114,16 @@ export interface AgentThreadContext {
    * user must not go hunting for a fault that does not exist, and they must learn that
    * their own saved connection has moved, which nothing else tells them. That last is
    * mechanical, not a guess: no client module computes `connectionIdentity` at all, and
-   * the rail's own connection sentence (`AgentRail.tsx`, `connectionDropped`) compares
-   * the connection's ID, which re-pointing a saved record does not change. This code is
-   * the only channel the operator has for learning it moved.
+   * the panel compares the connection's ID, which re-pointing a saved record does not change.
+   * This code is the only channel the operator has for learning it moved.
    *
    * The five left under `"unavailable"` are failures and are alike as failures — the
    * predecessor does not exist, is not this session's, is on another connection, has not
    * ended, or is named by an id the ledger refuses. Two are the caller's own bug (no such
    * run, malformed id), one is transient and resolves by itself (not ended yet), one is
    * session-scoped and cannot be fixed from this session at all (another session's run),
-   * and the last is a case the rail never reaches, because it withholds `previousRunId`
-   * itself when the editor has moved and owns a specific sentence for it (`AgentRail.tsx`,
-   * `connectionDropped`). Splitting them would also start telling a caller guessing ids
+   * and the last is a case the panel never reaches, because it sends no question to a
+   * conversation of another connection. Splitting them would also start telling a caller guessing ids
    * which of its guesses were wrong, which is the leak `"repointed"` does not have
    * (#512).
    */
@@ -2192,9 +2174,9 @@ export interface AgentRunRecord {
    * How the reading that produced that workflow went, when one was made.
    *
    * On the record for the reason `workflowSource` is, and it is the same reason twice:
-   * the sentence the surface owes has to survive a reload, and a rail that rehydrates
+   * the sentence the surface owes has to survive a reload, and a panel that rehydrates
    * from the ledger holds no memory of the classify request it never made. Without it
-   * the provenance was durable and its OUTCOME was not, so a reloaded rail read a
+   * the provenance was durable and its OUTCOME was not, so a reloaded panel read a
    * fallback back to the user as a verdict.
    *
    * Required here and optional on the ledger header, the same compatibility story the
@@ -2203,24 +2185,10 @@ export interface AgentRunRecord {
    */
   readonly workflowReading: AgentRunWorkflowReading;
   /**
-   * Whether this run may hand its answer's statement to the editor to be RUN there,
-   * subject to the gate in `auto-execute.ts`.
-   *
-   * On the RECORD, beside `mode` and `workflowType`, for the two reasons those are:
-   * a resumed drive must behave the same as the drive that died, and no later
-   * request may widen a run after it has opened. The route is the only place it is
-   * decided, and there is no route that changes it.
-   *
-   * Required here and optional on the ledger header, the same compatibility story
-   * `workflowType` has: a header written before the field existed folds to `false`,
-   * which is what was true of every run written then.
-   */
-  readonly autoExecute: boolean;
-  /**
    * How this run asks its model for a tool call.
    *
    * Decided once, by the capability gate on the start path, and carried here for the
-   * reason `autoExecute` is: a resumed drive must ask the same way the drive that died
+   * reason `mode` is: a resumed drive must ask the same way the drive that died
    * asked, and a model's answer to "can you call tools" is not something a later turn
    * should re-decide mid-run.
    *

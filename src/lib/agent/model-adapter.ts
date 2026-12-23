@@ -13,8 +13,15 @@
  * fallbacks stay unread, is the registry's concern and is documented there.
  */
 
-import { AISDKError, APICallError, type CallWarning, LoadAPIKeyError, type TypeValidationError } from "ai";
-import { readContextOverflow } from "@/lib/llm/context-overflow";
+import {
+  AISDKError,
+  APICallError,
+  type CallWarning,
+  LoadAPIKeyError,
+  type ModelMessage,
+  type TypeValidationError,
+} from "ai";
+import { type EndpointRefusal, readContextOverflow, readEndpointStatement } from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -36,6 +43,7 @@ import {
   resolveAgentProviderAdapter,
 } from "./provider-registry";
 import type { AgentSampling } from "./models/profile";
+import { repeatsSentText } from "./sent-text";
 
 /** A model plus the resolved identity it was built from, for audit and logging. */
 export interface AgentModel {
@@ -252,7 +260,7 @@ type UnsupportedWarning = Extract<CallWarning, { type: "unsupported" }>;
 /**
  * Refuses a configured `LLM_MODEL_EFFORT` the model does not take, before anything is sent.
  *
- * Every caller of `createAgentModel` (the start gate in every mode, the classifier, a drive) is
+ * Every caller of `createAgentModel` (the start gate in every mode, a drive) is
  * refused here with the sentence a turn would raise, so no run starts on an effort it would only
  * learn of from OpenAI's 400 or from a turn spent at another effort.
  */
@@ -346,20 +354,24 @@ function withTransportCause(error: APICallError): string {
 }
 
 /**
- * The overflow an SDK failure states, or null.
+ * An SDK failure as the endpoint's refusal.
  *
  * The body is read and not only the message: the SDK keeps a refusal's sentence only where the body has the shape its
  * schema expects, and never the fields beside it. Where the body is depends on how it arrived: `responseBody` for an
  * answer, `data` for an error frame inside a stream, and `value` for a frame the schema refused, as LM Studio's is,
  * whose `error` is a text. The SDK exports no one class that has them all, so each is read by name.
  */
-function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
-  if (!(error instanceof Error)) return null;
+function refusalOf(error: Error): EndpointRefusal {
   const { statusCode, responseBody, data, value } = error as Partial<
     Pick<APICallError, "statusCode" | "responseBody" | "data"> & Pick<TypeValidationError, "value">
   >;
-  const body = responseBody ?? data ?? value;
-  const overflow = readContextOverflow({ status: statusCode, message: error.message, body });
+  return { status: statusCode, message: error.message, body: responseBody ?? data ?? value };
+}
+
+/** The overflow an SDK failure states, or null. */
+function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLengthError | null {
+  if (!(error instanceof Error)) return null;
+  const overflow = readContextOverflow(refusalOf(error));
   return overflow === null ? null : new LLMContextLengthError(overflow.sentence, provider, overflow);
 }
 
@@ -367,10 +379,24 @@ function overflowOf(error: unknown, provider: LLMProviderType): LLMContextLength
  * Translate an SDK failure into this repository's error vocabulary, so the agent
  * run loop catches the same classes every other LLM caller does. Errors already
  * in that vocabulary pass through unchanged.
+ *
+ * @param sent - the messages of the failed request, where they hold what a person asked or what was read for them
  */
-export function mapAgentModelError(error: unknown, provider: LLMProviderType): LLMError {
+export function mapAgentModelError(
+  error: unknown,
+  provider: LLMProviderType,
+  sent: readonly ModelMessage[] = [],
+): LLMError {
   if (error instanceof LLMError) return error;
+  const mapped = classOfFailure(error, provider);
+  if (error instanceof Error) mapped.stated = readEndpointStatement(refusalOf(error));
+  if ([mapped.message, mapped.stated?.message ?? ""].some((said) => repeatsSentText(said, sent))) {
+    mapped.repeatsSent = true;
+  }
+  return mapped;
+}
 
+function classOfFailure(error: unknown, provider: LLMProviderType): LLMError {
   // Marker-based checks, not instanceof: they hold across duplicate copies of
   // the SDK in a dependency tree, which instanceof does not.
   if (LoadAPIKeyError.isInstance(error)) return new LLMConfigError(error.message, provider);

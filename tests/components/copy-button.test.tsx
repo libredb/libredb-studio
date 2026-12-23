@@ -131,7 +131,7 @@ describe("CopyButton", () => {
     fireEvent.click(getByTestId("copy"));
 
     await waitFor(() => expect(getByTestId("copy").textContent).toContain("Copy failed"));
-    expect(getByTestId("copy").getAttribute("aria-label")).toContain("select");
+    expect(getByTestId("copy").getAttribute("aria-label")).toBe("Copy failed: select the text and copy it yourself");
   });
 
   test("tells a screen reader the copy happened, in a name that contains the visible label", async () => {

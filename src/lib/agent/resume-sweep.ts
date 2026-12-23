@@ -76,7 +76,7 @@ export async function listLocalAgentRunIds(service: AgentRunService): Promise<st
 
 /**
  * The ids of the runs this process has already reported as unavailable to the sweep. Such a run stays `running` on its
- * ledger and is met again on every pass, while no history list or rail names it, so the first meeting is logged at warn
+ * ledger and is met again on every pass, while no history list or panel names it, so the first meeting is logged at warn
  * and later passes stay quiet: one line per stranded run per process, not one per pass. Process memory on purpose: a
  * restarted process reports each such run again, once.
  */

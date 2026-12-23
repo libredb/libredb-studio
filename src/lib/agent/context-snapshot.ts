@@ -160,8 +160,8 @@ export type AgentContextUnavailableCode =
  * The capture's reads reach `executeAuditedOperation` through
  * `readCatalogForGrounding` and `readObjectInventoryForGrounding` rather than through
  * the run loop's `runStep`, and `runStep` is the only writer of `tool-completed`. So
- * two or three catalog statements were charged against exactly the ceilings the rail
- * displays and left no entry the rail could fold: an agent-mode drive with no
+ * two or three catalog statements were charged against exactly the ceilings the panel
+ * displays and left no entry the panel could fold: an agent-mode drive with no
  * reusable snapshot read "0 of 20 statements" with three already spent, before the
  * model's first turn.
  *

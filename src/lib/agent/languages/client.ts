@@ -2,7 +2,7 @@
  * The statement language packs' client facets (#1821): what a browser bundle may hold of each language.
  *
  * Client tier. `agent-manifest.ts`, `posture.ts` and every reader of a pack's refusal headlines and shortfall
- * sentences, the rail's timeline among them, read it, so it reaches no server module: each `<id>/client.ts`
+ * sentences, the panel's timeline among them, read it, so it reaches no server module: each `<id>/client.ts`
  * imports only the leaves `workflow-tool-sets.ts` and `execution-policy.ts`. The whole pack in `index.ts` holds the
  * very objects this record holds, which `tests/unit/lib/agent/languages.test.ts` asserts.
  *

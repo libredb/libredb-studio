@@ -17,8 +17,8 @@
  * await server.stop();
  * ```
  *
- * The capability probe and the workflow classifier ask before a run is opened. They are answered without the script, so
- * a script holds the turns of runs alone.
+ * The capability probe asks before a run is opened. It is answered without the script, so a script holds the turns of
+ * runs alone.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -58,7 +58,7 @@ export interface StandInMessage {
 
 /** A request for a completion, as it arrived. */
 export interface StandInRequest {
-  readonly purpose: "turn" | "probe" | "classification";
+  readonly purpose: "turn" | "probe";
   readonly messages: readonly StandInMessage[];
   /** The names of the tools that were offered. */
   readonly tools: readonly string[];
@@ -99,9 +99,6 @@ export interface StandInOptions {
 }
 
 const PROBE_TOOL = "libredb_capability_probe";
-const CLASSIFIER_WORDS = "You classify a database task into exactly one workflow.";
-/** What a classification is answered with. */
-const CLASSIFIED_AS = "investigation";
 const PIECE = /[\s\S]{1,14}/g;
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -225,7 +222,7 @@ export class StandInModelServer {
     const definitions = sum(tools.map((tool) => estimateTokens(JSON.stringify(tool.function))));
     const sentTokens = definitions + sum(costs);
     const capacity = this.capacity ?? this.window;
-    const request = { purpose: purposeOf(messages, names), messages, tools: names, sentTokens, body };
+    const request = { purpose: purposeOf(names), messages, tools: names, sentTokens, body };
     if (sentTokens <= capacity) return { request: { ...request, readTokens: sentTokens } };
 
     const overflow = this.overflow ?? (this.states === "ollama" ? "cut" : { refuse: "llama.cpp" });
@@ -240,7 +237,6 @@ export class StandInModelServer {
 
   private answerTo(request: StandInRequest): StandInAnswer {
     if (request.purpose === "probe") return { toolCalls: [{ name: PROBE_TOOL, arguments: { acknowledged: true } }] };
-    if (request.purpose === "classification") return { text: CLASSIFIED_AS };
     if (typeof this.script === "function") return this.script(request);
     this.answered += 1;
     // Status 400, because the agent sends nothing again after it, so the test sees the missing answer at once.
@@ -349,10 +345,8 @@ function textOf(message: Fields): string {
     .join("\n");
 }
 
-function purposeOf(messages: readonly StandInMessage[], tools: readonly string[]): StandInRequest["purpose"] {
-  if (tools.includes(PROBE_TOOL)) return "probe";
-  return messages.some((message) => message.text.includes(CLASSIFIER_WORDS)) ? "classification" : "turn";
-}
+const purposeOf = (tools: readonly string[]): StandInRequest["purpose"] =>
+  tools.includes(PROBE_TOOL) ? "probe" : "turn";
 
 /** The tokens left when the oldest messages after the instructions are dropped until the rest fits. */
 function leftAfterCut(
