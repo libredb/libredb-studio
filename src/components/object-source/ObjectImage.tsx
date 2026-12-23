@@ -61,7 +61,7 @@ export interface PageReading {
  * What the image at `object` is, or undefined where the object is none, or none is known of.
  *
  * Each `reading` of the page asks once, and undefined asks nothing. Until it is answered, the object is what it was
- * before, also on a page the reader comes back to. Where it fails, the object keeps its type and loses its size, so a
+ * before, also where the reader comes back to it from another object's page. Where it fails, the object keeps its type and loses its size, so a
  * reader on the Image tab stays there and the image's own read tells them why. An object whose facts were never read has
  * no tab: its Download says why in the server's own sentence.
  */

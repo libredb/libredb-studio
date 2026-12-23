@@ -254,6 +254,25 @@ describe("the Image tab", () => {
     rerender(<Shell name="a.png" />);
     await waitFor(() => expect(screen.getByTestId("object-image-failed").textContent).toContain("No answer."));
     expect(tabs()).toEqual(["Image", "Preview", "Metadata"]);
+    // What is known of the other object stands.
+    rerender(<Shell name="b.png" />);
+    await settled();
+    expect(tabs()).toEqual(["Image", "Preview", "Metadata"]);
+  });
+
+  test("an answer to an older reading of the page changes nothing once it was read again", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    globalThis.fetch = (async () =>
+      new Promise<Response>((resolve) => answers.push(resolve))) as unknown as typeof fetch;
+    const { rerender } = render(<Shell readAt={1} />);
+    await settled();
+    rerender(<Shell readAt={2} />);
+    await settled();
+    answers[1]?.(Response.json({ size: 5, mediaType: "image/png" }));
+    await screen.findByRole("tab", { name: "Image" });
+    answers[0]?.(Response.json({ size: 5, mediaType: "text/plain" }));
+    await settled();
+    expect(tabs()).toEqual(["Image", "Preview", "Metadata"]);
   });
 
   test("leaving it while the bytes arrive stops the read, and nothing is made of what comes after", async () => {
