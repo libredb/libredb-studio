@@ -12,7 +12,8 @@
  * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
- * has the same rows with how many runs of each task passed, and under it the notes on the tasks. An entry of protocol 2
+ * has the same rows with how many runs of each task passed, under a sentence on what the tasks ask, and says that no
+ * model passed the question on the sample while none did. Under it stand the notes on the tasks. An entry of protocol 2
  * of which a task did not pass stands under "Known limits" instead, in the same two tables, and is not in the count.
  * With no entry of protocol 2 the block says so in one sentence over the one table, without a heading for a protocol, and
  * with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the
@@ -213,7 +214,17 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
         : [`- \`${row.id}\` at ${window(row)} tokens, ${head[0].toLowerCase()}${head.slice(1)}: ${note}`];
     }),
   );
+  // Derived and not written down once: the day a model passes it, the sentence goes.
+  const nonePassedTheFirst = measured.every(({ tasks }) => tasks["cost on sample"].passed === 0);
   return [
+    "",
+    "The tasks are a question about salaries, a follow-up to it, a slow query, a query to write and the state of the server ([Protocol 2](#protocol-2)).",
+    ...(nonePassedTheFirst
+      ? [
+          "On the sample the question needs the model to leave out past salaries and past departments by itself, or say that it counted all years: none of these models did.",
+        ]
+      : []),
+    "A follow-up is judged only after a right answer to its question.",
     "",
     `The next table says for each task whether ${PROTOCOL_2_PASSES_IN_A_ROW} runs in a row passed, and how many of all its runs did.`,
     "",
@@ -252,7 +263,10 @@ function renderBlock(profiles: Profiles): string {
         }),
       ),
     );
-  const limit = `The turn limit was ${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
+  const unless = `${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
+  // The runs of protocol 1 had this limit. Those of protocol 2 state theirs in `measured`.
+  const measuredLimit = `The turn limit was ${unless}`;
+  const limit = `Studio's turn limit is ${unless}`;
   return [
     BLOCK_START,
     GENERATED_NOTE,
@@ -268,7 +282,7 @@ function renderBlock(profiles: Profiles): string {
           "",
           `The protocol: ${second.text}.`,
           ...(passed.length === 0
-            ? ["No model has passed every task yet."]
+            ? ["No model has passed every task yet; the known limits say which tasks each one passed."]
             : [limit, ...renderMeasured(rowsOf(passed))]),
         ]),
     ...(limited.length === 0
@@ -277,7 +291,8 @@ function renderBlock(profiles: Profiles): string {
           "",
           "## Known limits",
           "",
-          "These models were measured with protocol 2 and did not pass every task, so they are not counted as supported.",
+          "These models were measured with protocol 2 and did not pass every task, so they are not in the count above.",
+          "Studio runs them with the settings below, and the second table says which tasks each one passed.",
           limit,
           ...renderMeasured(rowsOf(limited)),
         ]),
@@ -290,7 +305,7 @@ function renderBlock(profiles: Profiles): string {
             ? [`These models were measured with protocol 1: ${first.text}.`]
             : ["## Measured before it", "", `The protocol: ${first.text}.`]),
           "The window these models were served with was not recorded.",
-          limit,
+          measuredLimit,
           ...(again.length === 0 ? [`No model has been measured with protocol 2 yet: ${second.text}.`] : []),
           "",
           "| Model | Settings that differ from the defaults |",

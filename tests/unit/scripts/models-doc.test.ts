@@ -276,7 +276,33 @@ describe("the generated model roster", () => {
 
     const alone = generated({ [PROFILES]: profiles([failed]), [MODELS_DOC]: README });
     expect(alone).toContain("**0 models are supported.**");
-    expect(alone).toContain("No model has passed every task yet.\n\n## Known limits\n");
+    expect(alone).toContain(
+      "No model has passed every task yet; the known limits say which tasks each one passed.\n\n## Known limits\n",
+    );
+  });
+
+  test("says why the first question is hard while no model of the table passed it once, and stops when one did", () => {
+    const hard =
+      "leave out past salaries and past departments by itself, or say that it counted all years: none of these";
+    const page = (passed: number) => {
+      const cost = { runs: 7, passed, inARow: passed, rowAtEnd: 0 };
+      return generated({
+        [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } }]),
+        [MODELS_DOC]: README,
+      });
+    };
+    expect(page(0)).toContain(hard);
+    expect(page(1)).not.toContain(hard);
+  });
+
+  test("states the turn limit of protocol 2 as the one Studio runs with, since its runs had another", () => {
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b"), ...SECOND }]),
+      [MODELS_DOC]: README,
+    });
+    const [second, first] = text.split(`${FIRST_HEADING}\n`);
+    expect(second).toContain("Studio's turn limit is 90 seconds unless a row sets `turnTimeoutMs`.");
+    expect(first).toContain("The turn limit was 90 seconds unless a row sets `turnTimeoutMs`.");
   });
 
   test("a write over a current README writes nothing", () => {
