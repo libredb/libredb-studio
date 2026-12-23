@@ -485,8 +485,9 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
-  // The text a run records as its answer, which can repeat a secret a provider text held.
-  [agent("investigation.ts"), "conclude", "scrubProviderText"],
+  // What the model wrote, which can repeat a secret a provider text held: a turn's text, and its words to a tool.
+  [agent("answer-text.ts"), "release", "scrubProviderText"],
+  [agent("model-words.ts"), "scrubModelWords", "scrubProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
   // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
@@ -675,7 +676,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("provider-registry.ts")}: openAIResponsesRequestWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("provider-registry.ts")}: openAIResponsesReasoningWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("run-service.ts")}: releaseDrive: logger.error(error)`]: "the run ledger's own failure",
-  [`${agent("run-service.ts")}: finalize: logger.error(error)`]: "the run ledger's own failure",
+  [`${agent("run-service.ts")}: end: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("investigation.ts")}: describeSettled: refusal.detail`]: "Studio's own not-sent and unavailable sentences",
   [`${agent("investigation.ts")}: takeTurn: error.message`]: "an LLM stream error",
   [`${agent("capability-gate.ts")}: admitAgentModel: error.name`]: "an LLM probe error's class",

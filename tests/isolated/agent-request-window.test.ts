@@ -361,14 +361,17 @@ describe("a run that used its calls up", () => {
 
 describe("a plan whose reply was cut", () => {
   test("is no plan: the run ends at the output limit and keeps the text", async () => {
-    const text = "Here is the plan.\n```sql\nDELETE FROM issues\n```";
+    // Longer than what is held back of a cut reply, which could be the start of the connection's password.
+    const text = `Here is the plan.\n\`\`\`sql\nDELETE FROM issues\n\`\`\`\n${"It removes every row. ".repeat(10)}`;
     const { result, events } = await ask(
       { window: 16_384, script: () => ({ text, finishReason: "length" }) },
       { mode: "planning", window: { overflow: "silent" } },
     );
     expect(result).toMatchObject({ status: "failed", stopReason: "model-output-limit" });
     expect(events.some((event) => event.kind === "plan-statement-drafted")).toBe(false);
-    expect(events.find((event) => event.kind === "closing-statement")).toMatchObject({ text });
+    expect(events.find((event) => event.kind === "closing-statement")).toMatchObject({
+      text: expect.stringContaining("DELETE FROM issues\n```"),
+    });
   });
 });
 
