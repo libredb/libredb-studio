@@ -139,6 +139,21 @@ describe("the statement that is run again", () => {
     );
   });
 
+  test("is the last read where the answer names a plan or a reading, which no statement can read again", () => {
+    const named = (correlationId: string) => finished({ answerResult: { artifact: { correlationId } } });
+    const plan: JudgedEntry[] = [
+      { kind: "statement-drafted", stepId: "p", sql: "SELECT plan" },
+      {
+        kind: "tool-completed",
+        stepId: "p",
+        artifact: { correlationId: "plan", operationId: "sql.explain.estimate", summary: { rowCount: 4 } },
+      },
+    ];
+    expect(statementToRunAgain([run(...read("SELECT 1"), ...plan, named("plan"))])?.sql).toBe("SELECT 1");
+    expect(statementToRunAgain([run(...read("SELECT 1"), named("a profile"))])?.sql).toBe("SELECT 1");
+    expect(statementToRunAgain([run(...plan, named("plan"))])).toBeNull();
+  });
+
   test("is never a plan, a refused statement or one of an earlier question that this answer does not name", () => {
     const refused: JudgedEntry[] = [
       { kind: "statement-drafted", stepId: "x", sql: "SELECT bad" },
@@ -247,6 +262,35 @@ describe("the rows of a statement", () => {
     expect(judgeRows([["Sales"]], [one]).ok).toBe(false);
     // Every name and no amount is a list of the departments, and says of none that it costs the most.
     expect(judgeRows([["Development"], ["Production"], ["Sales"]], [one]).ok).toBe(false);
+  });
+
+  test("read an amount that is written as money or with thousands separators, and fail a wrong one", () => {
+    const { readings = [] } = key.tasks.find(({ id }) => id === "cost")?.databases["app-500"] ?? {};
+    for (const amount of ["12,158,200", "$12,158,200.00", "\u20ac 12158200", "12158200"]) {
+      expect(judgeRows([["Engineering", amount]], readings)).toMatchObject({ ok: true, unknown: [] });
+    }
+    for (const amount of ["13,140,200", "$24,316,400.00", "-$12,158,200", "\u20ac24316400"]) {
+      expect(judgeRows([["Engineering", amount]], readings).ok).toBe(false);
+    }
+    // No number: a list of ids, a date and a grouping that is none stay with the reader.
+    for (const cell of ["1,2,3", "2026-01-01", "12,15"]) {
+      expect(judgeRows([["Engineering", cell]], readings)).toMatchObject({ ok: true, unknown: [1] });
+    }
+  });
+
+  test("may be the right name alone, for each reading of the key's first question", () => {
+    const cost = key.tasks.find(({ id }) => id === "cost");
+    for (const [database, name] of [
+      ["sample", "Development"],
+      ["app-500", "Engineering"],
+    ]) {
+      const readings = cost?.databases[database]?.readings ?? [];
+      expect(readings.length).toBeGreaterThan(0);
+      for (const reading of readings) {
+        expect(judgeRows([[name]], [reading])).toMatchObject({ ok: true, unknown: [] });
+        expect(judgeRows([[name, 1]], [reading]).ok).toBe(false);
+      }
+    }
   });
 
   test("take the reading that explains the most columns", () => {

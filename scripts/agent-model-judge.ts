@@ -165,8 +165,8 @@ export interface FinalStatement {
 /**
  * The statement whose rows are the answer, of the last run of a conversation, or null where there is none.
  *
- * It follows the screen: the result the answer names, else the last read that returned rows, else the last read. A
- * question that only suggests has the query it wrote. A further question that read nothing itself has none: its answer
+ * It follows the screen: the result the answer names, else the last read that returned rows, else the last read. A plan
+ * or a reading that the answer names has no rows of a statement, so there the last read stands for it. A question that only suggests has the query it wrote. A further question that read nothing itself has none: its answer
  * rests on the earlier result, and the rows of that one are not the answer.
  */
 export function statementToRunAgain(runs: readonly JudgedRun[]): FinalStatement | null {
@@ -183,18 +183,21 @@ export function statementToRunAgain(runs: readonly JudgedRun[]): FinalStatement 
   if (reads.length === 0) return null;
   const named = ending?.answerResult?.artifact.correlationId;
   const final =
-    named === undefined
-      ? (reads.findLast(({ rowCount }) => rowCount > 0) ?? reads.at(-1))
-      : completed.find(({ correlationId }) => correlationId === named);
-  return final === undefined
-    ? null
-    : { sql: final.sql, result: { run: final.run, correlationId: final.correlationId } };
+    completed.find(({ correlationId, isPlan }) => !isPlan && correlationId === named) ??
+    reads.findLast(({ rowCount }) => rowCount > 0) ??
+    reads[reads.length - 1];
+  return { sql: final.sql, result: { run: final.run, correlationId: final.correlationId } };
 }
 
-/** Drivers give a large or an exact number as text. */
+/** Drivers give a large or an exact number as text, and a statement can write one as money or in groups of three. */
+const NUMBER = /^(-?)(?:\p{Sc}\s?)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?$/u;
+
 function numberOf(cell: unknown): number | null {
   if (typeof cell === "number" || typeof cell === "bigint") return Number(cell);
-  return typeof cell === "string" && /^-?\d+(\.\d+)?$/.test(cell.trim()) ? Number(cell) : null;
+  const written = typeof cell === "string" ? NUMBER.exec(cell.trim()) : null;
+  if (written === null) return null;
+  const [, sign, digits, fraction = ""] = written;
+  return Number(`${sign}${digits.replaceAll(",", "")}${fraction}`);
 }
 
 function sameCell(cell: unknown, right: unknown, within: number | undefined): boolean {
