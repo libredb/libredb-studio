@@ -61,10 +61,8 @@ export interface DigestOptions {
 
 export interface Digest {
   readonly text: string;
-  /** How many rows the model was shown whole. */
+  /** How many rows the model was shown whole, a last row that stands apart from the first ones counted. */
   readonly rowsShown: number;
-  /** Set where the last of them is the last row of the result, apart from the others, which start at the first one. */
-  readonly lastRowShown?: true;
 }
 
 const count = (value: number): string => value.toLocaleString("en-US");
@@ -465,7 +463,7 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
     const end = lines.length - 1;
     if (end >= FIRST_ROWS_BESIDE_LAST) {
       const body = [facts, ...lines.map((line) => line.join("\t")), gapLine(end + 1, total - 1), lastRow.join("\t")];
-      return { text: compose(head(end, false, apart), body.join("\n")), rowsShown: end + 1, lastRowShown: true };
+      return { text: compose(head(end, false, apart), body.join("\n")), rowsShown: end + 1 };
     }
   }
   const lines = linesWithin(space);

@@ -8087,7 +8087,7 @@ describe("a stored result, named, held and read again (#3886)", () => {
     expect(budgetTokens(first)).toBeLessThanOrEqual(contextBudget(32_768).result);
   });
 
-  test("a read that is shown in part shows its last row, also when it is asked again, and the ledger says so", async () => {
+  test("a read that is shown in part shows its last row, also when it is asked again", async () => {
     const wordy = manyRows(200);
     const rows = wordy.rows.map((row) => ({ ...row, note: "a note of some length ".repeat(5) }));
     const b = boot(freshDataDir(), { answer: async () => ({ ...wordy, rows, fields: ["n", "word", "note"] }) });
@@ -8097,15 +8097,12 @@ describe("a stored result, named, held and read again (#3886)", () => {
 
     const completed = events.find((event) => event.kind === "tool-completed");
     const shown = completed?.kind === "tool-completed" ? completed.rowsShown! : 0;
-    expect(completed).toMatchObject({ resultId: "r1", lastRowShown: true });
+    expect(completed).toMatchObject({ resultId: "r1" });
     expect(answerTo(script.turns[1])).toStartWith(
       `r1: 200 rows, 3 columns. Rows 1 to ${shown - 1} and row 200 are shown.`,
     );
     expect(answerTo(script.turns[1])).toContain(`\n(rows ${shown} to 199 are not shown)\n200\tword number 200\t`);
     expect(answerTo(script.turns[2])).toBe(answerTo(script.turns[1]));
-    // A later question finds the result with it.
-    const { record } = (await b.service.status(runId))!;
-    expect(await b.service.findResult(record, "r1")).toMatchObject({ rowsShown: shown, lastRowShown: true });
   });
 
   test("read_result pages through every row once, sends nothing and records no step", async () => {

@@ -30,23 +30,14 @@ function rowsIn(parts: readonly ShownRows[]): number {
   return count;
 }
 
+/** The result an answer opens with, with what the ledger says the model was shown of it. */
+type NamedResult = AgentAnswerResult & { readonly rowsShown?: number };
+
 type CompletedRead = Extract<AgentRunEvent, { kind: "tool-completed" }>;
 
-/** The result an answer opens with, with what the ledger says the model was shown of it. */
-type NamedResult = AgentAnswerResult & Pick<CompletedRead, "rowsShown" | "lastRowShown">;
-
 /** `event` as a result of the conversation, or null for a step no result name was recorded for. */
-const resultOf = ({ resultId, artifact, rowsShown, lastRowShown }: CompletedRead): NamedResult | null =>
-  resultId === undefined ? null : { resultId, artifact, rowsShown, lastRowShown };
-
-/** The rows a read itself showed: the first ones, and the last one where it stands apart from them. */
-const partsOfRead = (rowsShown: number, apart: boolean, rowCount: number): readonly ShownRows[] =>
-  apart
-    ? [
-        { from: 1, rows: rowsShown - 1 },
-        { from: rowCount, rows: 1 },
-      ]
-    : [{ from: 1, rows: rowsShown }];
+const resultOf = ({ resultId, artifact, rowsShown }: CompletedRead): NamedResult | null =>
+  resultId === undefined ? null : { resultId, artifact, ...(rowsShown === undefined ? {} : { rowsShown }) };
 
 export interface TextAnswerInput {
   /** The model's last turn, as it wrote it. */
@@ -104,12 +95,14 @@ export async function composeTextAnswer(input: TextAnswerInput): Promise<AgentTe
   }
   // The rows of a plan are the lines of the plan, so nothing is said of their number.
   if (opened !== null && isStatementReadOperation(opened.artifact.operationId)) {
-    const { artifact, resultId, rowsShown, lastRowShown } = opened;
+    const { artifact, resultId, rowsShown } = opened;
     const { rowCount } = artifact.summary;
     if (rowCount >= rowLimit) facts.push({ kind: "row-limit", rowCount });
     if (rowsShown !== undefined) {
-      const read = partsOfRead(rowsShown, lastRowShown === true, rowCount);
-      const shown = rowsIn([...read, ...(readAgain.get(resultId) ?? [])]);
+      // A read shown in part shows its first rows and its last one, and the ledger holds only their number, so they are
+      // counted as if they all stood at the start. Beside a further part that can be one row too few, or one too many
+      // where the model passed over the first row it was not shown. It is right once it read on to the end.
+      const shown = rowsIn([{ from: 1, rows: rowsShown }, ...(readAgain.get(resultId) ?? [])]);
       if (shown < rowCount) facts.push({ kind: "part-read", shown, rowCount });
     }
   }

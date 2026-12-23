@@ -178,7 +178,6 @@ The model sees as much of it as one result's share allows, and is told what it d
 
 Each stored result has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
 In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`, the number of rows the model was shown.
-`lastRowShown` stands there too where the last of them is the last row of the result, apart from the first ones.
 
 The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
 

@@ -1545,11 +1545,6 @@ export type AgentRunEvent =
        * and in a ledger written before the field.
        */
       readonly rowsShown?: number;
-      /**
-       * Set where the last of `rowsShown` is the last row of the result and the others are its first ones. Absent where
-       * all of them follow each other from the first row on, as in a ledger written before the field.
-       */
-      readonly lastRowShown?: true;
     })
   | (AgentRunEventBase & {
       readonly kind: "tool-refused";

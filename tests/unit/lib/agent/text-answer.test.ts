@@ -261,21 +261,14 @@ describe("the facts beside an answer", () => {
     expect((await compose("Ninety.", [silent])).answerFacts).toBeUndefined();
   });
 
-  test("the last row the model was shown beside the first ones is counted where it stands", async () => {
-    const event = read("r1", 90, 40) as Extract<AgentRunEvent, { kind: "tool-completed" }>;
-    // Rows 1 to 39 and row 90.
-    const events = [{ ...event, lastRowShown: true as const }];
-    const after = async (...parts: readonly { from: number; rows: number }[]) =>
-      (await compose("Ninety.", events, { readAgain: new Map([["r1", parts]]) })).answerFacts;
-    const shown = (count: number) => [{ kind: "part-read" as const, shown: count, rowCount: 90 }];
-    expect(await after()).toEqual(shown(40));
-    expect(await after({ from: 40, rows: 20 })).toEqual(shown(60));
-    // Row 40 was never shown.
-    expect(await after({ from: 41, rows: 50 })).toEqual(shown(89));
-    expect(await after({ from: 40, rows: 51 })).toBeUndefined();
-    const find = async () => ({ resultId: "r1", artifact: event.artifact, rowsShown: 40, lastRowShown: true as const });
-    const readAgain = new Map([["r1", [{ from: 41, rows: 50 }]]]);
-    expect((await compose("As before [r1].", [read("r2", 3)], { find, readAgain })).answerFacts).toEqual(shown(89));
+  test("a model that was shown the first rows and the last one and read on to the end read them all", async () => {
+    // Rows 1 to 51 and row 200, then what the text told it to read: from row 52.
+    const events = [read("r1", 200, 52)];
+    const facts = async (...parts: readonly { from: number; rows: number }[]) =>
+      (await compose("Two hundred.", events, { readAgain: new Map([["r1", parts]]) })).answerFacts;
+    const limit = { kind: "row-limit" as const, rowCount: 200 };
+    expect(await facts()).toEqual([limit, { kind: "part-read", shown: 52, rowCount: 200 }]);
+    expect(await facts({ from: 52, rows: 60 }, { from: 112, rows: 89 })).toEqual([limit]);
   });
 
   test("a named result does not exist, and the answer opens as if it had named none", async () => {

@@ -2487,13 +2487,8 @@ function settlementOf(
   outcome: AgentToolOutcome | Exclude<AgentTableProfileOutcome, { readonly kind: "profiled" }>,
 ): AgentRunStepSettlement {
   if (outcome.kind === "completed") {
-    const { artifact, rowsShown, lastRowShown } = outcome;
-    return {
-      kind: "completed",
-      artifact,
-      ...(rowsShown === undefined ? {} : { rowsShown }),
-      ...(lastRowShown === undefined ? {} : { lastRowShown }),
-    };
+    const { artifact, rowsShown } = outcome;
+    return { kind: "completed", artifact, ...(rowsShown === undefined ? {} : { rowsShown }) };
   }
   if (outcome.kind === "refused") return { kind: "refused", refusal: outcome.refusal };
   // Refused by the tool before anything was sent. Settled as a refusal of its own class, so the timeline says it was
