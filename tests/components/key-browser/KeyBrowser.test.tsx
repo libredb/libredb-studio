@@ -3,7 +3,7 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import { describe, test, expect, afterEach } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 
@@ -855,6 +855,42 @@ describe("KeyBrowser", () => {
         expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
       });
       expect(document.activeElement?.textContent).toContain("app:d");
+    });
+
+    test("scrolls to the row that takes its place when the pages have pushed it out of the window", async () => {
+      const keys = (from: number) => Array.from({ length: 60 }, (_, index) => `app:k${from + index}`);
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          return page(keys(100 * call), call === 3 ? "0" : String(call));
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const tree = screen.getByRole("tree");
+      Object.defineProperty(tree, "clientHeight", { configurable: true, value: 240 });
+      tree.scrollTop = KEY_ROW_HEIGHT * 52;
+      fireEvent.scroll(tree);
+      const more = screen.getByTestId("key-browser-load-more");
+      act(() => more.focus());
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(more.getAttribute("data-row")).toBe("121");
+      });
+
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      // Its parent's slot in the sticky strip is one row tall, so the row is scrolled to just below it.
+      expect(tree.scrollTop).toBe(KEY_ROW_HEIGHT * 120);
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.scroll(tree);
+      expect(document.activeElement?.textContent).toContain("app:k300");
     });
 
     test("leaves the focus where the reader put it when the row goes", async () => {

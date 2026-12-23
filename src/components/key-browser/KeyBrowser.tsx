@@ -675,8 +675,9 @@ export function KeyBrowser({
    * because React runs it while the element is still in the document: a reader who has gone on to the editor or to the
    * filter, whose first letter takes every such row away, keeps the focus where they put it. The effect is the same
    * commit's, so nothing that lands later is taken for the row leaving. The place is the one the row was last drawn at:
-   * each page pushes it down with the focus still on it, and `focused` keeps the place of the focus event. A row the
-   * window unmounted is still listed, and keeps no focus to hand over, as any row scrolled out of sight.
+   * each page pushes it down with the focus still on it, and `focused` keeps the place of the focus event. That may be
+   * far below the window, where no row is mounted: the scroll brings its row in, and the effect of that commit ends it.
+   * A row the window unmounted is still listed, and keeps no focus to hand over, as any row scrolled out of sight.
    */
   const loadMoreLeftAt = useRef<number | null>(null);
   const watchLoadMore = useCallback(
@@ -685,14 +686,6 @@ export function KeyBrowser({
     },
     [],
   );
-  useEffect(() => {
-    const leftAt = loadMoreLeftAt.current;
-    if (leftAt === null) return;
-    loadMoreLeftAt.current = null;
-    if (focusedRow !== -1) return;
-    const place = Math.min(leftAt, panelRows.length - 1);
-    treeRef.current?.querySelector<HTMLElement>(`[data-row="${place}"]`)?.focus();
-  });
   const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
@@ -737,6 +730,20 @@ export function KeyBrowser({
       }),
     [stripDepths, panelRows, scrollTop, viewportHeight, shape, levels],
   );
+  useEffect(() => {
+    const leftAt = loadMoreLeftAt.current;
+    const tree = treeRef.current;
+    if (leftAt === null || tree === null) return;
+    const place = Math.min(leftAt, panelRows.length - 1);
+    const heir = tree.querySelector<HTMLElement>(`[data-row="${place}"]`);
+    const lost = focusedRow === -1 && place >= 0 && document.activeElement === document.body;
+    if (lost && heir === null) {
+      tree.scrollTop = revealOffset(stripDepths, place, KEY_ROW_HEIGHT);
+      return;
+    }
+    loadMoreLeftAt.current = null;
+    if (lost) heir?.focus();
+  });
   // The strip overlays the top of the scroll box, so the box reserves the strip's height as scroll
   // PADDING: a row brought in by keyboard focus - the browser's own scrolling on Tab - stops BELOW
   // the strip instead of under it.
