@@ -605,42 +605,36 @@ const KEY_WINDOW_OVERSCAN = 4;
  * answers the same fact differently (it mounts `2 * overscan` rows and waits for a scroll) because
  * its rows are windowed against a box it measures on every scroll; this panel takes the other side
  * deliberately: the honest reading of "I do not know how tall this is" is "show what I have".
- *
- * `focusIndex` shifts the window to CONTAIN that row rather than widening it, so a row the reader
- * has focused is never unmounted under them — focus cannot move to a node that is not in the DOM,
- * and losing focus mid-scroll is the one way virtualising a tree can make a keyboard reader worse
- * off than no virtualisation at all.
  */
-export function keyTreeWindow(
-  count: number,
-  scrollTop: number,
-  height: number,
-  focusIndex = -1,
-): readonly [number, number] {
+export function keyTreeWindow(count: number, scrollTop: number, height: number): readonly [number, number] {
   if (height <= 0) return [0, count];
   const size = Math.min(count, Math.ceil(height / KEY_ROW_HEIGHT) + KEY_WINDOW_OVERSCAN * 2);
   /*
-   * CLAMPED TO ZERO ONCE, FOR BOTH BRANCHES BELOW, and that is a correctness rule rather than tidiness:
-   * the overscan subtraction makes this negative anywhere in the first four rows, and a NEGATIVE window
-   * start is not a window that begins early - `slice(-4, 14)` reads from the END of the list and, in a
-   * list longer than fourteen rows, returns NOTHING. The panel then draws no rows at all, the database
-   * row included, which is exactly what a reader sees after clicking a row near the top: the focus pin
-   * below is asked for a window around that row, and the arithmetic handed it a negative start.
+   * CLAMPED TO ZERO, and that is a correctness rule rather than tidiness: the overscan subtraction makes this negative
+   * anywhere in the first four rows, and a NEGATIVE window start is not a window that begins early - `slice(-4, 14)`
+   * reads from the END of the list and, in a list longer than fourteen rows, returns NOTHING. The panel then draws no
+   * rows at all, the database row included.
    */
   const byScroll = Math.max(Math.floor(scrollTop / KEY_ROW_HEIGHT) - KEY_WINDOW_OVERSCAN, 0);
-  const nearEnd = Math.max(count - size, 0);
-  const start =
-    focusIndex < 0
-      ? Math.min(byScroll, nearEnd)
-      : Math.min(
-          Math.max(byScroll, focusIndex - size + 1),
-          Math.max(focusIndex, 0),
-          // A focus index can outlive the rows it pointed into - a rescan or a collapse shrinks them
-          // while the row is still focused - and an index past the end would otherwise push the whole
-          // window off the list and blank the panel, so it is held to the last window start.
-          nearEnd,
-        );
+  const start = Math.min(byScroll, Math.max(count - size, 0));
   return [start, start + size];
+}
+
+/**
+ * The rows to mount, in the tree's order: the window's, and `kept`, the row the reader is on, beside them where it is
+ * outside the window; -1 keeps none.
+ *
+ * Focus cannot move to a node that is not in the DOM, and losing focus mid-scroll is the one way virtualising a tree can
+ * make a keyboard reader worse off than no virtualisation at all. The window itself never moves for that row: a page
+ * that lands above the row, or a filter that is cleared, puts it far from where the scrollbar stands, and a window that
+ * followed it would leave the box empty until the reader scrolled.
+ */
+export function mountedKeyRows(count: number, scrollTop: number, height: number, kept: number): readonly number[] {
+  const [start, end] = keyTreeWindow(count, scrollTop, height);
+  const rows = Array.from({ length: end - start }, (_, offset) => start + offset);
+  if (kept < 0) return rows;
+  if (kept < start) return [kept, ...rows];
+  return kept < end ? rows : [...rows, kept];
 }
 
 /**

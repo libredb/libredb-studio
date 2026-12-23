@@ -150,6 +150,12 @@ export function RowMenu({ actions, anchor, label, onClose }: RowMenuProps) {
           onClose(true);
           break;
         case "Tab":
+          // Back is the row the menu was opened from. The menu stands after its tree, so the browser's own step back
+          // from it is the last tab stop of the tree, which in the Keys panel is another row.
+          if (event.shiftKey) {
+            onClose(true);
+            break;
+          }
           // Closed WITHOUT restoring focus, so Tab still moves on: swallowing it would
           // trap a keyboard reader in a menu they are trying to leave.
           onClose(false);

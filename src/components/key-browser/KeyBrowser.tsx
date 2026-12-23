@@ -27,7 +27,7 @@
  * such level: its tree starts at the keys' first segments, and a key that begins with the separator
  * hangs under the separator's own root row (spec 4.6).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   Database,
@@ -38,6 +38,10 @@ import {
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
+import { toast } from "sonner";
+import { writeToClipboard } from "@/components/copy-button";
+import { RowMenu, type RowMenuAnchor } from "@/components/object-tree/RowMenu";
+import { RowMenuTrigger } from "@/components/object-tree/RowMenuTrigger";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -49,7 +53,7 @@ import {
   flattenKeyTree,
   keyName,
   keyRowNames,
-  keyTreeWindow,
+  mountedKeyRows,
   KEY_ROW_HEIGHT,
   levelScope,
   pathKey,
@@ -58,6 +62,7 @@ import {
   type KeyTreeNode,
   type KeyTreeRow,
 } from "./tree";
+import { keyRowActions, type KeyRowAction } from "./key-actions";
 import { parentIndices, revealOffset, stickyCap, stickyEntries } from "@/components/sticky-rows";
 import { StickyStrip, type StickyStripSlot } from "@/components/StickyStrip";
 import { useKeyDatabases } from "./use-key-databases";
@@ -105,6 +110,10 @@ export interface KeyBrowserProps {
    * actionable and does nothing is worse than one that plainly is not.
    */
   readonly onOpenKey?: (key: string, type: string | null, database: number | null) => void;
+  /** The row actions the engine declares for its keys, in declaration order: the menu of a key's row draws them. */
+  readonly rowActions?: readonly KeyRowAction[];
+  /** Run one of `rowActions` on a key, by its full name. Absent where the shell runs none, and none is then drawn. */
+  readonly onRowAction?: (key: string, actionId: string) => void;
 }
 
 /**
@@ -194,7 +203,49 @@ interface StickyRowItem {
   readonly depth: number;
 }
 
-export function KeyBrowser({ connection, capability, databaseLevel, request, onOpenKey }: KeyBrowserProps) {
+/** What tells one row of the panel from every other, whatever arrives above it: its kind and what it stands for. */
+function panelRowId(row: PanelRow): string {
+  return row.kind === "database" ? row.kind : `${row.kind} ${pathKey(row.kind === "node" ? row.node.path : row.path)}`;
+}
+
+/** The open row menu: whose it is, by `pathKey`, where it was asked for, and the row that gets its focus back. */
+interface KeyMenu {
+  readonly key: string;
+  readonly anchor: RowMenuAnchor;
+  readonly row: HTMLElement;
+}
+
+/** An element's box as a menu's anchor, for a gesture that has no pointer to place the menu at. */
+function anchorOf(element: HTMLElement): RowMenuAnchor {
+  const { left, top, bottom } = element.getBoundingClientRect();
+  return { x: left, top, bottom };
+}
+
+/**
+ * The parts of a row that name it, by the suffix of each one's id. The row is named by reference through these rather
+ * than from its contents, because those hold the menu's button, whose own name would be read after the row's on every
+ * move: `TreeRow` records the same of the object tree's rows. A part that is not drawn leaves an id the name
+ * computation skips, so what draws each stays in the JSX alone.
+ */
+const ROW_NAME_PARTS = ["label", "type", "refused", "count"] as const;
+
+/** The outcome is said only once the write has one: a page served over plain HTTP may have no clipboard at all. */
+function copyKeyName(name: string): void {
+  void writeToClipboard(name).then((copied) => {
+    if (copied) toast.success("Key name copied to clipboard");
+    else toast.error("Could not copy the key name: this page has no access to the clipboard");
+  });
+}
+
+export function KeyBrowser({
+  connection,
+  capability,
+  databaseLevel,
+  request,
+  onOpenKey,
+  rowActions = [],
+  onRowAction,
+}: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -554,14 +605,19 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
    * because writing state synchronously inside an effect is an error in this repository and a ref
    * callback runs after the same layout - which is also what `ObjectTree` does for its own tree.
    *
-   * `pinned` is what keeps a focused row in the window: the reader tabs to a row, focus is on it, and
-   * without the pin a scroll would unmount it from under them, which is the one way a virtualised
-   * tree is worse for a keyboard reader than none. Scrolling unpins, so the window follows the
-   * scrollbar again the moment focus is not what is being kept.
+   * `pinned` is what keeps a focused row mounted beside the window: the reader tabs to a row, focus is on it,
+   * and without the pin a page that lands above it would unmount it from under them, which is the one way a
+   * virtualised tree is worse for a keyboard reader than none. Scrolling unpins. The window itself follows the
+   * scrollbar alone (`mountedKeyRows`).
    */
+  const panelId = useId();
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const [focusedRow, setFocusedRow] = useState(-1);
+  /**
+   * The row the reader is on, by what it stands for: a page that arrives above it moves it down, and an index would
+   * then name another row. The index it was last seen at is only where the search starts.
+   */
+  const [focused, setFocused] = useState<{ readonly id: string; readonly index: number } | null>(null);
   const [pinned, setPinned] = useState(false);
   // The box, for the one gesture that moves it: a press on the strip. Its height is measured by the
   // same callback rather than in an effect, for the reason the windowing comment below states.
@@ -585,7 +641,13 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
     if (databaseRow === null) return keyRows;
     return [{ kind: "database", name: databaseRow.name, label: databaseRow.label }, ...keyRows];
   }, [databaseRow, databaseOpen, rows]);
-  const [windowStart, windowEnd] = keyTreeWindow(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
+  const focusedRow = useMemo(() => {
+    if (focused === null) return -1;
+    const last = panelRows[focused.index];
+    if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
+    return panelRows.findIndex((row) => panelRowId(row) === focused.id);
+  }, [panelRows, focused]);
+  const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
    * THE STRIP ABOVE THE ROWS: the ancestors of the first visible row, so a reader who has scrolled
@@ -642,21 +704,23 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
   }, [flashKey]);
 
   /**
-   * A press on a strip row: reveal it below the strip, mark it, and keep the window pinned to it.
+   * A press on a strip row: reveal it below the strip, mark it, and keep it mounted.
    * The strip is a map back into the list, so the press ends on the row rather than opening a second
    * surface beside it. The offset walks the VISUAL depths the strip itself is built from, which is
    * what guarantees the row lands clear of the slots the press came from.
    */
   const revealKeyRow = useCallback(
     (index: number, id: string) => {
+      const row = panelRows[index];
+      if (row === undefined) return;
       const top = revealOffset(stripDepths, index, KEY_ROW_HEIGHT);
       if (treeRef.current !== null) treeRef.current.scrollTop = top;
       setScrollTop(top);
-      setFocusedRow(index);
+      setFocused({ id: panelRowId(row), index });
       setPinned(true);
       setFlashKey(id);
     },
-    [stripDepths],
+    [panelRows, stripDepths],
   );
 
   /*
@@ -752,6 +816,35 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
     const listed = node.children.length;
     const more = levelHasMore(pathKey(node.path)) ? "; more pages remain" : "";
     return `${listed.toLocaleString("en-US")} entr${listed === 1 ? "y" : "ies"} listed in this folder${more}`;
+  };
+
+  const [menu, setMenu] = useState<KeyMenu | null>(null);
+  /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
+  const menuIndex =
+    menu === null ? -1 : panelRows.findIndex((row) => row.kind === "node" && pathKey(row.node.path) === menu.key);
+  const menuRow = panelRows[menuIndex];
+  const menuNode = menuRow?.kind === "node" ? menuRow.node : undefined;
+  // Forgotten and not only undrawn, or a later walk that holds the same key would open the menu by itself.
+  if (menu !== null && menuNode === undefined) setMenu(null);
+  /**
+   * The key's row, once it is mounted again: a page that arrived above it, or a wheel, may have unmounted the element
+   * the menu was opened from, and focus would then fall to the document.
+   */
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const focusReturned = useCallback((element: HTMLDivElement | null) => {
+    if (element === null) return;
+    element.focus();
+    setFocusKey(null);
+  }, []);
+  const closeMenu = (restoreFocus: boolean): void => {
+    setMenu(null);
+    if (!restoreFocus || menu === null) return;
+    if (menu.row.isConnected) {
+      menu.row.focus();
+      return;
+    }
+    revealKeyRow(menuIndex, menu.key);
+    setFocusKey(menu.key);
   };
 
   return (
@@ -1080,14 +1173,14 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
           )}
         />
         <div role="presentation" className="relative" style={{ height: panelRows.length * KEY_ROW_HEIGHT }}>
-          {panelRows.slice(windowStart, windowEnd).map((row, offset) => {
-            const index = windowStart + offset;
+          {mountedRows.map((index) => {
+            const row = panelRows[index];
             const top = index * KEY_ROW_HEIGHT;
             // Focus is what the window stays aware of: a row the reader tabbed to must not be
             // unmounted by the scroll that follows, which would leave focus on a container with
             // nothing under it.
             const focus = (): void => {
-              setFocusedRow(index);
+              setFocused({ id: panelRowId(row), index });
               setPinned(true);
             };
             {
@@ -1242,6 +1335,9 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
             // all in the declared separator (spec 4.6).
             const name = keyName(node.path, shape);
             const names = keyRowNames(node, folder, shape, levels);
+            // By its place, which no other row has while this one is drawn: a name may hold a space, and ids in
+            // `aria-labelledby` are split at spaces.
+            const rowId = `${panelId}-${index}`;
             /*
              * A NODE CAN BE TWO THINGS AT ONCE, and this is the row where that shows: `user:42` is
              * a key AND a prefix of `user:42:profile`, so it has a value to read and children to
@@ -1257,10 +1353,21 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
               if (readable) openKey(node);
               else if (folder) toggleFolder(node);
             };
+            // A key's row has a menu, and a folder that is no key has none: it is a name this panel drew, not a thing
+            // on the server that could be opened or copied. The row is pinned as a focused one is, so that a page
+            // arriving under the open menu does not unmount the row its focus returns to; a wheel unpins it, and
+            // `closeMenu` then brings it back.
+            const openMenu = (element: HTMLElement, anchor: RowMenuAnchor): void => {
+              focus();
+              setMenu({ key, anchor, row: element });
+            };
             return (
               <div
                 key={key}
+                ref={focusKey === key ? focusReturned : undefined}
                 role="treeitem"
+                aria-labelledby={ROW_NAME_PARTS.map((part) => `${rowId}-${part}`).join(" ")}
+                aria-haspopup={node.isKey ? "menu" : undefined}
                 aria-expanded={folder ? isOpen : undefined}
                 aria-level={ariaLevel(depth)}
                 aria-setsize={row.setSize}
@@ -1277,7 +1384,19 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                   if (event.detail > 1) return;
                   activate();
                 }}
+                onContextMenu={(event) => {
+                  // The browser's own menu stands where this panel has nothing to offer.
+                  if (!node.isKey) return;
+                  event.preventDefault();
+                  openMenu(event.currentTarget, { x: event.clientX, top: event.clientY, bottom: event.clientY });
+                }}
                 onKeyDown={(event) => {
+                  // The two ways a keyboard asks for a context menu; plain F10 is the browser's own.
+                  if (node.isKey && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
+                    event.preventDefault();
+                    openMenu(event.currentTarget, anchorOf(event.currentTarget));
+                    return;
+                  }
                   if (event.key !== "Enter" && event.key !== " ") return;
                   event.preventDefault();
                   // Every auto-repeat of a held key is another keydown, and without this one long
@@ -1289,7 +1408,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 // levels down lines up with a table two levels down in the object tree.
                 style={{ top, paddingLeft: indent(depth) }}
                 className={cn(
-                  "absolute inset-x-0 flex h-6 cursor-default select-none items-center gap-1 rounded pr-7 outline-none hover:bg-accent",
+                  "group absolute inset-x-0 flex h-6 cursor-default select-none items-center gap-1 rounded pr-7 outline-none hover:bg-accent",
                   "focus-visible:ring-1 focus-visible:ring-brand",
                   // A leaf is actionable only when somebody will act on it, so the pointer follows the
                   // wiring rather than the row's kind.
@@ -1349,7 +1468,9 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 )}
                 {/* A row that is a key says the KEY's name, because that is what activating it
                       addresses; a row that is only a prefix says the prefix it stands for. */}
-                <span className="min-w-0 flex-1 truncate font-mono text-xs">{names.label}</span>
+                <span id={`${rowId}-label`} className="min-w-0 flex-1 truncate font-mono text-xs">
+                  {names.label}
+                </span>
                 {/*
                     A FOLDER COUNTS THE KEYS THE WALK HOLDS UNDER IT, and a leaf carries no number.
 
@@ -1371,6 +1492,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                   */}
                 {folder && node.isKey && (
                   <span
+                    id={`${rowId}-type`}
                     data-testid="key-browser-type"
                     /*
                      * THE TYPE GIVES UP ITS WIDTH BEFORE THE NAME DOES. This cell was `shrink-0`, so
@@ -1395,6 +1517,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 */}
                 {folder && nodeFailed.has(key) && (
                   <span
+                    id={`${rowId}-refused`}
                     data-testid="key-browser-folder-failed"
                     title={nodeFailed.get(key)}
                     className="ml-auto shrink-0 pl-2 text-[10px] font-medium text-warning"
@@ -1404,6 +1527,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 )}
                 {folder ? (
                   <span
+                    id={`${rowId}-count`}
                     data-testid="key-browser-folder-count"
                     className={cn(
                       "shrink-0 pl-2 text-[10px] tabular-nums text-muted-foreground",
@@ -1428,6 +1552,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                     the value that nobody made.
                   */
                   <span
+                    id={`${rowId}-type`}
                     data-testid="key-browser-type"
                     /*
                      * THE TYPE GIVES UP ITS WIDTH BEFORE THE NAME DOES. This cell was `shrink-0`, so
@@ -1448,11 +1573,37 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                     {types.get(name) ?? ""}
                   </span>
                 )}
+                {node.isKey && (
+                  <RowMenuTrigger
+                    label={name}
+                    open={menu?.key === key}
+                    tabbable={index === focusedRow}
+                    onOpen={(button) => {
+                      const element = button.closest<HTMLElement>('[role="treeitem"]');
+                      if (element !== null) openMenu(element, anchorOf(button));
+                    }}
+                  />
+                )}
               </div>
             );
           })}
         </div>
       </div>
+      {/* Outside the tree element: a menu is not a valid child of one, and a sibling's keys never reach a row. */}
+      {menu !== null && menuNode !== undefined && (
+        <RowMenu
+          actions={keyRowActions(rowActions, {
+            ...(onOpenKey === undefined ? {} : { open: () => openKey(menuNode) }),
+            copyName: () => copyKeyName(keyName(menuNode.path, shape)),
+            ...(onRowAction === undefined
+              ? {}
+              : { run: (actionId: string) => onRowAction(keyName(menuNode.path, shape), actionId) }),
+          })}
+          anchor={menu.anchor}
+          label={`Actions for ${keyName(menuNode.path, shape)}`}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }

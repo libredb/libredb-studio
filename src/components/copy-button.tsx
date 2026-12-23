@@ -50,6 +50,8 @@ function copyByEditingCommand(text: string): boolean {
   holder.setAttribute("readonly", "");
   holder.style.position = "fixed";
   holder.style.top = "-9999px";
+  // Selecting the text takes the focus, and removing the element would leave it on the document.
+  const focused = document.activeElement;
   document.body.appendChild(holder);
   holder.select();
 
@@ -63,6 +65,7 @@ function copyByEditingCommand(text: string): boolean {
   }
 
   holder.remove();
+  if (focused instanceof HTMLElement) focused.focus();
   return copied;
 }
 

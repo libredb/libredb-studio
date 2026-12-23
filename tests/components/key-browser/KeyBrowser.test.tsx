@@ -1511,7 +1511,7 @@ describe("KeyBrowser", () => {
       expect(rows().length).toBeGreaterThan(0);
     });
 
-    // A focused row is in the window whatever the list did, because focus cannot move to a node that
+    // A focused row is mounted whatever the list did, because focus cannot move to a node that
     // is not in the DOM. Without the pin, this assertion is the one that fails.
     expect(rows().map((row) => row.split("@")[0])).toContain("k22");
 
@@ -3337,6 +3337,9 @@ describe("a panel listed one level at a time", () => {
      * browser, where the two states were indistinguishable.
      */
     expect(screen.getByTestId("key-browser-folder-failed").getAttribute("title")).toBe("the listing failed");
+    // And says it, since the row is named by reference to its parts.
+    const refused = screen.getByTestId("key-browser-folder-failed");
+    expect(refused.closest('[role="treeitem"]')?.getAttribute("aria-labelledby")?.split(" ")).toContain(refused.id);
     fireEvent.click(twisty("z/"));
     await waitFor(() => {
       expect(rows()).toContain("q@1");

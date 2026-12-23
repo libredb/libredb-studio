@@ -18,7 +18,13 @@ import {
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
-import { activationBrowsesKeys, containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
+import {
+  activationBrowsesKeys,
+  containerDepth,
+  enumerableKinds,
+  keyBrowserKind,
+  rowActionsForKind,
+} from "@/lib/db/object-kinds";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { getAppVersion } from "@/lib/app-version";
 import { cn } from "@/lib/utils";
@@ -432,6 +438,17 @@ export const Sidebar = React.memo(function Sidebar({
     () => (keyScan === undefined ? { ...objectActions } : { ...objectActions, onBrowseKeys: browseKeys }),
     [objectActions, browseKeys, keyScan],
   );
+  /**
+   * The row actions of the kind the engine declares its keys as, for the menu of a key's row. An engine whose keys are
+   * no declared kind has none. A key is run on as its Source tab is opened: an object addressed by its full name alone.
+   */
+  const keyKind = metadata ? keyBrowserKind(metadata.capabilities) : undefined;
+  const keyRowActions = metadata && keyKind ? rowActionsForKind(metadata.capabilities, keyKind.id) : undefined;
+  const runRowAction = objectActions?.onRowAction;
+  const runKeyRowAction =
+    keyKind === undefined || runRowAction === undefined
+      ? undefined
+      : (key: string, actionId: string): void => runRowAction({ path: [key], kind: keyKind.id, name: key }, actionId);
 
   return (
     <div className="flex w-full h-full border-r border-border flex-col bg-background select-none">
@@ -595,6 +612,8 @@ export const Sidebar = React.memo(function Sidebar({
                     databaseLevel={databaseLevel}
                     request={patternForThisConnection}
                     onOpenKey={onOpenKey}
+                    rowActions={keyRowActions}
+                    onRowAction={runKeyRowAction}
                   />
                 </div>
               )}

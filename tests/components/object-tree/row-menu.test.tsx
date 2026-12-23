@@ -460,6 +460,20 @@ describe("the row menu is reachable without a pointer", () => {
     await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
   });
 
+  test("Shift+Tab goes back to the row, and Tab goes on from the menu", async () => {
+    await openTree();
+    const orders = row(/orders/);
+    fireEvent.contextMenu(orders);
+    await userEvent.tab({ shift: true });
+    await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+    expect(document.activeElement).toBe(orders);
+    fireEvent.contextMenu(orders);
+    await userEvent.tab();
+    await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+    // Past the tree, not on the row's own button inside it.
+    expect(screen.getByRole("tree").contains(document.activeElement)).toBe(false);
+  });
+
   test("a click outside the menu closes it", async () => {
     // The other way out, and NOT the same code path as Tab: Tab is a key the menu handles,
     // while a pointer press elsewhere only ever reaches it as focus leaving.
