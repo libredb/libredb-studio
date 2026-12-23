@@ -341,6 +341,11 @@ describe("foldLedgerEntries", () => {
     ["schema", "What the agent is told of the schema is 31,000 tokens.", "Ask for fewer rows or columns"],
     ["conversation", "The earlier questions are 31,000 tokens.", "Ask for fewer rows or columns"],
     ["notes", "The notes about the database are 31,000 tokens.", "Ask for fewer rows or columns"],
+    [
+      "attachments",
+      "The text attached to the question is 31,000 tokens.",
+      "Remove the attached text or attach less of it",
+    ],
     ["steps", "What this question has read is 31,000 tokens.", "Ask for fewer rows or columns"],
   ])("a request that could not be made smaller names its largest part: %s", (part, sentence, repair) => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 35_000, largest: { part, tokens: 31_000 } });

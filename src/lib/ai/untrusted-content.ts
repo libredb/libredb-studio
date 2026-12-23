@@ -58,9 +58,9 @@ export interface DatabaseContentSource extends UntrustedContentSource {
   /**
    * The provider that relayed the content, as `engineAuthor` names it (the engine's display name, then its provider
    * package's name and version),
-   * or null where no provider relayed it to this server: the standalone AI routes' context, which the browser sent.
-   * Required, so no caller leaves it out unseen; tests/unit/lib/ai/untrusted-content.test.ts holds that null occurs only
-   * there.
+   * or null where no provider relayed it to this server: what a person attached to a question and the standalone AI
+   * routes' context, both sent by the browser. Required, so no caller leaves it out unseen;
+   * tests/unit/lib/ai/untrusted-content.test.ts holds that null occurs only at those two.
    */
   readonly relayedBy: string | null;
 }

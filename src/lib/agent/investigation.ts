@@ -90,6 +90,7 @@ import {
   type StepNotice,
   storedResults,
 } from "./context/assemble";
+import { attachedNames, attachmentBlock } from "./context/attachment-blocks";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
 import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
@@ -1862,7 +1863,11 @@ const snapshotHandoverText = (fingerprint: string): string =>
  */
 function questionOf(record: AgentRunRecord): RankedQuestion {
   const previous = record.thread.steps.at(-1)?.objective;
-  return { text: record.objective, ...(previous === undefined ? {} : { previous }) };
+  return {
+    text: record.objective,
+    ...(previous === undefined ? {} : { previous }),
+    ...(record.attachments === undefined ? {} : { attached: attachedNames(record.attachments) }),
+  };
 }
 
 /**
@@ -4165,6 +4170,7 @@ export async function runInvestigation(
         schema,
         preface,
         conversation,
+        attachments: (record.attachments ?? []).map((attachment, at) => attachmentBlock(attachment, at + 1)),
         question: record.objective,
         openSteps,
         notices,

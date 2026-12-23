@@ -83,6 +83,11 @@ export interface RankedQuestion {
   readonly previous?: string;
   /** The text is a list of words to search for and not a sentence, so none of them is dropped as a question word. */
   readonly search?: true;
+  /**
+   * What the person attached (#3890). A table that one of `texts` names, or that `tables` spells, counts as named in the
+   * question. No word of a text is scored: most words of a statement are its language's.
+   */
+  readonly attached?: { readonly texts: readonly string[]; readonly tables: readonly string[] };
 }
 
 /** The words a question is ranked by, each with its weight. */
@@ -241,7 +246,7 @@ function writtenNames(question: string): readonly string[] {
 export interface RankedTables {
   /** Every table of the inventory, the best match first. */
   readonly tables: readonly AgentInventoryObject[];
-  /** The tables a word of the question matches by a word of their name or of a column. Empty where none does. */
+  /** The tables the question names, or matches by a word of their name or of a column. Empty where it does neither. */
   readonly matched: ReadonlySet<AgentInventoryObject>;
   /** Whether a foreign key points from one table to another. Where none does, tables without a match are in the order of their names. */
   readonly anyReference: boolean;
@@ -264,18 +269,23 @@ export function rankTables(
   const own = wordScores(entries, questionWords(question));
   const compare = byScore(linkedScores(entries, own));
 
-  const written = new Set(writtenNames(question.text));
-  const isWritten = ({ table }: Entry) => [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
-  const earlier = new Set(
-    forced.flatMap((name) => {
-      const found = names.resolve(name);
-      return found.kind === "resolved" ? [found.object] : [];
-    }),
-  );
+  const { texts, tables } = question.attached ?? { texts: [], tables: [] };
+  const spelled = (spellings: readonly string[]): ReadonlySet<AgentInventoryObject> =>
+    new Set(
+      spellings.flatMap((name) => {
+        const found = names.resolve(name);
+        return found.kind === "resolved" ? [found.object] : [];
+      }),
+    );
+  const written = new Set([question.text, ...texts].flatMap(writtenNames));
+  const attached = spelled(tables);
+  const isWritten = ({ table }: Entry) =>
+    attached.has(table) || [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
+  const earlier = spelled(forced);
   const first = (entry: Entry): number => (isWritten(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
   return {
     tables: entries.toSorted((left, right) => first(right) - first(left) || compare(left, right)).map((e) => e.table),
-    matched: new Set(entries.filter((entry) => own.get(entry)! > 0).map((entry) => entry.table)),
+    matched: new Set(entries.filter((entry) => own.get(entry)! > 0 || isWritten(entry)).map((entry) => entry.table)),
     anyReference: entries.some((entry) => entry.references > 0),
   };
 }

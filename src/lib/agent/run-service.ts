@@ -48,6 +48,7 @@ import { releaseExecutionRun } from "@/lib/db/operations/execution";
 import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
+import type { AgentAttachment } from "./attachments";
 import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
 import { servedClientPacks } from "./languages/server";
@@ -238,6 +239,8 @@ export interface AgentRunStartInput {
   /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
   readonly objective: string;
+  /** What the person attached to it; see `AgentRunRecord.attachments`. */
+  readonly attachments?: readonly AgentAttachment[];
   readonly runId?: string;
 }
 

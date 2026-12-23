@@ -535,8 +535,15 @@ const LARGEST_PART = {
   schema: "What the agent is told of the schema is",
   conversation: "The earlier questions are",
   notes: "The notes about the database are",
+  attachments: "The text attached to the question is",
   steps: "What this question has read is",
 } as const satisfies Record<RequestPart, string>;
+
+/** What a person can do about a part that is theirs. */
+const OVERFLOW_REPAIR_OF: Readonly<Partial<Record<RequestPart, string>>> = {
+  question: `Ask a shorter question, ${LARGER_WINDOW}`,
+  attachments: `Remove the attached text or attach less of it, ${LARGER_WINDOW}`,
+};
 
 /**
  * The app's own words for each reason the server may record.
@@ -664,7 +671,7 @@ function windowEndingOf(
   const part: unknown = event.modelWindow?.largest?.part;
   const tokens: unknown = event.modelWindow?.largest?.tokens;
   if (typeof part === "string" && Object.hasOwn(LARGEST_PART, part) && isTokenCount(tokens)) {
-    const repair = part === "question" ? `Ask a shorter question, ${LARGER_WINDOW}` : OVERFLOW_REPAIR;
+    const repair = OVERFLOW_REPAIR_OF[part as RequestPart] ?? OVERFLOW_REPAIR;
     // The window is named only where the server or the setting stated it.
     const window = isTokenCount(limit) ? ` of ${tokenFigure(limit)} tokens` : "";
     return `${OVERFLOW_FACT}${window}, which also holds the reply. ${LARGEST_PART[part as RequestPart]} ${tokenFigure(tokens)} tokens. ${repair}`;

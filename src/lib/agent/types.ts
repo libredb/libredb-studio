@@ -52,6 +52,7 @@ import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from
 import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
+import type { AgentAttachment } from "./attachments";
 import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
@@ -386,7 +387,7 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 );
 
 /** The parts of a request to the model, as `context/assemble.ts` counts them (#3887). */
-export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "question" | "steps";
+export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "attachments" | "question" | "steps";
 
 /**
  * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
@@ -2225,6 +2226,8 @@ export interface AgentRunRecord {
   readonly catalog?: string;
   /** The user's own question, in their words. */
   readonly objective: string;
+  /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
+  readonly attachments?: readonly AgentAttachment[];
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   /** The run's ledger, in order. The only history there is. */

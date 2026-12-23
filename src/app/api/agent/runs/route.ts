@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sessionPrincipal } from "@/lib/session-principal";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { attachmentsOf } from "@/lib/agent/attachment-request";
 import { admitAgentModel } from "@/lib/agent/capability-gate";
 import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
@@ -311,6 +312,8 @@ export async function POST(req: Request) {
     if (objective.length > MAX_OBJECTIVE_LENGTH) {
       return badRequest(`objective must be at most ${MAX_OBJECTIVE_LENGTH} characters`);
     }
+    const attached = attachmentsOf(body.attachments);
+    if ("refusal" in attached) return badRequest(attached.refusal);
     if (body.connection !== undefined) {
       return badRequest("An agent run needs a server-resolvable connectionId; an inline connection cannot be resumed");
     }
@@ -623,6 +626,7 @@ export async function POST(req: Request) {
       connectionIdentity: connectionIdentityOfRun,
       ...(catalog === undefined ? {} : { catalog }),
       objective,
+      attachments: attached.attachments,
     };
 
     /*

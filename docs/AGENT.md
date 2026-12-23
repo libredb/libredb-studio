@@ -116,8 +116,9 @@ The parts stand in this order, what changes least first, so a model server can r
 5. What Studio read beside the schema, such as row estimates, or why the schema could not be read.
    A later question of a run that files a report is also told here to file it.
    It is paid from the schema's share.
-6. The question.
-7. The steps of this question, and what Studio said to the model between them.
+6. What the person attached to the question, one message for each.
+7. The question.
+8. The steps of this question, and what Studio said to the model between them.
 
 Within one question the messages of a request grow at their end only, until its size passes the start of shortening.
 The list of tools changes when the run is left with only the tools that finish it: that request is read from its beginning again, and it still holds `read_result`.
@@ -130,6 +131,7 @@ Then it is made smaller, down to half of what this question may use where that c
 2. Where the size is still past the start of shortening, the oldest steps become one message, "Work so far in this question", with a line for each step from the run's own record.
    A resumed run starts with the same message for everything its earlier drives did.
 3. Where the rest is still larger than the input's share, the run ends with `context-overflow` and names the largest part, such as "The question itself is 31,000 tokens."
+   The question and its attachments are never shortened.
 
 No model writes a summary, and a call is never separated from its answer.
 What such a line says is written again for each request: it names only a tool the run holds at that moment, and a result whose rows are no longer held is told as that.
@@ -283,6 +285,26 @@ A plan opened by mode and workflow keeps `agent-planning.1`, which asks for a st
 
 The permission is written on the run, and a run opened by mode and workflow has none.
 A request that names it together with `mode`, `workflowType`, `workflowSource`, `workflowReading` or `autoExecute` is refused, and so is a permission the engine cannot give, in the sentence a mode and workflow are refused with.
+
+### What a person attaches to a question
+
+A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was sent:
+
+| Kind | What it holds |
+| --- | --- |
+| `editor-text` | Text of an editor tab with its lines, and in `surrounding` the whole text of the tab where only a part was selected. |
+| `query-error` | A statement that failed and the message it was answered with. |
+| `object` | The address of a table, a view or a collection, and which of them it is. |
+| `result` | The statement behind a result, and never its rows. |
+
+The text of one attachment is at most 16,000 characters, a statement and its message together, and `surrounding` has 16,000 of its own.
+Longer text is refused with its number and never cut.
+Where `surrounding` is left out of a selection, the model is told that the rest of the tab is not attached because it is too long.
+A tab is named with the SHA-256 of its text, so a reader of the conversation can tell whether it has changed since.
+
+Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
+A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
+The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
 
 ## What bounds a run
 

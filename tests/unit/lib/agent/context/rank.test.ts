@@ -145,6 +145,17 @@ describe("rankTables", () => {
     ]);
   });
 
+  test("a table in an attached statement, or attached itself, counts as named in the question", () => {
+    const attached = (texts: readonly string[], tables: readonly string[]) =>
+      rankTables(shop, { text: "Why is this slow?", attached: { texts, tables } }, ["products"]);
+    const statement = attached(["select city from public.warehouses where id = 1"], []);
+    expect(statement.tables[0]?.name).toBe("public.warehouses");
+    expect([...statement.matched].map(({ name }) => name)).toEqual(["public.warehouses"]);
+    expect(attached([], ["public.order_items"]).tables[0]?.name).toBe("public.order_items");
+    // The words of a statement are not words of the question: "city" matches nothing by itself.
+    expect(attached(["select city"], ["gone"]).matched.size).toBe(0);
+  });
+
   test("the words of the previous question count half", () => {
     expect(questionWords({ text: "only the open orders", previous: "orders of each customer" })).toEqual(
       new Map([

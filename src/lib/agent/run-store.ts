@@ -62,6 +62,7 @@
 
 import { randomUUID } from "node:crypto";
 import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentAnswerTextEntry } from "./answer-text";
+import type { AgentAttachment } from "./attachments";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -238,6 +239,8 @@ export type AgentLedgerEntry =
       /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
       readonly catalog?: string;
       readonly objective: string;
+      /** Absent where the person attached nothing; see `AgentRunRecord.attachments`. */
+      readonly attachments?: readonly AgentAttachment[];
     }
   | { readonly kind: "event"; readonly event: AgentRunEvent }
   | { readonly kind: "cancellation-requested"; readonly atMs: number; readonly bySessionId: string }
@@ -382,6 +385,8 @@ export interface AgentRunOpenInput {
   /** The database a server-level connection's run reads; see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
   readonly objective: string;
+  /** What the person attached to it; see `AgentRunRecord.attachments`. */
+  readonly attachments?: readonly AgentAttachment[];
   /**
    * Supplied when the run's identity is minted elsewhere — the workflow run id, so
    * the durable run and its ledger are one thing rather than two to correlate.
@@ -583,6 +588,7 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
       ...(header.connectionIdentity === undefined ? {} : { connectionIdentity: header.connectionIdentity }),
       ...(header.catalog === undefined ? {} : { catalog: header.catalog }),
       objective: header.objective,
+      ...(header.attachments === undefined ? {} : { attachments: header.attachments }),
       createdAtMs: header.atMs,
       updatedAtMs: entryAtMs(lastEntry),
       events,
@@ -683,6 +689,8 @@ export class AgentRunStore {
       // Only on a server-level connection (#1530), so every other run writes the same bytes as before.
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
       objective: input.objective,
+      // Written only where there is one, so a question without any opens the header it always opened.
+      ...(input.attachments === undefined || input.attachments.length === 0 ? {} : { attachments: input.attachments }),
     } satisfies AgentLedgerEntry;
     if ((await this.read(runId)) !== null) {
       throw new AgentRunStoreError("RUN_ALREADY_OPEN", `agent run "${runId}" already has a ledger`);

@@ -437,3 +437,25 @@ describe("a question in a conversation", () => {
     }
   });
 });
+
+describe("what a person attaches to a question", () => {
+  const TABLE = { kind: "object", address: ["public", "orders"], objectKind: "table" };
+
+  test("is stored with it and shown with its turn, and a question without any says so", async () => {
+    const first = await asked({ attachments: [TABLE] });
+    expect((await recordOf(first)).attachments).toEqual([TABLE] as never);
+    await answered(first);
+    const second = await asked({ conversationId: first });
+    expect(await recordOf(second)).not.toHaveProperty("attachments");
+    expect((await conversation(first)).turns.map(({ attachments }) => attachments)).toEqual([[TABLE], []] as never);
+  });
+
+  test("is refused where it does not fit, and nothing is opened", async () => {
+    const refused = await ask({ permission: "read-data", attachments: Array(5).fill(TABLE) });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: "at most 4 attachments go with a question, and this one has 5",
+    });
+    expect(await runCount()).toBe(0);
+  });
+});

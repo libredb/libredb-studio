@@ -350,6 +350,7 @@ describe("one conversation", () => {
     expect(turns[0]).toEqual({
       runId: first,
       question: "In COBOL?",
+      attachments: [],
       permission: null,
       askedAtMs: expect.any(Number) as never,
       state: "failed",

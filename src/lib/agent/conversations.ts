@@ -5,6 +5,7 @@
  * them and each run's own ledger says what happened, so a finished question is listed from the index alone and only a
  * question without an end has its ledger read.
  */
+import type { AgentAttachment } from "./attachments";
 import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
 import { latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
@@ -31,6 +32,8 @@ export interface AgentConversationPage {
 export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly runId: string;
   readonly question: string;
+  /** What the person attached to it. Empty also where this Studio cannot read the run. */
+  readonly attachments: readonly AgentAttachment[];
   /** Null where the question was opened by mode and workflow, or by a Studio whose run this one cannot read. */
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
@@ -158,6 +161,7 @@ export async function readConversation(
       turns.push({
         runId,
         question: objective,
+        attachments: [],
         permission: null,
         askedAtMs: createdAtMs,
         state: "failed",
@@ -175,6 +179,7 @@ export async function readConversation(
     turns.push({
       runId,
       question: record.objective,
+      attachments: record.attachments ?? [],
       permission: record.permission ?? null,
       askedAtMs: record.createdAtMs,
       ...stateOfRun(run.view, nowMs),
