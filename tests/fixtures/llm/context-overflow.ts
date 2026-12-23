@@ -83,6 +83,65 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     limit: LIMIT,
   },
   {
+    // vllm/renderers/params.py of v0.16.0 and v0.17.1.
+    server: "vLLM 0.16",
+    status: 400,
+    body: {
+      error: {
+        message:
+          "You passed 40012 input tokens and requested 1024 output tokens. However, the model's context length is only 32768 tokens, resulting in a maximum input length of 31744 tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=40012)",
+        type: "BadRequestError",
+        param: "input_tokens",
+        code: 400,
+      },
+    },
+    ...BOTH,
+  },
+  {
+    // The same file at the same versions.
+    server: "vLLM 0.16, counted in characters",
+    status: 400,
+    body: {
+      error: {
+        message:
+          "You passed 9000000 input characters and requested 1024 output tokens. However, the model's context length is only 32768 tokens, resulting in a maximum input length of 31744 tokens (at most 4063232 characters). Please reduce the length of the input prompt. (parameter=input_text, value=9000000)",
+        type: "BadRequestError",
+        param: "input_text",
+        code: 400,
+      },
+    },
+    limit: LIMIT,
+  },
+  {
+    // vllm/entrypoints/openai/serving_engine.py of v0.10.1 and v0.14.0, engine/serving.py beside it in v0.17.1.
+    server: "vLLM, size of the request",
+    status: 400,
+    body: {
+      error: {
+        message:
+          "This model's maximum context length is 32768 tokens. However, your request has 40012 input tokens. Please reduce the length of the input messages.",
+        type: "BadRequestError",
+        param: null,
+        code: 400,
+      },
+    },
+    ...BOTH,
+  },
+  {
+    // vllm/entrypoints/openai/serving_engine.py of v0.6.0 and v0.9.0. The first number is the sum of the other two.
+    server: "vLLM, older, prompt and reply",
+    status: 400,
+    body: {
+      object: "error",
+      message:
+        "This model's maximum context length is 32768 tokens. However, you requested 40012 tokens (32000 in the messages, 8012 in the completion). Please reduce the length of the messages or completion.",
+      type: "BadRequestError",
+      param: null,
+      code: 400,
+    },
+    limit: LIMIT,
+  },
+  {
     // vllm/entrypoints/openai/serving_engine.py of v0.10.0. Older versions send the error's fields at the top level
     // (the body quoted in meta-llama/llama-verifications issue 58).
     server: "vLLM, older",
@@ -125,7 +184,8 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
-    // Read from a real SGLang 0.5.23, when the prompt fits and the prompt with its reply does not.
+    // Read from a real SGLang 0.5.23, when the prompt fits and the prompt with its reply does not. The total is the sum
+    // of both, so the size of the request is not known.
     server: "SGLang, prompt and reply",
     status: 400,
     body: {
@@ -136,7 +196,7 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
       param: null,
       code: 400,
     },
-    ...BOTH,
+    limit: LIMIT,
   },
   {
     // Read from a real llama.cpp b12407.
@@ -213,6 +273,35 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
         status: "INVALID_ARGUMENT",
       },
     },
+    ...BOTH,
+  },
+  {
+    // The body quoted in google-gemini/gemini-cli issue 15184.
+    server: "Gemini, window alone",
+    status: 400,
+    body: {
+      error: {
+        code: 400,
+        message: "The input token count exceeds the maximum number of tokens allowed 32768.",
+        status: "INVALID_ARGUMENT",
+      },
+    },
+    limit: LIMIT,
+  },
+  {
+    // Gemini's OpenAI-compatible endpoint sends its error in an array (the body quoted in alibaba/open-code-review
+    // issue 1042, there with another sentence).
+    server: "Gemini, in an array",
+    status: 400,
+    body: [
+      {
+        error: {
+          code: 400,
+          message: "The input token count (40012) exceeds the maximum number of tokens allowed (32768).",
+          status: "INVALID_ARGUMENT",
+        },
+      },
+    ],
     ...BOTH,
   },
   {
@@ -306,6 +395,20 @@ export const OTHER_REFUSALS: readonly { readonly name: string; readonly status: 
     status: 500,
     body: {
       error: { message: "error parsing tool call: raw='the prompt is too long: 5 tokens > 4 maximum', err=invalid" },
+    },
+  },
+  {
+    // `func_args_not_string` in common/chat.cpp of ggml-org/llama.cpp b12407. The body is the one quoted in its issue
+    // 29931, with other words of the model after "last read".
+    name: "a tool call that cannot be parsed, quoted by its server",
+    status: 500,
+    body: {
+      error: {
+        code: 500,
+        message:
+          "Failed to parse tool call arguments as JSON: [json.exception.parse_error.101] parse error at line 1, column 31: syntax error while parsing value - invalid string: missing closing quote; last read: '\"the prompt is too long: 40012 tokens > 32768 maximum'",
+        type: "server_error",
+      },
     },
   },
   {

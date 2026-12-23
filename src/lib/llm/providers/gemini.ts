@@ -113,12 +113,12 @@ export class GeminiProvider extends BaseLLMProvider {
       return new LLMAuthError("Invalid API Key. Please check your Gemini API configuration.", "gemini");
     }
 
-    // Rate limit errors
+    // Rate limit errors. 429 is the status only as a number of its own: a token count can contain the same digits.
     if (
       message.includes("quota") ||
       message.includes("rate limit") ||
       message.includes("resource exhausted") ||
-      message.includes("429")
+      /\b429\b/.test(message)
     ) {
       return new LLMRateLimitError("AI usage limit reached. Please try again later or upgrade your plan.", "gemini");
     }

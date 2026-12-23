@@ -239,6 +239,28 @@ describe("GeminiProvider", () => {
       await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMRateLimitError);
     });
 
+    test("a status of 429 maps to LLMRateLimitError", async () => {
+      mockGenerateContentStream = async () => {
+        throw new Error("Error fetching from https://example.test/v1beta: [429 Too Many Requests] Slow down");
+      };
+
+      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
+      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMRateLimitError);
+    });
+
+    test("a token count that contains 429 is not a rate limit", async () => {
+      const sentence = "The input token count (1142900) exceeds the maximum number of tokens allowed (1048576).";
+      mockGenerateContentStream = async () => {
+        throw new Error(`Error fetching from https://example.test/v1beta: [400 Bad Request] ${sentence}`);
+      };
+
+      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
+      const failure = await provider.stream(makeStreamOptions()).catch((error: unknown) => error);
+      expect(failure).not.toBeInstanceOf(LLMRateLimitError);
+      expect(failure).toBeInstanceOf(LLMStreamError);
+      expect((failure as LLMStreamError).message).toContain(sentence);
+    });
+
     test("safety error maps to LLMSafetyError", async () => {
       mockGenerateContentStream = async () => {
         throw new Error("Content blocked by safety filters");

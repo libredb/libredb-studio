@@ -43,7 +43,8 @@ interface OverflowSentence {
  * The sentences that name an overflow, with the numbers each can state.
  *
  * A count is captured only in the exact place a server writes the one it means. vLLM also writes "at least" before a
- * prompt it stopped counting, and a number of characters, and neither is the size of the request in tokens.
+ * prompt it stopped counting, and a number of characters, and some servers write the prompt and its reply as one sum.
+ * None of these is the size of the request in tokens.
  */
 const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
   // OpenAI
@@ -51,8 +52,19 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
   // vLLM, and OpenAI's older models
   {
     wording:
-      /maximum context length is (\d+) tokens\. However, you(?:r (?:prompt|messages))?(?: (?:contains|fills it with|resulted in|requested) (\d+) (?:input )?tokens)?/i,
+      /maximum context length is (\d+) tokens\. However, you(?:r (?:prompt|messages|request))?(?: (?:contains|has|fills it with|resulted in|requested(?! \d+ tokens \()) (\d+) (?:input )?tokens)?/i,
     states: ["limit", "requested"],
+  },
+  // vLLM 0.16 and 0.17
+  {
+    wording:
+      /you passed (\d+) input tokens and requested \S+ output tokens\. However, the model's context length is only (\d+) tokens/i,
+    states: ["requested", "limit"],
+  },
+  {
+    wording:
+      /you passed \d+ input characters and requested \S+ output tokens\. However, the model's context length is only (\d+) tokens/i,
+    states: ["limit"],
   },
   // SGLang's scheduler, and Ollama's MLX models
   {
@@ -66,8 +78,8 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
     states: ["requested", "limit"],
   },
   {
-    wording: /exceeds the model's maximum context length of (\d+) tokens\. You requested a total of (\d+) tokens/i,
-    states: ["limit", "requested"],
+    wording: /exceeds the model's maximum context length of (\d+) tokens\. You requested a total of/i,
+    states: ["limit"],
   },
   // llama.cpp
   {
@@ -87,7 +99,7 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
   },
   // Gemini
   {
-    wording: /input token count(?: \((\d+)\))? exceeds the maximum number of tokens allowed(?: \((\d+)\))?/i,
+    wording: /input token count(?: \((\d+)\))? exceeds the maximum number of tokens allowed(?: \(?(\d+)\)?)?/i,
     states: ["requested", "limit"],
   },
   // Anthropic, and Ollama's cloud models
@@ -101,7 +113,7 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
 const OUTPUT_LIMIT = /\bmax_(?:completion_|output_|new_)?tokens\b|maximum output/i;
 
 /** An error that quotes what the model wrote: a tool call the endpoint could not parse, a frame the SDK could not. */
-const QUOTES_THE_MODEL = /parsing tool call|^(?:type validation|json parsing) failed/i;
+const QUOTES_THE_MODEL = /pars(?:e|ing) tool call|^(?:type validation|json parsing) failed/i;
 
 const RATE_LIMITED = 429;
 
@@ -128,10 +140,15 @@ function parsedBody(body: unknown): unknown {
   }
 }
 
-/** The places an endpoint puts an error's fields: the body itself, its `error`, and a stream frame's `response.error`. */
+/**
+ * The places an endpoint puts an error's fields: the body itself, its `error`, and a stream frame's `response.error`.
+ * Gemini's OpenAI-compatible endpoint sends its body in an array.
+ */
 function errorsIn(body: unknown): readonly unknown[] {
-  if (!isFields(body)) return [];
-  return [body.error, isFields(body.response) ? body.response.error : undefined, body];
+  const bodies: readonly unknown[] = Array.isArray(body) ? body : [body];
+  return bodies
+    .filter(isFields)
+    .flatMap((fields) => [fields.error, isFields(fields.response) ? fields.response.error : undefined, fields]);
 }
 
 /**

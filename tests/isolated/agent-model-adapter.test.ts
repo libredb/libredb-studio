@@ -745,13 +745,22 @@ describe("a request larger than the model's window, through the real adapter ove
     "%s, sent as an error frame inside a stream",
     async (_server, answer) => {
       // Inside a stream every server nests its error, also one whose plain answer does not (read from SGLang 0.5.23).
-      const frame = Object.hasOwn(answer.body as object, "error") ? answer.body : { error: answer.body };
+      const nested = Array.isArray(answer.body) || Object.hasOwn(answer.body as object, "error");
+      const frame = nested ? answer.body : { error: answer.body };
       for (const before of [[], [chunk]]) {
         const failure = await streamedFailure("custom", () => eventStream(...before, frame));
         expectOverflow(mapAgentModelError(failure, "custom"), answer);
       }
     },
   );
+
+  test("an error frame that only its code names, before and after the answer started", async () => {
+    const frame = { error: { message: "The request was refused.", code: "context_length_exceeded" } };
+    for (const before of [[], [chunk]]) {
+      const failure = await streamedFailure("custom", () => eventStream(...before, frame));
+      expectOverflow(mapAgentModelError(failure, "custom"), {});
+    }
+  });
 
   test("a frame the SDK cannot read is a broken frame, although it quotes a model that speaks of an overflow", async () => {
     const broken = { ...chunk, choices: [{ index: "x", delta: { content: "the prompt is too long" } }] };
@@ -779,6 +788,7 @@ describe("a request larger than the model's window, through the real adapter ove
 
       expect(mapped).not.toBeInstanceOf(LLMContextLengthError);
       if (refusal.status === 429) expect(mapped).toBeInstanceOf(LLMRateLimitError);
+      if (refusal.status === 500) expect(isRetryableError(mapped)).toBe(true);
     },
   );
 });

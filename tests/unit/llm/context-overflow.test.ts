@@ -56,6 +56,11 @@ describe("readContextOverflow", () => {
     expect(readContextOverflow({ message: "failed", body: OPENAI_RESPONSE_FAILED_FRAME })).toEqual(stated({}));
   });
 
+  test("a body of nothing but nested arrays holds no error", () => {
+    const depth = 100_000;
+    expect(readContextOverflow({ message: "refused", body: "[".repeat(depth) + "]".repeat(depth) })).toBeNull();
+  });
+
   test("the fields of a body win over its sentence, and a field that is no token count is not a number", () => {
     const body = (n_ctx: unknown) => ({
       error: { type: "exceed_context_size_error", message: "too large", n_prompt_tokens: 40_012, n_ctx },
@@ -63,7 +68,7 @@ describe("readContextOverflow", () => {
     expect(readContextOverflow({ message: "too large", body: body(16_384) })).toEqual(
       stated({ limit: 16_384, requested: 40_012 }),
     );
-    for (const n_ctx of [0, -1, 1.5, "32768", null]) {
+    for (const n_ctx of [0, -1, 1.5, 1e20, "32768", null]) {
       expect(readContextOverflow({ message: "too large", body: body(n_ctx) })).toEqual(stated({ requested: 40_012 }));
     }
   });
