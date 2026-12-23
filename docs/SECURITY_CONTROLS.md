@@ -103,7 +103,7 @@ Each is a decision with a reason, not an oversight.
   A file is at most `OBJECT_DOWNLOAD_MAX_BYTES`, 2 GiB by default and 0 to turn downloads off, two run at once per account and process, one whose browser takes next to nothing for 5 minutes is stopped, and each is one query event under governance.
 - **Whoever may write through a connection may put a file into its store, where the engine takes one.**
   A connection in read-only mode takes none, replacing an object asks for the connection's name, and Studio writes only under the name it showed the person, which it sealed with what stood there.
-  A file is at most `OBJECT_UPLOAD_MAX_BYTES`, 2 GiB by default and 0 to turn uploads off, two run at once per account and process, with at most four requests that carry bytes, and each write is an audit event before and after it and one query event under governance.
+  A file is at most `OBJECT_UPLOAD_MAX_BYTES`, 2 GiB by default and 0 to turn uploads off, two run at once per account and process, with at most four requests that carry bytes handled at once, and each write is an audit event before and after it and one query event under governance.
   Studio does not scan what a file holds.
 - **Query history keeps a statement whole, except the values of the credential flags its engine declares.**
   A value the mask does not read, such as one written before its flag, stays in the entry (`src/lib/history-mask.ts`).

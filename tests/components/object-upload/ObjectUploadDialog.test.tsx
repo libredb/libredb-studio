@@ -223,6 +223,42 @@ describe("a small file", () => {
     expect(closed).toBe(1);
   });
 
+  test("one look into an unknown end runs at a time, and says that it does in place of what the last one found", async () => {
+    const slow = Promise.withResolvers<object>();
+    answers.look = [nothingThere(), nothingThere("look-2"), slow.promise, somethingThere("look-4", 5)];
+    answers.whole = [new TypeError("Failed to fetch")];
+    open();
+    await upload(5);
+    await press("Look at what is there");
+    await says("Nothing is there yet.");
+    const look = button("Look at what is there");
+    look.focus();
+    await press("Look at what is there");
+    await says("Looking at what is there.");
+    expect(screen.queryByText("Nothing is there yet.")).toBeNull();
+    // The button keeps the focus it was pressed with, and takes no second press.
+    expect([look.getAttribute("aria-disabled"), document.activeElement === look]).toEqual(["true", true]);
+    await press("Look at what is there");
+    expect(actions()).toEqual(["look", "whole", "look", "look"]);
+    await act(async () => slow.resolve(nothingThere("look-3")));
+    await says("Nothing is there yet.");
+    expect(screen.queryByText("Looking at what is there.")).toBeNull();
+    await press("Look at what is there");
+    await says("An object of 5 B is there, and your file has 5 B.");
+  });
+
+  test("a look answered after the dialog has gone tells nobody", async () => {
+    const slow = Promise.withResolvers<object>();
+    answers.look = [nothingThere(), slow.promise];
+    answers.whole = [new TypeError("Failed to fetch")];
+    const view = open();
+    await upload(5);
+    await press("Look at what is there");
+    view.unmount();
+    await act(async () => slow.resolve(somethingThere("look-2", 5)));
+    expect(written).toEqual(["sales/2026/q4.csv"]);
+  });
+
   test("a look into an unknown end that is not answered says why", async () => {
     answers.look = [nothingThere(), new TypeError("Failed to fetch"), { refused: "The name takes no file." }];
     answers.whole = [{ unconfirmed: "The server's answer was cut off." }];
@@ -315,13 +351,13 @@ describe("a large file", () => {
     expect(actions()).toEqual(["look", "whole"]);
   });
 
-  test("a finish that runs has no Cancel: it is not taken back", async () => {
+  test("a finish that runs has no button: it is not taken back, and its end is not known yet", async () => {
     const finish = Promise.withResolvers<object>();
     answers.finish = [finish.promise];
     open();
     await upload(LARGE);
     await says("Every part is sent. The server is putting the file together.");
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryAllByRole("button")).toEqual([]);
     await act(async () => finish.resolve({ size: LARGE, notices: [] }));
     await says(/^Stored, /);
   });
@@ -338,6 +374,40 @@ describe("a large file", () => {
     await says("You stopped the upload, and nothing was stored.");
     expect(actions()).toEqual(["look", "begin", "abort"]);
     expect(sent[2]).toMatchObject({ token: "upload-1" });
+  });
+
+  test("a stop can be left while it runs, and the upload is given up all the same", async () => {
+    const begin = Promise.withResolvers<object>();
+    answers.begin = [begin.promise];
+    const view = open();
+    await upload(LARGE);
+    await press("Cancel");
+    await says("Stopping the upload.");
+    await press("Close");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(closed).toBe(2);
+    view.unmount();
+    await act(async () => begin.resolve({ token: "upload-1" }));
+    await waitFor(() => expect(actions()).toEqual(["look", "begin", "abort"]));
+    const event = new Event("beforeunload", { cancelable: true });
+    await waitFor(() => {
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    });
+    expect(written).toEqual([]);
+  });
+
+  test("a finish whose end is not known says that the parts may be left, and gives nothing up", async () => {
+    for (const lost of [new TypeError("Failed to fetch"), { unconfirmed: "The server's answer was cut off." }]) {
+      answers.finish = [lost];
+      const view = open();
+      await upload(LARGE);
+      await says(
+        /^(No answer of Studio's arrived, so the file may be stored all the same|The server's answer was cut off)\. If it is not, its parts may still be on the server\.$/,
+      );
+      expect(actions()).not.toContain("abort");
+      view.unmount();
+    }
   });
 
   test("a part that did not arrive is sent again when it is asked for", async () => {

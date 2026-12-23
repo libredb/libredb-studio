@@ -34,7 +34,7 @@ export interface ObjectUploadRequest {
 }
 
 /** The steps the reader leaves by Cancel only: there is something to end first. */
-const RUNNING: ReadonlySet<UploadStep["at"]> = new Set(["looking", "sending", "stuck", "finishing", "stopping"]);
+const RUNNING: ReadonlySet<UploadStep["at"]> = new Set(["looking", "sending", "stuck", "finishing"]);
 
 const NO_NAME_TO_TYPE =
   "Replacing an object asks for the connection's name to be typed, but this connection has no name. Give it one first.";
@@ -50,11 +50,18 @@ export function ObjectUploadDialog({ request, onClose }: { request: ObjectUpload
   const [name, setName] = useState("folder" in target ? target.folder : objectPathLabel(target.path));
   const [step, setStep] = useState<UploadStep>({ at: "file" });
   const run = useRef<AbortController | null>(null);
+  const gone = useRef<AbortController | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nameId = useId();
   const returnFocus = useReturnFocus();
   // A dialog that goes away with its page's view, not by its own buttons, leaves nothing running behind it.
-  useEffect(() => () => run.current?.abort(), []);
+  useEffect(
+    () => () => {
+      run.current?.abort();
+      gone.current?.abort();
+    },
+    [],
+  );
 
   const running = RUNNING.has(step.at);
   const choosing = step.at === "file";
@@ -74,11 +81,13 @@ export function ObjectUploadDialog({ request, onClose }: { request: ObjectUpload
     if (file === null || name === "") return;
     const path = "folder" in target ? [name] : target.path;
     const { signal } = (run.current = new AbortController());
+    gone.current = new AbortController();
     void runUpload({
       connection,
       object: { path, kind },
       file,
       signal,
+      gone: gone.current.signal,
       onStep: setStep,
       onWritten: () => request.onWritten(name),
     });
@@ -285,12 +294,9 @@ function StepBody({ step, size, connectionName, onStart, onStop, onClose }: Step
     case "stopping":
       return (
         <>
-          <output className="flex items-center gap-2 text-sm text-fg-secondary">
-            <Spinner aria-hidden />
-            {WAITS[step.at]}
-          </output>
-          {/* A finish is not taken back, and a stop is on its way already. */}
-          {step.at === "looking" && <DialogFooter>{stop}</DialogFooter>}
+          <Waiting for={step.at} />
+          {/* A finish is not taken back. A stop goes on without its dialog. */}
+          {step.at !== "finishing" && <DialogFooter>{step.at === "looking" ? stop : close("Close")}</DialogFooter>}
         </>
       );
     case "unsure":
@@ -300,9 +306,16 @@ function StepBody({ step, size, connectionName, onStart, onStop, onClose }: Step
             {step.told}
           </p>
           {step.now !== undefined && <output className="text-sm break-words text-fg-secondary">{step.now}</output>}
+          {step.onLook === undefined && <Waiting for="looking" />}
           <DialogFooter>
             {close("Close")}
-            <Button type="button" onClick={step.onLook}>
+            {/* Not `disabled`, which would drop the focus it was pressed with. */}
+            <Button
+              type="button"
+              className="aria-disabled:opacity-50"
+              aria-disabled={step.onLook === undefined}
+              onClick={step.onLook}
+            >
               Look at what is there
             </Button>
           </DialogFooter>
@@ -328,3 +341,13 @@ const WAITS = {
   finishing: "Every part is sent. The server is putting the file together.",
   stopping: "Stopping the upload.",
 } as const;
+
+/** What the reader waits for. */
+function Waiting({ for: what }: { readonly for: keyof typeof WAITS }) {
+  return (
+    <output className="flex items-center gap-2 text-sm text-fg-secondary">
+      <Spinner aria-hidden />
+      {WAITS[what]}
+    </output>
+  );
+}

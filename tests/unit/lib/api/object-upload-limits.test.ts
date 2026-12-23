@@ -96,6 +96,27 @@ describe("the uploads of one account", () => {
     takeUploadPlace(account, "d").free();
   });
 
+  test("get back a place a failed request took for itself, and keep one that was there before it", async () => {
+    const account = randomUUID();
+    takeUploadPlace(account, "goes on").keep();
+    takeUploadPlace(account, "goes on").failed();
+    // A part that arrives after its upload was given up: nothing names that upload again.
+    takeUploadPlace(account, "over").failed();
+    const other = takeUploadPlace(account, "other");
+    expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
+
+    // Another request of the same upload still runs under the place the failed one took.
+    other.free();
+    const failed = takeUploadPlace(account, "two parts");
+    const beside = takeUploadPlace(account, "two parts");
+    failed.failed();
+    expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
+    beside.keep();
+    freeUploadPlace(account, "two parts");
+    takeUploadPlace(account, "third").free();
+    freeUploadPlace(account, "goes on");
+  });
+
   test("lose a place nobody named for ten minutes, and never one whose request still runs", async () => {
     const account = randomUUID();
     let now = 1_000_000;

@@ -64,10 +64,11 @@ const ROUTE = "api/db/objects/upload";
  * THE TOKENS are the only address of a write (src/lib/api/object-upload-token.ts), so no request can put a file under
  * another name than the one the person was shown.
  *
- * WHAT IS REFUSED, AND WHEN. Before the body is read: a fifth request of the account that carries bytes, while four run.
- * Before the open: a body the route cannot read, a token that does not verify, uploads turned off, a connection in read-only mode, a file over the operator's limit, bytes that are not the ones announced, a third
- * upload of the account, and a replacement whose connection name was not typed (`confirmation`), which the server compares
- * as the console's typed confirmation is. After it, before the call: a kind that takes no file, or none of that size.
+ * WHAT IS REFUSED, AND WHEN. Before the route reads the body: a fifth request of the account that carries bytes, while
+ * four run. Before the open: a body the route cannot read, a token that does not verify, uploads turned off, a connection
+ * in read-only mode, a file over the operator's limit, bytes that are not the ones announced, a third upload of the
+ * account, and a replacement whose connection name was not typed (`confirmation`), which the server compares as the
+ * console's typed confirmation is. After it, before the call: a kind that takes no file, or none of that size.
  *
  * THE RECORD. A whole, a begin, a finish and an abort are one `object-upload` query event each (docs/GOVERNANCE.md,
  * "Query events"), a part is none; the events of one upload share their correlation id. The audit's decision event comes
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
     return await handleObjectRequest(req, ROUTE, (open, body, context) => answer({ open, body, context, req }), {
       writes: "upload",
       readBody: async (request, session) => {
-        // Held until the request ends: its bytes are in memory for as long.
+        // Held until the request ends, whose bytes are in memory for as long.
         if (carriesBytes(request)) release = holdUploadBody(sessionPrincipal(session));
         return await readUploadBody(request);
       },
@@ -233,12 +234,15 @@ async function part(scope: SealedScope): Promise<{ readonly receipt: string }> {
   const bytes = requireBytes(body, uploadPartBytes({ size: seal.size, number }));
 
   const place = takeUploadPlace(sessionPrincipal(context.session), seal.id);
+  let taken = false;
   try {
     const upload = await objectUpload(await open(), seal.path, seal.kind, ROUTE);
     const { receipt } = await upload.part({ upload: seal.upload, size: seal.size, number, bytes }, req.signal);
+    taken = true;
     return { receipt };
   } finally {
-    place.keep();
+    if (taken) place.keep();
+    else place.failed();
   }
 }
 

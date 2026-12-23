@@ -296,6 +296,22 @@ describe("a file in parts", () => {
     expect(requests).toEqual([]);
   });
 
+  test("an answer that is not Studio's begins nothing, receives no part and gives nothing up", async () => {
+    const upload = await begun(fileOf(SIZE));
+    for (const other of [{ status: "ok" }, null, { token: 1, receipt: 1, aborted: "yes" }]) {
+      answer = () => Response.json(other);
+      const begin = beginUpload(CONNECTION, { file: fileOf(SIZE), partBytes: UPLOAD_PART_BYTES }, CONSENT, live());
+      expect(await begin).toEqual({
+        unconfirmed:
+          "No answer of Studio's arrived. Your file is not stored, but an unfinished upload may be left on the server.",
+      });
+      const sent: number[] = [];
+      const error = await failure(upload.send(live(), (bytes) => sent.push(bytes)));
+      expect([error.message, sent]).toEqual(["The answer was not Studio's.", []]);
+      expect(await upload.abort()).toBe("The parts that were sent may still be on the server.");
+    }
+  });
+
   test("a stop ends the wait of a begin for a rate limit", async () => {
     const stop = new AbortController();
     answer = () => {

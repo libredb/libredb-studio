@@ -13,14 +13,16 @@ import { ObjectRouteError, readObjectRouteBody } from "@/lib/api/object-route";
  *   takes, is refused before its first byte, and 0 turns uploads off;
  * - a request carries one part at most (`readUploadBody`), so Studio holds one part of a file in memory and never the
  *   file;
- * - a fifth request of one account that carries bytes is refused while four run (`holdUploadBody`), before its body is
- *   read, since nothing in a body can be trusted to say whose upload it belongs to;
+ * - a fifth request of one account that carries bytes is refused while four run (`holdUploadBody`), before the route reads
+ *   its body, since nothing in a body can be trusted to say whose upload it belongs to. It bounds what the route, the
+ *   package and the store do at once, and not what arrives: the framework has read a body whole before any route runs;
  * - a third upload of one account at once is refused (`takeUploadPlace`), since an upload's calls run on the session the
  *   person's own browsing runs on. Both counts are this process's, as the rate limiter's is (./rate-limit).
  *
  * An upload in parts is many requests, and Studio keeps nothing of it but its place in that count. A browser that went
  * away without giving it up would hold the place for good, so one no request named for `UPLOAD_IDLE_MS` is free again. An
- * upload that lost its place that way, or by a restart, takes one again with its next part.
+ * upload that lost its place that way, or by a restart, takes one again with its next part, and gives it back where that
+ * part fails: one that arrives after its upload was given up is of an upload nobody ends again.
  */
 
 /** The most bytes one uploaded file holds where the operator sets no `OBJECT_UPLOAD_MAX_BYTES`: 2 GiB. */
@@ -110,6 +112,8 @@ function freeIdlePlaces(now: number): void {
 export interface UploadPlace {
   /** The request ended and the upload goes on: the place is kept for the next one. */
   keep(): void;
+  /** The request failed: a place it took for itself is free, and one the upload had before it is kept. */
+  failed(): void;
   /** The upload ended: the place is free. */
   free(): void;
 }
@@ -122,8 +126,9 @@ export interface UploadPlace {
 export function takeUploadPlace(account: string, id: string, clock: () => number = Date.now): UploadPlace {
   freeIdlePlaces(clock());
   const places = running.get(account) ?? new Map<string, Place>();
+  const had = places.has(id);
   const place = places.get(id) ?? { requests: 0, lastSeen: clock() };
-  if (!places.has(id) && places.size >= UPLOADS_PER_ACCOUNT) {
+  if (!had && places.size >= UPLOADS_PER_ACCOUNT) {
     throw new ObjectRouteError(
       `${UPLOADS_PER_ACCOUNT} uploads of this account are running, which is as many as Studio runs at once. Try again when one has ended.`,
       429,
@@ -133,10 +138,15 @@ export function takeUploadPlace(account: string, id: string, clock: () => number
   places.set(id, place);
   running.set(account, places);
   place.requests += 1;
+  const keep = () => {
+    place.requests -= 1;
+    place.lastSeen = clock();
+  };
   return {
-    keep: () => {
-      place.requests -= 1;
-      place.lastSeen = clock();
+    keep,
+    failed: () => {
+      keep();
+      if (!had && place.requests === 0) freeUploadPlace(account, id);
     },
     free: () => freeUploadPlace(account, id),
   };

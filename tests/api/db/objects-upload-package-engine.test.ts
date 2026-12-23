@@ -223,7 +223,12 @@ async function post(fields: object, bytes?: Uint8Array<ArrayBuffer>, signal?: Ab
 }
 
 /** As {@link post}, against the budget the requests before it left. */
-async function sendOnce(fields: object, bytes?: Uint8Array<ArrayBuffer>, signal?: AbortSignal): Promise<Response> {
+async function sendOnce(...request: Parameters<typeof requestOf>): Promise<Response> {
+  return await uploadRoute.POST(requestOf(...request) as never);
+}
+
+/** The route's request for `fields`, as a form with `bytes` where there are some, leaving with `signal`. */
+function requestOf(fields: object, bytes?: Uint8Array<ArrayBuffer>, signal?: AbortSignal): Request {
   const json = JSON.stringify(fields);
   let body: BodyInit = json;
   if (bytes !== undefined) {
@@ -232,9 +237,7 @@ async function sendOnce(fields: object, bytes?: Uint8Array<ArrayBuffer>, signal?
     body.set("bytes", new Blob([bytes]));
   }
   const headers = bytes === undefined ? { "content-type": "application/json" } : undefined;
-  return await uploadRoute.POST(
-    new Request("http://localhost:3000/api/db/objects/upload", { method: "POST", headers, body, signal }) as never,
-  );
+  return new Request("http://localhost:3000/api/db/objects/upload", { method: "POST", headers, body, signal });
 }
 
 /** The JSON a request answered with 200; any other status fails the case. */
@@ -499,6 +502,7 @@ describe("a write whose end is not the file stored", () => {
         ["whole", { size: 2, notices: [] }, mayBeStored],
         ["finish", { stored: password }, mayBeStored],
         ["begin", { stored: password }, mayBeOpen],
+        ["whole", { size: 3, notices: [], [password]: true }, mayBeStored],
       ];
       for (const [action, wrong, told] of cases) {
         hooksFor(WORDS, (request, ctx) => (request.action === action ? wrong : taking()(request, ctx)));
@@ -519,10 +523,11 @@ describe("a write whose end is not the file stored", () => {
         ]);
         expect(audits.at(-1)).toMatchObject({ result: "failure", reason: "object_upload_unconfirmed" });
       }
-      expect(JSON.stringify([error.mock.calls, warn.mock.calls])).not.toContain(password);
+      // An Error's own text is in no JSON of it.
+      expect(Bun.inspect([error.mock.calls, warn.mock.calls], { depth: 10 })).not.toContain(password);
       // Studio's own two sentences each have a log line that names the defect.
       expect(error.mock.calls.filter(([message]) => message === "The outcome of an upload is not known")).toHaveLength(
-        3,
+        4,
       );
     } finally {
       error.mockRestore();
@@ -800,7 +805,23 @@ describe("what is refused before the package is called", () => {
     await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
   });
 
-  test("a fifth request of the account that carries bytes, before they are read, while four run", async () => {
+  test("a part that arrives after its upload was given up fails, and holds no place of the account", async () => {
+    const connection = connectionOf();
+    let over = false;
+    hooksFor(FILES, (request, ctx) => {
+      if (request.action === "part" && over) throw new Error("no such upload");
+      return taking()(request, ctx);
+    });
+    const uploads = [await begun(connection), await begun(connection)];
+    for (const token of uploads) await answered(post({ connection, action: "abort", token }));
+    over = true;
+    for (const token of uploads) {
+      expect((await post({ connection, action: "part", token, number: 2 }, new Uint8Array(5))).ok).toBe(false);
+    }
+    await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
+  });
+
+  test("a fifth request of the account that carries bytes, before the route reads them, while four run", async () => {
     const connection = connectionOf();
     const gate = Promise.withResolvers<void>();
     const four = Promise.withResolvers<void>();
@@ -817,11 +838,16 @@ describe("what is refused before the package is called", () => {
     const send = () => post({ connection, action: "part", token, number: 2 }, new Uint8Array(5));
     const running = Array.from({ length: 4 }, send);
     await four.promise;
-    const refused = await send();
+    const fifth = requestOf({ connection, action: "part", token, number: 2 }, new Uint8Array(5));
+    const refused = await uploadRoute.POST(fifth as never);
     expect(refused.status).toBe(429);
     expect(await refused.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED" });
-    // A request with no bytes is not one of them.
+    expect(fifth.bodyUsed).toBe(false);
+    // A request with no bytes is not one of them, and neither is another account's.
     await looked(connection);
+    username = "ada";
+    await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
+    username = "admin";
     gate.resolve();
     for (const { status } of await Promise.all(running)) expect(status).toBe(200);
     await answered(send());

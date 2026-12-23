@@ -7,8 +7,9 @@
  * WHAT IS WRITTEN IS WHAT WAS AGREED TO. A name with nothing under it takes the press. Whatever else is there, or came
  * there while the file was on its way, is shown first, and the file goes on only after a new yes.
  *
- * AN UPLOAD IN PARTS IS ALWAYS ENDED: finished, or given up when it fails, when the reader stops it and when the page
- * goes away, since its parts would stay on the server and nobody could name them any more.
+ * AN UPLOAD IN PARTS IS ENDED: finished, or given up when it fails, when the reader stops it and when the page goes
+ * away, since its parts would stay on the server and nobody could name them any more. One is left as it is: where the
+ * answer of its finish was lost, the server may still be making the file from the parts, and the reader is told of both.
  */
 import { formatBytes } from "@libredb/provider-sdk/values";
 import type { UploadLook, UploadWritten } from "@/lib/api/object-upload-wire";
@@ -26,6 +27,9 @@ import {
 } from "./upload-requests";
 
 type Looked = Exclude<UploadLook, { readonly refused: string }>;
+
+/** What is told beside a finish whose end is not known. */
+const PARTS_MAY_BE_LEFT = "If it is not, its parts may still be on the server.";
 
 /** Where an upload stands. */
 export type UploadStep =
@@ -47,8 +51,11 @@ export type UploadStep =
   | { readonly at: "stuck"; readonly sent: number; readonly told: string; readonly onAgain: () => void }
   | { readonly at: "finishing" }
   | { readonly at: "stopping" }
-  /** The file may be stored, or may still arrive. `onLook` looks what is there, and `now` says what the last look found. */
-  | { readonly at: "unsure"; readonly told: string; readonly now?: string; readonly onLook: () => void }
+  /**
+   * The file may be stored, or may still arrive. `onLook` looks what is there, absent while a look runs, and `now` says
+   * what the last one found.
+   */
+  | { readonly at: "unsure"; readonly told: string; readonly now?: string; readonly onLook?: () => void }
   | { readonly at: "stored"; readonly size: number; readonly notices: readonly string[] };
 
 export interface UploadJob {
@@ -57,6 +64,8 @@ export interface UploadJob {
   readonly file: File;
   /** Aborted when the reader stops the upload, or leaves its dialog. */
   readonly signal: AbortSignal;
+  /** Aborted when the dialog has gone, and with it whoever a look would be told to. */
+  readonly gone: AbortSignal;
   readonly onStep: (step: UploadStep) => void;
   /** Told once the file is stored, or may be, and then after each look at what is there. */
   readonly onWritten: () => void;
@@ -163,6 +172,7 @@ async function sentInParts(job: UploadJob, upload: BegunUpload): Promise<UploadS
       onStep({ at: "finishing" });
       // oxlint-disable-next-line no-await-in-loop -- a next turn is a new yes to what this one answered.
       const written = await upload.finish(again);
+      if ("unconfirmed" in written) return ended(job, { unconfirmed: `${written.unconfirmed} ${PARTS_MAY_BE_LEFT}` });
       if (!("changed" in written)) return ended(job, written);
       // oxlint-disable-next-line no-await-in-loop -- as above.
       again = await agreed(job, await looked(job), true);
@@ -205,25 +215,23 @@ async function partsSent({ signal, onStep }: UploadJob, upload: BegunUpload): Pr
 function ended(job: UploadJob, written: Exclude<UploadWritten, { readonly changed: true }>): UploadStep {
   job.onWritten();
   if (!("unconfirmed" in written)) return { at: "stored", ...written };
-  const unsure: Extract<UploadStep, { readonly at: "unsure" }> = {
-    at: "unsure",
-    told: written.unconfirmed,
-    onLook: () => {
-      job.onStep(unsure);
-      void nowThere(job).then((now) => {
-        job.onWritten();
-        job.onStep({ ...unsure, now });
-      });
-    },
+  const unsure = { at: "unsure", told: written.unconfirmed } as const;
+  const onLook = () => {
+    job.onStep(unsure);
+    void nowThere(job).then((now) => {
+      if (job.gone.aborted) return;
+      job.onWritten();
+      job.onStep({ ...unsure, now, onLook });
+    });
   };
-  return unsure;
+  return { ...unsure, onLook };
 }
 
 /** What is under `job`'s name now, in one sentence, or why that is not known. */
-async function nowThere({ connection, object, file }: UploadJob): Promise<string> {
+async function nowThere({ connection, object, file, gone }: UploadJob): Promise<string> {
   try {
-    // Not the job's signal: the reader may have ended the write by it.
-    const look = await lookAt(connection, object, new AbortController().signal);
+    // Not the job's own signal: the reader may have ended the write by it.
+    const look = await lookAt(connection, object, gone);
     if ("refused" in look) return `Studio could not look. ${look.refused}`;
     if (look.there === null) return "Nothing is there yet.";
     return `An object of ${formatBytes(look.there.size)} is there, and your file has ${formatBytes(file.size)}.`;
