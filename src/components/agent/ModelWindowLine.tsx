@@ -25,20 +25,22 @@ export function ModelWindowLine({
   readonly onRoomRestored: () => void;
 }) {
   const { answer, tooSmall, checking } = view;
-  const [asked, setAsked] = useState(false);
-  /** A press whose result has not arrived yet. */
-  const awaited = useRef(false);
+  /**
+   * How often the person pressed, and the last press whose result was seen. The effect reads the count of its own render:
+   * one that belongs to the render before a press can run after it, and must not take that press for answered.
+   */
+  const [presses, setPresses] = useState(0);
+  const settled = useRef(0);
 
   useEffect(() => {
-    if (!awaited.current || checking) return;
-    awaited.current = false;
+    if (checking || settled.current === presses) return;
+    settled.current = presses;
     if (!tooSmall) onRoomRestored();
-  }, [checking, tooSmall, onRoomRestored]);
+  }, [presses, checking, tooSmall, onRoomRestored]);
 
   const checkAgain = (): void => {
     if (checking) return;
-    awaited.current = true;
-    setAsked(true);
+    setPresses((count) => count + 1);
     view.checkAgain();
   };
 
@@ -46,7 +48,7 @@ export function ModelWindowLine({
     <>
       {answer !== null && <WindowAnswerLine answer={answer} view={view} onCheckAgain={checkAgain} />}
       <output className="sr-only">
-        {asked && answer !== null && (checking ? CHECKING : (noticeOf(answer) ?? sentenceOf(answer)))}
+        {presses > 0 && answer !== null && (checking ? CHECKING : (noticeOf(answer) ?? sentenceOf(answer)))}
       </output>
     </>
   );
