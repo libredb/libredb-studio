@@ -166,8 +166,16 @@ export function holdsServerRows(): boolean {
 /** Unsaved object-source edits (`components/object-source/source-drafts.ts`). */
 export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 
-/** The agent conversation this browser was last in (`components/agent/use-agent-run.ts`). */
+/** The last run of the agent conversation this browser was in (`components/agent/use-agent-run.ts`). */
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
+
+/**
+ * Forget it, on a sign-out that keeps the copy: in local mode the next person on this browser works on the same copy,
+ * and the run is the account's that signed out.
+ */
+export function forgetAgentThread(): void {
+  localStorage.removeItem(AGENT_THREAD_KEY);
+}
 
 /**
  * The collections the server has not taken (`useStorageSync`): a push of them was refused with no retry, a sign-out could

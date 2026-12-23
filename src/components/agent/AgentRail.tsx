@@ -92,7 +92,7 @@ import {
   describeRunFailure,
 } from "./timeline";
 import type { AgentPrefillRequest } from "./use-agent-prefill";
-import { useAgentRun, type AgentStartRefusalCode } from "./use-agent-run";
+import { useAgentRun, type AgentOpenedRun, type AgentRunStartInput, type AgentStartRefusalCode } from "./use-agent-run";
 import { useModelWindow } from "./use-model-window";
 
 /**
@@ -391,6 +391,9 @@ function refusalActionText(planModeOffered: boolean, streamingDisproved: boolean
   }
   return "A different model, one that passes the probe, is what gets a run that reads the database.";
 }
+
+/** The keys of the question box, said under it. */
+const OBJECTIVE_KEYS_ID = "agent-objective-keys";
 
 /** The card's own paragraph, pointed at by the error line's `aria-describedby`. */
 const ENGINE_UNSUPPORTED_REASON_ID = "agent-engine-unsupported-reason";
@@ -902,14 +905,6 @@ export const AgentRail = React.memo(function AgentRail({
   /** The consent step's own tick, reset every time that step is entered. */
   const [autoExecute, setAutoExecute] = useState(false);
   /**
-   * What the OPEN run was opened with, which is a different question from what the tick
-   * says now: the tick belongs to a consent step that no longer exists, and the safety
-   * strip beside a running run has to read that run's own boundary. Set from the same
-   * resolution the open request carried, so the strip cannot say "one statement in your
-   * editor" about a run the server was never asked to widen.
-   */
-  const [openedWithHandover, setOpenedWithHandover] = useState(false);
-  /**
    * The user asked to write in the objective box while a run is open.
    *
    * The box is a one-line summary during a run — the question is settled, and three rows
@@ -939,14 +934,6 @@ export const AgentRail = React.memo(function AgentRail({
    * along. Cleared by the start it applied to.
    */
   const [startFresh, setStartFresh] = useState(false);
-  /**
-   * The last start dropped a conversation because the connection had moved.
-   *
-   * The rail's own sentence rather than the server's: it is a deliberate, correct
-   * behaviour and the rail is the layer that knows it happened, while the server's
-   * `declined: "unavailable"` collapses the five causes it may not tell apart.
-   */
-  const [connectionDropped, setConnectionDropped] = useState(false);
   /** An ask that arrived while the user was typing, waiting for them to take it. */
   const [offeredObjective, setOfferedObjective] = useState<string | null>(null);
   /** Whether the run-history panel is open under the header. */
@@ -1190,17 +1177,6 @@ export const AgentRail = React.memo(function AgentRail({
   const canHandOver = (candidate: AgentRunWorkflowType): boolean => handOverLanguage(candidate) !== null;
 
   /**
-   * The connection this run was opened on, kept for as long as the rail follows it.
-   *
-   * `connectionId` is the connection the HOST is on NOW: it is resolved from the
-   * active connection on every render, so it moves the moment the user selects
-   * another database. The run's own connection does not move — it is persisted on the
-   * run record, and every row the run read came from it. The two are the same value
-   * until a user switches mid-run, and telling them apart is the whole of the check
-   * below.
-   */
-  const openedOn = useRef<{ readonly id: string; readonly name: string | null } | null>(null);
-  /**
    * How many times Stop was pressed. A replacement waiting for its storage flush reads it on both sides of the wait: a
    * Stop pressed in between is the user's last word on the run, so the replacement is dropped rather than stopping the
    * run a second time and opening another after it.
@@ -1211,11 +1187,11 @@ export const AgentRail = React.memo(function AgentRail({
   const threadSteps = run.thread?.steps ?? [];
   const threadDeclined = run.thread?.declined;
   /*
-    A conversation this browser was in and is not following any more: the stored thread id
-    while no run has opened. The hook owns the reading; the rail owns the sentence, because
-    what is lost is a rail affordance — the follow-up id it would have sent (#518).
+    Set only for the start that took the conversation off the run: the rail's own sentence rather than the server's,
+    because the rail is the layer that knows the connection moved, while the server's `declined: "unavailable"`
+    collapses the five causes it may not tell apart.
   */
-  const interruptedThread = run.interrupted;
+  const connectionDropped = run.opened?.connectionDropped === true;
   /*
     Computed here rather than inside the JSX guard below, and that is a coverage
     decision as much as a readability one: under the guard, `threadDeclineNotice`'s
@@ -1223,21 +1199,8 @@ export const AgentRail = React.memo(function AgentRail({
   */
   const declineNotice = threadDeclineNotice({ connectionDropped, declined: threadDeclined });
 
-  /**
-   * The objective the OPEN run was opened with.
-   *
-   * Kept because the box is emptied the moment the server opens a run (below), and
-   * "change" has to re-ask the same question against another workflow. Reading the
-   * textarea then would re-ask an empty one, or worse, whatever the user has begun
-   * typing since.
-   *
-   * State rather than the ref it was until the redesign: the objective is RENDERED now —
-   * the box becomes a one-line summary of it while the run is open — and a ref read during
-   * render is a value React is free to have changed without a re-render, which is what the
-   * compiler's own rule says. The handlers that read it are called from the render that
-   * holds the current value, so nothing about "change" changes.
-   */
-  const [openedObjective, setOpenedObjective] = useState("");
+  /** The question of the run on the screen. "Change" asks it again, because the box is emptied when a run opens. */
+  const openedObjective = run.opened?.objective ?? "";
 
   /*
     Opening the run, once every decision it carries has been made.
@@ -1310,33 +1273,12 @@ export const AgentRail = React.memo(function AgentRail({
     // server's `unavailable` collapses five causes it must not tell apart, while these
     // two are deliberate and specific, so saying "could not be reached" of either
     // would blame a failure for a choice.
-    const connectionHeld = openedOn.current?.id === decided.connection.id;
-    const droppedForConnection = continueTarget !== undefined && !connectionHeld;
+    const connectionHeld = run.opened?.connection.id === decided.connection.id;
     const previousRunId = startFresh || !connectionHeld ? undefined : continueTarget;
-    setConnectionDropped(droppedForConnection);
-    setStartFresh(false);
-    openedOn.current = { id: decided.connection.id, name: decided.connection.name };
-    setOpenedObjective(decided.objective);
-    /*
-      What has already been delivered is about the run that is ending here, and the
-      two effects below key that on the run id changing. They may not SEE it change:
-      a server is free to name the new run what it named the last one, and a start is
-      no longer made synchronously inside the click — the classification comes first,
-      so `start`'s own `setRunId(null)` may be batched away with the id that follows
-      it. Cleared here, where a new run is known to be beginning, rather than inferred
-      from a render that may never happen. Both effects still reconcile their own
-      marker, so this is a reset and not a second source of truth.
-    */
-    shownAnswerRunId.current = null;
-    shownAnswers.current.clear();
-    handedOverRunId.current = null;
-    handedOver.current.clear();
-    setChangeOpen(false);
-    // The same resolution the request carries, kept for the strip beside the run: what
-    // this run may do is what was SENT, not what a control says afterwards.
     const handover = canHandOver(decided.workflowType) && decided.autoExecute;
-    setOpenedWithHandover(handover);
-    void run.start({
+    // Nothing of the run on the screen is touched here: it stays until the server has opened this one, and the start may
+    // be refused. What follows the new run is adjusted against `run.opened` below.
+    const request: AgentRunStartInput = {
       mode,
       workflowType: decided.workflowType,
       workflowSource: decided.source,
@@ -1351,6 +1293,10 @@ export const AgentRail = React.memo(function AgentRail({
       // Sent only when this run genuinely continues the last one; the route refuses
       // anything else, and nothing later may change which run this one was told about.
       ...(previousRunId === undefined ? {} : { previousRunId }),
+    };
+    void run.start(request, {
+      connectionName: decided.connection.name,
+      connectionDropped: continueTarget !== undefined && !connectionHeld,
     });
   };
 
@@ -1533,31 +1479,34 @@ export const AgentRail = React.memo(function AgentRail({
     rather than on the click. A start can be refused (a model the capability gate
     turned down, a connection that no longer resolves, a request that never arrived),
     and a surface that ate the user's sentence on the way to a refusal would make them
-    type it again to retry. `run.runId` is null until the server answered, so a start
-    that did not happen costs nothing.
+    type it again to retry. `run.opened` is the previous run until the server answered,
+    so a start that did not happen costs nothing.
 
     Nothing is lost by one that did, either: the objective is on the run's own header
     and the timeline's first entry quotes it, so the question stays readable beside the
     run answering it.
 
-    It is adjusted DURING render against the run id the box was last emptied for, which
+    It is adjusted DURING render against the run the box was last emptied for, which
     is React's own remedy for state that has to follow a changing value, rather than in
     an effect that would commit one frame still holding the previous question and then
-    cascade a second render over it. The guard on the id is what makes it fire once per
+    cascade a second render over it. The guard on the run is what makes it fire once per
     run — and what stops it looping, since the render that clears the box also records
     the run it cleared for.
+
+    A run that is opened again after a reload empties nothing: what is in the box then
+    was typed on this page, for the question after it.
   */
   /** The run the box has already been emptied for; the guard the adjustment needs. */
-  const [followedRunId, setFollowedRunId] = useState<string | null>(null);
-  if (run.runId !== followedRunId) {
-    setFollowedRunId(run.runId);
-    // Only an OPENED run empties it. The id going back to null is a run ending, and the
-    // box has to be left alone through that: see the refusal case above.
-    if (run.runId !== null) {
+  const [followedRun, setFollowedRun] = useState<AgentOpenedRun | null>(null);
+  if (run.opened !== followedRun) {
+    setFollowedRun(run.opened);
+    if (run.opened?.reopened === false) {
       setObjective("");
       // An edit begun against the run that is ending here is not a state the next run
       // inherits: the box is a summary again, of the question this new run was opened on.
       setEditingObjective(false);
+      setStartFresh(false);
+      setChangeOpen(false);
     }
   }
 
@@ -1567,8 +1516,11 @@ export const AgentRail = React.memo(function AgentRail({
    * are asking about a run the server still has open.
    */
   const runOpen = run.runId !== null && OPEN_STATUSES.has(run.timeline.status);
-  /** A change stops this run and opens another, which would not start in a window that is too small. */
-  const canChangeWorkflow = runOpen && !modelWindow.tooSmall;
+  /**
+   * A change stops this run and opens another, which would not start in a window that is too small. While a start is in
+   * flight this run may already be the one being replaced.
+   */
+  const canChangeWorkflow = runOpen && !modelWindow.tooSmall && !run.isStarting;
 
   /** Whether the objective is a box to type in or a line saying what was asked. */
   const objectiveEditable = !runOpen || editingObjective;
@@ -1609,11 +1561,14 @@ export const AgentRail = React.memo(function AgentRail({
     after it.
 
     The ids are positional within one run (`entry-0`, `entry-1`, …), so they are
-    reused by the NEXT run and the record is cleared when the run id changes. Without
+    reused by the NEXT run and the record is cleared when the run changes. Without
     that, a second run's answer would be recognised as the first one's and silently
     dropped.
+
+    Only what ARRIVED while this page followed the run is carried out (`run.arrived`): a
+    run that is opened again replays the answers it handed over before the reload.
   */
-  const handedOverRunId = useRef<string | null>(null);
+  const handedOverRun = useRef<AgentOpenedRun | null>(null);
   const handedOver = useRef<Set<string>>(new Set());
   /**
    * The entries whose hand-over this surface refused to perform, so the entry that
@@ -1626,12 +1581,13 @@ export const AgentRail = React.memo(function AgentRail({
     readonly { readonly id: string; readonly openedOn: string | null }[]
   >([]);
   useEffect(() => {
-    if (handedOverRunId.current !== run.runId) {
-      handedOverRunId.current = run.runId;
+    if (handedOverRun.current !== run.opened) {
+      handedOverRun.current = run.opened;
       handedOver.current.clear();
       setDeclinedHandovers([]);
     }
-    for (const item of run.timeline.items) {
+    const openedOn = run.opened?.connection;
+    for (const item of run.arrived) {
       if (item.handover === undefined || handedOver.current.has(item.id)) continue;
       handedOver.current.add(item.id);
       /*
@@ -1653,8 +1609,8 @@ export const AgentRail = React.memo(function AgentRail({
         otherwise. The statement is not lost — the entry carries `applySql`, and
         taking it is the user's own action, on the connection they chose.
       */
-      if (item.handover.kind === "auto-executed" && connectionId !== openedOn.current?.id) {
-        setDeclinedHandovers((declined) => [...declined, { id: item.id, openedOn: openedOn.current?.name ?? null }]);
+      if (item.handover.kind === "auto-executed" && connectionId !== openedOn?.id) {
+        setDeclinedHandovers((declined) => [...declined, { id: item.id, openedOn: openedOn?.name ?? null }]);
         continue;
       }
       // An `auto-executed` entry says the statement RAN, so it is delivered to the
@@ -1672,7 +1628,7 @@ export const AgentRail = React.memo(function AgentRail({
       if (item.handover.kind !== "auto-executed") onApplyStatement?.(item.handover.sql);
       else if (run.runId !== null) onRunStatement?.(item.handover.sql, run.runId);
     }
-  }, [run.runId, run.timeline.items, onApplyStatement, onRunStatement, connectionId]);
+  }, [run.runId, run.opened, run.arrived, onApplyStatement, onRunStatement, connectionId]);
 
   /*
     Showing the answer the run composed (#373 review).
@@ -1685,7 +1641,7 @@ export const AgentRail = React.memo(function AgentRail({
     sentence saying it had.
 
     So the answer is delivered here, at the moment its entry arrives, while the rows
-    the run read still exist. Once per entry and cleared on the run id, which is the
+    the run read still exist. Once per entry that arrived and cleared on the run, which is the
     hand-over's own pattern above and for the same two reasons: a fold runs on every
     appended line, and entry ids are positional within one run, so the next run reuses
     them.
@@ -1713,15 +1669,15 @@ export const AgentRail = React.memo(function AgentRail({
     the model, and folding the two together would be the rail deciding which answer
     the user meant.
   */
-  const shownAnswerRunId = useRef<string | null>(null);
+  const shownAnswerRun = useRef<AgentOpenedRun | null>(null);
   const shownAnswers = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (shownAnswerRunId.current !== run.runId) {
-      shownAnswerRunId.current = run.runId;
+    if (shownAnswerRun.current !== run.opened) {
+      shownAnswerRun.current = run.opened;
       shownAnswers.current.clear();
     }
     if (onShowArtifact === undefined || run.runId === null) return;
-    for (const item of run.timeline.items) {
+    for (const item of run.arrived) {
       if (item.isAnswer !== true || item.artifactId === undefined || shownAnswers.current.has(item.id)) continue;
       shownAnswers.current.add(item.id);
       // The chart the RUN recorded rides along, and the key is absent rather than
@@ -1732,7 +1688,7 @@ export const AgentRail = React.memo(function AgentRail({
         ...(item.chartSpec === undefined ? {} : { chartSpec: item.chartSpec }),
       });
     }
-  }, [run.runId, run.timeline.items, onShowArtifact]);
+  }, [run.runId, run.opened, run.arrived, onShowArtifact]);
 
   /*
     Pause and resume are offered only where the service can honour them: pause on a
@@ -1859,7 +1815,7 @@ export const AgentRail = React.memo(function AgentRail({
    */
   const timelineLive = useRef(true);
   /** The run whose answer has already been brought into view, so it happens once. */
-  const revealedAnswerFor = useRef<string | null>(null);
+  const revealedAnswerFor = useRef<AgentOpenedRun | null>(null);
   const readFollowing = () => {
     const scroller = timelineScroller.current;
     if (scroller === null) return; // Unreachable while the container is mounted; the event comes from it.
@@ -1912,8 +1868,8 @@ export const AgentRail = React.memo(function AgentRail({
       pinToNewest();
       return;
     }
-    if (run.runId === null || revealedAnswerFor.current === run.runId) return;
-    revealedAnswerFor.current = run.runId;
+    if (revealedAnswerFor.current === run.opened) return;
+    revealedAnswerFor.current = run.opened;
     // The reader who scrolled up to read an earlier step is not moved, exactly as they
     // are not while the run is going.
     if (!followingTimeline.current) return;
@@ -1923,7 +1879,7 @@ export const AgentRail = React.memo(function AgentRail({
     // allocates a fresh object and a fresh `items` array on every recompute, so the whole
     // timeline moves in exactly the renders those two did — the same firing, named by the
     // value the body actually reads.
-  }, [run.timeline, run.runId, pinToNewest]);
+  }, [run.timeline, run.runId, run.opened, pinToNewest]);
 
   useEffect(() => {
     const scroller = timelineScroller.current;
@@ -1948,7 +1904,7 @@ export const AgentRail = React.memo(function AgentRail({
        the toggle: the toggle is frozen only while a start is HELD, deliberately, since it
        decides the NEXT run, so reading it here let one click on Plan relabel a run that
        was executing reads as "Executes nothing it drafts". The hand-over is what the open
-       REQUEST carried, and `openedWithHandover` is never cleared — it is a record, not a
+       REQUEST carried, and `run.opened.handover` is never cleared — it is a record, not a
        live reading — so it is gated on the run still being open, or the strip goes on
        promising one statement in the editor after the widened run has ended, while the
        next consent step defaults the tick to OFF.
@@ -1979,12 +1935,12 @@ export const AgentRail = React.memo(function AgentRail({
     and widened while the open one may hand nothing over. Keep the order aligned, in both
     lines, or that class of defect comes back on the next edit.
   */
-  const handoverConsented = runOpen ? openedWithHandover : pendingStart !== null && autoExecute;
+  const handoverConsented = runOpen ? run.opened?.handover === true : pendingStart !== null && autoExecute;
   const describedMode = runOpen ? run.timeline.mode : mode;
   // Only for the connection the refused run was opened on: a connection the shell has moved to since has not been
   // refused, and its strip goes back to what its engine does.
   const refusedHere =
-    run.openedOn !== null && run.openedOn === connectionId ? connectionRefusalSentence(run.timeline) : null;
+    run.opened !== null && run.opened.connection.id === connectionId ? connectionRefusalSentence(run.timeline) : null;
   const selectionPosture = agentPosture({
     mode,
     catalog: engineCatalog,
@@ -2236,11 +2192,21 @@ export const AgentRail = React.memo(function AgentRail({
               data-testid="agent-objective"
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
+              onKeyDown={(e) => {
+                // The Enter that ends a composition belongs to the input method.
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void handleStart();
+              }}
+              aria-describedby={OBJECTIVE_KEYS_ID}
               maxLength={AGENT_MAX_OBJECTIVE_LENGTH}
               rows={3}
               className="mt-1 w-full resize-none rounded bg-sunken border border-hairline-strong px-2 py-1.5 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-brand-tint/40"
               placeholder="Why is checkout slow?"
             />
+            <p id={OBJECTIVE_KEYS_ID} className="text-[0.625rem] text-fg-subtle">
+              Enter sends. Shift+Enter adds a line.
+            </p>
           </>
         ) : (
           <div className="flex items-start gap-2">
@@ -2531,25 +2497,16 @@ export const AgentRail = React.memo(function AgentRail({
           `unavailable` (#512) — and the step list is the run's own
           header.
         */}
-        {(threadSteps.length > 0 || declineNotice !== null || interruptedThread !== null) && (
+        {(threadSteps.length > 0 || declineNotice !== null || run.lastRunGone !== null) && (
           <div data-testid="agent-thread" className="mt-2 text-[0.625rem] text-fg-muted">
             {/*
-              Said BEFORE the next question rather than discovered after it. A reload clears
-              the run this rail was following, so the id a follow-up would have carried is
-              gone and the next question opens a fresh conversation — which the rail used to
-              be silent about, leaving a user mid-conversation to find out from an answer
-              that had forgotten what they asked (#518).
-
-              It names the conversation and how many questions it had reached, because those
-              are the two things a person can check against the strip they were reading. It
-              does not offer to resume: the runs behind a stored thread may have been
-              evicted, so an offer this rail cannot keep would be worse than the notice.
+              Said BEFORE the next question rather than discovered after it, and only where the
+              last run cannot be read any more: it names neither the run nor its question,
+              because the server gives one answer for "not there" and "not yours".
             */}
-            {interruptedThread !== null && (
+            {run.lastRunGone !== null && (
               <p data-testid="agent-thread-ended" className="text-warning/80">
-                {`The conversation this browser was in (${interruptedThread.steps} question${
-                  interruptedThread.steps === 1 ? "" : "s"
-                }, ${interruptedThread.threadId}) ended when the page reloaded. Your next question starts a new one.`}
+                {run.lastRunGone}
               </p>
             )}
             {threadSteps.length > 0 && (
