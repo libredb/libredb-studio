@@ -197,6 +197,7 @@ To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the mod
 - **Each query is bounded** in rows and seconds.
   A read over a bound is refused and never cut without a word.
 - **Masked values reach the model as they are.** Masking is for the screen.
+  The rows of an answer are masked, and its text is not: the model can write such a value into it.
 - **It reads what your connection's login can read**, and no more.
 - **It opens a connection the server can open itself**: a seed connection, or one you keep in Studio's server storage where the operator allows it.
   For any other the panel says why.
