@@ -52,6 +52,8 @@ export interface AgentTurnQuery {
 /** Something the server knows that the model's text does not say. None of these is ever folded. */
 export type AgentTurnFact =
   | { readonly kind: "no-query" }
+  /** The open result belongs to a question before this one, which sent a query of its own or none. */
+  | { readonly kind: "earlier-rows"; readonly queried: boolean }
   /** Queries were sent and the database refused every one. */
   | { readonly kind: "query-failed"; readonly count: number }
   | { readonly kind: "row-limit"; readonly rowCount: number }

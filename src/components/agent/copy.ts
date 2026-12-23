@@ -290,6 +290,8 @@ export function factSentence(fact: AgentTurnFact): string {
   switch (fact.kind) {
     case "no-query":
       return "No query was run for this answer.";
+    case "earlier-rows":
+      return `These rows are from an earlier question.${fact.queried ? "" : " No new query was run."}`;
     case "query-failed":
       return `${fact.count === 1 ? "The query" : `All ${figure(fact.count)} queries`} failed, so this answer read no rows.`;
     case "row-limit":

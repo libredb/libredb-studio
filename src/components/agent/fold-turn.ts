@@ -6,6 +6,7 @@
  * recorded, and it builds on `timeline.ts`, which knows how each entry of every release is worded.
  */
 import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
+import { readTextSoFar } from "@/lib/agent/answer-markers";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
@@ -210,7 +211,8 @@ function stateOf(source: TurnSource, timeline: AgentRunTimeline, ending: Ending 
 
 function textOf({ ending, report, closing, writing, lastWords }: Gathered): string | null {
   const claims = report?.claims.map(({ claim }) => claim).join("\n\n");
-  return ending?.answerText ?? claims ?? closing ?? [...writing.values()].at(-1) ?? lastWords;
+  const written = [...writing.values()].at(-1);
+  return ending?.answerText ?? claims ?? closing ?? (written === undefined ? lastWords : readTextSoFar(written));
 }
 
 const citedIn = (report: EventOf<"report-composed"> | null): readonly string[] =>
@@ -250,6 +252,12 @@ function noQuery({ steps }: Gathered): AgentTurnFact {
 /** What the server stated beside an answer in text. A fact that is not there is not true. */
 const statedFacts = (found: Gathered, facts: readonly AgentAnswerFact[]): readonly AgentTurnFact[] =>
   facts.map((fact) => (fact.kind === "no-query" ? noQuery(found) : fact));
+
+/** The facts beside a result of an earlier question, whose rows must not read as this one's. */
+const besideEarlierRows = (facts: readonly AgentTurnFact[]): readonly AgentTurnFact[] => [
+  { kind: "earlier-rows", queried: facts.every(({ kind }) => kind !== "no-query") },
+  ...facts.filter(({ kind }) => kind !== "no-query"),
+];
 
 /** What the entries say of an answer whose ending does not state its facts itself. */
 function derivedFacts(found: Gathered, opened: AgentTurnResult | null, answers: boolean): readonly AgentTurnFact[] {
@@ -354,10 +362,11 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     state !== "stopped" &&
     source.permission !== "suggest-only" &&
     timeline.mode === "agent";
-  const facts =
+  const own =
     ending?.answerText === undefined
       ? derivedFacts(found, opened, answers)
       : statedFacts(found, ending.answerFacts ?? []);
+  const facts = opened !== null && opened.runId !== source.runId ? besideEarlierRows(own) : own;
   const ran = steps.results.filter(({ kind }) => kind === "query");
 
   return {

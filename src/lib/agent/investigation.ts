@@ -140,7 +140,8 @@ import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { suggestedQueryEffect } from "./suggested-query";
-import { composeTextAnswer, readAnswerText, type ShownRows } from "./text-answer";
+import { readAnswerText } from "./answer-markers";
+import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
   JSON_AGAIN,

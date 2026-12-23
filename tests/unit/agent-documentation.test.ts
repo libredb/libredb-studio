@@ -140,6 +140,7 @@ describe("the guide says what the panel says", () => {
 
   test.each([
     factSentence({ kind: "no-query" }),
+    factSentence({ kind: "earlier-rows", queried: false }),
     factSentence({ kind: "row-limit", rowCount: maxResultRows }),
     factSentence({ kind: "part-read", shown: 50, rowCount: 120 }),
     factSentence({ kind: "unknown-result" }),

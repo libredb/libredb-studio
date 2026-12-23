@@ -83,6 +83,38 @@ describe("a question with its answer", () => {
     expect(getByText("Acme spent the most.").textContent).toBe("Acme spent the most.");
   });
 
+  test("rows of an earlier question say so in their card, with the query that read them while that question is here", () => {
+    const result = turnResult();
+    const read = { kind: "read", of: "query", table: null, words: null, outcome: "done", message: null } as const;
+    const first = shownTurn({
+      opened: result,
+      steps: [
+        { kind: "schema", objectCount: 3 },
+        { ...read, statement: result.statement, result, elapsedMs: 100 },
+      ],
+    });
+    const second = shownTurn({
+      runId: "arun_2",
+      question: "And again?",
+      opened: { ...result, statement: null },
+      facts: [{ kind: "earlier-rows", queried: false }],
+    });
+    const card = (view: ReturnType<typeof conversation>) =>
+      within(view.getAllByRole("article").at(-1) as HTMLElement).getByTestId("agent-result-card");
+    const view = conversation({ turns: [first, second] });
+    expect(card(view).textContent).toContain("These rows are from an earlier question. No new query was run.");
+    fireEvent.click(within(card(view)).getByRole("button", { name: "Query" }));
+    expect(card(view).textContent).toContain("select name, total from orders");
+
+    // Too old to be on the screen, or not told: the sentence alone.
+    for (const turns of [[second], [shownTurn({ opened: result }), second]]) {
+      cleanup();
+      const alone = card(conversation({ turns }));
+      expect(alone.textContent).toContain("These rows are from an earlier question.");
+      expect(within(alone).queryByRole("button", { name: "Query" })).toBeNull();
+    }
+  });
+
   test("a turn without a result has no card, and one query has one Open in new tab", () => {
     const onOpenInTab = mock((_: string) => {});
     const query = {

@@ -22,6 +22,16 @@ const NO_ACTIONS = {};
 const isAnswer = ({ state, failure }: AgentTurn): boolean =>
   state !== "working" && state !== "stopped" && failure === null;
 
+/** The query of the result `turn` opens with, where an earlier question of these read it, else null. */
+function earlierStatement({ runId, opened }: AgentTurn, turns: ConversationShown["turns"]): string | null {
+  if (opened === null || opened.runId === runId) return null;
+  const { steps = [] } = turns.find(({ turn }) => turn.runId === opened.runId)?.turn ?? {};
+  for (const step of steps) {
+    if (step.kind === "read" && step.result?.correlationId === opened.correlationId) return step.result.statement;
+  }
+  return null;
+}
+
 /** The questions with their answers, oldest first, and `children` while there is none. */
 export function Conversation({
   shown,
@@ -90,6 +100,7 @@ export function Conversation({
                 actions={isLast ? actions : NO_ACTIONS}
                 fix={isLast ? fix : undefined}
                 details={details}
+                earlierStatement={earlierStatement(turn.turn, turns)}
                 onCorrect={isLast && isAnswer(turn.turn) ? onCorrect : undefined}
               />
             );

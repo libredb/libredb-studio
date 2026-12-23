@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useSyncExternalStore } from "react";
+import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { AnswerText } from "./AnswerText";
@@ -26,7 +26,8 @@ export interface TurnHost {
   readonly onShowRows?: (result: AgentTurnResult, question: string) => void;
 }
 
-const isAboutRows = ({ kind }: AgentTurnFact): boolean => kind === "row-limit" || kind === "part-read";
+const isAboutRows = ({ kind }: AgentTurnFact): boolean =>
+  kind === "earlier-rows" || kind === "row-limit" || kind === "part-read";
 
 /** That the model answered without the earlier questions weakens the answer, so it stands with the facts. */
 const WITHOUT_EARLIER: Partial<Readonly<Record<EarlierQuestions, string>>> = {
@@ -83,6 +84,7 @@ export const Turn = memo(function Turn({
   fix,
   details,
   onCorrect,
+  earlierStatement,
 }: {
   readonly shown: ShownTurn;
   readonly connection: string;
@@ -98,10 +100,17 @@ export const Turn = memo(function Turn({
   readonly details?: string;
   /** Present on the last answer, which is the one a correction is about. */
   readonly onCorrect?: () => void;
+  /** The query of an open result that an earlier question read, where that question is on the screen. */
+  readonly earlierStatement: string | null;
 }) {
   const heading = useId();
   const { turn, earlier, endedHere } = shown;
-  const { question, attachments, text, opened, queries, facts, failure, state } = turn;
+  const { question, attachments, text, queries, facts, failure, state } = turn;
+  const opened = useMemo(
+    () =>
+      turn.opened === null || earlierStatement === null ? turn.opened : { ...turn.opened, statement: earlierStatement },
+    [turn, earlierStatement],
+  );
   const { onShowRows } = host;
   return (
     <>

@@ -79,6 +79,7 @@ A sentence that limits an answer always stands under it and is never folded.
 | Sentence | Meaning |
 | --- | --- |
 | *No query was run for this answer.* | The model answered from the schema, from a query plan, from the conversation or from what it knows. |
+| *These rows are from an earlier question. No new query was run.* | The answer opens with rows that a question before it read. Its card shows the query that read them while that question is on the screen. |
 | *The query failed, so this answer read no rows.* | The model sent a query and the database refused it. The line under the answer shows the query and the reason. |
 | *200 rows is the most the agent reads at once. There may be more.* | The result was as long as one reading may be. |
 | *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part. |

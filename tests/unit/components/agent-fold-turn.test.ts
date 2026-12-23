@@ -252,7 +252,10 @@ describe("a question that was answered", () => {
       kind: "query",
       statement: null,
     });
-    expect(turn.facts).toEqual([{ kind: "no-query" }, { kind: "part-read", shown: 2, rowCount: 5 }]);
+    expect(turn.facts).toEqual([
+      { kind: "earlier-rows", queried: false },
+      { kind: "part-read", shown: 2, rowCount: 5 },
+    ]);
   });
 
   test("an ending in text that states no fact has none, also where the entries alone would give one", () => {
@@ -267,6 +270,24 @@ describe("a question that was answered", () => {
       failure: null,
       facts: [],
     });
+  });
+
+  test("rows of an earlier question say so beside what this one sent, which can have failed", () => {
+    const earlier = { resultId: "r1", artifact: artifact("old", 5, { runId: "arun_0" }) };
+    const ending = { answerText: "As before.", answerResult: earlier };
+    const message = { class: "database-error", statementFingerprint: "f", message: "no such table", elapsedMs: 9 };
+    const failed = [driver, captured, invoked("a"), refused("a", message)];
+    expect(fold([...asked, finished(ending)]).facts).toEqual([{ kind: "earlier-rows", queried: true }]);
+    expect(fold([...failed, finished({ ...ending, answerFacts: [{ kind: "no-query" }] })]).facts).toEqual([
+      { kind: "earlier-rows", queried: true },
+      { kind: "query-failed", count: 1 },
+    ]);
+  });
+
+  test("a text that is being written shows no marker and no part of one", () => {
+    const writing = (text: string) => fold([driver, captured, { kind: "answer-text", turn: 1, text } as TurnEntry]);
+    expect(writing("There are nine [r1]. Each").text).toBe("There are nine. Each");
+    expect(writing("There are nine [r").text).toBe("There are nine");
   });
 
   test("an ending in text that says no query was run names the queries the database refused", () => {

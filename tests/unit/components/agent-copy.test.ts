@@ -279,6 +279,10 @@ describe("rows and queries", () => {
     );
     expect(say({ kind: "part-read", shown: 40, rowCount: 200 })).toBe("The model read 40 of these 200 rows.");
     expect(say({ kind: "no-query" })).toBe("No query was run for this answer.");
+    expect(say({ kind: "earlier-rows", queried: false })).toBe(
+      "These rows are from an earlier question. No new query was run.",
+    );
+    expect(say({ kind: "earlier-rows", queried: true })).toBe("These rows are from an earlier question.");
     expect(say({ kind: "names-compared" })).toBe("Not run. Names were compared with the schema.");
     expect(say({ kind: "not-checked" })).toBe("Not run. Studio cannot check this query.");
     expect(say({ kind: "not-run" })).toBe("Not run.");

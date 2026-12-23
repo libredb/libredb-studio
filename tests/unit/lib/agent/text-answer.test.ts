@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { composeTextAnswer, readAnswerText } from "@/lib/agent/text-answer";
+import { readAnswerText, readTextSoFar } from "@/lib/agent/answer-markers";
+import { composeTextAnswer } from "@/lib/agent/text-answer";
 import type { AgentRunEvent } from "@/lib/agent/types";
 
 /** What the server makes of a run's last text (#3889): the text without its markers, the result it opens with, the facts. */
@@ -100,6 +101,40 @@ describe("the markers of an answer", () => {
     for (const text of ["See [1] and [r0] and [rows].", "The array[3] of it.", "[r3x]"]) {
       expect(readAnswerText(text)).toEqual({ text, named: [] });
     }
+  });
+});
+
+describe("the markers of a text that is still being written", () => {
+  // Whatever the pieces are cut into, nobody sees a part of a marker, and the last piece reads as the whole answer does.
+  test.each([
+    "Sales leads [r1]. Then Development.",
+    "Both agree [r2, r11] and so on.",
+    "Both agree [r2] [r1], and so on.",
+    "Sales leads ([r1]) by far.",
+    "Sales leads **[r1]** by far.",
+    "**Sales**[r1] leads.",
+    "[r1] Sales leads.",
+    "Sales leads.\n\n[r1]\nThe rest follows.",
+  ])("no part of one is shown: %j", (text) => {
+    const whole = readAnswerText(text).text;
+    for (let end = 1; end <= text.length; end += 1) {
+      // A bracket or stars alone can open anything, so they are shown until a marker follows.
+      const shown = readTextSoFar(text.slice(0, end)).replace(/\s*(?:\(\*{0,2}|\*{1,2})$/, "");
+      expect(shown).not.toMatch(/\[|r\d/);
+      expect(whole.startsWith(shown.trim())).toBe(true);
+    }
+    expect(readTextSoFar(text).trim()).toBe(whole);
+  });
+
+  test.each([
+    ["Read `arr[r", "Read `arr[r"],
+    ["Read `a [r1] b", "Read `a [r1] b"],
+    ["Read arr[r1", "Read arr[r1"],
+    ["```sql\nselect a [r1", "```sql\nselect a [r1"],
+    ["See [the list", "See [the list"],
+    ["Acme ", "Acme "],
+  ])("what is no marker stays: %j", (text, shown) => {
+    expect(readTextSoFar(text)).toBe(shown);
   });
 });
 
