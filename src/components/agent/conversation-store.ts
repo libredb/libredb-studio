@@ -6,7 +6,7 @@
  * because the shell holds it above the panel and the sheet: text arrives four times a second, only the panel draws it.
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
-import type { AgentAttachment } from "@/lib/agent/attachments";
+import { AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
@@ -254,8 +254,10 @@ export class ConversationStore {
     if (!this.mounted) return true;
     const typed = this.drafts.read(person, key);
     this.drafts.write(person, key, EMPTY_DRAFT);
-    // What was typed while the question was on its way is the next one.
-    if (typed.text.trim() !== question) this.drafts.write(person, draftKey(id, place), typed);
+    // What was typed or attached while the question was on its way belongs to the next one.
+    const attachments = typed.attachments.filter((attachment) => !asked.attachments.includes(attachment));
+    if (typed.text.trim() !== question) this.drafts.write(person, draftKey(id, place), { ...typed, attachments });
+    else if (attachments.length > 0) this.drafts.write(person, draftKey(id, place), { ...EMPTY_DRAFT, attachments });
     // The question belongs to the database it was asked on, also where the shell shows another one by now.
     rememberConversation(person, place, id);
     if (signal.aborted) return true;
@@ -389,12 +391,21 @@ export class ConversationStore {
     if (text.trim() === "" && attachments.length === 0) this.writeDraft(question);
   };
 
-  /** Attaches to the next question on the open database, a tab once: another database's conversation makes room. */
-  readonly attach = (attachment: AgentAttachment): void => {
-    const { place } = this.settings;
-    if (place === null) return;
-    if (!samePlace(this.shown.place ?? place, place)) this.openRemembered();
+  /**
+   * Attaches something to the next question on the open database, and answers whether there was room for it. The text of
+   * one tab is attached once, as it is now.
+   */
+  readonly attach = (attachment: AgentAttachment): boolean => {
+    this.openHere();
     const others = this.draft().attachments.filter((held) => !isSameSource(held, attachment));
+    if (others.length >= AGENT_MAX_ATTACHMENTS) return false;
     this.writeDraft({ attachments: [...others, attachment] });
+    return true;
+  };
+
+  /** Leaves a conversation about another database for the one of the open database. */
+  readonly openHere = (): void => {
+    const { place } = this.settings;
+    if (!samePlace(this.shown.place ?? place, place)) this.openRemembered();
   };
 }

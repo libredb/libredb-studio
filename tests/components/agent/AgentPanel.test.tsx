@@ -4,12 +4,15 @@ import "../../setup-dom";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
+import { AgentNotSetUp, AgentPanel, type AgentPanelHandle } from "@/components/agent/AgentPanel";
 import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import { EditorDesk } from "@/components/agent/editor-desk";
 import { ResultRows } from "@/components/agent/result-rows";
-import { wholeTab } from "@/components/agent/turn-attachments";
+import { wholeTab } from "../../helpers/attached-tab";
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
+import { lineCommentMarks } from "@/lib/catalog/editor-facts";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import {
   AgentConversationServer,
@@ -715,6 +718,90 @@ describe("the panel as a sheet, and asked from outside", () => {
     const view = await panel({ sheet: sheet(false), asks: 1 });
     await view.again({ sheet: sheet(true), asks: 1 });
     await waitFor(() => expect(document.activeElement).toBe(view.box()));
+  });
+});
+
+describe("asked from a control elsewhere in Studio", () => {
+  const ORDERS = { kind: "object", address: ["orders"], objectKind: "table" } as const;
+  const asked = async (over: Props = {}) => {
+    const handle = React.createRef<AgentPanelHandle>();
+    const view = await panel({ ref: handle, ...over });
+    return {
+      view,
+      ask: (...values: Parameters<AgentPanelHandle["ask"]>) => act(async () => handle.current!.ask(...values)),
+    };
+  };
+
+  test("a whole request goes with the permission that is chosen, and never with a higher one", async () => {
+    const { view, ask: from } = await asked();
+    act(() => view.store.choose("suggest-only"));
+    expect(await from("fix-error", ORDERS)).toBeNull();
+    expect(server.questions).toEqual([
+      { objective: "Fix this error.", connectionId: "seed:shop", permission: "suggest-only", attachments: [ORDERS] },
+    ]);
+    await answer("arun_1", "Done.");
+    await from("make-faster", ORDERS);
+    expect(server.questions[1]).toMatchObject({ objective: "Make this query faster.", permission: "suggest-only" });
+  });
+
+  test("in a window that is too small a whole request only attaches", async () => {
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW - 1));
+    const { view, ask: from } = await asked();
+    await from("fix-error", ORDERS);
+    expect(server.questions).toEqual([]);
+    expect(view.store.draft().attachments).toEqual([ORDERS]);
+  });
+
+  test("a conversation about another database gives way to the one of the open database", async () => {
+    server.keep("Who called?", [DRIVER, closing("Birch."), ended()], { connectionId: "seed:crm" });
+    const { view, ask: from } = await asked();
+    await act(async () => void (await view.store.open("arun_1", new AbortController().signal)));
+    expect(view.getByText("This conversation is about crm_db.")).toBeTruthy();
+    await from("ask", ORDERS);
+    expect(view.queryByText("Birch.")).toBeNull();
+    expect(view.getByRole("button", { name: "Remove the table orders" })).toBeTruthy();
+  });
+});
+
+describe("an answer beside the editor", () => {
+  const TAB = { id: "t", name: "Query 1", text: "SELECT 1" };
+  const catalog = defaultClientCatalog();
+  const beside = () => {
+    const desk = new EditorDesk({
+      selection: () => null,
+      value: () => TAB.text,
+      replaceRange: () => {},
+      bringToFront: () => {},
+      onReplaced: () => {},
+    });
+    desk.use({
+      tabs: [TAB],
+      front: TAB,
+      language: { fenceTags: clientFenceTags(catalog), commentMarks: lineCommentMarks(engine!) },
+    });
+    return desk;
+  };
+  const kept = (connectionId: string, lines: Json[]) =>
+    server.keep("Better?", lines, { connectionId, attachments: [wholeTab(TAB, TAB.text)] });
+
+  test("the button stands on the card of its query, and under the text where the query has no card", async () => {
+    kept("seed:shop", [
+      DRIVER,
+      closing("Try:\n```sql\nSELECT 2\n```"),
+      ended({ suggestedQueries: [{ sql: "SELECT 2", effect: "read" }] }),
+    ]);
+    const view = await panel({ host: { masking: null, editor: beside() } });
+    await act(async () => void (await view.store.open("arun_1", new AbortController().signal)));
+    expect(within(view.getByTestId("agent-query-card")).getByRole("button", { name: "Replace my query" })).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "Replace my query" })).toHaveLength(1);
+  });
+
+  test("a conversation about another database offers nothing for a tab that is alike", async () => {
+    kept("seed:crm", [DRIVER, closing("Try:\n```sql\nSELECT 2\n```"), ended()]);
+    const view = await panel({ host: { masking: null, editor: beside() } });
+    await act(async () => void (await view.store.open("arun_1", new AbortController().signal)));
+    expect(view.getByText("SELECT 2")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Replace my query" })).toBeNull();
   });
 });
 

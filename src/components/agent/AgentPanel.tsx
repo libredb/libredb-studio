@@ -1,7 +1,20 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
+import type { AgentAttachment } from "@/lib/agent/attachments";
+import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
 import type { AgentTarget } from "./agent-target";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
@@ -24,6 +37,7 @@ import {
   NO_CONNECTION,
   PERSON_UNREAD,
   switchTo,
+  TOO_MANY_ATTACHED,
 } from "./copy";
 import { FirstOpen } from "./FirstOpen";
 import { type AgentActions, Notice } from "./Notice";
@@ -37,6 +51,16 @@ import { useNow } from "./use-now";
 import { WindowNotice } from "./WindowNotice";
 
 const headerButton = "h-7 px-2 text-xs font-normal text-fg-secondary aria-disabled:opacity-50";
+
+/** What the shell asks of the panel for a control elsewhere in Studio (#3892). */
+export interface AgentPanelHandle {
+  /**
+   * Attaches `attachment` to the next question, or sends the entry's own question with it, by `entryDecision`. A
+   * conversation about another database gives way to the one of the open database first. Answers why nothing was
+   * attached, null where it was or there was nothing to attach.
+   */
+  readonly ask: (entry: AgentEntry, attachment: AgentAttachment | null) => string | null;
+}
 
 /** What the panel calls a model whose name it could not read. */
 const SOME_MODEL = "the model";
@@ -76,6 +100,8 @@ export const AgentPanel = memo(function AgentPanel({
   isPersonUnread,
   onSwitchTo,
   onSignIn,
+  onAttach,
+  ref,
 }: {
   readonly conversation: ConversationStore;
   readonly rows: ResultRows;
@@ -94,6 +120,9 @@ export const AgentPanel = memo(function AgentPanel({
   readonly isPersonUnread: boolean;
   readonly onSwitchTo: (place: ConversationPlace) => void;
   readonly onSignIn: () => void;
+  /** Attaches what the editor of `host` offers. */
+  readonly onAttach?: () => void;
+  readonly ref?: Ref<AgentPanelHandle>;
 }) {
   const shown = useShownConversation(conversation);
   const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
@@ -141,11 +170,35 @@ export const AgentPanel = memo(function AgentPanel({
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
   const isUnread = shown.id !== null && !shown.opening && last === undefined;
 
+  /** Sends a question that is not in the box, which it gets back when the server does not take it. */
+  const sendOrOffer = async (asked: AskedQuestion): Promise<void> => {
+    if (!(await conversation.send(asked))) conversation.offer({ text: asked.question, attachments: asked.attachments });
+  };
   const askAgain = useStableCallback(async () => {
     if (last === undefined) return false;
     focusBox();
     return conversation.send({ question: last.turn.question, permission, attachments: last.attached });
   });
+  const askFrom = useStableCallback<Parameters<AgentPanelHandle["ask"]>, string | null>((entry, attachment) => {
+    conversation.openHere();
+    if (attachment === null) return null;
+    // As they are after that, which the render on the screen may not be.
+    const { turns, sending, opening } = conversation.snapshot();
+    const latest = turns.at(-1)?.turn;
+    const draft = conversation.draft();
+    const decision = entryDecision(entry, {
+      draft,
+      answering: latest?.state === "working",
+      canSend: !sending && !opening && !window.tooSmall,
+    });
+    if (decision === "attach") return conversation.attach(attachment) ? null : TOO_MANY_ATTACHED;
+    setCorrected(null);
+    const permission = permissionInForce(choices, conversation.permission(), latest?.permission);
+    void sendOrOffer({ question: decision.send, permission, attachments: [attachment] });
+    return null;
+  });
+  useImperativeHandle(ref, () => ({ ask: askFrom }), [askFrom]);
+  const hostHere = useMemo(() => (isAsking ? host : { ...host, editor: undefined }), [host, isAsking]);
   const suggestOnly = useStableCallback(() => {
     if (last !== undefined && shown.trouble === null) {
       conversation.offer({ text: last.turn.question, attachments: last.attached });
@@ -238,7 +291,7 @@ export const AgentPanel = memo(function AgentPanel({
         connection={connection ?? ITS_CONNECTION}
         model={model}
         rows={rows}
-        host={host}
+        host={hostHere}
         actions={actions}
         fix={tooSmall ? undefined : answer?.fix}
         details={details}
@@ -325,6 +378,8 @@ export const AgentPanel = memo(function AgentPanel({
             stopping={shown.stopping}
             canSend={canSend}
             describedBy={[isPersonUnread && unread, tooSmall && reason].filter(Boolean).join(" ") || undefined}
+            editor={host.editor}
+            onAttach={onAttach}
             onSend={send}
             onStop={() => void conversation.stop()}
           />
