@@ -926,6 +926,12 @@ Went wherever the work was: the login page, the admin fleet view, a license noti
 - [Added Open in Editor to Schema Diff's migration, which opens it in a new query tab without running it](https://github.com/libredb/libredb-studio/pull/3606)
 - [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3A7471ashish)
 
+### @semih-aydin
+
+- [Kept Turkish, Japanese and other multi-byte characters whole in streamed AI answers, with one shared stream reader for the data profiler, the database docs and the query safety dialog](https://github.com/libredb/libredb-studio/pull/3828)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Asemih-aydin)
+
+
 ## Getting on this page
 
 Take an issue labelled [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) — each one states what "done" looks like as a command you can run yourself, so you never have to ask whether you are finished. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the gates.
