@@ -3560,6 +3560,12 @@ describe("packOperationsInventory", () => {
     expect(packed).toContain("no tables");
   });
 
+  test("the operations inventory does not change when the same schema is read again", () => {
+    const first = wide(4);
+    const again = { ...first, capturedAtMs: first.capturedAtMs + 60_000 };
+    expect(packOperationsInventory(again, RELAYED_BY)).toBe(packOperationsInventory(first, RELAYED_BY));
+  });
+
   /*
     #414, second finding. The operations packing writes the same header, so it makes the
     same claim and takes the same noun. It is also the packing a plan-mode Operate run on
@@ -3569,7 +3575,7 @@ describe("packOperationsInventory", () => {
     const noun = { singular: "key pattern", plural: "key patterns" };
 
     const packed = packOperationsInventory(wide(400), RELAYED_BY, { noun });
-    expect(packed).toContain("400 key pattern(s) read at epoch");
+    expect(packed).toContain("400 key pattern(s). Names and the indexes on each");
     expect(packed).toMatch(/\d+ further key pattern\(s\) exist in this database and are not named here/);
 
     const empty = packOperationsInventory(

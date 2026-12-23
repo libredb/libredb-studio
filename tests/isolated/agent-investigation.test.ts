@@ -2089,7 +2089,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain(DERIVED_GROUPINGS_RULE);
         expect(rules).toContain("You must name no key pattern and no index that this conversation has not shown you");
-        expect(transcript).toContain("2 key pattern(s) read at epoch");
+        expect(transcript).toContain("2 key pattern(s). Names and the indexes on each");
       });
 
       /*

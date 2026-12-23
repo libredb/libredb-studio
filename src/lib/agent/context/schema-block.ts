@@ -283,8 +283,9 @@ export function schemaBlock(
     ].join("\n");
 
   const lead = [
-    // The time is said because an inventory can be used again hours after it was read.
-    `Schema of this database, fingerprint ${snapshot.fingerprint}, read at epoch ${snapshot.capturedAtMs}ms and not read again since.`,
+    // Without the time of the reading: this text opens every request, and a model server reads again everything from
+    // the first character that differs, so a time would make each question pay for the whole schema once more.
+    `Schema of this database, fingerprint ${snapshot.fingerprint}.`,
     ...notesWithin(options.notes ?? [], share / NOTES_DIVISOR),
     ...(names.home === undefined ? [] : [`A name written without a prefix is in ${oneLineForPrompt(names.home)}.`]),
   ];
