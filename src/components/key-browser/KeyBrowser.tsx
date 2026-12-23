@@ -114,6 +114,8 @@ export interface KeyBrowserProps {
   readonly rowActions?: readonly KeyRowAction[];
   /** Run one of `rowActions` on a key, by its full name. Absent where the shell runs none, and none is then drawn. */
   readonly onRowAction?: (key: string, actionId: string) => void;
+  /** Save a key's bytes as a file, by its full name. Absent where the engine hands none over or the shell saves none. */
+  readonly onDownload?: (key: string) => void;
 }
 
 /**
@@ -245,6 +247,7 @@ export function KeyBrowser({
   onOpenKey,
   rowActions = [],
   onRowAction,
+  onDownload,
 }: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
@@ -1594,6 +1597,7 @@ export function KeyBrowser({
         <RowMenu
           actions={keyRowActions(rowActions, {
             ...(onOpenKey === undefined ? {} : { open: () => openKey(menuNode) }),
+            ...(onDownload === undefined ? {} : { download: () => onDownload(keyName(menuNode.path, shape)) }),
             copyName: () => copyKeyName(keyName(menuNode.path, shape)),
             ...(onRowAction === undefined
               ? {}

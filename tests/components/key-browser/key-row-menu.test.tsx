@@ -163,6 +163,15 @@ describe("the menu of a key's row", () => {
     expect(opened).toEqual([["app:env", null, null]]);
   });
 
+  test("Download is offered only where it is handed over, and is asked for by the key's full name", async () => {
+    const downloaded: string[] = [];
+    await open({ onOpenKey: () => {}, onDownload: (key) => downloaded.push(key) });
+    fireEvent.contextMenu(row(/^app:env$/));
+    expect(items()).toEqual(["Open", "Download", "Copy name"]);
+    choose("Download");
+    expect(downloaded).toEqual(["app:env"]);
+  });
+
   test("the actions the engine declares for its keys follow, each run with the key's full name", async () => {
     const ran: unknown[] = [];
     await open({

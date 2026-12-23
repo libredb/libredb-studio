@@ -596,6 +596,7 @@ describe("record capabilities", () => {
           labelPlural: "Acme notes",
           hasSource: true,
           sourceLanguage: "json",
+          hasContent: true,
           enumeratedBy: "key-browser",
         },
       ],

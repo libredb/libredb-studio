@@ -142,7 +142,7 @@ export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
       machineNames: "withheld",
       group: { id: "code", label: "Acme code" },
     }),
-    kindOf("note", "config", { sourceLanguage: "json", enumeratedBy: "key-browser" }),
+    kindOf("note", "config", { sourceLanguage: "json", hasContent: true, enumeratedBy: "key-browser" }),
   ],
   rowActions: [
     { id: "peek", label: "Peek", kinds: ["item"] },
@@ -278,7 +278,10 @@ function rowActionFunctions(id: string) {
  */
 function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
   const edit = (model.rowActions ?? []).length > 0 ? withRowActionDialect : undefined;
-  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model, edit);
+  // The validator holds the two together: a kind with content needs the call, and the call needs such a kind.
+  const objects: Record<string, string> = { tree: "offered", source: "offered" };
+  if (model.objectKinds.some((kind) => kind.hasContent)) objects.content = "offered";
+  return callsManifest(id, { objects }, model, edit);
 }
 
 /** The catalog of the planted engines beside the legacy records, `acmecapsmasked` granted its exemption by its row. */

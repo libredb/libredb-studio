@@ -105,6 +105,8 @@ mock.module("@/components/key-browser", () => ({
         "data-level": String(level?.label ?? "none"),
         "data-row-actions": JSON.stringify(props.rowActions ?? null),
         "data-has-row-action": String(props.onRowAction !== undefined),
+        "data-has-download": String(props.onDownload !== undefined),
+        onDoubleClick: () => (props.onDownload as ((key: string) => void) | undefined)?.("a/b"),
         onClick: () => (props.onRowAction as ((key: string, id: string) => void) | undefined)?.("a/b", "describe"),
       },
       "KeyBrowser Mock",
@@ -1521,6 +1523,48 @@ describe("Sidebar", () => {
     // to open, and what a key's type means — exactly as it joins neither for the object tree's own
     // row handlers.
     expect(queryByTestId("key-browser")?.getAttribute("data-has-open-key")).toBe("true");
+  });
+
+  test("hands the panel a download only for keys whose kind states content, and asks for the key as an object", () => {
+    const walked = walkMetadata();
+    const metadataWith = (kind: Record<string, unknown>) =>
+      ({
+        ...walked,
+        capabilities: {
+          ...walked.capabilities,
+          objectKinds: [
+            {
+              id: "entry",
+              label: "Entry",
+              labelPlural: "Entries",
+              role: "config",
+              enumeratedBy: "key-browser",
+              ...kind,
+            },
+          ],
+        },
+      }) as unknown as ProviderMetadata;
+    const downloaded: DatabaseObject[] = [];
+    const onDownloadObject = (object: DatabaseObject) => downloaded.push(object);
+    const panelFor = (overrides: Record<string, unknown>) => {
+      const view = render(
+        <Sidebar {...createDefaultProps({ activeConnection: mockPostgresConnection, ...overrides })} />,
+      );
+      fireEvent.click(view.getByRole("tab", { name: "Keys" }));
+      return { ...view, panel: view.getByTestId("key-browser") };
+    };
+    for (const without of [
+      { metadata: metadataWith({}), onDownloadObject },
+      { metadata: metadataWith({ hasContent: true }) },
+      { metadata: walked, onDownloadObject },
+    ]) {
+      const { panel, unmount } = panelFor(without);
+      expect(panel.getAttribute("data-has-download")).toBe("false");
+      unmount();
+    }
+    const { panel } = panelFor({ metadata: metadataWith({ hasContent: true }), onDownloadObject });
+    fireEvent.doubleClick(panel);
+    expect(downloaded).toEqual([{ path: ["a/b"], kind: "entry", name: "a/b" }]);
   });
 
   test("hands the panel the row actions declared for the keys' kind, and runs one on the key as an object", () => {

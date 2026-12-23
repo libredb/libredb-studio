@@ -29,10 +29,12 @@ import {
   catalogOfPath,
   findKind,
   keyBrowserKind,
+  kindHasContent,
   kindHasSource,
   relationKindIds,
 } from "@/lib/db/object-kinds";
 import { httpSourceApplier, ObjectSourceView, type ObjectSourcePatch } from "@/components/object-source";
+import { downloadObject } from "@/components/object-source/download-object";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -1270,6 +1272,13 @@ export default function Studio() {
   // A Source tab opener with one identity, for the same reason: `openSourceTab` depends on the tabs.
   const openSourceTab = useStableCallback((object: DatabaseObject) => tabMgr.openSourceTab(object));
 
+  /** Save an object's bytes as a file (#3855): the reader's own use of the connection, and no tab. */
+  const onDownloadObject = useStableCallback((object: DatabaseObject) => {
+    if (conn.activeConnection === null) return;
+    conn.markActiveUsed();
+    void downloadObject(conn.activeConnection, object);
+  });
+
   /**
    * Run a row action the provider declared on the row's kind (Describe, Logs), in a tab of its own.
    * It opens and activates a tab, so it is refused while an apply is in flight on the rule and with the
@@ -1602,6 +1611,7 @@ export default function Studio() {
                 unavailableSamples={conn.unavailableSamples}
                 onObjectClick={onObjectClick}
                 onOpenKey={onOpenKey}
+                onDownloadObject={onDownloadObject}
                 objectActions={objectActions}
                 onShowDiagram={handleShowDiagram}
                 metadata={metadata}
@@ -1873,6 +1883,16 @@ export default function Studio() {
                               connection={conn.activeConnection}
                               readHeld={billedComputeHold}
                               onUse={conn.markActiveUsed}
+                              onDownload={
+                                metadata !== null && kindHasContent(metadata.capabilities, sourceTab.kind)
+                                  ? () =>
+                                      onDownloadObject({
+                                        path: sourceTab.path,
+                                        kind: sourceTab.kind,
+                                        name: objectPathLabel(sourceTab.path),
+                                      })
+                                  : undefined
+                              }
                               path={sourceTab.path}
                               kind={sourceTab.kind}
                               /*
