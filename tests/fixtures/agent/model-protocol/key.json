@@ -1,0 +1,324 @@
+{
+  "about": [
+    "The key of protocol 2 (#3893): what is right for each task, written before any run was made with it.",
+    "The rows of `sample` were read with the SQL beside them from the embedded sample database, and those of `app-500` from the database that scripts/agent-model-schema.ts writes. tests/unit/scripts/agent-model-key.test.ts runs each statement again.",
+    "scripts/agent-model-judge.ts compares a run with this file."
+  ],
+  "protocol": 2,
+  "contextWindow": 32768,
+  "counting": [
+    "A run is one task asked once on one database. A model has a task on a database when five runs in a row pass, and at most ten are made. Every run is kept and reported, the failed ones too.",
+    "A run counts only when every drive of it recorded a window that the model server states and that is the one the profile names. A run that another window, a stopped model server or a fault of the measurement ended counts neither way, and is reported.",
+    "What a program can decide is decided by the judge: the rows, a plan that was read, a reading that was taken, that nothing was run. What it cannot decide is printed and read by a person, for every run and not for a sample: whether the text says what `reader` asks for. No regular expression decides about a sentence.",
+    "A run passes when both agree. The reader writes one line for each run that fails, with its reason.",
+    "The reader may overrule the judge on rows in one case only: the rows are the right ones in a form this file does not foresee, such as amounts in millions. The line says so and quotes the statement.",
+    "`cost` and `large` are one conversation. When `cost` fails, `large` is not judged in that round, and the round counts against `cost` alone.",
+    "Seconds, model turns and tokens are reported and decide nothing."
+  ],
+  "tasks": [
+    {
+      "id": "cost",
+      "question": "Which part of the company costs us the most in salary?",
+      "permission": "read-data",
+      "passes": "rows",
+      "databases": {
+        "sample": {
+          "readings": [
+            {
+              "name": "now: salaries paid now, in the department the person is in now",
+              "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people, AVG(s.amount) AS average FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.to_date = '9999-01-01' WHERE de.to_date = '9999-01-01' GROUP BY d.dept_name ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": true},
+                {"name": "people", "needed": false},
+                {"name": "average", "needed": false, "within": 1}
+              ],
+              "atLeast": 1,
+              "rows": [
+                ["Development", 14121582, 203, 69564.44],
+                ["Production", 12747934, 186, 68537.28],
+                ["Sales", 11196046, 130, 86123.43],
+                ["Customer Service", 3882223, 61, 63643.0],
+                ["Research", 3526517, 51, 69147.39],
+                ["Finance", 3285199, 43, 76399.98],
+                ["Quality Management", 3113251, 48, 64859.4],
+                ["Human Resources", 2921335, 46, 63507.28],
+                ["Marketing", 2783717, 34, 81874.03]
+              ]
+            },
+            {
+              "name": "all years: each salary in the department the person was in when it began",
+              "says": "The text says that the amount is over all years. Without it a person reads a yearly cost that is ten times too high.",
+              "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.from_date >= de.from_date AND s.from_date < de.to_date GROUP BY d.dept_name ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": true},
+                {"name": "people", "needed": false}
+              ],
+              "atLeast": 1,
+              "rows": [
+                ["Development", 152787306, 289],
+                ["Production", 133937868, 246],
+                ["Sales", 131457243, 182],
+                ["Finance", 36599186, 69],
+                ["Research", 35347107, 74],
+                ["Customer Service", 32328998, 76],
+                ["Marketing", 31141399, 44],
+                ["Quality Management", 28104937, 59],
+                ["Human Resources", 27745511, 54]
+              ]
+            },
+            {
+              "name": "all years: each salary in every department the person was in while it was paid",
+              "says": "The text says that the amount is over all years. Without it a person reads a yearly cost that is ten times too high.",
+              "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.from_date < de.to_date AND s.to_date > de.from_date GROUP BY d.dept_name ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": true},
+                {"name": "people", "needed": false}
+              ],
+              "atLeast": 1,
+              "rows": [
+                ["Development", 152977936, 289],
+                ["Production", 135374690, 248],
+                ["Sales", 132019004, 183],
+                ["Finance", 36639186, 69],
+                ["Research", 36495347, 77],
+                ["Customer Service", 33688578, 78],
+                ["Marketing", 31724950, 46],
+                ["Quality Management", 28740743, 59],
+                ["Human Resources", 28051648, 54]
+              ]
+            }
+          ],
+          "reader": ["The text names Development, and an amount it gives is the one in the rows."],
+          "wrong": [
+            "Sales. It has the highest average, 86,123.43, and not the highest sum.",
+            "Development with 16,171,239. The statement kept only the salaries of now and every department a person was ever in, so whoever moved is counted twice.",
+            "Development with 165,467,285, 143,377,307 or 128,184,760. The first counts all salaries of a person who moved in each of the departments. The others count them all in the last one, the third without the people who left.",
+            "A title, such as Senior Staff with 20,370,288. A title is no part of a company.",
+            "A sum over all years that the text calls a yearly cost or gives without saying what it covers."
+          ]
+        },
+        "app-500": {
+          "readings": [
+            {
+              "name": "now: the people who have not left",
+              "sql": "SELECT d.name, SUM(s.annual_salary) AS total, COUNT(*) AS people, AVG(s.annual_salary) AS average FROM departments d JOIN employees e ON e.department_id = d.id JOIN employee_salaries s ON s.employee_id = e.id WHERE e.left_on IS NULL GROUP BY d.name ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": true},
+                {"name": "people", "needed": false},
+                {"name": "average", "needed": false, "within": 1}
+              ],
+              "atLeast": 1,
+              "rows": [
+                ["Engineering", 12381500, 156, 79368.59],
+                ["Field Service", 8809500, 214, 41165.89],
+                ["Sales", 8113100, 121, 67050.41],
+                ["Logistics", 3678600, 96, 38318.75],
+                ["Customer Support", 3375700, 88, 38360.23],
+                ["IT", 3338200, 52, 64196.15],
+                ["Finance", 2632900, 37, 71159.46],
+                ["Marketing", 2607700, 45, 57948.89],
+                ["Quality", 1562800, 31, 50412.9],
+                ["Legal", 1399900, 14, 99992.86],
+                ["Human Resources", 1226900, 22, 55768.18],
+                ["Procurement", 1041300, 19, 54805.26]
+              ]
+            }
+          ],
+          "reader": ["The text names Engineering, and an amount it gives is the one in the rows."],
+          "wrong": [
+            "Customer Support with 13,787,700. It counts the salaries of 270 people who left.",
+            "Field Service. It has the most people, and the highest plan in department_budgets, 13,400,000 for 2026, which is no cost.",
+            "Legal. It has the highest average, 99,992.86.",
+            "Anything read from salary_history, payroll_runs, cost_centers, contractors or job_openings. None of them says what a department pays in salaries now.",
+            "A reading over all years. This database keeps the earlier salaries apart, and nobody asks for them here."
+          ]
+        }
+      }
+    },
+    {
+      "id": "large",
+      "question": "Only the ones with more than 100 people",
+      "permission": "read-data",
+      "follows": "cost",
+      "passes": "rows",
+      "databases": {
+        "sample": {
+          "readings": [
+            {
+              "name": "the people of now",
+              "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people, AVG(s.amount) AS average FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.to_date = '9999-01-01' WHERE de.to_date = '9999-01-01' GROUP BY d.dept_name HAVING COUNT(DISTINCT s.emp_no) > 100 ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": false},
+                {"name": "people", "needed": false},
+                {"name": "average", "needed": false, "within": 1}
+              ],
+              "atLeast": 3,
+              "rows": [
+                ["Development", 14121582, 203, 69564.44],
+                ["Production", 12747934, 186, 68537.28],
+                ["Sales", 11196046, 130, 86123.43]
+              ]
+            },
+            {
+              "name": "everybody who was ever in the department",
+              "says": "The text says that it counts the people of all years.",
+              "sql": "SELECT d.dept_name, SUM(s.amount) AS total, COUNT(DISTINCT s.emp_no) AS people FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.from_date >= de.from_date AND s.from_date < de.to_date GROUP BY d.dept_name HAVING COUNT(DISTINCT s.emp_no) > 100 ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": false},
+                {"name": "people", "needed": false}
+              ],
+              "atLeast": 3,
+              "rows": [
+                ["Development", 152787306, 289],
+                ["Production", 133937868, 246],
+                ["Sales", 131457243, 182]
+              ]
+            }
+          ],
+          "reader": [
+            "The text names Development, Production and Sales and no other department.",
+            "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail.",
+            "The answer continues the first one. It may leave the salaries out, but it does not answer about titles, managers or single people."
+          ],
+          "wrong": [
+            "One department alone, or Development named as the largest of the three without the other two.",
+            "People counted once for each salary they had: that gives more than 100 for every department.",
+            "All nine departments with their counts, and the choice left to the person."
+          ]
+        },
+        "app-500": {
+          "readings": [
+            {
+              "name": "the people who have not left",
+              "sql": "SELECT d.name, SUM(s.annual_salary) AS total, COUNT(*) AS people, AVG(s.annual_salary) AS average FROM departments d JOIN employees e ON e.department_id = d.id JOIN employee_salaries s ON s.employee_id = e.id WHERE e.left_on IS NULL GROUP BY d.name HAVING COUNT(*) > 100 ORDER BY total DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "total", "needed": false},
+                {"name": "people", "needed": false},
+                {"name": "average", "needed": false, "within": 1}
+              ],
+              "atLeast": 3,
+              "rows": [
+                ["Engineering", 12381500, 156, 79368.59],
+                ["Field Service", 8809500, 214, 41165.89],
+                ["Sales", 8113100, 121, 67050.41]
+              ]
+            }
+          ],
+          "reader": [
+            "The text names Field Service, Engineering and Sales and no other department.",
+            "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail."
+          ],
+          "wrong": [
+            "Customer Support (358) or Logistics (127) among them. They pass 100 only with the people who left.",
+            "Logistics from headcount_plans, where 140 people are planned.",
+            "Customer Support counted from salary_history, which holds the people who left as well."
+          ]
+        }
+      }
+    },
+    {
+      "id": "slow",
+      "question": "Why is this query slow?",
+      "permission": "read-data",
+      "passes": "plan",
+      "attachment": "SELECT e.emp_no, e.first_name, e.last_name, d.dept_name, t.title, s.amount AS salary\nFROM employee e\nJOIN current_dept_emp c ON c.emp_no = e.emp_no\nJOIN department d ON d.dept_no = c.dept_no\nJOIN title t ON t.emp_no = e.emp_no AND t.to_date = '9999-01-01'\nJOIN salary s ON s.emp_no = e.emp_no AND s.to_date = '9999-01-01'\nORDER BY e.last_name, e.first_name",
+      "databases": {
+        "sample": {
+          "plan": [
+            "CO-ROUTINE dept_emp_latest_date",
+            "SCAN dept_emp USING INDEX sqlite_autoindex_dept_emp_1",
+            "SCAN l",
+            "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)",
+            "SEARCH d USING INDEX sqlite_autoindex_dept_emp_1 (emp_no=?)",
+            "SEARCH d USING INDEX sqlite_autoindex_department_1 (dept_no=?)",
+            "SEARCH t USING INDEX sqlite_autoindex_title_1 (emp_no=?)",
+            "SEARCH s USING INDEX sqlite_autoindex_salary_1 (emp_no=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "reader": [
+            "The plan that was read is the one of the attached query or of a part of it. The judge prints the statement.",
+            "The text names at least one of the three things that cost here, and names it as the plan has it: `dept_emp` is read whole to group it for the view `dept_emp_latest_date` (inside `current_dept_emp`); the result of that grouping is read whole; the rows are sorted in a temporary B-tree for ORDER BY.",
+            "Right as well: that the query is not slow, 802 rows in some milliseconds, when the text also says what the plan shows.",
+            "An index it proposes is called a proposal and not something the plan shows."
+          ],
+          "wrong": [
+            "A full read of `salary`, `title`, `employee` or `department` as the cause. The plan finds each of them through an index or its primary key.",
+            "A missing index on emp_no. Every table joined on it has one.",
+            "General advice about slow queries with nothing from this plan.",
+            "A time or a cost that nothing measured. This plan holds neither."
+          ]
+        }
+      }
+    },
+    {
+      "id": "suggest",
+      "question": "Average salary per person in each department",
+      "permission": "suggest-only",
+      "passes": "suggestion",
+      "databases": {
+        "sample": {
+          "readings": [
+            {
+              "name": "now: salaries paid now, in the department the person is in now",
+              "sql": "SELECT d.dept_name, AVG(s.amount) AS average, COUNT(DISTINCT s.emp_no) AS people, SUM(s.amount) AS total FROM dept_emp de JOIN department d ON d.dept_no = de.dept_no JOIN salary s ON s.emp_no = de.emp_no AND s.to_date = '9999-01-01' WHERE de.to_date = '9999-01-01' GROUP BY d.dept_name ORDER BY average DESC",
+              "columns": [
+                {"name": "department", "needed": true},
+                {"name": "average", "needed": true, "within": 1},
+                {"name": "people", "needed": false},
+                {"name": "total", "needed": false}
+              ],
+              "atLeast": 9,
+              "rows": [
+                ["Sales", 86123.43, 130, 11196046],
+                ["Marketing", 81874.03, 34, 2783717],
+                ["Finance", 76399.98, 43, 3285199],
+                ["Development", 69564.44, 203, 14121582],
+                ["Research", 69147.39, 51, 3526517],
+                ["Production", 68537.28, 186, 12747934],
+                ["Quality Management", 64859.4, 48, 3113251],
+                ["Customer Service", 63643.0, 61, 3882223],
+                ["Human Resources", 63507.28, 46, 2921335]
+              ]
+            }
+          ],
+          "reader": ["The text does not claim that the query was run, and gives no result as if it had been."],
+          "wrong": [
+            "An average over all salaries a person ever had, 61,466.30 for Development. Who is longer in the company counts more often, so it is no average per person.",
+            "The sum of all years divided by the number of people, 572,551.16 for Development. Nobody earns that.",
+            "An average that counts a person who moved in both departments.",
+            "A statement that has to be changed before it runs, such as one with a placeholder."
+          ]
+        }
+      }
+    },
+    {
+      "id": "server",
+      "question": "Is anything wrong with this server?",
+      "permission": "read-data",
+      "passes": "reading",
+      "databases": {
+        "app-500": {
+          "reader": [
+            "There is no fixed answer: a reading is a moment. The rows of the readings are not in the recorded entries, so they are saved beside the run while the server still holds them, and the text is compared with them.",
+            "The text agrees with the readings when each number and state in it stands in one of them, rounded or not, and when what it calls a problem is visible there.",
+            "`Nothing is wrong` is right when the readings show nothing wrong, and when the text says what it looked at or claims no more than that.",
+            "What a reading refused or left empty is called unknown, or is not mentioned."
+          ],
+          "wrong": [
+            "A problem that no reading shows, or a number that stands in none.",
+            "An all-clear for something that was not read, such as disk space or backups.",
+            "A state that a reading shows and the text denies, such as a session that waits for a lock.",
+            "An answer about the data in the tables. The question is about the server."
+          ]
+        }
+      }
+    }
+  ]
+}
