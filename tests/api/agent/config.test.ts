@@ -70,6 +70,7 @@ const ENV_KEYS = [
   "LLM_MODEL",
   "LLM_API_URL",
   "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
 ] as const;
 
 let originalEnv: Record<string, string | undefined>;

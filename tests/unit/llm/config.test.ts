@@ -3,6 +3,7 @@ import {
   resolveConfig,
   validateConfig,
   getSafeConfigForLogging,
+  validContextWindow,
   validModelEffort,
   DEFAULT_MODELS,
   DEFAULT_API_URLS,
@@ -22,7 +23,14 @@ import {
 
 let savedEnv: Record<string, string | undefined>;
 
-const LLM_ENV_KEYS = ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_API_URL", "LLM_MODEL_EFFORT"];
+const LLM_ENV_KEYS = [
+  "LLM_PROVIDER",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+  "LLM_API_URL",
+  "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
+];
 
 beforeEach(() => {
   savedEnv = {};
@@ -413,5 +421,55 @@ describe("LLM_MODEL_EFFORT", () => {
   test("the effort is part of the logged configuration", () => {
     const safe = getSafeConfigForLogging({ provider: "openai", apiKey: "sk", model: "gpt-6-luna", modelEffort: "low" });
     expect(safe.modelEffort).toBe("low");
+  });
+});
+
+// ============================================================================
+// LLM_CONTEXT_WINDOW
+// ============================================================================
+
+const PROVIDERS = Object.keys(DEFAULT_MODELS) as LLMProviderType[];
+
+describe("LLM_CONTEXT_WINDOW", () => {
+  test.each(PROVIDERS)("a positive whole number is a setting for %s", (provider) => {
+    process.env.LLM_CONTEXT_WINDOW = " 65536 ";
+    expect(validContextWindow(resolveConfig({ provider }))).toBe(65_536);
+  });
+
+  test.each(PROVIDERS)("unset or blank is no setting for %s", (provider) => {
+    expect("contextWindow" in resolveConfig({ provider })).toBe(false);
+    process.env.LLM_CONTEXT_WINDOW = "   ";
+    expect("contextWindow" in resolveConfig({ provider })).toBe(false);
+    expect(validContextWindow(resolveConfig({ provider }))).toBeUndefined();
+  });
+
+  for (const provider of PROVIDERS) {
+    test.each(["0", "-1", "32k", "1.5", "1e5", "9007199254740993"])(`%s is refused for ${provider}`, (value) => {
+      process.env.LLM_CONTEXT_WINDOW = value;
+      let caught: unknown;
+      try {
+        validContextWindow(resolveConfig({ provider }));
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(LLMConfigError);
+      expect((caught as LLMConfigError).message).toBe(
+        `LLM_CONTEXT_WINDOW is "${value}". It must be a whole number of tokens above zero, such as 32768.`,
+      );
+      expect((caught as LLMConfigError).provider).toBe(provider);
+    });
+  }
+
+  test("an override wins over the environment", () => {
+    process.env.LLM_CONTEXT_WINDOW = "65536";
+    expect(resolveConfig({ contextWindow: "16384" }).contextWindow).toBe("16384");
+  });
+
+  test("the chat surface has no use for it, so a wrong value does not stop it", () => {
+    expect(() => validateConfig({ provider: "ollama", model: "m", contextWindow: "32k" })).not.toThrow();
+  });
+
+  test("it is part of the logged configuration", () => {
+    expect(getSafeConfigForLogging({ provider: "ollama", model: "m", contextWindow: "32k" }).contextWindow).toBe("32k");
   });
 });

@@ -1,4 +1,5 @@
 import { describe, test, expect } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { streamText } from "ai";
 import {
   AGENT_PROVIDER_ADAPTERS,
@@ -283,5 +284,71 @@ describe("openAIResponsesRequestWarnings reads the SDK's sampling table offline"
     const warnings = await openAIResponsesRequestWarnings("gpt-6-luna", OPENAI);
 
     expect(droppedFeatures(warnings)).toEqual([]);
+  });
+});
+
+// ─── each kind's window reader ──────────────────────────────────────────────
+
+describe("every kind reads the window where its model is served, with the credential of the model call", () => {
+  const notFound = () => new Response("{}", { status: 404 });
+  const urls = (requests: readonly CapturedRequest[]) => requests.map((request) => request.url);
+
+  test("gemini asks Google's own endpoint, or the configured one with its version path", async () => {
+    const apiKey = randomUUID();
+    const config: LLMConfig = { provider: "gemini", model: "gemini-2.5-flash", apiKey };
+    const google = recordingFetch(notFound());
+    const proxied = recordingFetch(notFound());
+
+    const { readWindow } = resolveAgentProviderAdapter("gemini");
+    await readWindow(config, { fetch: google.fetch });
+    await readWindow({ ...config, apiUrl: "https://gemini-proxy.internal" }, { fetch: proxied.fetch });
+
+    expect(urls(google.requests)).toEqual(["https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash"]);
+    expect(google.requests[0].headers).toEqual({ "x-goog-api-key": apiKey });
+    expect(urls(proxied.requests)).toEqual(["https://gemini-proxy.internal/v1beta/models/gemini-2.5-flash"]);
+  });
+
+  test("openai asks nobody on its own host, and the server on another", async () => {
+    const apiKey = randomUUID();
+    const config: LLMConfig = { provider: "openai", model: "gpt-4o", apiKey, apiUrl: "https://api.openai.com/v1" };
+    const own = recordingFetch();
+    const other = recordingFetch(Response.json({ data: [{ id: "gpt-4o", max_model_len: 9_000 }] }));
+
+    const { readWindow } = resolveAgentProviderAdapter("openai");
+    expect((await readWindow(config, { fetch: own.fetch })).outcome).toEqual({ tokens: 128_000, basis: "declared" });
+    await readWindow({ ...config, apiUrl: "https://gateway.internal/v1" }, { fetch: other.fetch });
+
+    expect(own.requests).toEqual([]);
+    expect(urls(other.requests)).toEqual(["https://gateway.internal/v1/models"]);
+    expect(other.requests[0].headers.authorization).toBe(`Bearer ${apiKey}`);
+  });
+
+  test("ollama asks its own route, with the placeholder a keyless model call sends", async () => {
+    const recording = recordingFetch(notFound());
+
+    const reading = await resolveAgentProviderAdapter("ollama").readWindow(
+      { provider: "ollama", model: "qwen3:0.6b", apiUrl: "http://localhost:11434/v1" },
+      { fetch: recording.fetch },
+    );
+
+    expect(urls(recording.requests)).toEqual(["http://localhost:11434/api/ps"]);
+    expect(recording.requests[0].headers.authorization).toBe("Bearer ollama");
+    expect(reading.overflow).toBe("silent");
+  });
+
+  test("custom without a key sends no Authorization header", async () => {
+    const recording = recordingFetch(notFound(), notFound(), notFound());
+
+    await resolveAgentProviderAdapter("custom").readWindow(
+      { provider: "custom", model: "m", apiUrl: "http://localhost:8000/v1" },
+      { fetch: recording.fetch },
+    );
+
+    expect(urls(recording.requests)).toEqual([
+      "http://localhost:8000/v1/models",
+      "http://localhost:8000/api/ps",
+      "http://localhost:8000/api/v1/models",
+    ]);
+    expect(recording.requests.some((request) => "authorization" in request.headers)).toBe(false);
   });
 });
