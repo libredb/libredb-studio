@@ -192,7 +192,8 @@ function modelText(text: string): { text: string; eol: "\n" | "\r\n" | null } {
  * already holds writes nothing.
  *
  * The caret goes to the start of the new text, where `setValue` puts it, so a run with no selection still means the
- * first statement of a text that was just loaded. The view goes there too, unless `keepView` leaves it in place.
+ * first statement of a text that was just loaded. An edit leaves the view in place, so it is moved there
+ * too, unless `keepView` is set.
  *
  * `silently` runs the steps in the middle of the write, whose texts are nobody's: no change may be reported for them.
  */
@@ -206,7 +207,6 @@ function replaceText(
   const { text, eol } = modelText(newText);
   if (model === null || model.getValue() === text) return;
 
-  const view = { scrollTop: editor.getScrollTop(), scrollLeft: editor.getScrollLeft() };
   const start = model.getFullModelRange().getStartPosition();
   const write = (next: string) =>
     editor.executeEdits(
@@ -227,8 +227,7 @@ function replaceText(
   }
   write(text);
   editor.pushUndoStop();
-  if (keepView) editor.setScrollPosition(view);
-  else editor.revealPosition(start);
+  if (!keepView) editor.revealPosition(start);
 }
 
 export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(

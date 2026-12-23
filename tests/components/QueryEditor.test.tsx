@@ -33,8 +33,8 @@ let capturedSetValues: string[] = [];
 let capturedUndoSteps: string[] = [];
 // The caret the last `executeEdits` asked for.
 let capturedEndCursor: unknown = null;
-// The view's position as the editor holds it: a reveal of the start is 0.
-let viewPosition = { scrollTop: 0, scrollLeft: 0 };
+// Every position the editor was told to bring into view; an edit alone leaves the view in place.
+let capturedReveals: unknown[] = [];
 // When set, the next `pushEOL` throws it, as a failure in the middle of a write.
 let failingLineEndings: Error | null = null;
 // Every language id the mock Monaco was asked to register before the editor mounted, in order
@@ -155,13 +155,8 @@ mock.module("@monaco-editor/react", () => ({
           // it is how the parent's mirror learns about a write it did not make.
           onChange?.(next);
         },
-        revealPosition: () => {
-          viewPosition = { scrollTop: 0, scrollLeft: 0 };
-        },
-        getScrollTop: () => viewPosition.scrollTop,
-        getScrollLeft: () => viewPosition.scrollLeft,
-        setScrollPosition: (position: { scrollTop: number; scrollLeft: number }) => {
-          viewPosition = position;
+        revealPosition: (position: unknown) => {
+          capturedReveals.push(position);
         },
         pushUndoStop: () => {
           capturedUndoSteps.push("stop");
@@ -173,8 +168,6 @@ mock.module("@monaco-editor/react", () => ({
           expect(edit.range).toMatchObject({ startColumn: 1, endColumn: valueRef.current.length + 1 });
           capturedUndoSteps.push(edit.text);
           capturedEndCursor = endCursor;
-          // A text of no lines leaves nothing to scroll.
-          if (edit.text === "") viewPosition = { scrollTop: 0, scrollLeft: 0 };
           hasHistoryRef.current = true;
           valueRef.current = edit.text;
           setTextValue(edit.text);
@@ -428,7 +421,7 @@ describe("QueryEditor", () => {
     capturedSetValues = [];
     capturedUndoSteps = [];
     capturedEndCursor = null;
-    viewPosition = { scrollTop: 0, scrollLeft: 0 };
+    capturedReveals = [];
     failingLineEndings = null;
     capturedLanguageRegistrations = [];
     deferEditorMount = false;
@@ -1774,14 +1767,12 @@ describe("QueryEditor", () => {
 
     test("a loaded text is shown from its start, and Format keeps the view where it was", () => {
       const { ref, editor, show } = mounted({ value: "{}", language: "json" });
-      viewPosition = { scrollTop: 900, scrollLeft: 40 };
       show({ value: '{"a":1,\r\n"b":2}' });
-      expect(viewPosition).toEqual({ scrollTop: 0, scrollLeft: 0 });
+      expect(capturedReveals).toEqual([{ lineNumber: 1, column: 1 }]);
 
-      viewPosition = { scrollTop: 900, scrollLeft: 40 };
       act(() => ref.current?.format());
       expect(editor.value).toBe('{\n  "a": 1,\n  "b": 2\n}');
-      expect(viewPosition).toEqual({ scrollTop: 900, scrollLeft: 40 });
+      expect(capturedReveals).toHaveLength(1);
     });
 
     test("the ref's setValue, Format and Clear are one undo step each, and equal text is none", () => {

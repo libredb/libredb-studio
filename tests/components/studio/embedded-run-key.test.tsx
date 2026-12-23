@@ -125,9 +125,6 @@ mock.module("@monaco-editor/react", () => {
           state.type(next);
         },
         revealPosition: () => {},
-        getScrollTop: () => 0,
-        getScrollLeft: () => 0,
-        setScrollPosition: () => {},
         pushUndoStop: () => true,
         // QueryEditor writes an outside text as one edit over the whole text (#3880).
         executeEdits: (_source: string, edits: { text: string }[]) => {
