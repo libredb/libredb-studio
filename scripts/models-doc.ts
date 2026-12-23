@@ -7,10 +7,12 @@
  * What it reads: the profiles document, which the tuning contract (`parseTuning`) must accept; a refusal is one line
  * naming the file. Then the README, which must hold the lines `BLOCK_START` and `BLOCK_END` once each, start before end.
  *
- * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; the roster's size,
- * the measurement protocol and turn limit the document records; the defaults it records, each as a `path: value`
- * leaf; then one table row per entry in code unit order of its id, naming the settings that differ from those
- * defaults. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
+ * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; the roster's size;
+ * the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
+ * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
+ * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
+ * the served window and the model server, and each larger window of an entry is one more row below it. With no entry of
+ * protocol 2 its heading says so, and with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
  * defaults record none and the leaf is not `false`, which is what an absent switch means. A recorded default that an
  * object the entry states leaves out differs too, rendered as `path: not sent`, because such an object is a complete
  * statement. Nothing else is read from an entry: its `measured` and `rationale` text stay in the document, which the
@@ -73,14 +75,31 @@ export function realIo(root: string): Io {
   };
 }
 
+/** Where a measurement of protocol 2 ran. */
+interface ServedAt {
+  readonly contextWindow: number;
+  readonly server: { readonly name: string; readonly version: string };
+}
+
+interface Entry {
+  readonly id: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+}
+
+/** An entry of protocol 2, which the tuning contract holds to its window and its server. */
+interface SecondEntry extends Entry, ServedAt {
+  readonly protocol: 2;
+  readonly largerWindows?: readonly ServedAt[];
+}
+
 /** The parts of an accepted profiles document the roster renders. */
 interface Profiles {
+  readonly protocols: readonly [{ readonly text: string }, { readonly text: string }];
   readonly measuredAgainst: {
     readonly turnTimeoutMs: number;
-    readonly protocol: string;
     readonly defaults: Readonly<Record<string, unknown>>;
   };
-  readonly models: readonly { readonly id: string; readonly settings: Readonly<Record<string, unknown>> }[];
+  readonly models: readonly ((Entry & { readonly protocol?: 1 }) | SecondEntry)[];
 }
 
 /** Whether `value` is a JSON object. */
@@ -121,25 +140,54 @@ function differing(
 
 /** The block, marker lines included. */
 function renderBlock(profiles: Profiles): string {
-  const { turnTimeoutMs, protocol, defaults } = profiles.measuredAgainst;
+  const { turnTimeoutMs, defaults } = profiles.measuredAgainst;
+  const [first, second] = profiles.protocols;
   const recorded = leaves(defaults);
   const defaultsByPath = new Map(recorded);
   const models = [...profiles.models].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const changed = ({ settings }: Entry): string => differing(settings, defaultsByPath).join(", ") || "none";
+  const before = models.filter((model) => model.protocol !== 2);
+  const again = models.filter((model) => model.protocol === 2);
+  const limit = `The turn limit was ${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
   return [
     BLOCK_START,
     GENERATED_NOTE,
     "",
-    `**${models.length} models are supported.**`,
-    `Each passed the measurement protocol: ${protocol}, at a turn limit of ${turnTimeoutMs / 1000} seconds unless its row sets \`turnTimeoutMs\`.`,
+    `**${models.length} ${models.length === 1 ? "model is" : "models are"} supported.**`,
     `Each row names the settings that differ from the defaults the measurement recorded: ${recorded.map(leaf).join(", ")}.`,
     `What each model was measured at, and why each setting is there, is its entry's \`measured\` and \`rationale\` text in [\`measured-profiles.json\`](${PROFILES_LINK}).`,
     "",
-    "| Model | Settings that differ from the defaults |",
-    "| --- | --- |",
-    ...models.map(({ id, settings }) => {
-      const changed = differing(settings, defaultsByPath);
-      return `| \`${id}\` | ${changed.length === 0 ? "none" : changed.join(", ")} |`;
-    }),
+    "## Measured with protocol 2, at 32K",
+    "",
+    `The protocol: ${second.text}.`,
+    ...(again.length === 0
+      ? ["No model has been measured with it yet."]
+      : [
+          limit,
+          "",
+          "| Model | Served window, tokens | Model server | Settings that differ from the defaults |",
+          "| --- | --- | --- | --- |",
+          ...again.flatMap((model) =>
+            [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
+              ({ contextWindow, server }) =>
+                `| \`${model.id}\` | ${contextWindow.toLocaleString("en-US")} | ${server.name} ${server.version} | ${changed(model)} |`,
+            ),
+          ),
+        ]),
+    ...(before.length === 0
+      ? []
+      : [
+          "",
+          "## Measured before it",
+          "",
+          `The protocol: ${first.text}.`,
+          "The window these models were served with was not recorded.",
+          limit,
+          "",
+          "| Model | Settings that differ from the defaults |",
+          "| --- | --- |",
+          ...before.map((model) => `| \`${model.id}\` | ${changed(model)} |`),
+        ]),
     BLOCK_END,
   ].join("\n");
 }

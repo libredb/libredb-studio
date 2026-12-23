@@ -1,8 +1,17 @@
 {
   "schemaVersion": 1,
+  "protocols": [
+    {
+      "id": 1,
+      "text": "six surfaces, five consecutive passing runs each"
+    },
+    {
+      "id": 2,
+      "text": "five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server"
+    }
+  ],
   "measuredAgainst": {
     "turnTimeoutMs": 90000,
-    "protocol": "six surfaces, five consecutive passing runs each",
     "defaults": {
       "sampling": {
         "temperature": 0,

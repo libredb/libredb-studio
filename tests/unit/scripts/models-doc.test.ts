@@ -41,20 +41,26 @@ const STATED = {
   refusalExamples: false,
 };
 
+const SECOND_HEADING = "## Measured with protocol 2, at 32K";
+const FIRST_HEADING = "## Measured before it";
+
 /** A planted entry: the stated defaults with `changes` over them. */
 function entry(id: string, changes: Record<string, unknown> = {}): Record<string, unknown> {
   return { id, measured: `${id} measured.`, settings: { ...STATED, ...changes } };
 }
 
+/** What an entry of the second protocol states beside its settings. */
+const SECOND = { protocol: 2, contextWindow: 32768, server: { name: "llama.cpp", version: "b9100" } };
+
 /** A profiles document holding `models`. */
 function profiles(models: readonly Record<string, unknown>[]): string {
   return `${JSON.stringify({
     schemaVersion: 1,
-    measuredAgainst: {
-      turnTimeoutMs: 90000,
-      protocol: "six surfaces, five consecutive passing runs each",
-      defaults: DEFAULTS,
-    },
+    protocols: [
+      { id: 1, text: "six surfaces, five consecutive passing runs each" },
+      { id: 2, text: "five tasks, five passes in a row for each" },
+    ],
+    measuredAgainst: { turnTimeoutMs: 90000, defaults: DEFAULTS },
     models,
   })}\n`;
 }
@@ -147,6 +153,48 @@ describe("the generated model roster", () => {
     const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
     expect(text).toContain("`sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`");
     expect(text).toContain("90 seconds");
+  });
+
+  test("says in one sentence that no model was measured with protocol 2, and keeps every model under the other heading", () => {
+    const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    const [second, first] = text.split(`${FIRST_HEADING}\n`);
+    expect(second).toContain(
+      `${SECOND_HEADING}\n\nThe protocol: five tasks, five passes in a row for each.\nNo model has been measured with it yet.\n`,
+    );
+    expect(rows(second)).toEqual([]);
+    expect(rows(first)).toHaveLength(3);
+  });
+
+  test("lists a model of protocol 2 under its own heading, with its window and its server, and no longer under the other", () => {
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b", { retryEmptyTurn: true }), ...SECOND }]),
+      [MODELS_DOC]: README,
+    });
+    const [second, first] = text.split(`${FIRST_HEADING}\n`);
+    expect(text).toContain("**4 models are supported.**");
+    expect(second).not.toContain("No model has been measured");
+    expect(rows(second)).toEqual(["| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |"]);
+    expect(rows(first)).toHaveLength(3);
+  });
+
+  test("writes the same model at a larger window as one more row of it, smallest window first, and counts it once", () => {
+    const larger = (contextWindow: number) => ({
+      contextWindow,
+      server: { name: "vLLM", version: "0.9" },
+      measured: "m",
+    });
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, largerWindows: [larger(262144), larger(131072)] }]),
+      [MODELS_DOC]: README,
+    });
+    expect(text).toContain("**1 model is supported.**");
+    expect(rows(text)).toEqual([
+      "| `beta:9b` | 32,768 | llama.cpp b9100 | none |",
+      "| `beta:9b` | 131,072 | vLLM 0.9 | none |",
+      "| `beta:9b` | 262,144 | vLLM 0.9 | none |",
+    ]);
+    // Every model was measured again, so the second heading has nothing left to say.
+    expect(text).not.toContain(FIRST_HEADING);
   });
 
   test("a write over a current README writes nothing", () => {

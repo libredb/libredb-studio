@@ -58,9 +58,12 @@ It is recorded per drive: a run resumed after the configuration changed holds tw
 `measuredAgainst` records the environment of the measurement: `turnTimeoutMs`, a `protocol` sentence, and the `defaults` your Studio was running.
 Studio does not use it, but when the block is present it must hold `turnTimeoutMs`, `protocol` and a `defaults` object, which may be empty, or the whole document is ignored.
 Write it so the numbers can be compared with anyone else's.
+A copy of Studio's own document is read too: it states its protocols in a top-level list `protocols` in place of that sentence.
 
 Each entry in `models` needs an `id` and a `measured` sentence, and states only the settings it measured.
 `rationale` is prose arguing for a setting, under that setting's own name.
+Studio's own entries can also hold `protocol`, `contextWindow`, `server` and `largerWindows`, the record of how they were measured.
+In your document they set nothing, and `ignoredKeys` lists them: the window is `LLM_CONTEXT_WINDOW` and what the model server serves.
 `id` is matched case-insensitively, but tags are not stripped: a bare `qwen3.8` does not find `qwen3.8:latest`.
 
 ## The settings
