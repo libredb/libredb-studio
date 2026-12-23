@@ -388,6 +388,26 @@ describe("a file put under a name", () => {
     expect(trail).toEqual(["call abort", "audit ABORT success", "event cancelled"]);
   });
 
+  test("given up where the package cannot is a failed request, and its records say so", async () => {
+    const error = spyOn(logger, "error").mockImplementation(silent);
+    try {
+      const connection = connectionOf(WORDS);
+      hooksFor(WORDS, (request, ctx) => {
+        if (request.action === "abort") throw new Error("no right to abort");
+        return taking()(request, ctx);
+      });
+      const token = await begun(connection);
+      trail.length = 0;
+      const failed = await post({ connection, action: "abort", token });
+      expect(failed.ok).toBe(false);
+      expect(((await failed.json()) as { error: string }).error).toContain("no right to abort");
+      expect(trail).toEqual(["call abort", "audit ABORT failure", "event error"]);
+      expect(audits.at(-1)?.reason).toBe("object_upload_failed");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test("over an object that is there asks for the connection's name, and says what becomes of it", async () => {
     const connection = connectionOf(WORDS);
     const fx = hooksFor(WORDS, taking(THERE));
@@ -629,6 +649,7 @@ describe("what is refused before the package is called", () => {
       [400, "carried no bytes", () => post({ ...part, number: 2 })],
       [400, "each of the 2 parts", () => post({ connection, action: "finish", token: upload, receipts: ["r1"] })],
       [400, '"size" must be', () => post({ connection, action: "begin", token, size: "9" })],
+      [400, '"mediaType" must be', () => putWhole(connection, token, new Uint8Array(3), { mediaType: 7 })],
       [400, '"action" must be one of', () => post({ connection, action: "toString" })],
       [413, "larger than", () => putWhole(connection, token, new Uint8Array(UPLOAD_BODY_BYTE_LIMIT))],
     ];
