@@ -196,7 +196,7 @@ const OVERSPENT_LINE = `${JSON.stringify({
       correlationId: "corr_over",
       runId: "arun_1",
       operationId: "sql.query.read",
-      summary: { rowCount: 1, columnNames: ["id"], elapsedMs: 90_000 },
+      summary: { rowCount: 1, columnNames: ["id"], elapsedMs: 180_000 },
     },
   },
 })}\n`;
@@ -2878,7 +2878,7 @@ describe("AgentRail", () => {
       });
 
       await findByText(`1 / ${AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxStatementsPerRun}`);
-      expect(getByTestId("agent-budget-database-time").textContent).toContain("1.5 / 90.0 s");
+      expect(getByTestId("agent-budget-database-time").textContent).toContain("1.5 / 180.0 s");
     });
 
     /**
@@ -2905,7 +2905,7 @@ describe("AgentRail", () => {
         fireEvent.click(getByTestId("agent-start"));
       });
 
-      await findByText("90.0 / 90.0 s");
+      await findByText("180.0 / 180.0 s");
       expect((getByTestId("agent-budget-database-time-bar") as HTMLElement).style.width).toBe("100%");
     });
 
@@ -2996,8 +2996,8 @@ describe("AgentRail", () => {
       // proves the two agree with each other and nothing about what a user is shown.
       const limits = getByTestId("agent-budget-limits").textContent ?? "";
       expect(limits).toContain("10.0 s");
-      expect(limits).toContain("7.5 min");
-      expect(limits).toContain("36 model turns");
+      expect(limits).toContain("15.0 min");
+      expect(limits).toContain("60 model turns");
       const caveats = getByTestId("agent-budget-caveats").textContent ?? "";
       expect(caveats).toContain("continues its spend");
       expect(caveats).toContain("wall clock");
@@ -7147,7 +7147,7 @@ describe("AgentRail", () => {
         const figures = view.getByTestId("agent-run-details-figures").textContent ?? "";
         expect(figures).toContain("3 steps");
         expect(figures).toContain(`1/${budgets.maxStatementsPerRun} stmt`);
-        expect(figures).toContain("1.5/90.0 s");
+        expect(figures).toContain("1.5/180.0 s");
         expect((view.getByTestId("agent-run-details") as HTMLDetailsElement).open).toBe(true);
       });
 
