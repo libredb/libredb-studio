@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.140
-appVersion: "2.5.0"
+version: 0.1.141
+appVersion: "2.6.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -399,10 +399,16 @@ annotations:
   # False: 0.1.140 adds one value, config.llmContextWindow, which writes LLM_CONTEXT_WINDOW only
   # when set, so an install that does not set it renders as before. It takes effect with an
   # application image that reads the variable: appVersion 2.5.0 does not.
-  artifacthub.io/containsSecurityUpdates: "false"
+  # True: 0.1.141 tracks app release 2.6.0, whose bundled PostgreSQL and SQL Server packages hold
+  # an agent's read-only statement to stricter rules. An operator checks two things before the
+  # upgrade: Studio stops at boot on a storage or governance PostgreSQL URL whose TLS or host it
+  # cannot settle itself (docs/STORAGE.md), and the agent needs a model served with a window of
+  # at least 16,384 tokens. config.llmContextWindow (0.1.140) takes effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.5.0
+      image: ghcr.io/libredb/libredb-studio:2.6.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -419,7 +425,10 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "New value config.llmContextWindow writes LLM_CONTEXT_WINDOW, how many tokens the agent may count on; unset, the default, writes nothing"
+    - "The default image is 2.6.0, the first that reads config.llmContextWindow; its agent is one conversation and does not start on a model served with a window under 16,384 tokens"
+    - "Check STORAGE_POSTGRES_URL and GOVERNANCE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL whose TLS or host it cannot settle itself, and names the key to change (docs/STORAGE.md)"
+    - "The bundled PostgreSQL and SQL Server packages refuse more functions in an agent's read-only statement"
+    - "Track app release 2.6.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
