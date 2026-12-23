@@ -230,6 +230,16 @@ describe("describe_tables", () => {
     }
   });
 
+  test("a name of many tables is not answered beside others past the 20 of one answer", () => {
+    const base = smallSchema("x; id int").objects[0];
+    const orders = Array.from({ length: 20 }, (_, at) => ({ ...base, name: `tenant_${at}.orders` }));
+    const schema = snapshotOf([{ ...base, name: "main.users" }, ...orders]);
+    const lines = describeAll(["users", "orders"], 8_000, schema);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toEndWith('Ask again for: "orders".');
+    expect(describeAll(["orders"], 8_000, schema)).toHaveLength(21);
+  });
+
   test("a name of several tables that does not fit beside the others is left out as one", () => {
     const schema = {
       ...GITLAB,
