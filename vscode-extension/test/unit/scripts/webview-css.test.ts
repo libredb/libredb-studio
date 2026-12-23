@@ -38,13 +38,14 @@ describe("the webview stylesheet's build", () => {
     ]);
   });
 
-  it("is part 4's ten lines", () => {
+  it("is part 4's lines and one for each component the grid took on since", () => {
     assert.equal(
       resultsCss,
       `@import "tailwindcss" source(none);
 @import "../../../src/styles/theme.css";
 @import "./vscode-bridge.css";
 @source "../../../src/components/results-grid";
+@source "../../../src/components/ask-agent-button.tsx";
 @source "../../../src/components/ui/context-menu.tsx";
 @source "../../../src/components/ui/sheet.tsx";
 @source "../../../src/components/ui/button.tsx";
@@ -58,6 +59,7 @@ describe("the webview stylesheet's build", () => {
   it("reads a stylesheet's @source paths in order", () => {
     assert.deepEqual(sourcesOf(resultsCss), [
       "../../../src/components/results-grid",
+      "../../../src/components/ask-agent-button.tsx",
       "../../../src/components/ui/context-menu.tsx",
       "../../../src/components/ui/sheet.tsx",
       "../../../src/components/ui/button.tsx",
