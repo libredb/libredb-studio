@@ -117,9 +117,11 @@ Asking on another connection also starts a new conversation, and the rail says s
 
 After a reload the rail opens the last run of the conversation again, whatever connection is active: a working one with its steps and **Stop**, an ended one with its answer.
 The next question continues it.
-What the run answered before the reload is not put in the editor, run or opened a second time; an answer that arrives afterwards is delivered as usual.
+What the run answered before the reload is not put in the editor, run or opened a second time, and the timeline says so beside the query; an answer that arrives afterwards is delivered as usual.
+Only the browser tab that asked the question delivers its answer; another tab shows the run and puts nothing in its editor.
 Where the run cannot be read any more the rail says so, and your next question starts a new conversation.
-The browser remembers one conversation, by the id of its last run and the connection, and a sign-out forgets it.
+The browser remembers one conversation, by the id of its last run and the connection.
+A sign-out forgets it, except where the sign-out keeps changes that the server has not taken.
 
 Where the operator has turned conversations off, every question opens on its own, and the rail tells you the first time you ask a follow-up.
 
