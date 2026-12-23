@@ -35,7 +35,7 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 
 ## The context window request
 
-When the panel opens, when an answer in it begins or ends, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
+When the panel opens, when **Check again** is pressed, when an answer begins or ends, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
 These are `GET` requests to the configured host with the credential of a model call, and they carry nothing of the user's and nothing from a database.
 A redirect is not followed.
 A window that a provider's catalogue states is asked for once and kept until Studio restarts.
@@ -83,7 +83,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 
 A question with one of the other two permissions also sends, for what the model asked for:
 
-6. More of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
+6. With **Can read data**, more of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
 7. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
    Where not all rows fit, the part is the first rows and, where there is room beside them, the last one.
    The facts hold the smallest and largest value of each column of numbers or dates.
@@ -140,6 +140,13 @@ The same place keeps short notes on the work: what the model wrote before a tool
 The closing text of a run and the words the model gives a tool, such as a report's claims, a reason and a chart's caption, pass that scrub before the run's ledger takes them.
 A statement the model wrote for the database is stored as it was sent.
 
+## What is kept
+
+Studio keeps each question, what was attached to it, the model's text, the statements it wrote and the answer in the run ledger, with no time limit.
+The ledger is under `WORKFLOW_LOCAL_DATA_DIR`, or in the database `WORKFLOW_POSTGRES_URL` names.
+The app has no delete: **New**, the limit of 50 in **History** and signing out remove nothing on the server.
+An operator deletes it by removing that data.
+
 ## The other AI surfaces
 
 Three routes reach the model outside the agent, each from a control the user presses, and each fences its context on the server (`src/lib/ai/prompt-fence.ts`):
@@ -158,10 +165,12 @@ A host that answers `onDescribeSchema` or `onAnalyzeSafety` with a model call of
 ## Outside the model
 
 Every other outbound connection of the server goes to a service the operator configured: the databases, the sign-in server, the model provider, a Vault that holds seed credentials, and the Kubernetes API where a feature uses it.
-The server names a host itself only as a default:
+The server names a host itself as a default, and in one more case:
 
 - With no `LLM_API_URL`, OpenAI's or Google's own endpoint for that provider, and `localhost` for `ollama`.
 - With no address set for the Kubernetes API, `https://kubernetes.default.svc`, the one inside the cluster.
+- With `LIBREDB_PROVIDER_INSTALL=store`, the server downloads the provider packages of its set from `https://registry.npmjs.org` ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
+  No setting names another registry; a proxy can lead to a mirror.
 
 The npx launcher downloads the release and its checksums from GitHub once per version, before the server exists (`releaseDownloadUrl` in `bin/lib/launcher-utils.mjs`).
 
@@ -173,5 +182,5 @@ These searches list where database text is fenced, where a model is called, and 
 grep -rn "fenceUntrustedContent(" src/
 grep -rn "streamText(\|generateText(" src/lib/agent/
 grep -rn "createLLMProvider(" src/lib/ai/ src/app/api/ai/
-grep -rn "https://" src/ bin/
+grep -rn "https://" src/ bin/ scripts/providers-install.ts
 ```

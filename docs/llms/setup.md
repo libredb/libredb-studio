@@ -48,7 +48,8 @@ LLM_API_KEY=<your key>
 LLM_MODEL_EFFORT=low    # optional: none, minimal, low, medium, high, xhigh, max
 ```
 
-The agent calls OpenAI through the Responses API with `store: false`, because GPT-6 tool calling needs that API and OpenAI then keeps nothing a run sends.
+The agent calls OpenAI through the Responses API with `store: false`, because GPT-6 tool calling needs that API and no response is then kept to be read back.
+OpenAI's own retention, such as its abuse-monitoring logs, still applies.
 Which efforts a model takes is the model's own: GPT-6.1 Sol and GPT-6 Astra have no `none`, and a model that does not reason (`gpt-4o`) takes none at all.
 A value the model does not take is never sent, at that effort or another.
 The AI SDK knows which efforts each OpenAI model takes, GPT-5.x and the o-series included, and gives a reasoning model it does not list `low` through `max`.
@@ -157,7 +158,8 @@ curl -s http://localhost:11434/api/chat -d '{
 ```
 
 A usable model answers with a `tool_calls` array naming `inspect_operations`.
-Studio makes such a request itself before the first question that may read data.
+Studio makes such a request itself before the first question that may read data or the server's activity.
+For **Can read data** and **Reads server activity** the model's server must stream its replies; Studio refuses one that does not.
 A model that answers it in prose still works: Studio describes the tools to it in text and reads the call from its reply.
 A model that works neither way cannot read a database, and the panel then offers **Only suggests queries**, which needs no tool.
 The `tools` tag on an Ollama model page and a `.Tools` block in its chat template prove nothing either way.
