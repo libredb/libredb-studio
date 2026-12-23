@@ -401,7 +401,7 @@ describe("a run against the key", () => {
     const { checks, toRead } = judged("large", "sample", [first, run(said)]);
     expect(checks).toEqual([]);
     expect(toRead).toContain(
-      "This answer read nothing itself, so no rows were judged. Compare it with the first result.",
+      "This answer read nothing itself, so no rows were judged. Compare it with the earlier results.",
     );
     expect(judged("large", "sample", [first, run(finished())]).checks).toEqual([
       { name: "answer", ok: false, detail: "the run ended without an answer" },

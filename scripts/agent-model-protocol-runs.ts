@@ -33,6 +33,8 @@ export interface KeptRun {
   readonly round: number;
   readonly runId: string;
   readonly askedAt: string;
+  /** Why Studio did not hand the first question to this follow-up. It was stopped, has no end here and never counts. */
+  readonly refused?: string;
   readonly ended?: {
     /** The answer of `GET /api/agent/runs/[runId]`, as it came. */
     readonly report: { readonly record: JudgedRun };
@@ -71,15 +73,22 @@ export function baseOf(key: ProtocolKey, runs: readonly KeptRun[], run: Omit<Kep
   return runs.find(({ task, database, round }) => task === follows && database === run.database && round === run.round);
 }
 
+/** The conversation up to `run`, which is the last: its question, and every follow-up asked before it on that question. */
+export function conversationOf(key: ProtocolKey, runs: readonly KeptRun[], run: KeptRun): KeptRun[] {
+  const base = baseOf(key, runs, run);
+  if (base === undefined) return [run];
+  const before = runs.filter((each) => each.number < run.number && baseOf(key, runs, each) === base);
+  return [base, ...before, run];
+}
+
 /** What the judge says about a run that ended. */
 export function judgementOf(key: ProtocolKey, served: Served, runs: readonly KeptRun[], run: KeptRun): Judgement {
   if (run.ended === undefined) throw new Error(`Run ${run.number} has not ended.`);
-  const base = baseOf(key, runs, run);
   return judge({
     task: taskOf(key, run.task),
     database: run.database,
     served,
-    runs: [...(base?.ended === undefined ? [] : [base.ended.report.record]), run.ended.report.record],
+    runs: conversationOf(key, runs, run).flatMap(({ ended }) => (ended === undefined ? [] : [ended.report.record])),
     again: run.ended.again,
   });
 }
@@ -109,6 +118,7 @@ export function outcomesOf(
   const outcomes = new Map<number, Outcome>();
   const continued = new Set<number>();
   for (const run of runs) {
+    if (run.refused !== undefined) outcomes.set(run.number, "not counted");
     if (run.ended === undefined) continue;
     const base = baseOf(key, runs, run);
     const own = outcomeOf(judgementOf(key, served, runs, run), verdicts.get(run.number));
@@ -165,10 +175,16 @@ function standingOf(key: ProtocolKey, runs: readonly KeptRun[], outcomes: Readon
   ) as unknown as Tallies;
   const newest = runs.at(-1);
   if (newest === undefined) return { tallies };
-  const isCounted = outcomes.get(newest.number) !== "not counted";
+  const isCounted = ({ number }: KeptRun): boolean => outcomes.get(number) !== "not counted";
   const base = baseOf(key, runs, newest);
-  if (base === undefined) return isCounted ? { tallies, waiting: newest } : { tallies };
-  const isOwed = !isCounted && outcomes.get(base.number) === "passed";
+  if (base === undefined) return isCounted(newest) ? { tallies, waiting: newest } : { tallies };
+  // A follow-up is owed while its question stands as passed, none of its follow-ups counts, and Studio still hands the
+  // question over in that conversation.
+  const isOwed =
+    outcomes.get(base.number) === "passed" &&
+    !conversationOf(key, runs, newest)
+      .slice(1)
+      .some((each) => isCounted(each) || each.refused !== undefined);
   return isOwed ? { tallies, waiting: base } : { tallies };
 }
 
@@ -184,7 +200,8 @@ function resultOf(pair: (typeof PROTOCOL_2_TASKS)[number], { tallies, waiting }:
  * A question with a follow-up is asked for both: while either of the two can still reach its five it is asked again, up
  * to its own ten runs. The follow-up is asked after each one that counts, also one the judge fails: a person may
  * overrule that, and by then it is too late to ask. A follow-up that did not count is asked again on the same question,
- * which passed: those ten runs are all it has, and a fault of a server must not take one of them.
+ * which passed: those ten runs are all it has, and a fault of a server must not take one of them. Only where Studio
+ * no longer hands that question over is it given up, and a new round is asked.
  */
 export function nextQuestion(
   key: ProtocolKey,
@@ -256,8 +273,8 @@ export function readingOf(key: ProtocolKey, served: Served, runs: readonly KeptR
   const [text, ...points] = toRead;
   const said = [counts, ...checks].map(({ name, ok, detail }) => `${name} ${ok ? "ok" : "NOT OK"}: ${detail}`);
   const { again } = ended;
-  // An answer that read nothing itself rests on the result of the question before it.
-  const first = again === undefined ? baseOf(key, runs, run)?.ended?.again : undefined;
+  // An answer that read nothing itself rests on what was read before it in the conversation.
+  const earlier = again === undefined ? conversationOf(key, runs, run).slice(0, -1) : [];
   // The rows behind a plan or a reading are the only thing its text can be compared with.
   const results = databases[run.database]?.readings === undefined ? ended.results : [];
   return [
@@ -276,7 +293,11 @@ export function readingOf(key: ProtocolKey, served: Served, runs: readonly KeptR
     ...quoted(text),
     "",
     ...(again !== undefined && "rows" in again ? rowsToRead(again.rows) : []),
-    ...(first !== undefined && "rows" in first ? ["The first result:", "", ...rowsToRead(first.rows)] : []),
+    ...earlier.flatMap(({ number, ended: before }, index) => {
+      if (before?.again === undefined || !("rows" in before.again)) return [];
+      const whose = index === 0 ? "The first result:" : `The result of run ${number}, which was asked before it:`;
+      return [whose, "", ...rowsToRead(before.again.rows)];
+    }),
     ...results.flatMap(({ correlationId, answer }) => [
       `Result ${correlationId}:`,
       "",
@@ -321,6 +342,8 @@ export function lineOf(
   outcome: Outcome,
   verdict: Verdict | undefined,
 ): string {
+  const head = `${run.number}. ${pairOf(run)}, round ${run.round}: ${outcome}`;
+  if (run.refused !== undefined) return `${head}; Studio opened it without the question before it (${run.refused})`;
   const { counts, checks } = judgementOf(key, served, runs, run);
   const { seconds, turns } = run.ended ?? {};
   const failed = counts.ok ? checks.filter(({ ok }) => !ok) : [counts];
@@ -332,11 +355,7 @@ export function lineOf(
   if (outcome === "not counted" && counts.ok) {
     why.push(`run ${base?.number}, which it follows, did not pass or has another follow-up that counts`);
   }
-  const words = [
-    `${run.number}. ${pairOf(run)}, round ${run.round}: ${outcome}`,
-    `${seconds} s${turns === undefined ? "" : `, ${turns} turns`}`,
-    ...why,
-  ];
+  const words = [head, `${seconds} s${turns === undefined ? "" : `, ${turns} turns`}`, ...why];
   return words.join("; ").replace(/\s+/g, " ");
 }
 
@@ -357,13 +376,13 @@ export function tableOf(
 ): string {
   const { model, contextWindow, server } = measured;
   const outcomes = outcomesOf(key, measured, runs, verdicts);
-  const ended = runs.filter((run) => run.ended !== undefined);
+  const settled = runs.filter((run) => run.ended !== undefined || run.refused !== undefined);
   const standing = standingOf(key, runs, outcomes);
   const counts = (run: KeptRun): boolean => outcomes.get(run.number) !== "not counted";
-  const unread = ended.filter((run) => counts(run) && !verdicts.has(run.number)).length;
+  const unread = settled.filter((run) => counts(run) && !verdicts.has(run.number)).length;
   const row = (pair: (typeof PROTOCOL_2_TASKS)[number]): string => {
     const tally = standing.tallies[pair];
-    const own = ended.filter((run) => pairOf(run) === pair);
+    const own = settled.filter((run) => pairOf(run) === pair);
     const result = tally.runs === 0 ? "not judged" : resultOf(pair, standing);
     const seconds = median(own.filter(counts).flatMap((run) => (run.ended === undefined ? [] : [run.ended.seconds])));
     const { runs: made, passed, inARow } = tally;
@@ -380,7 +399,7 @@ export function tableOf(
     "| --- | --- | --- | --- | --- | --- |",
     ...PROTOCOL_2_TASKS.map(row),
     "",
-    ...ended.map(
+    ...settled.map(
       (run) => `- ${lineOf(key, measured, runs, run, outcomes.get(run.number) as Outcome, verdicts.get(run.number))}`,
     ),
     "",

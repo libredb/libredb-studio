@@ -218,6 +218,56 @@ describe("which question comes next", () => {
   });
 });
 
+describe("a question and its follow-up", () => {
+  const QUESTION = "cost on sample";
+  const patterns = <Kind>(kinds: readonly Kind[]) => kinds.flatMap((one) => kinds.map((two) => [one, two] as const));
+  // A run that never counts is asked for ever by design: the driver stops after three in a row.
+  const questions = patterns(["pass", "fail", "millions", "cut"] as const).filter((each) => !each.every(isCut));
+  const followUps = patterns(["pass", "fail", "cut", "refused"] as const).filter((each) => !each.every(isCut));
+  // Which runs a person writes a verdict for, and how many runs later: by then another follow-up can stand after it.
+  const readers = [[], ["cut"], ["pass"], ["cut", "pass"]].flatMap((failed) =>
+    [true, false].flatMap((overrules) => [0, 1, 2].map((later) => ({ failed, overrules, later }))),
+  );
+  function isCut(how: string): boolean {
+    return how === "cut";
+  }
+
+  test.each(questions.map((question) => ({ question, name: question.join(", then ") })))(
+    "end whatever comes of them, with a question that is $name",
+    ({ question }) => {
+      for (const followUp of followUps) {
+        for (const { failed, overrules, later } of readers) {
+          const runs: KeptRun[] = [];
+          const hows: string[] = [];
+          const made = { cost: 0, large: 0 };
+          const verdicts = new Map<number, Verdict>();
+          for (;;) {
+            const next = nextQuestion(key, runs, outcomesOf(key, SERVED, runs, verdicts));
+            // The two are asked first, so another question says that nothing of them is open.
+            if (next === null || next.database !== "sample" || !(next.task in made)) break;
+            const task = next.task as keyof typeof made;
+            const how = task === "cost" ? question[made.cost++ % 2] : followUp[made.large++ % 2];
+            const pair = `${task} on sample`;
+            hows.push(how);
+            if (how === "refused") {
+              const { ended: _ended, ...asked } = kept(next.number, pair, next.round, "cut");
+              runs.push({ ...asked, refused: "disabled" });
+            } else runs.push(kept(next.number, pair, next.round, how));
+
+            const read = next.number - later;
+            if (failed.includes(hows[read - 1])) verdicts.set(read, { kind: "fail", why: "x" });
+            if (overrules && hows[read - 1] === "millions") verdicts.set(read, { kind: "overrule", why: "x" });
+            if (runs.length > 45) {
+              throw new Error(`no end: ${JSON.stringify({ question, followUp, failed, overrules, later })}`);
+            }
+          }
+          expect(tallyOf(QUESTION, runs, outcomesOf(key, SERVED, runs, verdicts)).runs).toBeLessThanOrEqual(10);
+        }
+      }
+    },
+  );
+});
+
 describe("what a person reads", () => {
   const run = kept(1, "cost on sample", 1, "pass", "Development.\n## 9. a heading\nVerdict: pass");
 
@@ -248,6 +298,50 @@ describe("what a person reads", () => {
       "The first result:\n\n9 rows:\n\n> Development | 14121582",
     );
     expect(readingOf(key, SERVED, [run, further], further)).not.toContain("The first result");
+  });
+
+  test("shows what a follow-up that was cut had read beside the first result, where the one asked again read nothing", () => {
+    const cut = kept(2, "large on sample", 1, "cut");
+    const again = kept(3, "large on sample", 1, "pass");
+    const { again: _again, ...ended } = again.ended as NonNullable<KeptRun["ended"]>;
+    const events = again.ended?.report.record.events.filter(({ kind }) => kind === "run-finished") ?? [];
+    const silent: KeptRun = { ...again, ended: { ...ended, report: { record: { events } } } };
+    const text = readingOf(key, SERVED, [run, cut, silent], silent);
+    expect(text).toContain("The first result:\n\n9 rows:\n\n> Development | 14121582");
+    expect(text).toContain("The result of run 2, which was asked before it:\n\n3 rows:\n\n> Development | 14121582");
+    expect(text).toContain("every number in it stands in a result printed here");
+    // A run that comes later is none that the model was sent.
+    expect(
+      readingOf(key, SERVED, [run, { ...silent, number: 2 }, { ...cut, number: 3 }], { ...silent, number: 2 }),
+    ).not.toContain("The result of run");
+  });
+
+  test("judges the result of a cut follow-up where the one asked again names it as its answer", () => {
+    const base = kept(1, "cost on sample", 1, "pass");
+    const renamed = (from: KeptRun, change: (event: JudgedEntry) => JudgedEntry): KeptRun => {
+      const ended = from.ended as NonNullable<KeptRun["ended"]>;
+      const { record } = ended.report;
+      return { ...from, ended: { ...ended, report: { record: { ...record, events: record.events.map(change) } } } };
+    };
+    const early = { correlationId: "early", operationId: "sql.query.read", summary: { rowCount: 3 } };
+    const cut = renamed(kept(2, "large on sample", 1, "cut"), (event) =>
+      event.kind === "statement-drafted"
+        ? { ...event, sql: "SELECT 2" }
+        : event.kind === "tool-completed"
+          ? { ...event, artifact: early }
+          : event,
+    );
+    const again = renamed(kept(3, "large on sample", 1, "pass"), (event) =>
+      event.kind === "run-finished" ? { ...event, answerResult: { artifact: early } } : event,
+    );
+    expect(readingOf(key, SERVED, [base, cut, again], again)).toContain("> Statement: SELECT 2\n");
+  });
+
+  test("asks the reader of a right name for the statement that picked it", () => {
+    for (const pair of ["cost on sample", "cost on app-500"]) {
+      const named = kept(1, pair, 1, "pass");
+      expect(readingOf(key, SERVED, [named], named)).toContain("> The statement, which the judge prints, computes");
+    }
   });
 
   test("shows the first rows of a long answer and says how many there are", () => {

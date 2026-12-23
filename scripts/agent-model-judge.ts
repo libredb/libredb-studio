@@ -345,7 +345,8 @@ export function judge({ task, database, served, runs, again }: ToJudge): Judgeme
     if (statement === null) {
       if (task.follows === undefined) {
         checks.push({ name: "statement", ok: false, detail: "the run holds no statement to run again" });
-      } else toRead.push("This answer read nothing itself, so no rows were judged. Compare it with the first result.");
+      } else
+        toRead.push("This answer read nothing itself, so no rows were judged. Compare it with the earlier results.");
     } else if (again === undefined) {
       throw new Error(`${task.id}: run its statement again and hand over the rows`);
     } else if ("error" in again) {

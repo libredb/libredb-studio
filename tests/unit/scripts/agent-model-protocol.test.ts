@@ -42,6 +42,10 @@ class SmallStudio {
   declined: string | undefined;
   /** Whether a further question is opened in the conversation it names. */
   continues = true;
+  /** Whether it hands a conversation over without its first question, and does not say so. */
+  forgets = false;
+  /** The questions of each conversation, as the header of its next run holds them. */
+  private readonly conversations = new Map<string, readonly string[]>();
   /** Answers these before anything else, once each. */
   readonly first: { readonly call: string; readonly response: () => Response }[] = [];
   suggested = "SELECT 1";
@@ -81,8 +85,17 @@ class SmallStudio {
       this.asked.push(sent as unknown as Asked);
       const runId = `run-${this.asked.length}`;
       const continued = this.continues ? sent.conversationId : undefined;
-      const declined = continued === undefined || this.declined === undefined ? {} : { declined: this.declined };
-      return Response.json({ runId, thread: { threadId: continued ?? runId, ...declined } }, { status: 202 });
+      const threadId = String(continued ?? runId);
+      const isRefused = continued !== undefined && this.declined !== undefined;
+      // As Studio: a run that was refused the earlier questions is all that the next one is handed.
+      const before = isRefused ? [] : (this.conversations.get(threadId) ?? []).slice(this.forgets ? 1 : 0);
+      this.conversations.set(threadId, [...before, runId]);
+      const thread = {
+        threadId,
+        steps: before.map((each) => ({ runId: each })),
+        ...(isRefused ? { declined: this.declined } : {}),
+      };
+      return Response.json({ runId, thread }, { status: 202 });
     }
     if (route === "/api/db/query") return Response.json(rowsAsStudio(this.right("suggest", "sample")));
     if (request.method === "DELETE") return Response.json({});
@@ -261,15 +274,48 @@ describe("a measurement", () => {
     expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 1 | 5 |");
   });
 
-  test("stops a follow-up that Studio opened without the first question, and keeps nothing of it", async () => {
-    studio.declined = "disabled";
+  test("goes on and ends after a person failed the first of three follow-ups that were cut", async () => {
+    studio.endingOf = (task) =>
+      task === "large" ? { status: "failed", reason: "model-unavailable" } : { status: "succeeded" };
     expect(await ask()).toBe(1);
-    expect(lines.at(-1)).toContain("without the question before it (disabled)");
-    expect(studio.calls.at(-1)).toBe("DELETE /api/agent/runs/[run]");
-    expect(readdirSync(path.join(folder(), "runs"))).toHaveLength(2);
-    studio.declined = undefined;
+    expect(studio.asked).toHaveLength(4);
+    const file = path.join(folder(), "to-read.md");
+    const verdict = "\nVerdict: fail: the fault was the model's";
+    writeFileSync(file, readFileSync(file, "utf8").replace(/(## 2\. .*\n)\nVerdict:/, `$1${verdict}`));
+
+    // Without an end this would ask for ever, so Studio is gone after more questions than a measurement has.
+    studio.endingOf = () => {
+      if (studio.asked.length > 60) throw new Error("it never ends");
+      return { status: "succeeded" };
+    };
     expect(await ask()).toBe(0);
-    expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 0 | 5 |");
+    expect(studio.asked[4].conversationId).toBeUndefined();
+    expect(read("table.md")).toContain("| cost on sample | yes | 6 of 6 | 6 | 0 | 5 |");
+    expect(read("table.md")).toContain("| large on sample | yes | 5 of 6 | 5 | 2 | 5 |");
+  });
+
+  test.each([
+    ["declines to continue", "declined", "disabled", "disabled"],
+    ["hands over without it, and does not say so", "forgets", true, "its conversation does not hold that question"],
+  ] as const)("stops a follow-up that Studio %s, and asks a new round", async (_name, how, value, why) => {
+    Object.assign(studio, { [how]: value });
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain(`without the question before it (${why})`);
+    expect(studio.calls.at(-1)).toBe("DELETE /api/agent/runs/[run]");
+    expect(JSON.parse(read("runs/002-large-sample.json"))).toMatchObject({ runId: "run-2", refused: why });
+
+    // Its conversation holds the stopped run from now on, so nothing more is asked in it.
+    Object.assign(studio, { declined: undefined, forgets: false });
+    expect(await ask()).toBe(0);
+    expect(studio.asked.filter(({ conversationId }) => conversationId === "run-1")).toHaveLength(1);
+    expect(studio.asked[2].conversationId).toBeUndefined();
+    expect(studio.asked[3].conversationId).toBe("run-3");
+    expect(read("to-read.md")).not.toContain("## 2. ");
+    expect(read("table.md")).toContain("| cost on sample | yes | 6 of 6 | 6 | 0 | 5 |");
+    expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 1 | 5 |");
+    expect(read("table.md")).toContain(
+      `- 2. large on sample, round 1: not counted; Studio opened it without the question before it (${why})\n`,
+    );
   });
 
   test("stops a follow-up that began a conversation of its own", async () => {

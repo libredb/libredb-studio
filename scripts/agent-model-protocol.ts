@@ -34,7 +34,7 @@ import { classifySelectPrefix } from "../src/lib/sql/select-prefix";
 import { type JudgedRun, type Served, statementToRunAgain } from "./agent-model-judge";
 import {
   type AskedTask,
-  baseOf,
+  conversationOf,
   judgementOf,
   type KeptRun,
   lineOf,
@@ -322,9 +322,10 @@ async function finish(asking: Asking, runs: readonly KeptRun[], run: KeptRun): P
   const { report, stream } = await follow(studio, run.runId, outside);
   const { record } = report;
   folder.write(`${fileOf(run)}.stream.ndjson`, stream);
-  const base = baseOf(key, runs, run);
   const conversation = [
-    ...(base?.ended === undefined ? [] : [{ runId: base.runId, record: base.ended.report.record }]),
+    ...conversationOf(key, runs, run)
+      .slice(0, -1)
+      .flatMap(({ runId, ended }) => (ended === undefined ? [] : [{ runId, record: ended.report.record }])),
     { runId: run.runId, record },
   ];
   const results = await resultsOf(studio, run.runId, record);
@@ -347,14 +348,15 @@ function addReadings({ folder, key }: Asking, served: Served, runs: readonly Kep
 }
 
 /**
- * Opens the run of `next` and answers its id. A further question that Studio opened without the one before it says
- * nothing about the model, so it is stopped and thrown.
+ * Opens the run of `next` and keeps it. A further question that Studio opened without the one before it says nothing
+ * about the model, so it is stopped and thrown. It is kept as refused: Studio hands on what stands before it in its
+ * conversation, so from then on that conversation is without its first question.
  *
  * It is asked in the conversation, as a person asks it, also when it is asked again: the model then reads that the run
  * that was cut had no answer.
  */
-async function openRun({ studio, key, connections }: Asking, next: NextQuestion): Promise<string> {
-  const { base, database } = next;
+async function openRun({ studio, folder, key, connections }: Asking, next: NextQuestion): Promise<KeptRun> {
+  const { base, number, database, round } = next;
   const task = taskOf(key, next.task);
   const opened = await studio.read("POST", "/api/agent/runs", {
     objective: task.question,
@@ -364,11 +366,26 @@ async function openRun({ studio, key, connections }: Asking, next: NextQuestion)
     ...(task.attachment === undefined ? {} : { attachments: [tabOf(task.attachment)] }),
   });
   const runId = String(opened.runId);
-  const thread = opened.thread as { readonly threadId: string; readonly declined?: string } | undefined;
-  if (base === undefined || (thread?.threadId === base.runId && thread.declined === undefined)) return runId;
+  const refused = base === undefined ? undefined : refusalOf(opened.thread as OpenedThread, base.runId);
+  const run: KeptRun = { number, task: next.task, database, round, runId, askedAt: new Date().toISOString(), refused };
+  folder.keep(run);
+  if (refused === undefined) return run;
   await studio.read("DELETE", `/api/agent/runs/${runId}`);
-  const why = thread?.declined ?? "it began another conversation";
-  throw new Error(`Studio opened a further question without the question before it (${why}), so it was stopped.`);
+  throw new Error(`Studio opened a further question without the question before it (${refused}), so it was stopped.`);
+}
+
+/** The conversation a run was opened in, as Studio answers it. */
+interface OpenedThread {
+  readonly threadId: string;
+  readonly steps: readonly { readonly runId: string }[];
+  readonly declined?: string;
+}
+
+/** Why a run does not continue the question `runId`, or undefined where it does. */
+function refusalOf({ threadId, steps, declined }: OpenedThread, runId: string): string | undefined {
+  if (declined !== undefined) return declined;
+  if (threadId !== runId) return "it began another conversation";
+  return steps.some((step) => step.runId === runId) ? undefined : "its conversation does not hold that question";
 }
 
 async function askAll(asking: Asking, measurement: Measurement): Promise<number> {
@@ -379,7 +396,7 @@ async function askAll(asking: Asking, measurement: Measurement): Promise<number>
     addReadings(asking, measurement, runs);
     // Read each time, because a person may read while the driver asks.
     const verdicts = verdictsIn(folder.read("to-read.md") ?? "");
-    const open = runs.find(({ ended }) => ended === undefined);
+    const open = runs.find(({ ended, refused }) => ended === undefined && refused === undefined);
     let run: KeptRun;
     if (open === undefined) {
       const outcomes = outcomesOf(key, measurement, runs, verdicts);
@@ -389,10 +406,7 @@ async function askAll(asking: Asking, measurement: Measurement): Promise<number>
         outside.log(`Every task is done. Read ${path.join(folder.at, "to-read.md")}, then call "table".`);
         return 0;
       }
-      const runId = await openRun(asking, next);
-      const { number, task, database, round } = next;
-      run = { number, task, database, round, runId, askedAt: new Date().toISOString() };
-      folder.keep(run);
+      run = await openRun(asking, next);
     } else {
       outside.log(`Following run ${open.number} again, which was asked before.`);
       run = open;

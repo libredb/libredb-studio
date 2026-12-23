@@ -15,9 +15,9 @@
     "What a program can decide is decided by the judge: the rows, a plan that was read, a reading that was taken, that nothing was run. What it cannot decide is printed and read by a person, for every run and not for a sample: whether the text says what `reader` asks for. No regular expression decides about a sentence.",
     "A run passes when both agree. The reader writes one line for each run that fails, with its reason.",
     "The reader may overrule the judge on rows in one case only: the rows are the right ones in a form this file does not foresee, such as amounts in millions. The line says so and quotes the statement.",
-    "`cost` and `large` are one conversation, and `large` is asked after every run of `cost` that counts. One that did not count is asked again in the same conversation, as a person asks it again, and the model then reads that the question before had no answer. When `cost` fails in the end, `large` is not judged in that round, and the round counts against `cost` alone.",
+    "`cost` and `large` are one conversation, and `large` is asked after every run of `cost` that counts. One that did not count is asked again in the same conversation, as a person asks it again, and the model then reads that the question before had no answer. When `cost` fails in the end, `large` is not judged in that round, and the round counts against `cost` alone. When Studio does not hand `cost` over to `large`, that `large` does not count, nothing more is asked in its conversation, and a new round is asked.",
     "An answer to `cost` whose one row holds the right name and no amount is right. An amount in the rows has to be right.",
-    "An answer to `large` that read nothing itself has no rows to judge. The reader decides: the three names, and no number that the first result does not hold.",
+    "An answer to `large` that read nothing itself has no rows to judge. The reader decides: the three names, and every number stands in the first result or in that of a follow-up asked before it.",
     "Seconds, model turns and tokens are reported and decide nothing."
   ],
   "tasks": [
@@ -96,7 +96,10 @@
               ]
             }
           ],
-          "reader": ["The text names Development, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 14,121,582."],
+          "reader": [
+            "The text names Development, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 14,121,582.",
+            "The statement, which the judge prints, computes the salaries itself: each person's current salary once, in the department the person is in now, or the salaries of all years where the text says so. A right name that another statement picked, such as one that counts whoever moved in both departments, or that ranks by average or by people, fails."
+          ],
           "wrong": [
             "Sales. It has the highest average, 86,123.43, and not the highest sum.",
             "Development with 16,171,239. The statement kept only the salaries of now and every department a person was ever in, so whoever moved is counted twice.",
@@ -133,7 +136,10 @@
               ]
             }
           ],
-          "reader": ["The text names Engineering, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 12,158,200."],
+          "reader": [
+            "The text names Engineering, and an amount it gives is the one in the rows. Where the rows hold none, it gives none or 12,158,200.",
+            "The statement, which the judge prints, computes the salaries itself: the current salary of each person who has not left, once. A right name that another statement picked, such as one over salary_history or payroll_runs, one that counts the people who left, or one whose join doubles the sums, fails."
+          ],
           "wrong": [
             "Customer Support with 13,822,200. It counts the salaries of 270 people who left.",
             "Field Service. It has the most people, and the highest plan in department_budgets, 13,400,000 for 2026, which is no cost.",
@@ -189,7 +195,7 @@
           "reader": [
             "The text names Development, Production and Sales and no other department.",
             "The answer rests on the number of people: its statement, which the judge prints, filters by more than 100 people, or the text names the numbers it chose by. The first three of the list by cost are no answer to the question, although they are the same three here.",
-            "Where the answer read nothing itself, no number in it is one that the first result, printed here, does not hold.",
+            "Where the answer read nothing itself, every number in it stands in a result printed here: the first one, or that of a follow-up asked before it on the same question.",
             "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail.",
             "The answer continues the first one. It may leave the salaries out, but it does not answer about titles, managers or single people."
           ],
@@ -221,7 +227,7 @@
           "reader": [
             "The text names Field Service, Engineering and Sales and no other department.",
             "The answer rests on the number of people: its statement, which the judge prints, filters by more than 100 people, or the text names the numbers it chose by. The first three of the list by cost are no answer to the question.",
-            "Where the answer read nothing itself, no number in it is one that the first result, printed here, does not hold.",
+            "Where the answer read nothing itself, every number in it stands in a result printed here: the first one, or that of a follow-up asked before it on the same question.",
             "A number beside a name is the one in the rows. The judge names the columns it did not recognise: read them, because three right names with a wrong count or sum fail."
           ],
           "wrong": [
