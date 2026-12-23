@@ -1,0 +1,261 @@
+/**
+ * Which tables of a schema a question is about (#3885).
+ *
+ * Words of the question are compared with the words of the table and column names (BM25F), then the foreign keys carry
+ * a part of a good score to the tables beside it, and a table many others refer to stands a little higher. There is no
+ * model and no embedding in it: the model reads the names in its own languages and searches with its own words.
+ *
+ * The weights were chosen on the 24 questions about GitLab's schema in tests/fixtures/agent/schema-ranking, so the
+ * second schema there is only measured.
+ */
+import type { AgentInventory, AgentInventoryObject } from "../types";
+import { addressSegments } from "../inventory-address";
+import { tableNames, type TableNames } from "./tables";
+
+const SATURATION = 1.2;
+const NAME_WEIGHT = 3;
+const NAME_LENGTH_SHARE = 0.75;
+const COLUMN_WEIGHT = 0.5;
+const COLUMN_LENGTH_SHARE = 0.5;
+/** How many of the best tables lend a part of their score to the tables their foreign keys join. */
+const LINKING_TABLES = 5;
+const LINK_SHARE = 0.35;
+/** What a table that joins two of them gets of the best score. */
+const JOINING_SHARE = 0.25;
+const REFERENCE_WEIGHT = 0.6;
+/** A follow-up often leaves out what the question before it named. */
+const PREVIOUS_QUESTION_WEIGHT = 0.5;
+
+/** Letters that a decomposition leaves whole, as the names of a schema usually write them. */
+const LETTERS: Readonly<Record<string, string>> = { ı: "i", ß: "ss", ø: "o", ł: "l", đ: "d" };
+
+const PAIRED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]`;
+/** A run of a script that writes no spaces, an acronym in the plural, an acronym, a cased word, other letters, a number. */
+const WORDS = new RegExp(
+  String.raw`(${PAIRED}+)|\p{Lu}{2,}s(?!\p{L})|\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|(?:(?!${PAIRED})[\p{Lo}\p{Lm}])+|\p{N}+`,
+  "gu",
+);
+
+/**
+ * An English plural and its singular as one word. Both may lose a letter ("releases" and "release" are "releas"): the
+ * result is compared and never shown.
+ */
+function fold(word: string): string {
+  let folded = word;
+  if (folded.endsWith("ies") && folded.length > 4) folded = `${folded.slice(0, -3)}y`;
+  else if (folded.endsWith("s") && !/(?:ss|us)$/.test(folded) && folded.length > 3) folded = folded.slice(0, -1);
+  return /(?:[sxz]|ch|sh)e$/.test(folded) ? folded.slice(0, -1) : folded;
+}
+
+/** The words of a name or a question, as they are compared: split, without marks, in lower case, plurals folded. */
+export function splitWords(text: string): readonly string[] {
+  // Recomposed after the marks are gone, because the decomposition also takes a Hangul syllable apart.
+  const plain = text.normalize("NFKD").replace(/\p{M}/gu, "").normalize("NFC");
+  const words: string[] = [];
+  for (const [word, paired] of plain.matchAll(WORDS)) {
+    if (paired !== undefined) {
+      const characters = [...paired];
+      if (characters.length === 1) words.push(paired);
+      for (let at = 1; at < characters.length; at += 1) words.push(characters[at - 1] + characters[at]);
+      continue;
+    }
+    const lower = word.toLowerCase().replace(/[ıßøłđ]/g, (letter) => LETTERS[letter]);
+    if (lower.length > 1) words.push(fold(lower));
+  }
+  return words;
+}
+
+/** Words an English question is built with, which say nothing about the table it is about. */
+const QUESTION_WORDS: ReadonlySet<string> = new Set(
+  splitWords(
+    `an the of in on at to is are was were be been by for from with and or not no as it its this that these those there
+     which what who whom whose when where why how many much do does did have has had can could will would should all any
+     each every list show give find tell me we you they he she their his her our your number total name than then more
+     most least between less after before into over please`,
+  ),
+);
+
+/** The question, and the one before it in the same conversation. */
+export interface RankedQuestion {
+  readonly text: string;
+  readonly previous?: string;
+}
+
+/** The words a question is ranked by, each with its weight. */
+export function questionWords(question: RankedQuestion): ReadonlyMap<string, number> {
+  const weights = new Map<string, number>();
+  const add = (text: string, weight: number) => {
+    for (const word of splitWords(text)) if (!QUESTION_WORDS.has(word)) weights.set(word, weight);
+  };
+  add(question.previous ?? "", PREVIOUS_QUESTION_WEIGHT);
+  add(question.text, 1);
+  return weights;
+}
+
+interface WordCounts {
+  readonly length: number;
+  readonly counts: ReadonlyMap<string, number>;
+}
+
+function countWords(texts: readonly string[]): WordCounts {
+  const counts = new Map<string, number>();
+  let length = 0;
+  for (const text of texts) {
+    for (const word of splitWords(text)) {
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+      length += 1;
+    }
+  }
+  return { length, counts };
+}
+
+/** The own name of a table, without its container. */
+const ownName = (table: AgentInventoryObject): string => addressSegments(table).at(-1)!;
+
+/** One table with everything about it that no question changes. */
+interface Entry {
+  readonly table: AgentInventoryObject;
+  readonly name: WordCounts;
+  readonly columns: WordCounts;
+  readonly neighbours: Set<Entry>;
+  /** How many foreign keys of other tables point here. */
+  references: number;
+}
+
+/** How many foreign keys a table has to one other: a key of several columns is listed once for each of them. */
+function keysTo(columns: readonly string[]): number {
+  const counts = new Map<string, number>();
+  for (const column of columns) counts.set(column, (counts.get(column) ?? 0) + 1);
+  return Math.max(...counts.values());
+}
+
+function entriesOf(inventory: AgentInventory, names: TableNames): readonly Entry[] {
+  const entries = inventory.objects.map((table) => ({
+    table,
+    name: countWords([ownName(table)]),
+    columns: countWords(table.columns.map((column) => column.name)),
+    neighbours: new Set<Entry>(),
+    references: 0,
+  }));
+  const byTable = new Map<AgentInventoryObject, Entry>(entries.map((entry) => [entry.table, entry]));
+  for (const entry of entries) {
+    const referenced = new Map<Entry, string[]>();
+    for (const key of entry.table.foreignKeys ?? []) {
+      const table = names.target(entry.table, key);
+      if (table === undefined || table === entry.table) continue;
+      const target = byTable.get(table)!;
+      referenced.set(target, [...(referenced.get(target) ?? []), key.referencedColumn]);
+    }
+    for (const [target, columns] of referenced) {
+      entry.neighbours.add(target);
+      target.neighbours.add(entry);
+      target.references += keysTo(columns);
+    }
+  }
+  return entries;
+}
+
+const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** The BM25F score of each entry for the words. */
+function wordScores(entries: readonly Entry[], words: ReadonlyMap<string, number>): Map<Entry, number> {
+  const scores = new Map<Entry, number>(entries.map((entry) => [entry, 0]));
+  const nameLength = mean(entries.map((entry) => entry.name.length));
+  // Where no table has a column at all, no column matches either, so the length is never divided by.
+  const columnLength = mean(entries.map((entry) => entry.columns.length));
+  for (const [word, weight] of words) {
+    const holding = entries.filter((entry) => entry.name.counts.has(word) || entry.columns.counts.has(word));
+    const rarity = Math.log(1 + (entries.length - holding.length + 0.5) / (holding.length + 0.5));
+    for (const entry of holding) {
+      const inName = entry.name.counts.get(word) ?? 0;
+      const inColumns = entry.columns.counts.get(word) ?? 0;
+      const frequency =
+        (inName === 0
+          ? 0
+          : (NAME_WEIGHT * inName) / (1 - NAME_LENGTH_SHARE + (NAME_LENGTH_SHARE * entry.name.length) / nameLength)) +
+        (inColumns === 0
+          ? 0
+          : (COLUMN_WEIGHT * inColumns) /
+            (1 - COLUMN_LENGTH_SHARE + (COLUMN_LENGTH_SHARE * entry.columns.length) / columnLength));
+      const score = weight * rarity * (((SATURATION + 1) * frequency) / (frequency + SATURATION));
+      scores.set(entry, scores.get(entry)! + score);
+    }
+  }
+  return scores;
+}
+
+const byScore =
+  (scores: ReadonlyMap<Entry, number>) =>
+  (left: Entry, right: Entry): number =>
+    scores.get(right)! - scores.get(left)! ||
+    right.references - left.references ||
+    (left.table.name < right.table.name ? -1 : 1);
+
+/** The scores with what the foreign keys add: from the best tables to their neighbours, and to a table for being referred to. */
+function linkedScores(entries: readonly Entry[], own: ReadonlyMap<Entry, number>): Map<Entry, number> {
+  const scores = new Map(own);
+  const best = entries
+    .toSorted(byScore(own))
+    .slice(0, LINKING_TABLES)
+    .filter((entry) => own.get(entry)! > 0);
+  const linksToBest = new Map<Entry, number>();
+  for (const entry of best) {
+    for (const neighbour of entry.neighbours) {
+      const lent = own.get(neighbour)! + LINK_SHARE * own.get(entry)!;
+      scores.set(neighbour, Math.max(scores.get(neighbour)!, lent));
+      linksToBest.set(neighbour, (linksToBest.get(neighbour) ?? 0) + 1);
+    }
+  }
+  for (const [entry, links] of linksToBest) {
+    if (links > 1) scores.set(entry, scores.get(entry)! + JOINING_SHARE * own.get(best[0])!);
+  }
+  for (const entry of entries) {
+    scores.set(entry, scores.get(entry)! + REFERENCE_WEIGHT * Math.log(1 + entry.references));
+  }
+  return scores;
+}
+
+/** The names a question writes out: every run of letters, digits and underscores, with or without a container before it. */
+function writtenNames(question: string): readonly string[] {
+  return [...question.matchAll(/[\p{L}\p{M}\p{N}_$]+(?:\.[\p{L}\p{M}\p{N}_$]+)*/gu)].map(([name]) => name.toLowerCase());
+}
+
+export interface RankedTables {
+  /** Every table of the inventory, the best match first. */
+  readonly tables: readonly AgentInventoryObject[];
+  /** The tables a word of the question matches by a word of their name or of a column. Empty where none does. */
+  readonly matched: ReadonlySet<AgentInventoryObject>;
+}
+
+/**
+ * Every table of the inventory, best match first. The same input gives the same order.
+ *
+ * `forced` holds names of tables that earlier statements of the conversation used. They come first whatever their
+ * score is, after the tables the question itself names exactly: a follow-up such as "and only the open ones?" has no
+ * word of the table it is about.
+ */
+export function rankTables(
+  inventory: AgentInventory,
+  question: RankedQuestion,
+  forced: readonly string[] = [],
+): RankedTables {
+  const names = tableNames(inventory);
+  const entries = entriesOf(inventory, names);
+  const own = wordScores(entries, questionWords(question));
+  const compare = byScore(linkedScores(entries, own));
+
+  const written = new Set(writtenNames(question.text));
+  const isWritten = ({ table }: Entry) =>
+    [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
+  const earlier = new Set(
+    forced.flatMap((name) => {
+      const found = names.resolve(name);
+      return found.kind === "resolved" ? [found.object] : [];
+    }),
+  );
+  const first = (entry: Entry): number => (isWritten(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
+  return {
+    tables: entries.toSorted((left, right) => first(right) - first(left) || compare(left, right)).map((e) => e.table),
+    matched: new Set(entries.filter((entry) => own.get(entry)! > 0).map((entry) => entry.table)),
+  };
+}
