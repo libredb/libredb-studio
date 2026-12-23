@@ -131,7 +131,7 @@
     },
     {
       "id": "gemma4:26b",
-      "measured": "database-assessment, fifteen runs across three configurations: 4/5 at the defaults, 3/5 with an unreported-call ceiling of 9 (never fired, every run made 8 calls), 2/5 with two report reminders (calls rose from 8 to 11 and two runs hit the deadline). The losing runs gather evidence and then produce a turn with neither a call nor a report. The second reminder does reach the model and it goes back to reading rather than filing, so the cause is not a forgotten call or a shortage of turns. Call count does not separate winners from losers either: a run that reported in 26 seconds made 11 calls, as many as one that reported nothing. Its other five surfaces lock 5/5 at these defaults. Measured again at 4/5 once the stopping turn became readable: the losing run profiled nine tables, ran two queries, then returned an EMPTY completion — no call, no text — at eleven calls, one under the general ceiling. Its ceiling is 10 on that reading. With the call ceiling of 10 and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 1:02 · Assess 31s · Operate 26s · Analyze 46s · Plan 36s (medians of the passing runs).",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (slow on sample, server on app-500). llama.cpp b12407 served gemma-4-26B_q4_0-it.gguf of google at 32,768 tokens with reasoning off. It was asked 40 questions under a turn limit of 300 seconds, and none took longer than 6 seconds. Before that, with protocol 1: database-assessment, fifteen runs across three configurations: 4/5 at the defaults, 3/5 with an unreported-call ceiling of 9 (never fired, every run made 8 calls), 2/5 with two report reminders (calls rose from 8 to 11 and two runs hit the deadline). The losing runs gather evidence and then produce a turn with neither a call nor a report. The second reminder does reach the model and it goes back to reading rather than filing, so the cause is not a forgotten call or a shortage of turns. Call count does not separate winners from losers either: a run that reported in 26 seconds made 11 calls, as many as one that reported nothing. Its other five surfaces lock 5/5 at these defaults. Measured again at 4/5 once the stopping turn became readable: the losing run profiled nine tables, ran two queries, then returned an EMPTY completion — no call, no text — at eleven calls, one under the general ceiling. Its ceiling is 10 on that reading. With the call ceiling of 10 and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 1:02 · Assess 31s · Operate 26s · Analyze 46s · Plan 36s (medians of the passing runs).",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -158,6 +158,59 @@
           "What the file above says is still unread — \"the text of the stopping turn\" — turned out to be the answer: there is none. The losing assessments carry no `model-stopped-saying` and no `closing-statement`, and both are written whenever the turn holds any text at all. Ten seconds pass between the reminder and the end of the run.",
           "So it is not declining to file and it is not out of turns. It returns an EMPTY completion, which the loop reads as a model that chose to stop. That is why both earlier fixes made it worse: a second reminder and a lower ceiling are answers to a model that keeps working, and this one had stopped answering."
         ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of six runs it added up every salary ever paid, in the other two the salaries that ended after a year it chose, and it counted them in each department the person was ever in."
+        },
+        "cost on app-500": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary ever paid and not the present ones."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
       }
     },
     {
@@ -228,7 +281,7 @@
     },
     {
       "id": "gpt-oss:20b",
-      "measured": "6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 0 of 7 tasks passed (none). llama.cpp b12407 served gpt-oss-20b-MXFP4.gguf of ggml-org at 32,768 tokens with reasoning effort medium. It was asked 48 questions under a turn limit of 300 seconds, and none took longer than 9 seconds. Three rounds of the server task were asked again because the machine ran on battery and the card at an eighth of its speed; those runs do not count. No run used the `perWorkflow` sampling below: every question of the panel that reads data runs as an investigation. Before that, with protocol 1: 6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -262,6 +315,62 @@
         "retryUnreadStop": [
           "What it was driven with. Every run behind these numbers was taken where a model with no entry is sent the drive's own sentence for a stop that read nothing; the entry has to say so once the entry exists."
         ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 7,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it added up the salaries of all years, in the other three it counted each person in every department they were ever in, and it did not say so."
+        },
+        "cost on app-500": {
+          "runs": 7,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in three of seven runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 4,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all four runs its query ended with LIMIT 1, so the rows and the text held Engineering alone."
+        },
+        "slow on sample": {
+          "runs": 7,
+          "passed": 2,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it did not read the plan and blamed missing indexes and full scans that the plan does not have, and in one it read the plan and still said that an index was missing."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query counts each person in every department they were ever in, and in five of six runs it averages their past salaries too."
+        },
+        "server on app-500": {
+          "runs": 8,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in three of eight runs it said that tables were never analyzed although the reading shows when they were, and in one it gave a wrong time for the last vacuum. One run that passed advised dropping five unused indexes that are primary keys."
+        }
       }
     },
     {
@@ -929,7 +1038,7 @@
     },
     {
       "id": "qwen3.6:35b",
-      "measured": "6/6 locked, 30/30, with the set its 27b sibling already ships. Investigate 8s, optimize 19s, assess 18s, operate 7s, analyze 13s, plan 2s (medians of the passing runs) - a 13-second median, six times faster than the 27b's 82s despite being five gigabytes larger, because a model that is not thinking through its turns finishes them. Its optimize cell was the whole of the work: it read 4/5, 3/5, 4/5, 3/5, 4/5 and 2/5 across three sweeps and four separate levers, every loss a model-timeout at 200 to 350 seconds with two or three tools already called. Raising the turn ceiling alone did not close it. The set below did, on the first reading, and the five cells that had locked without it were then read AGAIN under it rather than inherited - suppressAgentReasoning reaches all five agent surfaces, so not one of them had been measured under what ships.",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). llama.cpp b12407 served Qwen3.6-35B-A3B-Q4_K_M.gguf of ggml-org at 32,768 tokens with reasoning off. It was asked 47 questions under the 150-second turn limit of this entry, and none took longer than 12 seconds. Before that, with protocol 1: 6/6 locked, 30/30, with the set its 27b sibling already ships. Investigate 8s, optimize 19s, assess 18s, operate 7s, analyze 13s, plan 2s (medians of the passing runs) - a 13-second median, six times faster than the 27b's 82s despite being five gigabytes larger, because a model that is not thinking through its turns finishes them. Its optimize cell was the whole of the work: it read 4/5, 3/5, 4/5, 3/5, 4/5 and 2/5 across three sweeps and four separate levers, every loss a model-timeout at 200 to 350 seconds with two or three tools already called. Raising the turn ceiling alone did not close it. The set below did, on the first reading, and the five cells that had locked without it were then read AGAIN under it rather than inherited - suppressAgentReasoning reaches all five agent surfaces, so not one of them had been measured under what ships.",
       "settings": {
         "sampling": {
           "temperature": 0,
@@ -964,6 +1073,59 @@
           "Recorded as what it was driven with rather than as a preference. Every run behind these numbers was taken on a build where a model with no entry is sent the drive's own sentence for a stop that read nothing; once the model HAS an entry, the entry has to say so or the numbers stop describing the runs that produced them.",
           "It changes nothing about this model's behaviour and is stated for the reason every default here is stated: a shared value is what has twice cost this repository a cell it had already won."
         ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 5,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in five of ten runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 5,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all five runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering. In one of them the sums also counted the people who left."
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
       }
     },
     {
@@ -1324,6 +1486,86 @@
         "retryUnreadStop": false,
         "suppressPlanReasoning": false,
         "refusalExamples": false
+      }
+    },
+    {
+      "id": "nemotron-3.5-bolt:74b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (cost on app-500, server on app-500). llama.cpp b12407 served NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf of nvidia at 32,768 tokens with reasoning off. It was asked 49 questions under a turn limit of 300 seconds, and none took longer than 12 seconds.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "planStatementRetries": 1,
+        "presentReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "retryUnreadStop": true,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "planStatementRetries": [
+          "What it was driven with. It had no entry when it was measured, and a model with no entry is asked once more when its suggested query is missing; the entry has to say so once the entry exists."
+        ],
+        "retryUnreadStop": [
+          "What it was driven with, for the same reason: a model with no entry is sent the drive's own sentence for a stop that read nothing."
+        ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in two of six runs it gave an amount over all years and did not say so, and in the other four it counted each person in every department they were ever in."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 10,
+          "inARow": 10,
+          "rowAtEnd": 10
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 10,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all ten runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering."
+        },
+        "slow on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it read the indexes and never the plan, and blamed missing indexes and full scans that the plan does not have."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary paid while the person was in the department and not the present one."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
       }
     }
   ]

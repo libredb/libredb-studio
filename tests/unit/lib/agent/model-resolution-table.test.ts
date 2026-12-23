@@ -250,6 +250,18 @@ const RESOLVED: ResolvedRow[] = [
     turnTimeoutMs: undefined,
   },
   {
+    // Measured with protocol 2 while it had no entry, so it states what a model without one gets.
+    id: "nemotron-3.5-bolt:74b",
+    unreportedCallCeiling: 12,
+    reportReminderLimit: 1,
+    planStatementRetries: 1,
+    presentReminderLimit: 1,
+    retriesEmptyTurn: false,
+    retriesUnreadStop: true,
+    refusalExamples: false,
+    turnTimeoutMs: undefined,
+  },
+  {
     // The thirteenth model. Its only setting is the clock, and everything else is the compiled
     // default: it was measured needing one thing, and a setting it did not earn is a guess.
     id: "nemotron-3.5-lightning:30b",
@@ -827,7 +839,7 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
     // would assert 43 against 40 and deriving from the profiles would assert nothing at all. The
     // loop above is what guarantees coverage; this is the second half, that the roster is the size
     // the change intended. `bun run models:docs` writes the same count into the docs.
-    expect(Object.keys(activeTuning().models)).toHaveLength(51);
+    expect(Object.keys(activeTuning().models)).toHaveLength(52);
   });
 });
 
@@ -875,7 +887,7 @@ describe("what each model records about the runs that earned its settings", () =
     "cogito:32b": "5564b00061b8615b9d25778ac1d69924e43c24e85dbe7d33c2ea98c99a1c1306",
     "gemini-3.5-flash-lite": "89aef5e8cfbd07486ada13760bd88adceb33e530841ca0df0447509796637c91",
     "gemma4:12b": "9a49a9323c21ffe507698ca2ca852cc1b59647a206e73c448afeea7f1a0a674b",
-    "gemma4:26b": "6eea57063d3068df932914705f09ecd9f4532fc8eb2ae8f3826d767e7b174841",
+    "gemma4:26b": "9b49dff655c61b37332ffe7bbf0d1b084bb9e223b2df877fe96f35a78aa02cb3",
     "gemma4:31b": "430cdba51e7b09167b2fa59971fa033830595458d54c1272f6424341923fda54",
     "granite4.1:30b": "dbe72320892e8aa06fbaab7ad378a7240018b5be9731c840e0dda0ccb7e61558",
     "granite4.1:8b": "28716e56e8c68edcba156aedd7df0692366bad7a15f1465370ca7be59ae676b8",
@@ -896,7 +908,7 @@ describe("what each model records about the runs that earned its settings", () =
     "qwen3.5:27b": "d83ddd506de32534c2b705b05ec2d44bef6ec19199094e86ec77ffbd2b38f59b",
     "qwen3.5:9b": "1b2b562e671f123e4c0de5f93a296421477231952d52ff3be1f6eb4af2dd1558",
     "qwen3.6:27b": "fa173b9f32ff905ad0ae706342ccc9293036ea83ae0f59ccc7453c7a2a9f8053",
-    "qwen3.6:35b": "3b35d7070adca4f15fcc95bd522fd0ca0d5d77e5d4306be8f400da09c6899e25",
+    "qwen3.6:35b": "9696afc5b6534cebf3737e8667f0f2e26c752a96bf91d4198b5925735e0ca4e5",
     "qwen3.8:latest": "320b23876f8e4012d73ed875d3b0c7ee1a99eb1c2279ddc4888c7c6fa0e2145d",
     "qwen3:14b": "b22d4dc4b3708a4765e630bdbfd390904e37e2e27d0751be54dc4a31b901a14a",
     "qwen3:4b": "39c6dc6c06fb3b6f534ea53e764585ab45bc1608c2e94bf122a51b3415c3f5cd",
@@ -904,7 +916,7 @@ describe("what each model records about the runs that earned its settings", () =
     "magistral:24b": "b76df1e6d916d87e50b2b70169ca95c2774e037143b68251aeab6a3b94e62ded",
     "qwq:32b": "3f85581b7a6ed2d052e4066258021a99e776a00c4eed98a95e4d1cbce948d8cf",
     "qwen3-coder:30b": "bcf4ade23a0dab26370f0da178af8630025620510a4d239d237407f404bfe655",
-    "gpt-oss:20b": "289cbda6c810233c189f2cfb7984bc61a86b29009d4edf6c99eeb547194d3034",
+    "gpt-oss:20b": "2e14ef84aa9627c4989c55be9e893686b7833a81621ff1bf9ec76797372d2f66",
     "glm-4.7-flash:latest": "36f84723b7d527a9276900bb97c84653fbe5d1862ecc49efdbd5dd3d5f8b95bb",
     "granite4.1:3b": "e2e79d196bee1ded7cfde8843a6c4bec0827d6008f2f4a5f72e88e8052a249b4",
     "phi4-mini:3.8b": "7ad1bb63606df67d3e3973afd885bef62156eb3f47ebc7c40bb8285901149f9b",
@@ -922,6 +934,7 @@ describe("what each model records about the runs that earned its settings", () =
     "bonsai-2:9b": "c3c3caee39d8a7ef4fa4e2df8dde23783ba87b979e7060c20b7fc9b94d7c64d5",
     "gemma4:e4b": "1a5c88487024a7cb5b3d0020ff97e2b808d79f3e94a62a071493e5f3f2a27803",
     "lfm3:1.7b": "6c77f982b76f7405f6a4555ee4e9dbdcb52f7233382ace689c6a6dadc4b1eed5",
+    "nemotron-3.5-bolt:74b": "ba1a377f576e23392e4bd7ee513703ec2bb9a6349f6a45937f67b60cb2f91932",
   };
 
   test("every model's record survives the move, character for character", () => {
