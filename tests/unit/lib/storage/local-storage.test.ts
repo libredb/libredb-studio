@@ -24,6 +24,7 @@ import {
   WORKSPACE_OWNER_KEY,
   SERVER_MIGRATED_KEY,
   SOURCE_DRAFTS_KEY,
+  AGENT_ASKED_KEY,
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,
   keepUnsavedCollections,
@@ -371,6 +372,7 @@ describe("local-storage: clearAccountWorkspace", () => {
     expect(SERVER_MIGRATED_KEY).toBe("libredb_server_migrated");
     expect(SOURCE_DRAFTS_KEY).toBe("libredb_source_drafts_v1");
     expect(AGENT_THREAD_KEY).toBe("libredb_agent_thread");
+    expect(AGENT_ASKED_KEY).toBe("libredb_agent_asked");
     expect(UNSAVED_COLLECTIONS_KEY).toBe("libredb_unsaved_collections");
   });
 

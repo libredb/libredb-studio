@@ -4,7 +4,7 @@ import "../../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, createEvent, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 
 /** The window is read from its own route on its own schedule (ModelWindowLine.test.tsx), so it stands in here. */
@@ -19,7 +19,7 @@ mock.module("@/components/agent/use-model-window", () => ({
 
 import { AgentRail } from "@/components/agent/AgentRail";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { AGENT_THREAD_KEY, clearAccountWorkspace } from "@/lib/storage/local-storage";
+import { AGENT_ASKED_KEY, AGENT_THREAD_KEY, clearAccountWorkspace } from "@/lib/storage/local-storage";
 import { restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 /**
@@ -133,6 +133,9 @@ class Server {
       new ReadableStream<Uint8Array>({
         start: (controller) => {
           own = controller;
+          init?.signal?.addEventListener("abort", () => {
+            if (run.readers.delete(own)) own.error(new DOMException("The page moved on.", "AbortError"));
+          });
           run.readers.add(controller);
           controller.enqueue(encoder.encode(run.lines.map((line) => `${JSON.stringify(line)}\n`).join("")));
           if (run.lines.includes(FINISHED)) controller.close();
@@ -176,6 +179,7 @@ const delivered = { apply: mock(() => {}), run: mock(() => {}), show: mock(() =>
 
 beforeEach(() => {
   localStorage.clear();
+  window.sessionStorage.clear();
   server = new Server();
   for (const callback of Object.values(delivered)) callback.mockClear();
 });
@@ -185,20 +189,22 @@ afterEach(() => {
   restoreGlobalFetch();
 });
 
-const SALES = { connectionId: { id: "seed:sales" }, connectionName: "Sales" };
-const CRM = { connectionId: { id: "seed:crm" }, connectionName: "Crm" };
+const SALES = { connectionId: { id: "seed:sales" }, connectionName: "Sales", connectionType: "postgres" };
+const CRM = { connectionId: { id: "seed:crm" }, connectionName: "Crm", connectionType: "postgres" };
 
-function openPanel(connection: typeof SALES = SALES) {
+function openPanel(connection: typeof SALES = SALES, shell = delivered) {
   const element = (on: typeof SALES) => (
     <AgentRail
       {...on}
       flushStorage={async () => ({ ok: true })}
-      onApplyStatement={delivered.apply}
-      onRunStatement={delivered.run}
-      onShowArtifact={delivered.show}
+      onApplyStatement={shell.apply}
+      onRunStatement={shell.run}
+      onShowArtifact={shell.show}
     />
   );
-  const view = render(element(connection));
+  const rendered = render(element(connection));
+  // Queries read this panel and not the page, which holds two of them where two tabs are open.
+  const view = { ...rendered, ...within(rendered.container) };
   const box = () => view.getByTestId("agent-objective") as HTMLTextAreaElement;
   return {
     ...view,
@@ -233,6 +239,20 @@ function reload(connection?: typeof SALES): Panel {
   server.requests.length = 0;
   return openPanel(connection);
 }
+
+/** Another tab of the same browser: its own `sessionStorage`, empty, while the callback runs. */
+async function inAnotherTab<T>(callback: () => T | Promise<T>): Promise<T> {
+  const own = { ...window.sessionStorage };
+  window.sessionStorage.clear();
+  try {
+    return await callback();
+  } finally {
+    window.sessionStorage.clear();
+    for (const [key, value] of Object.entries(own)) window.sessionStorage.setItem(key, value);
+  }
+}
+
+const REOPENED = "This run was opened again. Its query was not put in the editor or run now.";
 
 const nothingDelivered = () => {
   for (const callback of Object.values(delivered)) expect(callback).not.toHaveBeenCalled();
@@ -280,6 +300,11 @@ describe("the next question", () => {
     expect(panel.queryByTestId("agent-thread-ended")).toBeNull();
     expect(panel.box().value).toBe("and last year?");
 
+    panel.switchTo(CRM);
+    panel.switchTo(SALES);
+    expect(delivered.apply).toHaveBeenCalledTimes(2);
+    expect(delivered.show).toHaveBeenCalledTimes(2);
+
     server.instead.clear();
     await panel.press("agent-start");
     await waitFor(() => expect(panel.getByTestId("agent-run-id").textContent).toBe("arun_3"));
@@ -305,6 +330,58 @@ describe("the next question", () => {
 
     expect(server.asked.at(-1)).not.toHaveProperty("previousRunId");
     expect(panel.queryByTestId("agent-thread")).toBeNull();
+  });
+
+  test("a new conversation is started once, and the question after it continues it", async () => {
+    const panel = openPanel();
+    await askAndAnswer(panel, "sales by region", "EMEA sells the most");
+    await askAndAnswer(panel, "only this year", "APAC sells the most this year");
+    await panel.press("agent-thread-new");
+    await askAndAnswer(panel, "who are our customers?", "Mostly schools");
+
+    await askAndAnswer(panel, "and the largest one?", "The city school");
+
+    expect(server.asked.map((body) => body.previousRunId)).toEqual([undefined, "arun_1", undefined, "arun_3"]);
+  });
+
+  test("the conversation is not chosen again while a question is on its way", async () => {
+    const panel = openPanel();
+    await askAndAnswer(panel, "sales by region", "EMEA sells the most");
+    await askAndAnswer(panel, "only this year", "APAC sells the most this year");
+    await panel.press("agent-thread-new");
+    const buttons = () =>
+      ["agent-thread-new", "agent-thread-keep"].map((id) => (panel.getByTestId(id) as HTMLButtonElement).disabled);
+    expect(buttons()).toEqual([false, false]);
+    let classify = (_: Response): void => {};
+    let refuse = (_: Response): void => {};
+    server.instead.set("POST /api/agent/classify", () => new Promise((resolve) => (classify = resolve)));
+    server.instead.set("POST /api/agent/runs", () => new Promise((resolve) => (refuse = resolve)));
+
+    panel.type("who are our customers?");
+    await panel.press("agent-start");
+    expect(buttons()).toEqual([true, true]);
+    await act(async () => classify(json({ workflowType: "investigation", outcome: "classified" })));
+    await waitFor(() => expect(server.asked).toHaveLength(3));
+    expect(buttons()).toEqual([true, true]);
+
+    await act(async () => refuse(json({ error: "The model did not answer." }, 503)));
+    await waitFor(() => expect(buttons()).toEqual([false, false]));
+  });
+
+  test("a run asked after a stopped one can be stopped too", async () => {
+    const panel = openPanel();
+    panel.type("sales by region");
+    await panel.press("agent-start");
+    await panel.findByTestId("agent-stop");
+    await panel.press("agent-stop");
+    await act(async () => server.record("arun_1", event({ kind: "run-finished", status: "cancelled" }), FINISHED));
+    await waitFor(() => expect(panel.queryByTestId("agent-objective")).not.toBeNull());
+
+    panel.type("only this year");
+    await panel.press("agent-start");
+
+    await waitFor(() => expect(panel.getByTestId("agent-run-id").textContent).toBe("arun_2"));
+    expect(await panel.findByTestId("agent-stop")).toBeTruthy();
   });
 
   test("a question refused on another connection leaves the run with the connection it read", async () => {
@@ -351,14 +428,40 @@ describe("the next question", () => {
     await waitFor(() => expect(again.getByTestId("agent-run-status").textContent).toBe("cancelled"));
     expect(again.getByTestId("agent-error").textContent).toBe("The model did not answer.");
   });
+
+  test("what a stopped run still records does not reach the run that took its place", async () => {
+    server.keep("arun_1", "sales by region", []);
+    Object.assign((server.runs.get("arun_1") as ServedRun).lines[0], {
+      workflowSource: "inferred",
+      workflowReading: "classified",
+    });
+    const stored = {
+      threadId: "arun_1",
+      steps: 1,
+      runId: "arun_1",
+      connectionId: "seed:sales",
+      connectionName: "Sales",
+    };
+    localStorage.setItem(AGENT_THREAD_KEY, JSON.stringify(stored));
+    const panel = openPanel();
+    await panel.findByTestId("agent-opened-as-change");
+
+    await panel.press("agent-opened-as-change");
+    await panel.press("agent-change-workflow-query-optimization");
+    await waitFor(() => expect(panel.getByTestId("agent-run-id").textContent).toBe("arun_2"));
+    await act(async () => server.record("arun_1", claim("EMEA sells the most"), FINISHED));
+
+    expect(panel.getByTestId("agent-run-status").textContent).toBe("running");
+    expect(panel.screen()).not.toContain("EMEA sells the most");
+  });
 });
 
 describe("after a reload", () => {
   test.each([
-    ["an auto-executed answer", answer("auto-executed")],
-    ["a drafted query", answer("applied")],
-    ["a chart", answer("none", CHART)],
-  ])("an ended run with %s is opened with its answer and delivers nothing", async (_, recorded) => {
+    ["an auto-executed answer", answer("auto-executed"), [REOPENED]],
+    ["a drafted query", answer("applied"), [REOPENED]],
+    ["a chart", answer("none", CHART), []],
+  ])("an ended run with %s is opened with its answer, delivers nothing and says so", async (_, recorded, said) => {
     await askAndAnswer(openPanel(), "sales by region", "unused");
     server.keep("arun_1", "sales by region", [recorded, claim("EMEA sells the most"), FINISHED]);
 
@@ -369,6 +472,7 @@ describe("after a reload", () => {
     expect(panel.queryByTestId("agent-stop")).toBeNull();
     expect(panel.queryByTestId("agent-thread-ended")).toBeNull();
     nothingDelivered();
+    expect(panel.queryAllByTestId("agent-handover-reopened").map((note) => note.textContent)).toEqual(said);
     expect(server.requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "GET /api/agent/runs/arun_1",
       "GET /api/agent/runs/arun_1/stream",
@@ -404,6 +508,8 @@ describe("after a reload", () => {
     await panel.findByTestId("agent-stop");
     expect(panel.getByTestId("agent-timeline").textContent).toContain(SQL);
     expect(panel.getByTestId("agent-objective-summary").textContent).toContain("sales by region");
+    // The run may run its answer in the editor, which the strip has to say as it did before the reload.
+    expect(panel.getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("widened");
     await panel.press("agent-stop");
     expect(server.requests.at(-1)).toEqual({ method: "DELETE", path: "/api/agent/runs/arun_1" });
     await act(async () => server.record("arun_1", event({ kind: "run-finished", status: "cancelled" })));
@@ -425,6 +531,77 @@ describe("after a reload", () => {
     expect(delivered.run.mock.calls as unknown[]).toEqual([[SQL, "arun_1"]]);
     expect(delivered.show).toHaveBeenCalledTimes(1);
     expect(delivered.apply).not.toHaveBeenCalled();
+    // The line stands beside the answer from before the reload alone.
+    expect(panel.getAllByTestId("agent-handover-reopened")).toHaveLength(1);
+  });
+
+  test.each([
+    ["an auto-executed answer", answer("auto-executed"), delivered.run],
+    ["a drafted query", answer("applied"), delivered.apply],
+  ])("with two tabs open, %s is delivered by the tab that asked alone", async (_, recorded, delivery) => {
+    const asking = openPanel();
+    asking.type("sales by region");
+    await asking.press("agent-start");
+    await asking.findByTestId("agent-stop");
+    const own = { apply: mock(() => {}), run: mock(() => {}), show: mock(() => {}) };
+    const other = await inAnotherTab(async () => {
+      const panel = openPanel(CRM, own);
+      await panel.findByTestId("agent-stop");
+      return panel;
+    });
+
+    await act(async () => server.record("arun_1", recorded, claim("EMEA sells the most"), FINISHED));
+
+    for (const panel of [asking, other]) await waitFor(() => expect(panel.screen()).toContain("EMEA sells the most"));
+    expect(delivery).toHaveBeenCalledTimes(1);
+    expect(delivered.show).toHaveBeenCalledTimes(1);
+    for (const callback of Object.values(own)) expect(callback).not.toHaveBeenCalled();
+    expect(asking.queryByTestId("agent-handover-reopened")).toBeNull();
+    expect(other.getByTestId("agent-handover-reopened").textContent).toBe(REOPENED);
+    expect(other.queryByTestId("agent-handover-declined")).toBeNull();
+  });
+
+  test("a question asked in another tab takes the conversation, and its answer is not delivered here", async () => {
+    await askAndAnswer(openPanel(), "sales by region", "EMEA sells the most");
+    cleanup();
+    await inAnotherTab(async () => {
+      const other = openPanel();
+      await waitFor(() => expect(other.screen()).toContain("EMEA sells the most"));
+      other.type("only this year");
+      await other.press("agent-start");
+      await waitFor(() => expect(other.getByTestId("agent-run-id").textContent).toBe("arun_2"));
+    });
+
+    const panel = reload();
+    await panel.findByTestId("agent-stop");
+    await act(async () => server.record("arun_2", answer("auto-executed"), FINISHED));
+
+    await waitFor(() => expect(panel.getByTestId("agent-run-status").textContent).toBe("succeeded"));
+    nothingDelivered();
+  });
+
+  test("a browser that refuses the tab's own store shows the run and delivers nothing of it", async () => {
+    const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    try {
+      const asking = openPanel();
+      await askAndAnswer(asking, "sales by region", "EMEA sells the most");
+      expect(delivered.apply).toHaveBeenCalledTimes(1);
+      server.keep("arun_1", "sales by region", []);
+      const panel = reload();
+      await panel.findByTestId("agent-stop");
+      await act(async () => server.record("arun_1", answer("auto-executed"), FINISHED));
+      await waitFor(() => expect(panel.getByTestId("agent-run-status").textContent).toBe("succeeded"));
+      nothingDelivered();
+    } finally {
+      if (own === undefined) delete (window as { sessionStorage?: Storage }).sessionStorage;
+      else Object.defineProperty(window, "sessionStorage", own);
+    }
   });
 
   test("an answer recorded between the report and the stream is new, although both arrive in one piece", async () => {
@@ -507,6 +684,7 @@ describe("a last run that cannot be opened", () => {
     expect(panel.queryByTestId("agent-error")).toBeNull();
     expect(panel.screen()).not.toContain("sales by region");
     expect(localStorage.getItem(AGENT_THREAD_KEY) !== null).toBe(stillStored);
+    expect(window.sessionStorage.getItem(AGENT_ASKED_KEY) !== null).toBe(stillStored);
 
     panel.type("who are our customers?");
     await panel.press("agent-start");
@@ -593,6 +771,7 @@ describe("a last run that cannot be opened", () => {
   test("after a sign-out another user on the same browser sees nothing of the first one", async () => {
     await askAndAnswer(openPanel(), "sales by region", "EMEA sells the most");
     clearAccountWorkspace();
+    expect(window.sessionStorage.getItem(AGENT_ASKED_KEY)).toBeNull();
 
     const panel = reload();
     await act(async () => {});
@@ -628,6 +807,7 @@ describe("the question box", () => {
   test.each([
     ["Shift+Enter", { key: "Enter", shiftKey: true }],
     ["Enter while an input method composes", { key: "Enter", isComposing: true }],
+    ["the Enter that ends a composition in Safari", { key: "Enter", keyCode: 229 }],
     ["another key", { key: "a" }],
   ])("%s sends nothing and is left to the box", async (_, init) => {
     const panel = openPanel();

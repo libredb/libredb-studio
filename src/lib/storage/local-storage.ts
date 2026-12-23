@@ -170,11 +170,18 @@ export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
 
 /**
+ * The last run this tab itself asked, in `sessionStorage`, which a tab keeps across its reload and shares with no other
+ * one. It is written and removed with `AGENT_THREAD_KEY`.
+ */
+export const AGENT_ASKED_KEY = `${KEY_PREFIX}agent_asked`;
+
+/**
  * Forget it, on a sign-out that keeps the copy: in local mode the next person on this browser works on the same copy,
  * and the run is the account's that signed out.
  */
 export function forgetAgentThread(): void {
   localStorage.removeItem(AGENT_THREAD_KEY);
+  window.sessionStorage.removeItem(AGENT_ASKED_KEY);
 }
 
 /**
@@ -369,6 +376,7 @@ const ACCOUNT_KEYS: readonly string[] = [
 export function clearAccountWorkspace(): void {
   if (!isClient()) return;
   for (const key of ACCOUNT_KEYS) localStorage.removeItem(key);
+  window.sessionStorage.removeItem(AGENT_ASKED_KEY);
   // Collected first: removing while walking by index would skip the key after each removal.
   const perConnection: string[] = [];
   for (let index = 0; index < localStorage.length; index++) {

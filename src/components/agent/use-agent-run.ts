@@ -4,7 +4,12 @@ import { appFetch } from "@/lib/config/base-path";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAgentModelCapability } from "@/lib/agent/capability-labels";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { AGENT_THREAD_KEY, holdsAccountWorkspace } from "@/lib/storage/local-storage";
+import {
+  AGENT_ASKED_KEY,
+  AGENT_THREAD_KEY,
+  forgetAgentThread,
+  holdsAccountWorkspace,
+} from "@/lib/storage/local-storage";
 // Type-only, so nothing of the probe — or of the AI SDK it runs — reaches this bundle.
 import type { AgentModelCapability } from "@/lib/agent/capability-probe";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
@@ -118,6 +123,8 @@ export interface AgentOpenedRun {
   readonly reopened: boolean;
   /** How many of the timeline's first entries the run had recorded before this page followed it. */
   readonly replayedEntries: number;
+  /** This tab asked the run's question. Another tab shows the run and delivers nothing of it. */
+  readonly askedHere: boolean;
 }
 
 export interface AgentRunFollower {
@@ -132,10 +139,10 @@ export interface AgentRunFollower {
   /** Null exactly while `runId` is. */
   readonly opened: AgentOpenedRun | null;
   /**
-   * The timeline's entries that arrived while this page followed the run. What an answer hands over is taken from these
-   * alone: the entries of a run that is opened again were delivered when they were recorded.
+   * The timeline's entries whose answers this page delivers: those that arrived while it followed a run this tab asked.
+   * The entries before them were delivered when they were recorded, and another tab's run is delivered there.
    */
-  readonly arrived: readonly AgentTimelineItem[];
+  readonly toDeliver: readonly AgentTimelineItem[];
   /** Why the last conversation cannot be opened any more, or null. The next run takes the sentence away. */
   readonly lastRunGone: string | null;
   /** The last run is being opened, a start is in flight, or a ledger is still open. */
@@ -266,14 +273,29 @@ function readStoredRun(): StoredRun | null {
     : null;
 }
 
-/** Only while the browser copy is still the account this tab claimed it for (`holdsAccountWorkspace`). */
+/**
+ * Stores the run this tab asked, for the browser and as this tab's own (`AGENT_ASKED_KEY`), or forgets both. Only while
+ * the browser copy is still the account this tab claimed it for (`holdsAccountWorkspace`).
+ */
 function storeRun(run: StoredRun | null): void {
   try {
     if (!holdsAccountWorkspace()) return;
-    if (run === null) localStorage.removeItem(AGENT_THREAD_KEY);
-    else localStorage.setItem(AGENT_THREAD_KEY, JSON.stringify(run));
+    if (run === null) forgetAgentThread();
+    else {
+      localStorage.setItem(AGENT_THREAD_KEY, JSON.stringify(run));
+      window.sessionStorage.setItem(AGENT_ASKED_KEY, run.runId);
+    }
   } catch {
     // A store that refuses a write costs the conversation after a reload, never the run.
+  }
+}
+
+/** Whether this tab asked the run. A browser that refuses to say has not asked it, so nothing is delivered twice. */
+function askedInThisTab(runId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(AGENT_ASKED_KEY) === runId;
+  } catch {
+    return false;
   }
 }
 
@@ -551,7 +573,8 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
             const { objective, handover } = report;
             const connection = { id: stored.connectionId, name: stored.connectionName };
             const about = { objective, connection, handover, connectionDropped: false, reopened: true };
-            show(stored.runId, { ...about, replayedEntries: recorded.length }, report.thread, [
+            const askedHere = askedInThisTab(stored.runId);
+            show(stored.runId, { ...about, replayedEntries: recorded.length, askedHere }, report.thread, [
               ...recorded,
               ...value.slice(index + 1),
             ]);
@@ -661,6 +684,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
           connectionDropped: notes.connectionDropped,
           reopened: false,
           replayedEntries: 0,
+          askedHere: true,
         },
         openedThread,
         [],
@@ -779,12 +803,15 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
   }, [entries, catalog]);
   const timeline = useMemo(() => foldLedgerEntries(entries, words), [entries, words]);
 
-  const arrived = useMemo(() => timeline.items.slice(opened?.replayedEntries ?? 0), [timeline, opened]);
+  const toDeliver = useMemo(
+    () => (opened?.askedHere === true ? timeline.items.slice(opened.replayedEntries) : []),
+    [timeline, opened],
+  );
 
   return {
     runId,
     opened,
-    arrived,
+    toDeliver,
     thread,
     lastRunGone,
     isBusy: isOpening || isStarting || isFollowing,

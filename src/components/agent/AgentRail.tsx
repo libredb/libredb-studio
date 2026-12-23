@@ -628,6 +628,7 @@ function TimelineEntryBody({
   onApplyStatement,
   showArtifact,
   declinedHandovers,
+  delivered,
   cardedAnswerId,
   cardedStatement,
   planCarded,
@@ -636,6 +637,8 @@ function TimelineEntryBody({
   readonly onApplyStatement: ((sql: string) => void) | undefined;
   readonly showArtifact: ((correlationId: string, chartSpec: AgentChartSpec | undefined) => void) | undefined;
   readonly declinedHandovers: readonly { readonly id: string; readonly openedOn: string | null }[];
+  /** This page is the one that delivers what the entry hands over (`run.toDeliver`). */
+  readonly delivered: boolean;
   /** The entry whose hand-off the answer card is already offering, or undefined. */
   readonly cardedAnswerId: string | undefined;
   /**
@@ -780,6 +783,12 @@ function TimelineEntryBody({
             now.
           </p>
         ))}
+      {/* The other case: the run is opened again, or in a tab that did not ask, and nothing of it is carried out. */}
+      {item.handover !== undefined && !delivered && (
+        <p data-testid="agent-handover-reopened" className="mt-0.5 pl-3.5 text-xs text-warning/80">
+          This run was opened again. Its query was not put in the editor or run now.
+        </p>
+      )}
       {/*
       Verbatim content from the model, the engine or the user, kept in its own
       block rather than folded into a sentence: it is untrusted input, and the
@@ -1073,6 +1082,8 @@ export const AgentRail = React.memo(function AgentRail({
    * immediately.
    */
   const startHeld = classifying || flushing || pendingStart !== null;
+  /** From the press of Start to the server's answer: the conversation this question belongs to was taken at the press. */
+  const questionOnItsWay = classifying || flushing || run.isStarting;
 
   /*
     The consent step arrives after an asynchronous classification, which means it
@@ -1565,8 +1576,9 @@ export const AgentRail = React.memo(function AgentRail({
     that, a second run's answer would be recognised as the first one's and silently
     dropped.
 
-    Only what ARRIVED while this page followed the run is carried out (`run.arrived`): a
-    run that is opened again replays the answers it handed over before the reload.
+    Only what ARRIVED while this page followed a run this tab asked is carried out
+    (`run.toDeliver`): a run that is opened again replays the answers it handed over before
+    the reload, and of two tabs on one run the one that asked delivers.
   */
   const handedOverRun = useRef<AgentOpenedRun | null>(null);
   const handedOver = useRef<Set<string>>(new Set());
@@ -1587,7 +1599,7 @@ export const AgentRail = React.memo(function AgentRail({
       setDeclinedHandovers([]);
     }
     const openedOn = run.opened?.connection;
-    for (const item of run.arrived) {
+    for (const item of run.toDeliver) {
       if (item.handover === undefined || handedOver.current.has(item.id)) continue;
       handedOver.current.add(item.id);
       /*
@@ -1628,7 +1640,7 @@ export const AgentRail = React.memo(function AgentRail({
       if (item.handover.kind !== "auto-executed") onApplyStatement?.(item.handover.sql);
       else if (run.runId !== null) onRunStatement?.(item.handover.sql, run.runId);
     }
-  }, [run.runId, run.opened, run.arrived, onApplyStatement, onRunStatement, connectionId]);
+  }, [run.runId, run.opened, run.toDeliver, onApplyStatement, onRunStatement, connectionId]);
 
   /*
     Showing the answer the run composed (#373 review).
@@ -1677,7 +1689,7 @@ export const AgentRail = React.memo(function AgentRail({
       shownAnswers.current.clear();
     }
     if (onShowArtifact === undefined || run.runId === null) return;
-    for (const item of run.arrived) {
+    for (const item of run.toDeliver) {
       if (item.isAnswer !== true || item.artifactId === undefined || shownAnswers.current.has(item.id)) continue;
       shownAnswers.current.add(item.id);
       // The chart the RUN recorded rides along, and the key is absent rather than
@@ -1688,7 +1700,7 @@ export const AgentRail = React.memo(function AgentRail({
         ...(item.chartSpec === undefined ? {} : { chartSpec: item.chartSpec }),
       });
     }
-  }, [run.runId, run.opened, run.arrived, onShowArtifact]);
+  }, [run.runId, run.opened, run.toDeliver, onShowArtifact]);
 
   /*
     Pause and resume are offered only where the service can honour them: pause on a
@@ -1904,8 +1916,8 @@ export const AgentRail = React.memo(function AgentRail({
        the toggle: the toggle is frozen only while a start is HELD, deliberately, since it
        decides the NEXT run, so reading it here let one click on Plan relabel a run that
        was executing reads as "Executes nothing it drafts". The hand-over is what the open
-       REQUEST carried, and `run.opened.handover` is never cleared — it is a record, not a
-       live reading — so it is gated on the run still being open, or the strip goes on
+       REQUEST carried, and `run.opened.handover` is never cleared (it is a record, not a
+       live reading), so it is gated on the run still being open, or the strip goes on
        promising one statement in the editor after the widened run has ended, while the
        next consent step defaults the tick to OFF.
      - **what pressing Start would do**, which the amber engine notice is entirely about.
@@ -2194,7 +2206,8 @@ export const AgentRail = React.memo(function AgentRail({
               onChange={(e) => setObjective(e.target.value)}
               onKeyDown={(e) => {
                 // The Enter that ends a composition belongs to the input method.
-                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                // Safari ends the composition before that Enter, which it still marks with 229.
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 void handleStart();
               }}
@@ -2517,7 +2530,8 @@ export const AgentRail = React.memo(function AgentRail({
                     type="button"
                     data-testid="agent-thread-new"
                     onClick={() => setStartFresh(true)}
-                    className="ml-1 px-1 py-0.5 rounded text-[0.625rem] text-brand-bright hover:bg-fill transition-colors"
+                    disabled={questionOnItsWay}
+                    className="ml-1 px-1 py-0.5 rounded text-[0.625rem] text-brand-bright hover:bg-fill disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                   >
                     new conversation
                   </button>
@@ -2538,8 +2552,10 @@ export const AgentRail = React.memo(function AgentRail({
                 Your next question will start a new conversation.
                 <button
                   type="button"
+                  data-testid="agent-thread-keep"
                   onClick={() => setStartFresh(false)}
-                  className="ml-1 px-1 py-0.5 rounded text-[0.625rem] text-brand-bright hover:bg-fill transition-colors"
+                  disabled={questionOnItsWay}
+                  className="ml-1 px-1 py-0.5 rounded text-[0.625rem] text-brand-bright hover:bg-fill disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                 >
                   keep it
                 </button>
@@ -3058,6 +3074,7 @@ export const AgentRail = React.memo(function AgentRail({
                         onApplyStatement={onApplyStatement}
                         showArtifact={showArtifact}
                         declinedHandovers={declinedHandovers}
+                        delivered={run.toDeliver.includes(item)}
                         cardedAnswerId={cardedAnswerId}
                         cardedStatement={cardedStatement}
                         planCarded={answerState === "plan"}
@@ -3075,6 +3092,7 @@ export const AgentRail = React.memo(function AgentRail({
                 onApplyStatement={onApplyStatement}
                 showArtifact={showArtifact}
                 declinedHandovers={declinedHandovers}
+                delivered={run.toDeliver.includes(item)}
                 cardedAnswerId={cardedAnswerId}
                 cardedStatement={cardedStatement}
                 planCarded={answerState === "plan"}
