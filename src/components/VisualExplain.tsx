@@ -43,6 +43,9 @@ interface VisualExplainProps {
   schemaContext?: string;
   databaseType?: string;
   onLoadQuery?: (query: string) => void;
+}
+
+interface VisualExplainViewProps extends VisualExplainProps {
   /** Asks the agent for a faster query than the one of this plan (#3892). Absent, nothing is drawn. */
   onMakeFaster?: () => void;
 }
@@ -621,14 +624,28 @@ function formatRawPlan(raw: unknown): string {
 const TREE_TABS = ["tree", "raw", "ai"] as const;
 const COSTED_TABS = ["insights", "ai", "tree", "raw"] as const;
 
-export function VisualExplain({
+/** The published plan view: the library has no agent, so it takes no handler that asks one (#3892). */
+export function VisualExplain({ plan, query, schemaContext, databaseType, onLoadQuery }: VisualExplainProps) {
+  return (
+    <VisualExplainView
+      plan={plan}
+      query={query}
+      schemaContext={schemaContext}
+      databaseType={databaseType}
+      onLoadQuery={onLoadQuery}
+    />
+  );
+}
+
+/** The plan view as Studio's own shell mounts it. */
+export function VisualExplainView({
   plan,
   query,
   schemaContext,
   databaseType,
   onLoadQuery,
   onMakeFaster,
-}: VisualExplainProps) {
+}: VisualExplainViewProps) {
   // The plan's costing selects the view: the costed view where it reports costs or
   // measurements, the tree view otherwise. Nothing here reads which engine drew it.
   const drawn = plan ?? null;
@@ -693,7 +710,7 @@ export function VisualExplain({
     <div className="h-full flex flex-col bg-sunken">
       {/* Header Stats */}
       <div className="px-4 py-3 border-b border-hairline bg-surface">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {/* Quick stats */}
           {costing === null ? (
             <div className="flex items-center gap-2">
@@ -702,7 +719,7 @@ export function VisualExplain({
               <span className="text-xs text-fg-subtle">nodes</span>
             </div>
           ) : (
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
               {costing.executed === false ? (
                 // An estimate: nothing ran, so there is no time to show and the rows
                 // are the planner's expectation for the result.
@@ -740,10 +757,10 @@ export function VisualExplain({
             </div>
           )}
 
-          {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} className="ml-auto mr-2" />}
+          {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} className="ml-auto" />}
 
           {/* Tabs */}
-          <div className="flex items-center gap-1 bg-fill rounded-lg p-0.5">
+          <div className="flex shrink-0 items-center gap-1 bg-fill rounded-lg p-0.5">
             {tabs.map((tab) => (
               <button
                 key={tab}

@@ -103,7 +103,7 @@ export type BottomPanelMode =
   Each one is already gated on `mode`, so only one of them can be on screen and most
   sessions never open the others — but a static import puts every one of them, and the
   libraries they pull in, into the bundle that has to arrive before the editor can be
-  typed in. `DataCharts` alone brings recharts; `VisualExplain` and `SchemaDiff` bring
+  typed in. `DataCharts` alone brings recharts; `VisualExplainView` and `SchemaDiff` bring
   their own trees.
 
   `React.lazy` rather than `next/dynamic`: this file is reached from BOTH shells, and
@@ -125,8 +125,8 @@ const PivotTable = React.lazy(
 const DatabaseDocs = React.lazy(
   lazyRetry(() => import("@/components/DatabaseDocs").then((m) => ({ default: m.DatabaseDocs }))),
 );
-const VisualExplain = React.lazy(
-  lazyRetry(() => import("@/components/VisualExplain").then((m) => ({ default: m.VisualExplain }))),
+const VisualExplainView = React.lazy(
+  lazyRetry(() => import("@/components/VisualExplain").then((m) => ({ default: m.VisualExplainView }))),
 );
 const DataCharts = React.lazy(
   lazyRetry(() => import("@/components/DataCharts").then((m) => ({ default: m.DataCharts }))),
@@ -845,7 +845,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingExemptColumns={tabExemption}
               />
             ) : mode === "explain" ? (
-              <VisualExplain
+              <VisualExplainView
                 plan={hydratedPlan ?? explainInput}
                 /*
               A run's plan travels without the editor's statement. The AI analysis in

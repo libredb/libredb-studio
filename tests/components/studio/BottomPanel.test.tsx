@@ -29,7 +29,7 @@ mock.module("@/components/results-grid/ResultsGridView", () => ({
 let capturedVisualExplainProps: Record<string, unknown> = {};
 
 mock.module("@/components/VisualExplain", () => ({
-  VisualExplain: ({ onLoadQuery, ...rest }: Record<string, unknown>) => {
+  VisualExplainView: ({ onLoadQuery, ...rest }: Record<string, unknown>) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedVisualExplainProps = { onLoadQuery, ...rest };

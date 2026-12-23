@@ -233,8 +233,8 @@ export function StatsBar({
 
   return (
     <div className="border-b border-hairline bg-surface text-xs text-fg-muted font-mono">
-      <div className="flex items-center justify-between px-4 py-2">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-success-tint/50" />
             {result.rows.length} rows
@@ -402,7 +402,7 @@ export function StatsBar({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {onAskAgent && <AskAgentButton label={ASK_ABOUT_RESULT} onPress={onAskAgent} className="h-6 px-2 gap-1" />}
           {hasSensitive &&
             (userCanToggle && onToggleMasking ? (
