@@ -491,6 +491,14 @@ describe("AgentRunService — finishing a run", () => {
     expect("modelWindow" in silentEnding).toBe(false);
   });
 
+  test("finish records what the last request took of the window", async () => {
+    const h = harness();
+    const { runId } = await h.service.start(START_INPUT);
+    const contextUse = { usedTokens: 21_400, windowTokens: 32_768, measured: true };
+    await h.service.finish(runId, "succeeded", { contextUse });
+    expect((await h.service.status(runId))?.record.events.at(-1)).toMatchObject({ kind: "run-finished", contextUse });
+  });
+
   test("the log says a run ended before it began, rather than that it failed to answer", async () => {
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {

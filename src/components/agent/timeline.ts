@@ -22,6 +22,7 @@ import {
   type AgentReportClaim,
   type AgentRunEvent,
   type AgentRunFailureReason,
+  type RequestPart,
   type AgentRunMode,
   type AgentRunStatus,
   type AgentRunStopReason,
@@ -419,6 +420,8 @@ export interface AgentRunTimeline {
    * run (`windowEndingOf`).
    */
   readonly windowEnding: string | null;
+  /** What the last request took of the model's window; null where the ending did not record it (`contextUseOf`). */
+  readonly contextUse: string | null;
   /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
@@ -520,7 +523,18 @@ const TERMINAL_TONES = {
 const tokenFigure = (tokens: number): string => tokens.toLocaleString("en-US");
 
 const OVERFLOW_FACT = "This question and its data did not fit the model's context window";
-const OVERFLOW_REPAIR = "Ask for fewer rows or columns, or serve the model with a larger window.";
+const LARGER_WINDOW = "or serve the model with a larger window.";
+const OVERFLOW_REPAIR = `Ask for fewer rows or columns, ${LARGER_WINDOW}`;
+
+/** What each part of a request is called where it was the largest of one that did not fit (`context/assemble.ts`). */
+const LARGEST_PART = {
+  question: "The question itself is",
+  instructions: "The agent's instructions and tools are",
+  schema: "What the agent is told of the schema is",
+  conversation: "The earlier questions are",
+  notes: "The notes about the database are",
+  steps: "What this question has read is",
+} as const satisfies Record<RequestPart, string>;
 
 /**
  * The app's own words for each reason the server may record.
@@ -644,8 +658,24 @@ function windowEndingOf(
   if (event.reason !== "context-overflow") return null;
 
   const requested: unknown = event.modelWindow?.requestedTokens;
-  if (!isTokenCount(requested) || !isTokenCount(limit)) return null;
+  if (!isTokenCount(requested)) return null;
+  if (!isTokenCount(limit)) return null;
+  const part: unknown = event.modelWindow?.largest?.part;
+  const tokens: unknown = event.modelWindow?.largest?.tokens;
+  if (typeof part === "string" && Object.hasOwn(LARGEST_PART, part) && isTokenCount(tokens)) {
+    const repair = part === "question" ? `Ask a shorter question, ${LARGER_WINDOW}` : OVERFLOW_REPAIR;
+    return `${OVERFLOW_FACT} of ${tokenFigure(limit)} tokens, which also holds the reply. ${LARGEST_PART[part as RequestPart]} ${tokenFigure(tokens)} tokens. ${repair}`;
+  }
   return `${OVERFLOW_FACT} (${tokenFigure(requested)} of ${tokenFigure(limit)} tokens). ${OVERFLOW_REPAIR}`;
+}
+
+/** What the last request took of the model's window, or null where the ending does not hold both numbers. */
+function contextUseOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): string | null {
+  const used: unknown = event.contextUse?.usedTokens;
+  const window: unknown = event.contextUse?.windowTokens;
+  if (!isTokenCount(used) || !isTokenCount(window)) return null;
+  const share = `${tokenFigure(used)} of ${tokenFigure(window)} tokens`;
+  return event.contextUse?.measured === true ? `Used ${share}.` : `Used about ${share}, by Studio's estimate.`;
 }
 
 /**
@@ -1958,6 +1988,7 @@ export function foldLedgerEntries(
   let failureReason: AgentRunFailureReason | null = null;
   let packageRefusal: string | null = null;
   let windowEnding: string | null = null;
+  let contextUse: string | null = null;
   /** The window of the latest drive, as it recorded it. */
   let driverWindow: ModelWindow | undefined;
   let stopReason: AgentRunStopReason | null = null;
@@ -2103,6 +2134,7 @@ export function foldLedgerEntries(
         failureReason = event.reason ?? null;
         packageRefusal = packageSentenceOf(event);
         windowEnding = windowEndingOf(event, driverWindow);
+        contextUse = contextUseOf(event);
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -2213,6 +2245,7 @@ export function foldLedgerEntries(
     failureReason,
     packageRefusal,
     windowEnding,
+    contextUse,
     stopReason,
     workflowType,
     workflowSource,

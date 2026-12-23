@@ -7076,6 +7076,19 @@ describe("AgentRail", () => {
         expect((view.getByTestId("agent-run-details") as HTMLDetailsElement).open).toBe(true);
       });
 
+      test("a finished run says what its last request took of the window, and one that did not record it says nothing", async () => {
+        const contextUse = { usedTokens: 21_400, windowTokens: 32_768, measured: true };
+        const finished = JSON.parse(FINISHED_LINE) as { event: object };
+        const line = JSON.stringify({ ...finished, event: { ...finished.event, contextUse } });
+        const view = await liveRun({}, [OPENED_LINE, STARTED_LINE, line]);
+        expect((await view.findByTestId("agent-context-use")).textContent).toBe("Used 21,400 of 32,768 tokens.");
+        view.unmount();
+
+        const older = await liveRun({}, [OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
+        await waitFor(() => expect(older.getByTestId("agent-run-status").textContent).toBe("succeeded"));
+        expect(older.queryByTestId("agent-context-use")).toBeNull();
+      });
+
       test("before a run there is nothing in flight, so it is shut and states no figure", () => {
         const view = render(<AgentRail {...DEFAULT_PROPS} />);
 

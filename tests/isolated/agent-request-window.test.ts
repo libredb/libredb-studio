@@ -1,0 +1,447 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { rowsSource } from "@libredb/provider-sdk/calls";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
+import { contextBudget } from "@/lib/agent/context/budget";
+import { estimateTokens } from "@/lib/agent/context/estimate";
+import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import { fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
+import { AgentRunDeadline } from "@/lib/agent/deadline";
+import { agentEngineDeclarations } from "@/lib/agent/engine-view";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { runInvestigation } from "@/lib/agent/investigation";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { createAgentModel } from "@/lib/agent/model-adapter";
+import { resetTuning } from "@/lib/agent/model-tuning";
+import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
+import { AgentRunService } from "@/lib/agent/run-service";
+import { AgentRunStore } from "@/lib/agent/run-store";
+import { BASELINE_NOTICES } from "@/lib/agent/models/notices";
+import type { AgentContextSnapshot, AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
+import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
+import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
+import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
+import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
+import { createTargetScope } from "@/lib/db/operations/policy";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { LLMContextLengthError } from "@/lib/llm/types";
+import type { QueryResult } from "@/lib/types";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
+import { packageEngineRun } from "../helpers/planted-sql-overlay";
+import { rankingSchema } from "../helpers/schema-ranking";
+import {
+  type StandInModelServer,
+  type StandInOptions,
+  type StandInRequest,
+  startStandInModelServer,
+} from "../helpers/stand-in-model-server";
+
+/**
+ * A long question at a window of a stated size (#3887): what is sent on each turn, read from the requests a stand-in
+ * model server recorded, over a real ledger and the sessions of PostgreSQL's package.
+ */
+
+let POSTGRES: EngineRecord;
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres"));
+  POSTGRES = servedEngineRecord("postgres");
+  // The loop takes the reading tools away after 12 calls without a report. These runs read more than that.
+  const tuning = path.join(ledgerFolder("agent-request-window-tuning-"), "tuning.json");
+  const model = { id: "stand-in", measured: "A test's model.", settings: { unreportedCallCeiling: 40 } };
+  writeFileSync(tuning, JSON.stringify({ schemaVersion: 1, models: [model] }));
+  process.env.AGENT_MODEL_TUNING_PATH = tuning;
+  resetTuning();
+});
+let server: StandInModelServer;
+afterAll(async () => {
+  await server.stop();
+  delete process.env.AGENT_MODEL_TUNING_PATH;
+  resetTuning();
+  forgetHostCore();
+  forgetServerCatalog();
+  expect(await releaseLedgerFolders()).toEqual([]);
+});
+
+const ROWS = Array.from({ length: 200 }, (_, at) => [
+  at + 1,
+  `Issue ${at + 1} about the import of measurements from station ${at * 7}`,
+  at % 3 === 0 ? "open" : "closed",
+]);
+const QUESTION = "Which issues were opened twice?";
+const RUN_CONNECTION = { id: "conn_pg", name: "Orders", createdAt: new Date(0) };
+
+/** The first 150 tables of a public schema, as a run of this connection captured them. */
+const SNAPSHOT: AgentContextSnapshot = (() => {
+  const { kinds, objects } = rankingSchema("gitlab");
+  const inventory = { kinds, objects: objects.slice(0, 150) };
+  return {
+    ...inventory,
+    connectionId: RUN_CONNECTION.id,
+    capturedAtMs: 1,
+    fingerprint: fingerprintInventory(inventory),
+  };
+})();
+
+const CAPTURED: AgentRunEvent = {
+  kind: "context-captured",
+  atMs: 1,
+  fingerprint: SNAPSHOT.fingerprint,
+  tableCount: SNAPSHOT.objects.length,
+  snapshot: SNAPSHOT,
+};
+
+interface Drive {
+  readonly result: Awaited<ReturnType<typeof runInvestigation>> | undefined;
+  readonly failure: unknown;
+  readonly events: readonly AgentRunEvent[];
+}
+
+/** One run of `QUESTION` against a stand-in, which states its window and refuses what does not fit. */
+async function ask(
+  options: StandInOptions,
+  more: {
+    readonly prior?: readonly AgentRunEvent[];
+    readonly window?: Partial<ModelWindow>;
+    readonly mode?: AgentRunMode;
+    readonly workflow?: AgentRunWorkflowType;
+    readonly protocol?: "prompted";
+  } = {},
+): Promise<Drive> {
+  await (server as StandInModelServer | undefined)?.stop();
+  server = await startStandInModelServer(options);
+  forgetHeldSnapshots();
+  const { mode = "agent", workflow = "investigation" } = more;
+  const run = packageEngineRun(POSTGRES, {
+    mode,
+    statementLanguage: "sql",
+    connection: RUN_CONNECTION,
+    answer: async (request) => {
+      if (request.statement.includes("broken")) throw new Error('column "broken" does not exist');
+      return {
+        results: [
+          rowsSource(
+            [
+              { name: "id", type: "int4" },
+              { name: "title", type: "text" },
+              { name: "state", type: "text" },
+            ],
+            ROWS,
+          ),
+        ],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      };
+    },
+  });
+  const store = new AgentRunStore({ world: localWorldAt(ledgerFolder("agent-request-window-")) });
+  const tracker = new ExecutionBudgetTracker();
+  const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 600_000, maxArtifacts: 180 });
+  const service = new AgentRunService({ store, resources: { tracker, artifacts } });
+  const availability = workflowAvailability(mode, workflow, POSTGRES, servedAvailabilityTables());
+  if (!availability.open) throw new Error(`${mode} ${workflow} does not open`);
+  const { runId } = await service.start({
+    mode,
+    workflowType: workflow,
+    ...(more.protocol === undefined ? {} : { toolProtocol: more.protocol }),
+    ...persistedRunFacts(mode, workflow, POSTGRES.id, availability),
+    actor: { sessionId: "sess_1", role: "user" },
+    connectionId: RUN_CONNECTION.id,
+    objective: QUESTION,
+  });
+  for (const event of more.prior ?? [CAPTURED]) {
+    // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each event lands after the one before it.
+    await store.appendEvent(runId, event);
+  }
+  const { result, failure } = await runInvestigation(runId, {
+    service,
+    model: await createAgentModel({
+      config: { provider: "custom", model: server.model, apiUrl: server.baseUrl, apiKey: randomUUID() },
+    }),
+    readWindow: async () => ({ total: server.window, basis: "served", overflow: "error", ...more.window }),
+    resources: {
+      connection: run.context.connection,
+      ...agentEngineDeclarations(POSTGRES),
+      registry: createCanonicalOperationRegistry(),
+      scope: createTargetScope(RUN_CONNECTION.id),
+      tracker,
+      artifacts,
+      deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflow].runDeadlineMs, () => 10_000),
+      repairs: new AgentRepairLedger(),
+      sessions: run.context.sessions,
+    },
+  }).then(
+    (ended) => ({ result: ended, failure: undefined }),
+    (error: unknown) => ({ result: undefined, failure: error }),
+  );
+  return { result, failure, events: (await store.read(runId))!.record.events };
+}
+
+const read = (page: number) => ({
+  toolCalls: [
+    {
+      name: "run_read_query",
+      arguments: { sql: `SELECT id, title, state FROM issues OFFSET ${page * 200}`, rationale: `page ${page}` },
+    },
+  ],
+});
+
+/** The turns the server took, the one it is about to answer included. */
+const answered = (): number => server.turns.filter((turn) => turn.readTokens > 0).length;
+
+/** Reads `count` pages, one a turn, and then says so. */
+const readsPages =
+  (count: number) =>
+  (_request: StandInRequest): ReturnType<typeof read> | { text: string } =>
+    answered() <= count ? read(answered()) : { text: "No issue was opened twice." };
+
+const largest = (): number => Math.max(...server.turns.map((turn) => turn.sentTokens));
+
+/** The messages of each turn as they arrived, without the array's end, so a longer request can start with a shorter. */
+const bytesOf = (): readonly string[] => server.turns.map(({ body }) => JSON.stringify(body.messages).slice(0, -1));
+const textOf = (turn: StandInRequest): string => turn.messages.map((message) => message.text).join("\n");
+const readsOf = (events: readonly AgentRunEvent[]): number =>
+  events.filter((event) => event.kind === "tool-completed").length;
+const endingOf = (events: readonly AgentRunEvent[]) => events.find((event) => event.kind === "run-finished");
+
+describe("15 reads of 200 rows", () => {
+  test.each([
+    [16_384, 1],
+    [32_768, 2],
+    [100_000, 3],
+  ])("finish at %d tokens, and no request passes the input limit", async (window, whole) => {
+    const { result, failure, events } = await ask({ window, script: readsPages(15) });
+
+    expect(failure).toBeUndefined();
+    expect(result).toMatchObject({ status: "succeeded", text: "No issue was opened twice." });
+    expect(readsOf(events)).toBe(15);
+    expect(largest()).toBeLessThanOrEqual(contextBudget(window).input);
+
+    // A request is the one before it and more, but for the few that were shortened.
+    const bytes = bytesOf();
+    const rewritten = bytes.filter((now, at) => at > 0 && !now.startsWith(bytes[at - 1]!)).length;
+    expect(rewritten).toBeGreaterThan(0);
+    expect(rewritten).toBeLessThanOrEqual(5);
+
+    // Every result is there whole, in one line, or in a line of the work so far, and always by its name.
+    const last = textOf(server.turns.at(-1)!);
+    for (let read = 1; read <= 15; read += 1) {
+      const isWhole = last.includes(`Stored as artifact r${read}.`);
+      expect(last.includes(`r${read}: 200 rows, columns id, title, state.`), `r${read}`).toBe(!isWhole);
+      if (read > 15 - whole) expect(isWhole, `r${read}`).toBe(true);
+    }
+    expect(last.split(UNTRUSTED_CONTENT_BEGIN)).toHaveLength(last.split(UNTRUSTED_CONTENT_END).length);
+
+    const { contextUse } = endingOf(events)!;
+    expect(contextUse).toEqual({ usedTokens: server.turns.at(-1)!.readTokens, windowTokens: window, measured: true });
+  });
+
+  test.each([
+    ["nothing", "none"],
+    ["a third of what it read", 0.33],
+    ["half as much again", 1.5],
+  ] as const)("finish where the server reports %s", async (_what, factor) => {
+    const reads = readsPages(15);
+    const { failure, events } = await ask({
+      window: 32_768,
+      script: (request) => ({
+        ...reads(request),
+        reportedInput: factor === "none" ? "none" : Math.round(request.sentTokens * factor),
+      }),
+    });
+    expect(failure).toBeUndefined();
+    expect(readsOf(events)).toBe(15);
+    expect(endingOf(events)!.contextUse!.measured).toBe(factor !== "none");
+  });
+});
+
+describe("a request the server refuses for its size", () => {
+  const withoutNumbers = {
+    status: 400,
+    body: { error: { message: "context_length_exceeded", code: "context_length_exceeded" } },
+  };
+
+  test("with its limit stated: one smaller request, and the limit is the window from then on", async () => {
+    const { failure, events } = await ask({ window: 32_768, capacity: 18_000, script: readsPages(15) });
+    expect(failure).toBeUndefined();
+    expect(readsOf(events)).toBe(15);
+    const refused = server.turns.filter((turn) => turn.readTokens === 0);
+    expect(refused).toHaveLength(1);
+    const after = server.turns.slice(server.turns.indexOf(refused[0]!) + 1);
+    expect(Math.max(...after.map((turn) => turn.sentTokens))).toBeLessThanOrEqual(contextBudget(18_000).input);
+    expect(endingOf(events)!.contextUse!.windowTokens).toBe(18_000);
+  });
+
+  test("without its limit: three quarters of what was sent", async () => {
+    const { failure, events } = await ask({
+      window: 32_768,
+      capacity: 18_000,
+      overflow: { refuse: withoutNumbers },
+      script: readsPages(15),
+    });
+    expect(failure).toBeUndefined();
+    expect(readsOf(events)).toBe(15);
+    expect(endingOf(events)!.contextUse!.windowTokens).toBeLessThan(18_000);
+  });
+
+  test.each([
+    ["stated", "llama.cpp"],
+    ["not stated", withoutNumbers],
+  ] as const)("ends after exactly two different requests where nothing helps, its limit %s", async (_what, refuse) => {
+    const { failure, events } = await ask(
+      { window: 32_768, capacity: 1_000, overflow: { refuse }, script: [] },
+      { window: { total: 100_000 } },
+    );
+    expect(failure).toBeInstanceOf(LLMContextLengthError);
+    // A window of 1,000 tokens holds no request, so three quarters of the refused one are tried in both cases.
+    expect(server.turns).toHaveLength(2);
+    expect(bytesOf()[1]).not.toBe(bytesOf()[0]);
+    expect(events.some((event) => event.kind === "run-finished")).toBe(false);
+  });
+});
+
+test("a server that cuts in silence is told how long the reply may be, and one that refuses is not", async () => {
+  await ask({ script: () => ({ text: "Done." }) }, { window: { overflow: "silent" } });
+  const [turn] = server.turns;
+  const allowed = turn!.body.max_tokens ?? turn!.body.max_completion_tokens;
+  expect(allowed).toBeGreaterThan(contextBudget(32_768).reply);
+  expect(Number(allowed) + turn!.sentTokens).toBeLessThan(32_768);
+
+  await ask({ script: () => ({ text: "Done." }) });
+  expect(server.turns[0]!.body).not.toHaveProperty("max_tokens");
+  expect(server.turns[0]!.body).not.toHaveProperty("max_completion_tokens");
+});
+
+describe("a run that is resumed", () => {
+  /** Two reads and a refused one, as the drive before recorded them. */
+  const earlier: readonly AgentRunEvent[] = [
+    CAPTURED,
+    ...[1, 2].flatMap((read): readonly AgentRunEvent[] => [
+      { kind: "statement-drafted", atMs: 2, stepId: `step_${read}`, sql: `SELECT ${read}`, rationale: "look" },
+      { kind: "tool-invoked", atMs: 2, stepId: `step_${read}`, tool: "run_read_query" },
+      {
+        kind: "tool-completed",
+        atMs: 3,
+        stepId: `step_${read}`,
+        resultId: `r${read}`,
+        artifact: {
+          correlationId: `corr_${read}`,
+          runId: "run_1",
+          operationId: "sql.query.read",
+          summary: { rowCount: 200, columnNames: ["id", "a name"], elapsedMs: 1 },
+        },
+      },
+    ]),
+  ];
+
+  test("starts from the lines of its ledger, and the same ledger gives the same bytes", async () => {
+    const first: unknown[] = [];
+    for (const _drive of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one server at a time.
+      await ask({ script: () => ({ text: "Done." }) }, { prior: earlier });
+      first.push(server.turns[0]!.body);
+    }
+    expect(first[1]).toEqual(first[0]);
+    const said = server.turns[0]!.messages.find((message) => message.text.startsWith("Work so far in this question."));
+    expect(said?.text.split("\n").slice(1)).toEqual([
+      "This run was interrupted and has been resumed.",
+      'r1: 200 rows, columns id, "a name". It came from run_read_query: SELECT 1 (look).',
+      'r2: 200 rows, columns id, "a name". It came from run_read_query: SELECT 2 (look).',
+    ]);
+  });
+
+  test("what a step paged through is a line of the work so far, so it is not read again", async () => {
+    const thinking = "I compare the titles I have seen so far. ".repeat(60);
+    const page = (from: number) => ({
+      text: `${from} ${thinking}`,
+      toolCalls: [{ name: "read_result", arguments: { result: "r1", from, rows: 5 } }],
+    });
+    const { failure } = await ask({
+      window: 16_384,
+      script: [
+        read(1),
+        ...Array.from({ length: 16 }, (_, at) => page(at * 5 + 1)),
+        ...Array(6).fill({ text: "It is done." }),
+      ],
+    });
+    expect(failure).toBeUndefined();
+    const last = textOf(server.turns.at(-1)!);
+    expect(last).toContain("Work so far in this question.");
+    expect(last).toContain('You read a part of r1 with read_result: {"result":"r1","from":1,"rows":5}');
+  });
+
+  test("every source of a message is in the request that follows it", async () => {
+    const report = {
+      claims: [{ claim: "None was.", evidence: [{ source: "context-snapshot", fingerprint: SNAPSHOT.fingerprint }] }],
+    };
+    const { events } = await ask(
+      {
+        window: 32_768,
+        script: [
+          { text: '{"action": "run_read_query", "arguments": {}} is what I would call. compose_report' },
+          read(1),
+          { toolCalls: [{ name: "describe_tables", arguments: { tables: [SNAPSHOT.objects[0]!.name] } }] },
+          { toolCalls: [{ name: "run_read_query", arguments: { sql: "SELECT broken", rationale: "try" } }] },
+          { toolCalls: [{ name: "compose_report", arguments: report }] },
+          { text: "It is done." },
+          { text: "It is done." },
+        ],
+      },
+      { prior: earlier },
+    );
+    expect(events.some((event) => event.kind === "call-held")).toBe(true);
+    const messages = server.turns.at(-1)!.messages;
+    const at = (part: string): number => messages.findIndex(({ text }) => text.includes(part));
+    // In the order they stand. What each test of a notice asserts beside this is its own sentence in the next request.
+    const sources = {
+      instructions: at("You are the LibreDB Studio database investigator"),
+      names: at("All names"),
+      tables: at("With their columns, the closest to the question first"),
+      question: at(QUESTION),
+      "work so far": at("Work so far in this question."),
+      "a result": at("Stored as artifact r3."),
+      "a schema tool's answer": at("operation describe_tables"),
+      "a refusal": at('column "broken" does not exist'),
+      "a call that was held": at("Your compose_report call was not run."),
+      "what the model wrote": messages.findIndex(({ role, text }) => role === "assistant" && text === "It is done."),
+      "a notice": at(BASELINE_NOTICES.reportReminder),
+    };
+    for (const [source, place] of Object.entries(sources)) expect(place, source).toBeGreaterThanOrEqual(0);
+    expect(Object.values(sources)).toEqual(Object.values(sources).toSorted((left, right) => left - right));
+  });
+});
+
+describe("the instructions and the tools of a run", () => {
+  /** The most they may take, at every window: the smallest one the agent starts in holds 13,415 tokens of input. */
+  const MOST = 4_000;
+  const workflows = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowType[];
+  const cases = workflows.flatMap((workflow) => [
+    { mode: "planning" as const, workflow },
+    { mode: "agent" as const, workflow },
+    { mode: "agent" as const, workflow, protocol: "prompted" as const },
+  ]);
+
+  test.each(cases)("take at most 4,000 tokens: %o", async (which) => {
+    await ask({ script: () => ({ text: "Done." }) }, which);
+    const [turn] = server.turns;
+    const contract = turn!.messages.filter((message) => message.text.includes("The tools you have in this run:"));
+    expect(contract).toHaveLength("protocol" in which ? 1 : 0);
+    const beside = turn!.messages.filter((message) => message.role !== "system" && !contract.includes(message));
+    const others = beside.reduce((sum, message) => sum + estimateTokens(message.text), 0);
+    const tokens = turn!.sentTokens - others;
+    expect(tokens).toBeGreaterThan(200);
+    expect(tokens).toBeLessThanOrEqual(MOST);
+  });
+});

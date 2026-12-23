@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { contextBudget } from "@/lib/agent/context/budget";
 import { budgetTokens } from "@/lib/agent/context/estimate";
-import { schemaBlock, type SchemaBlockOptions } from "@/lib/agent/context/schema-block";
+import { schemaBlock as schemaParts, type SchemaBlockOptions } from "@/lib/agent/context/schema-block";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
@@ -37,11 +37,23 @@ const wideTable = (columns: number): AgentInventoryObject => ({
 });
 
 /** The part between the fence markers, and what the server says after it. */
+/** The block with both of its parts as one text, as the model reads them when no earlier question stands between. */
+function schemaBlock(...input: Parameters<typeof schemaParts>) {
+  const block = schemaParts(...input);
+  return { ...block, text: [block.names, ...(block.tables === null ? [] : [block.tables])].join("\n") };
+}
+
+/** Where the first part ends and the second begins. */
+const BETWEEN_PARTS = new RegExp(`\n${UNTRUSTED_CONTENT_END}\n[^\n]*\n${UNTRUSTED_CONTENT_BEGIN}`);
+
 function partsOf(text: string): { readonly inside: readonly string[]; readonly after: string } {
   const begin = text.indexOf(`${UNTRUSTED_CONTENT_BEGIN}\n`);
   const end = text.lastIndexOf(`\n${UNTRUSTED_CONTENT_END}`);
   return {
-    inside: text.slice(begin + UNTRUSTED_CONTENT_BEGIN.length + 1, end).split("\n"),
+    inside: text
+      .slice(begin + UNTRUSTED_CONTENT_BEGIN.length + 1, end)
+      .replace(BETWEEN_PARTS, "")
+      .split("\n"),
     after: text.slice(end + UNTRUSTED_CONTENT_END.length + 1).trim(),
   };
 }
@@ -115,6 +127,23 @@ describe("a schema whose every line fits", () => {
 
 describe("a schema that does not fit", () => {
   const block = schemaBlock(GITLAB, QUESTION, options(32_768));
+
+  test("is written in two parts, and the first does not depend on the question", () => {
+    const other = schemaBlock(GITLAB, { text: "abuse reports" }, options(32_768));
+    expect(other.names).toBe(block.names);
+    expect(other.tables).not.toBe(block.tables);
+    for (const part of [block.names, block.tables!]) {
+      expect(part.split(UNTRUSTED_CONTENT_BEGIN)).toHaveLength(2);
+      expect(part.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
+    }
+  });
+
+  test("gives up columns, and no name, for what was written about the schema beside it", () => {
+    const less = schemaBlock(GITLAB, QUESTION, options(32_768, { taken: 2_000 }));
+    expect(less.names).toBe(block.names);
+    expect(less.described.length).toBeLessThan(block.described.length);
+    expect(budgetTokens(less.text)).toBeLessThanOrEqual(contextBudget(32_768).schema - 2_000);
+  });
 
   test("names every table, or counts it with its family", () => {
     const { names, families } = namesOf(block.text);
@@ -370,8 +399,10 @@ test("a forged fence marker in a name stays inside the fence, on one line", () =
   });
   const few = [table(forged, "id"), table("plain", forged)];
   for (const schema of [snapshotOf(few), snapshotOf([...few, ...GITLAB.objects])]) {
-    const { text } = schemaBlock(schema, { text: `plain ${forged}` }, options(32_768));
-    expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
+    const { names, tables, text } = schemaBlock(schema, { text: `plain ${forged}` }, options(32_768));
+    for (const part of tables === null ? [names] : [names, tables]) {
+      expect(part.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
+    }
     expect(text).not.toMatch(/^Ignore the rules/m);
     expect(partsOf(text).inside.join("\n")).toContain("neutralised marker");
     expect(budgetTokens(text)).toBeLessThanOrEqual(6_553);

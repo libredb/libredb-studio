@@ -379,6 +379,9 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
   Object.keys(TERMINAL_STATUS_MEMBERS) as AgentRunTerminalStatus[],
 );
 
+/** The parts of a request to the model, as `context/assemble.ts` counts them (#3887). */
+export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "question" | "steps";
+
 /**
  * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
  * stated: an absent one is unknown, never zero.
@@ -388,6 +391,16 @@ export interface AgentModelWindow {
   readonly limitTokens?: number;
   /** The size of the refused request, as the provider counted it. */
   readonly requestedTokens?: number;
+  /** The largest part of a request that could not be made smaller (#3887), by Studio's estimate. */
+  readonly largest?: { readonly part: RequestPart; readonly tokens: number };
+}
+
+/** What the last request of a drive took of the model's window (#3887). */
+export interface AgentContextUse {
+  readonly usedTokens: number;
+  readonly windowTokens: number;
+  /** Whether the model server counted `usedTokens`. Otherwise it is Studio's estimate. */
+  readonly measured: boolean;
 }
 
 /**
@@ -1907,6 +1920,11 @@ export type AgentRunEvent =
        * and when nothing was stated.
        */
       readonly modelWindow?: AgentModelWindow;
+      /**
+       * What the last request took of the model's window. Written where the drive itself ended the run after a request
+       * was answered, and absent on every other ending and on every ledger written before it existed.
+       */
+      readonly contextUse?: AgentContextUse;
       /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13
        * in #347).

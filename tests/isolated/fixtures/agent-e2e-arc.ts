@@ -96,7 +96,7 @@ const callsTool = (name: string, input: unknown, callId: string) => (): Response
  * transcript the way a model would have to take it: `r2`, in the sentence that hands it over.
  */
 function lastResultIn(transcript: string): string {
-  const matches = [...transcript.matchAll(/Stored as artifact (r[1-9]\d*)/g)].map((match) => match[1]!);
+  const matches = [...transcript.matchAll(/(?:artifact |\\n)(r[1-9]\d*)[.:]/g)].map((match) => match[1]!);
   if (matches.length === 0) throw new Error(`no artifact reference in the transcript: ${transcript.slice(0, 400)}`);
   return matches[matches.length - 1]!;
 }

@@ -2852,9 +2852,9 @@ export const AgentRail = React.memo(function AgentRail({
         It reports what the server ENFORCES and reads every consumption off the run's own
         ledger. Three bounds can be measured that way; the rest are stated as the ceilings
         they are, because nothing durable records their consumption — the wall-clock
-        deadline and the model-turn count live in the process driving the run, and this
-        build enforces no token budget at all, so no token figure is shown rather than one
-        that means nothing.
+        deadline and the model-turn count live in the process driving the run. The tokens
+        of the last request are a fact of the model's window and not a bound of the run, so
+        they are a line beside the gauges and not one of them (#3887).
 
         What changed is where the reading SITS, and nothing about what it says. Four
         stacked paragraphs of caveat above the transcript pushed the run's own output below
@@ -2912,6 +2912,11 @@ export const AgentRail = React.memo(function AgentRail({
                 </div>
               </div>
             ))}
+          {run.timeline.contextUse !== null && (
+            <p data-testid="agent-context-use" className="text-[0.625rem] text-fg-subtle">
+              {run.timeline.contextUse}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[0.625rem] text-fg-subtle">
             {/*
               What the measured figures above are: a floor, and cumulative across the run's

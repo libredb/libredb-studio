@@ -60,6 +60,7 @@ import type { AgentLedgerEntry, AgentRunLedgerView, AgentRunStore, AgentSettledS
 import type { AgentOperationId, AgentToolName } from "./tools";
 import type {
   AgentArtifactReference,
+  AgentContextUse,
   AgentModelWindow,
   AgentThreadHeader,
   AgentRunActor,
@@ -89,6 +90,7 @@ export interface AgentRunEnding {
   readonly stopReason?: AgentRunStopReason;
   readonly packageSentence?: string;
   readonly modelWindow?: AgentModelWindow;
+  readonly contextUse?: AgentContextUse;
 }
 
 /**
@@ -833,7 +835,7 @@ export class AgentRunService {
     status: AgentRunTerminalStatus,
     ending: AgentRunEnding,
   ): Promise<AgentRunLedgerView> {
-    const { reason, stopReason, packageSentence, modelWindow } = ending;
+    const { reason, stopReason, packageSentence, modelWindow, contextUse } = ending;
     await this.resources.tracker.whenIdle(runId);
     const live = this.resources.tracker.usage(runId).activeExecutions;
     if (live > 0) {
@@ -883,6 +885,7 @@ export class AgentRunService {
       ...(reason === undefined ? {} : { reason }),
       ...(packageSentence === undefined ? {} : { packageSentence }),
       ...(modelWindow === undefined ? {} : { modelWindow }),
+      ...(contextUse === undefined ? {} : { contextUse }),
       ...(stopReason === undefined ? {} : { stopReason }),
       ...(withheld === null ? {} : { goalRuleWithdrawn: withheld }),
       ...(verdict === null

@@ -53,7 +53,7 @@ import {
   requiredVariant,
 } from "./agent-manifest";
 import { logger } from "@/lib/logger";
-import { isRetryableError, isToolCallParseError, LLMConfigError } from "@/lib/llm/types";
+import { isRetryableError, isToolCallParseError, LLMConfigError, LLMContextLengthError } from "@/lib/llm/types";
 import {
   type AssistantModelMessage,
   type FinishReason,
@@ -75,9 +75,21 @@ import {
   schemaNotes,
   scrubSnapshotSentences,
 } from "./context-snapshot";
-import { type ContextBudget, contextBudget } from "./context/budget";
+import {
+  assembleAfterOverflow,
+  type AssembledRequest,
+  assembleRequest,
+  calibrationOf,
+  type ContextNote,
+  estimateMessages,
+  INITIAL_CALIBRATION,
+  type OpenStep,
+  type RequestInput,
+  type StepAnswer,
+  type StepNotice,
+} from "./context/assemble";
+import { contextBudget } from "./context/budget";
 import type { RankedQuestion } from "./context/rank";
-import { schemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
@@ -170,7 +182,7 @@ import {
   schemaToolAnswer,
   stepContext,
 } from "./tools";
-import { resultNameOf, withCorrelationIds } from "./result-ids";
+import { resultLine, resultNameOf, withCorrelationIds } from "./result-ids";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
@@ -198,6 +210,8 @@ import {
   type AgentRunStopReason,
   type AgentRunTerminalStatus,
   type AgentRunWorkflowType,
+  type AgentArtifactReference,
+  type AgentContextUse,
   type AgentUnreadCatalogPart,
   isStudioRecommendation,
 } from "./types";
@@ -1814,16 +1828,16 @@ function questionOf(record: AgentRunRecord): RankedQuestion {
 }
 
 /**
- * The schema as a run reads it (`schemaBlock`), with everything it has to be told about the reading (#3885).
+ * The schema as every request of a run states it (`schemaBlock`), with everything it has to be told about the reading
+ * (#3885).
  *
  * `preface` is the server's own sentence, so it stands before the fence. A run without tools is told that the tables
  * without columns are listed by name only, and one with them how to read the rest.
  */
-function schemaMessage(
+function schemaInput(
   snapshot: AgentContextSnapshot,
   question: RankedQuestion,
   options: {
-    readonly budget: ContextBudget;
     readonly relayedBy: string;
     readonly noun: AgentInventoryNoun;
     readonly mode: AgentRunMode;
@@ -1831,29 +1845,32 @@ function schemaMessage(
     readonly grounding: AgentLanguageGrounding;
     readonly capabilities: AgentEngineCapabilities;
   },
-): string {
-  const { budget, relayedBy, noun, mode, preface, grounding, capabilities } = options;
+): NonNullable<RequestInput["schema"]> {
+  const { relayedBy, noun, mode, preface, grounding, capabilities } = options;
   const agent = mode === "agent";
-  return schemaBlock(snapshot, question, {
-    budget,
-    relayedBy,
-    noun,
-    tools: agent,
-    preface,
-    notes: [
-      ...schemaNotes(snapshot, {
-        noun,
-        sampledFields: grounding.sampledFields === true,
-        // A Plan run is told about relations on every engine, because its rules ask for joins and it can look up none.
-        relations: agent && !grounding.relations ? null : { engineDeclares: capabilities.declaresForeignKeys },
-      }),
-      // A run with tools reads them with describe_tables. This one cannot, and a line without them reads as none.
-      ...(agent || snapshot.objects.length === 0
-        ? []
-        : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
-    ],
-    ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
-  }).text;
+  return {
+    snapshot,
+    question,
+    options: {
+      relayedBy,
+      noun,
+      tools: agent,
+      preface,
+      notes: [
+        ...schemaNotes(snapshot, {
+          noun,
+          sampledFields: grounding.sampledFields === true,
+          // A Plan run is told about relations on every engine, because its rules ask for joins and it can look up none.
+          relations: agent && !grounding.relations ? null : { engineDeclares: capabilities.declaresForeignKeys },
+        }),
+        // A run with tools reads them with describe_tables. This one cannot, and a line without them reads as none.
+        ...(agent || snapshot.objects.length === 0
+          ? []
+          : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
+      ],
+      ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
+    },
+  };
 }
 
 /**
@@ -2067,8 +2084,8 @@ function describePriorRecommendation(
 
 /** A profile the run already took, from the counts its ledger keeps after the rows they were read from are gone. */
 function describeTakenProfile(
-  events: readonly AgentRunEvent[],
-  event: Extract<AgentRunEvent, { kind: "table-profiled" }>,
+  name: string,
+  event: Pick<Extract<AgentRunEvent, { kind: "table-profiled" }>, "profile" | "artifact">,
   connection: EngineConnection,
 ): string {
   const summary =
@@ -2083,90 +2100,94 @@ function describeTakenProfile(
   // than narrated in the server's voice. Found by review on #345: the initial
   // profile fences them and the resume summary did not, which reintroduced the
   // injection surface after any interruption.
-  return `A table was already profiled at ${event.profile.depth} depth (${event.profile.rowCount} row(s)), artifact ${resultNameOf(events, event.artifact.correlationId)}. That profile is recorded; deepen it only if it left a question.\n${fenceUntrustedContent(
+  return `A table was already profiled at ${event.profile.depth} depth (${event.profile.rowCount} row(s)), artifact ${name}. That profile is recorded; deepen it only if it left a question.\n${fenceUntrustedContent(
     `table: ${event.profile.table}\n${summary}`,
     {
       label: "profile already taken",
       operationId: event.artifact.operationId,
-      reference: resultNameOf(events, event.artifact.correlationId),
+      reference: name,
       relayedBy: runAuthor({ connection }),
     },
   )}`;
 }
 
-/**
- * What a run has already established, read off its ledger and nothing else.
- *
- * `null` when the ledger holds nothing worth stating, which is the ordinary case
- * for a run nobody has driven yet — a fresh run is told nothing about a past it
- * does not have.
- */
-function describePriorProgress(record: AgentRunRecord, connection: EngineConnection): string | null {
-  const tools = toolsByStep(record.events);
-  const lines: string[] = [];
+/** The words of a statement the run drafted, on one line, with the reason the model gave for it. */
+const draftText = ({ sql, rationale }: Extract<AgentRunEvent, { kind: "statement-drafted" }>): string =>
+  `${oneLineForPrompt(sql)} (${oneLineForPrompt(rationale)})`;
 
-  for (const event of record.events) {
-    if (event.kind === "context-captured") {
+/**
+ * What the events from `from` on established, one line each: what stands in a request in place of steps that are not
+ * sent whole, in the drive that took them and in one that resumes the run (#3887).
+ *
+ * Read off the ledger and nothing else. The rows of a result are not repeated: the line names it, and it can be read
+ * again by that name.
+ */
+function progressLines(
+  { events, statementLanguage }: Pick<AgentRunRecord, "events" | "statementLanguage">,
+  from: number,
+  connection: EngineConnection,
+): readonly string[] {
+  const tools = toolsByStep(events);
+  const drafts = new Map<string, string>();
+  const profiled = new Set<string>();
+  const settled = new Set<string>();
+  for (const event of events) {
+    if (event.kind === "statement-drafted") drafts.set(event.stepId, draftText(event));
+    else if (event.kind === "table-profiled") profiled.add(event.artifact.correlationId);
+    else if (event.kind === "tool-completed" || event.kind === "tool-refused") settled.add(event.stepId);
+  }
+
+  const lines: string[] = [];
+  for (const event of events.slice(from)) {
+    if (event.kind === "tool-completed") {
+      // A profile has a line of its own, with what it found.
+      if (profiled.has(event.artifact.correlationId)) continue;
+      const { correlationId, summary } = event.artifact;
+      const drafted = drafts.get(event.stepId);
       lines.push(
-        `A schema snapshot was captured: ${event.tableCount} table(s). ${snapshotHandoverText(event.fingerprint)}`,
+        `${resultLine(event.resultId ?? correlationId, summary)} It came from ${tools.get(event.stepId) ?? "a tool"}${drafted === undefined ? "" : `: ${drafted}`}.`,
       );
-    } else if (event.kind === "statement-drafted") {
-      lines.push(`Step ${event.stepId}: you drafted ${event.sql} (${event.rationale}).`);
-    } else if (event.kind === "tool-completed" || event.kind === "tool-refused") {
+    } else if (event.kind === "tool-refused") {
+      const drafted = drafts.get(event.stepId);
+      if (drafted !== undefined) lines.push(`Step ${event.stepId}: you drafted ${drafted}.`);
       lines.push(describeSettled(event, tools.get(event.stepId) ?? "a tool", connection));
+    } else if (event.kind === "tool-invoked" && !settled.has(event.stepId)) {
+      // The run was interrupted while the step was in flight, and whether it reached the database is unknowable. Stated
+      // so the model does not plan around a result that may never have existed.
+      const drafted = drafts.get(event.stepId);
+      if (drafted !== undefined) lines.push(`Step ${event.stepId}: you drafted ${drafted}.`);
+      lines.push(indeterminateText(event.stepId, event.tool));
     } else if (event.kind === "report-composed") {
       lines.push(`A report of ${event.claims.length} claim(s) was composed.`);
     } else if (event.kind === "plan-comparison") {
-      /*
-        Found by review on #344. Both of these are durable and NON-terminal, so a
-        drive can die after appending one — and a resumed run that was not told
-        would compare the same two plans again. Worse, after the artifact store has
-        released them it would be refused with `PLAN_RESULT_RELEASED` and be sent
-        looking for a mistake it had not made: the comparison it wanted is already
-        on its own ledger.
-
-        The statements are quoted rather than the plans: the plans carry table and
-        index names, which are untrusted input, and the summary is structural.
-      */
+      // Durable and not an ending, like a profile, a reading and a recommendation: a run that was not told would make
+      // it a second time (#344). The statements are quoted rather than the plans, whose names are untrusted input.
       lines.push(
-        `Two plans were already compared: ${event.before.sql} reaches its rows by ${event.before.summary.access}, and ${event.after.sql} by ${event.after.summary.access}. That comparison is recorded and must not be made again.`,
+        `Two plans were already compared: ${oneLineForPrompt(event.before.sql)} reaches its rows by ${event.before.summary.access}, and ${oneLineForPrompt(event.after.sql)} by ${event.after.summary.access}. That comparison is recorded and must not be made again.`,
       );
     } else if (event.kind === "table-profiled") {
-      // Same reasoning as the two below: durable, non-terminal, and a resumed run
-      // that was not told would spend a statement re-reading what it already has.
-      lines.push(describeTakenProfile(record.events, event, connection));
+      lines.push(describeTakenProfile(resultNameOf(events, event.artifact.correlationId), event, connection));
     } else if (event.kind === "declared-evidence") {
-      // Durable and non-terminal like the profile above, for a provider package's curated reading: a resumed run is
-      // told in its reading's words, read by the run's own language, or in Studio's sentence naming the stored
-      // spelling where the language no longer declares it.
-      const name = event.artifact === undefined ? undefined : resultNameOf(record.events, event.artifact.correlationId);
-      lines.push(declaredPriorProgress(record.statementLanguage, event, name));
+      // In its reading's words, read by the run's own language, or in Studio's sentence naming the stored spelling
+      // where the language no longer declares it.
+      const name = event.artifact === undefined ? undefined : resultNameOf(events, event.artifact.correlationId);
+      lines.push(declaredPriorProgress(statementLanguage, event, name));
     } else if (event.kind === "recommendation") {
-      lines.push(describePriorRecommendation(event, record.statementLanguage));
+      lines.push(describePriorRecommendation(event, statementLanguage));
     }
   }
+  return lines;
+}
 
-  // A step invoked with no outcome: the run was interrupted while it was in
-  // flight, and whether it reached the database is unknowable. Stated here so the
-  // model does not plan around a result that may never have existed.
-  const settled = new Set<string>();
-  for (const event of record.events) {
-    if (event.kind === "tool-completed" || event.kind === "tool-refused") settled.add(event.stepId);
-  }
-  for (const [stepId, toolName] of tools) {
-    if (!settled.has(stepId)) lines.push(indeterminateText(stepId, toolName));
-  }
-
-  if (lines.length === 0) return null;
-  // Only a step the ledger holds is evidence that something DROVE this run before.
-  // Narrative entries alone are not: T8 captures a context snapshot at run start, so
-  // a brand-new run can reach here with events but no history of being interrupted,
-  // and telling it that it was would be false.
-  const interrupted = tools.size > 0;
-  const preamble = interrupted
-    ? "This run was interrupted and has been resumed. It had already established the following, and none of it will be done again:"
-    : "This run has already established the following, and none of it will be done again:";
-  return `${preamble}\n${lines.join("\n")}`;
+/**
+ * What an earlier drive of this run established, as the step a resumed run starts from; none where it established
+ * nothing. Only a step the ledger holds is evidence that something drove the run before, so only then is it told so.
+ */
+function priorSteps(record: AgentRunRecord, connection: EngineConnection): readonly OpenStep[] {
+  const lines = progressLines(record, 0, connection);
+  if (lines.length === 0) return [];
+  const interrupted = toolsByStep(record.events).size > 0 ? ["This run was interrupted and has been resumed."] : [];
+  return [{ assistant: [], answers: [], progress: [...interrupted, ...lines] }];
 }
 
 /**
@@ -2267,6 +2288,12 @@ function deriveStepId(toolName: string, input: unknown, attempt = 1): string {
   return `step_${digest.slice(0, 32)}`;
 }
 
+/** What stands in place of a stored result once it is old. */
+const shortResult = (name: string, { summary }: AgentArtifactReference): NonNullable<StepAnswer["short"]> => ({
+  text: resultLine(name, summary),
+  again: "read_result",
+});
+
 /**
  * The step a call is, and the text of its result where the run already holds one: an identical call then sends
  * nothing and reads what it read before (#3886). Where the result is gone the call is a new step, charged as any other.
@@ -2277,13 +2304,14 @@ function stepOfCall(
   events: readonly AgentRunEvent[],
   toolName: string,
   input: unknown,
-): { readonly stepId: string; readonly held: string | null } {
+): { readonly stepId: string; readonly held: Pick<StepAnswer, "text" | "short"> | null } {
   for (let attempt = 1; ; attempt += 1) {
     const stepId = deriveStepId(toolName, input, attempt);
     const settled = events.find((event) => event.kind === "tool-completed" && event.stepId === stepId);
     if (settled?.kind !== "tool-completed") return { stepId, held: null };
-    const held = heldResultText(context, settled.artifact, settled.resultId ?? settled.artifact.correlationId);
-    if (held !== null) return { stepId, held };
+    const name = settled.resultId ?? settled.artifact.correlationId;
+    const text = heldResultText(context, settled.artifact, name);
+    if (text !== null) return { stepId, held: { text, short: shortResult(name, settled.artifact) } };
   }
 }
 
@@ -2426,6 +2454,10 @@ interface ModelTurn {
     no value to read and none is invented.
   */
   readonly finishReason: FinishReason | null;
+  /** The size of the request as the model server reported it. Absent where it reported none. */
+  readonly inputTokens?: number;
+  /** The size of the reply, likewise. */
+  readonly outputTokens?: number;
   readonly assistantMessages: readonly ModelMessage[];
 }
 
@@ -2601,9 +2633,8 @@ function toolSetOf(definitions: readonly AgentToolDefinition[]): ToolSet | undef
  */
 async function takeTurn(
   agentModel: AgentModel,
-  instructions: string,
-  messages: readonly ModelMessage[],
-  tools: ToolSet | undefined,
+  { instructions, tools }: Pick<RequestInput, "instructions" | "tools">,
+  request: Pick<AssembledRequest, "messages" | "maxOutputTokens">,
   remainingMs: number,
   /*
     A schema the reply must CONFORM to, for the prompted path only.
@@ -2693,8 +2724,9 @@ async function takeTurn(
     // instead — verified against the installed version, which throws
     // `Invalid prompt: System messages are not allowed` otherwise.
     instructions,
-    messages: [...messages],
-    ...(tools === undefined ? {} : { tools }),
+    messages: request.messages,
+    ...(request.maxOutputTokens === undefined ? {} : { maxOutputTokens: request.maxOutputTokens }),
+    ...(Object.keys(tools).length === 0 ? {} : { tools }),
     providerOptions,
     maxRetries: 0,
     // Real-time backstop for ONE call, sized by what the run has left. The
@@ -2717,6 +2749,8 @@ async function takeTurn(
     nothing and cannot be wrong if that stops being true.
   */
   let finishReason: FinishReason | null = null;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
   const toolCalls: { toolCallId: string; toolName: string; input: unknown }[] = [];
 
   try {
@@ -2728,6 +2762,7 @@ async function takeTurn(
         // Required by the type, guarded anyway: an adapter that left the field out would otherwise
         // overwrite a reason an earlier part had already stated with nothing.
         if (part.finishReason !== undefined) finishReason = part.finishReason;
+        if (part.type === "finish") ({ inputTokens, outputTokens } = part.totalUsage);
       } else if (part.type === "error") failure ??= part.error;
       else if (part.type === "abort") aborted = true;
     }
@@ -2755,6 +2790,8 @@ async function takeTurn(
     toolCalls,
     aborted: false,
     finishReason,
+    inputTokens,
+    outputTokens,
     assistantMessages: neutraliseAssistantMessages(
       response.messages.filter((message): message is AssistantModelMessage => message.role === "assistant"),
     ),
@@ -2798,31 +2835,16 @@ export function neutraliseAssistantMessages(messages: readonly AssistantModelMes
   });
 }
 
-function toolResultMessage(call: { toolCallId: string; toolName: string }, value: string): ModelMessage {
-  return {
-    role: "tool",
-    content: [
-      { type: "tool-result", toolCallId: call.toolCallId, toolName: call.toolName, output: { type: "text", value } },
-    ],
-  };
-}
-
-/**
- * The same answer, for a run whose model never made a tool call to answer.
- *
- * A `role: "tool"` message must reference a `tool_call_id` the assistant turn declared,
- * and on the prompted path the assistant declared nothing — the call was a JSON object
- * inside ordinary text. Sending a result for an id that is not in the transcript is what
- * a real endpoint answers with a 400, which would wedge every later turn of the run
- * rather than this one. So the server answers in the register the model spoke in.
- */
-function promptedResultMessage(call: { toolName: string }, value: string): ModelMessage {
-  return { role: "user", content: `The server ran ${call.toolName} and answers: ${value}` };
-}
-
 /** What handling one tool call did. `cancelled` and `reported` both end the run; `paused` leaves it paused. */
 type CallResult =
-  | { readonly kind: "answered"; readonly text: string }
+  | {
+      readonly kind: "answered";
+      readonly text: string;
+      /** What stands in its place once it is old (`StepAnswer.short`). */
+      readonly short?: StepAnswer["short"];
+      /** What it established, where the ledger holds nothing of the call. */
+      readonly progress?: string;
+    }
   | { readonly kind: "cancelled" }
   | { readonly kind: "reported" }
   | { readonly kind: "paused" };
@@ -3041,14 +3063,14 @@ export async function runInvestigation(
      * costs a sentence and was worth three runs; see `PROMPTED_PROTOCOL_REMINDER`.
      */
     const notice = (text: string): string => (prompted ? `${text} ${PROMPTED_PROTOCOL_REMINDER}` : text);
-    const messages: ModelMessage[] = [{ role: "user", content: record.objective }];
     // The conversation this run continues, stated before anything the model does. A
     // USER message rather than part of `systemPrompt` for the same reason the prompted
     // contract is: the context carries prose a user and a model wrote, and the prose
     // path's own guidance keeps every instruction in user messages. It is also fenced
     // inside `describeThreadContext`, because none of it is the server's voice.
     const threadContext = describeThreadContext(record);
-    if (threadContext !== null) messages.push({ role: "user", content: threadContext });
+    const conversation: RequestInput["conversation"] =
+      threadContext === null ? [] : [{ messages: [{ role: "user", content: threadContext }] }];
     /*
       The contract is a USER message, not an addition to the instructions, and that is the
       vendor's own guidance rather than a preference: the model card for the reasoning family
@@ -3058,27 +3080,68 @@ export async function runInvestigation(
       produced the action format correctly and ignored the arc, reporting on turn one with
       no readings. It also keeps `instructions` byte-for-byte what it was for every run.
     */
-    const contractAt = messages.length;
+    let contract: string | null = null;
+    /*
+      What every request of this drive is built from (`assembleRequest`, #3887): what the run was told about the
+      database, the steps of this question, and what the server said between them. Nothing else reaches the model.
+    */
+    let schema: RequestInput["schema"] = null;
+    const preface: ContextNote[] = [];
+    let openSteps = priorSteps(record, resources.connection);
+    let notices: readonly StepNotice[] = [];
+    const say = (content: string, standing?: true): void => {
+      notices = [
+        ...notices,
+        { afterStep: openSteps.length, text: content, ...(standing === undefined ? {} : { standing }) },
+      ];
+    };
+    /**
+     * Keeps what the model wrote and what it was answered. A server refuses a message without content, and a reply that
+     * holds nothing says nothing, so none is kept.
+     */
+    const keepStep = (
+      written: readonly ModelMessage[],
+      answers: readonly StepAnswer[],
+      progress: readonly string[],
+    ): void => {
+      const assistant = written.filter((message) => message.content.length > 0);
+      if (assistant.length > 0 || answers.length > 0) openSteps = [...openSteps, { assistant, answers, progress }];
+    };
     /**
      * The inventory this drive captured or took from the run's ledger, scrubbed as the model is shown it; null where
      * there is none. The two schema tools answer from it, so what they say is what the schema block says.
      */
     let inventory: AgentContextSnapshot | null = null;
-    /** Fixes the offer for the rest of the drive. The contract takes its place before what the run is told next. */
+    /** Fixes the offer for the rest of the drive. */
     const declareOffer = (): void => {
       offer = offeredTools(record, inventory);
       if (!prompted) {
         tools = declaredTools(offer);
         return;
       }
-      const contract = promptedToolContract(offer);
-      if (contract !== null) messages.splice(contractAt, 0, { role: "user", content: contract });
+      contract = promptedToolContract(offer);
     };
     /**
      * The shares of the window this drive's model is served with (#3884). A model server that states no window is
-     * worked with as if it had the assumed one, and so is a drive that was given no way to ask.
+     * worked with as if it had the assumed one, and so is a drive that was given no way to ask. A server that refuses a
+     * request for its size makes it smaller for the rest of the drive (`ask`).
      */
-    const budget = contextBudget(window?.total ?? ASSUMED_WINDOW_TOKENS, window?.input);
+    let served: ModelWindow = window ?? { total: ASSUMED_WINDOW_TOKENS, basis: "assumed", overflow: "error" };
+    let calibration = INITIAL_CALIBRATION;
+    let measured: RequestInput["measured"];
+    /** What the last request took of the window, for the panel. Absent until a request was answered. */
+    let contextUse: AgentContextUse | undefined;
+    /** The messages of the last request. */
+    /** How many events of the ledger the steps' progress was read from. */
+    let recorded = record.events.length;
+    /** Gives the last step the lines the ledger has for it, from the events that were recorded since the step before. */
+    const noteProgress = ({ events }: AgentRunRecord): void => {
+      const lines = progressLines({ ...record, events }, recorded, context.connection);
+      recorded = events.length;
+      const last = openSteps.at(-1);
+      if (last === undefined || lines.length === 0) return;
+      openSteps = [...openSteps.slice(0, -1), { ...last, progress: [...lines, ...last.progress] }];
+    };
     /**
      * Whether the smaller tool set has been declared to a PROMPTED run yet.
      *
@@ -3183,8 +3246,6 @@ export async function runInvestigation(
     let modelOutputLimitAsked = delivered["model-output-limit"];
     /** The call written into the text channel; see `stoppedWithAToolCall`. */
     let toolCallAsTextAnswers = delivered["tool-call-as-text"];
-    const priorProgress = describePriorProgress(record, context.connection);
-    if (priorProgress !== null) messages.push({ role: "user", content: priorProgress });
 
     // Step ids the ledger already knows, so a draft is recorded once per step and a
     // resumed run does not narrate work the dead process already narrated.
@@ -3334,9 +3395,8 @@ export async function runInvestigation(
         const capture = await captureContextSnapshot(context);
         if (capture.kind === "unavailable") {
           await recordRefusedCapture(capture);
-          messages.push({
-            role: "user",
-            content: operations
+          preface.push({
+            text: operations
               ? planningOperationsUngroundedNote(capture.detail, engine.noun)
               : planningUngroundedNote(capture.detail, engine.noun),
           });
@@ -3367,26 +3427,21 @@ export async function runInvestigation(
         // Names and indexes, and NO relations block: the graph is the most expensive
         // part of the packing and the least useful part of it here (#411). The note
         // comes first, because it is what says what the fenced block below it is for.
-        messages.push({ role: "user", content: planningOperationsContextNote(engine.noun) });
-        messages.push({
-          role: "user",
-          content: packOperationsInventory(packed, runAuthor(context), {
+        preface.push({ text: planningOperationsContextNote(engine.noun) });
+        preface.push({
+          text: packOperationsInventory(packed, runAuthor(context), {
             preface: planningSnapshotPreface(packed, readBy, engine.noun),
             noun: engine.noun,
           }),
         });
       } else {
-        messages.push({
-          role: "user",
-          content: schemaMessage(packed, questionOf(record), {
-            budget,
-            relayedBy: runAuthor(context),
-            noun: engine.noun,
-            mode: record.mode,
-            preface: planningSnapshotPreface(packed, readBy, engine.noun),
-            grounding: runServer.grounding,
-            capabilities: context.capabilities,
-          }),
+        schema = schemaInput(packed, questionOf(record), {
+          relayedBy: runAuthor(context),
+          noun: engine.noun,
+          mode: record.mode,
+          preface: planningSnapshotPreface(packed, readBy, engine.noun),
+          grounding: runServer.grounding,
+          capabilities: context.capabilities,
         });
       }
 
@@ -3399,9 +3454,8 @@ export async function runInvestigation(
       // egress is table and index names. What the estimates are here FOR is which table
       // is worth a reading, and a row count is all that answers it. Found by review on
       // #411.
-      messages.push({
-        role: "user",
-        content: packSchemaStatistics(packed, statistics, operations ? { detail: "rows" } : {}),
+      preface.push({
+        text: packSchemaStatistics(packed, statistics, operations ? { detail: "rows" } : {}),
       });
       grounding = {
         schemaKnown: true,
@@ -3478,27 +3532,22 @@ export async function runInvestigation(
         const snapshot = scrubSnapshotSentences(held, runTextScrub(context));
         inventory = snapshot;
         if (operations) {
-          messages.push({ role: "user", content: operationsContextNote(engine.noun) });
-          messages.push({
-            role: "user",
-            content: packOperationsInventory(snapshot, runAuthor(context), {
+          preface.push({ text: operationsContextNote(engine.noun) });
+          preface.push({
+            text: packOperationsInventory(snapshot, runAuthor(context), {
               preface: snapshotHandoverText(snapshot.fingerprint),
               noun: engine.noun,
             }),
           });
           return;
         }
-        messages.push({
-          role: "user",
-          content: schemaMessage(snapshot, questionOf(record), {
-            budget,
-            relayedBy: runAuthor(context),
-            noun: engine.noun,
-            mode: record.mode,
-            preface: snapshotHandoverText(snapshot.fingerprint),
-            grounding: languageGrounding,
-            capabilities: context.capabilities,
-          }),
+        schema = schemaInput(snapshot, questionOf(record), {
+          relayedBy: runAuthor(context),
+          noun: engine.noun,
+          mode: record.mode,
+          preface: snapshotHandoverText(snapshot.fingerprint),
+          grounding: languageGrounding,
+          capabilities: context.capabilities,
         });
       };
 
@@ -3529,9 +3578,8 @@ export async function runInvestigation(
         // run cannot send: asking for what the run cannot do is the #350 failure, and
         // this workflow is the one that reaches engines where the capture always fails.
         // A command-line run reads no catalog with a statement either, so its language words the advice.
-        messages.push({
-          role: "user",
-          content: operations
+        preface.push({
+          text: operations
             ? operationsUngroundedNote(capture.detail, engine.noun)
             : (languageGrounding.ungrounded?.(capture.detail, engine.noun) ?? capture.modelText),
         });
@@ -3656,7 +3704,7 @@ export async function runInvestigation(
       if (reserveAnnounced || record.mode !== "agent") return;
       if (maxTurns - turns > AGENT_REPORT_RESERVE_TURNS && remainingMs > AGENT_REPORT_RESERVE_MS) return;
       reserveAnnounced = true;
-      messages.push({ role: "user", content: notice(AGENT_REPORT_RESERVE_NOTICE) });
+      say(notice(AGENT_REPORT_RESERVE_NOTICE));
       await issueGuidance("report-reserve");
     };
 
@@ -3673,7 +3721,7 @@ export async function runInvestigation(
     const announcePlanBar = async (): Promise<void> => {
       if (!planBarDue || planBarAnnounced) return;
       planBarAnnounced = true;
-      messages.push({ role: "user", content: notice(AGENT_PLAN_BAR_NOTICE) });
+      say(notice(AGENT_PLAN_BAR_NOTICE));
       await issueGuidance("plan-bar");
     };
 
@@ -3686,7 +3734,7 @@ export async function runInvestigation(
     const announceHeldNotice = async (): Promise<void> => {
       if (heldNoticeDue === null || heldNoticeAnnounced) return;
       heldNoticeAnnounced = true;
-      messages.push({ role: "user", content: notice(heldNoticeDue) });
+      say(notice(heldNoticeDue));
       await issueGuidance("usage-bar");
     };
 
@@ -3745,8 +3793,8 @@ export async function runInvestigation(
       // Narrowed as well as told. Reminded runs that kept the whole set went back to
       // reading; see each variant's `narrowedExtras`.
       narrowed = true;
-      messages.push(...assistant);
-      messages.push({ role: "user", content: notice(BASELINE_NOTICES.reportReminder) });
+      keepStep(assistant, [], []);
+      say(notice(BASELINE_NOTICES.reportReminder));
       await issueGuidance("report-reminder");
       return true;
     };
@@ -3799,8 +3847,8 @@ export async function runInvestigation(
         return false;
       }
       planStatementAsks += 1;
-      messages.push(...assistant);
-      messages.push({ role: "user", content: notice(BASELINE_NOTICES.planStatement) });
+      keepStep(assistant, [], []);
+      say(notice(BASELINE_NOTICES.planStatement));
       await issueGuidance("plan-statement");
       return true;
     };
@@ -3909,8 +3957,61 @@ export async function runInvestigation(
         // would read as a statement arriving from nowhere.
         await recordPlanStatement(text);
       }
-      await service.finish(runId, status, { stopReason });
+      await service.finish(runId, status, { stopReason, ...(contextUse === undefined ? {} : { contextUse }) });
       return { runId, status, stopReason, turns, text };
+    };
+
+    /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
+    const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<ModelTurn> => {
+      const { account } = request;
+      logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
+        runId,
+        ...account,
+      });
+      ({ openSteps, notices } = request);
+      const turn = await takeTurn(model, input, request, budgetMs, undefined, record.workflowType, record.mode);
+      /*
+        What the server counted is what the next request is measured from. A server that counted nothing, and one that
+        reports zero says the same, leaves the estimate standing.
+      */
+      const reported = turn.inputTokens ?? 0;
+      if (reported > 0) {
+        calibration = calibrationOf(reported, account.estimated);
+        measured = {
+          tokens: reported + (turn.outputTokens ?? 0),
+          estimated: account.estimated + estimateMessages(turn.assistantMessages),
+        };
+      } else measured = undefined;
+      contextUse = {
+        usedTokens: reported > 0 ? reported : account.tokens,
+        windowTokens: account.window,
+        measured: reported > 0,
+      };
+      return turn;
+    };
+
+    /**
+     * One turn of the model. A request the server refuses for its size is followed by one smaller request, and the
+     * window it was built for is the run's from then on. If that is refused too, or nothing smaller can be sent, the
+     * run ends with the refusal.
+     */
+    const ask = async (input: RequestInput, budgetMs: number): Promise<ModelTurn> => {
+      const request = assembleRequest(input);
+      try {
+        return await send(input, request, budgetMs);
+      } catch (error) {
+        if (!(error instanceof LLMContextLengthError)) throw error;
+        const again = assembleAfterOverflow(input, request, error);
+        if (again === null) throw error;
+        logger.warn(`agent run ${runId} sends a smaller request after a refusal of its size`, {
+          runId,
+          modelId: model.modelId,
+          windowTokens: again.window.total,
+        });
+        ({ window: served, calibration } = again);
+        const leftMs = Math.min(Math.max(1, resources.deadline.remainingMs()), turnTimeoutMs);
+        return await send({ ...input, window: served }, again.request, leftMs);
+      }
     };
 
     /** One turn: the model's move and everything it asked for. `null` = keep going. */
@@ -3939,44 +4040,51 @@ export async function runInvestigation(
         );
         if (smaller !== null) {
           narrowingDeclared = true;
-          messages.push({
-            role: "user",
-            content: `The tools available to this run have been reduced. From now on ONLY these may be called, and any other name will be refused.\n\n${smaller}`,
-          });
+          say(
+            `The tools available to this run have been reduced. From now on ONLY these may be called, and any other name will be refused.\n\n${smaller}`,
+            true,
+          );
         }
       }
       // Built after the context, because in planning mode the rules depend on whether
       // there WAS one: a run told to plan against an inventory it was not given is the
       // same defect as a run given one and never told to use it (#350).
+      // The engine is the fence tag a plan run is told to write, so the prompt reads
+      // it from the connection this drive was given rather than from the record: the
+      // resources are what a statement would actually be run against.
+      const instructions = systemPrompt(record, grounding, engine, offer);
+      // Narrowed once the run has been told to finish; see each variant's `narrowedExtras`.
+      const offered = narrowed && !prompted ? narrowedTools(ledger, offer, narrowedAtEvent) : tools;
+      const input: RequestInput = {
+        window: served,
+        calibration,
+        ...(measured === undefined ? {} : { measured }),
+        instructions,
+        tools: offered ?? {},
+        ...(contract === null ? {} : { contract }),
+        offered: narrowed
+          ? narrowedToolNames(ledger, offer, narrowedAtEvent)
+          : new Set(offer.map((definition) => definition.name)),
+        schema,
+        preface,
+        conversation,
+        question: record.objective,
+        openSteps,
+        notices,
+      };
       let turn: ModelTurn;
       try {
-        turn = await takeTurn(
-          model,
-          // The engine is the fence tag a plan run is told to write, so the prompt reads
-          // it from the connection this drive was given rather than from the record: the
-          // resources are what a statement would actually be run against.
-          systemPrompt(record, grounding, engine, offer),
-          messages,
-          // Narrowed once the run has been told to finish; see each variant's `narrowedExtras`.
-          narrowed && !prompted ? narrowedTools(ledger, offer, narrowedAtEvent) : tools,
-          turnBudgetMs,
-          // Constraint measured and REVERTED; see the commit that removes it. Left unset here
-          // rather than deleted from `takeTurn`, because the seam is correct and the cost was in
-          // the model, not the wiring.
-          undefined,
-          record.workflowType,
-          record.mode,
-        );
+        turn = await ask(input, turnBudgetMs);
       } catch (error) {
         /*
           A turn that broke in TRANSPORT is not a turn the model failed, and this loop's other
           re-asks all cover the model.
 
           Re-asked rather than ended because nothing was written: `takeTurn` copies the transcript
-          (`messages: [...messages]`) and never mutates the caller's array, and every ledger write
+          (`assembleRequest`) and never changes what the run holds, and every ledger write
           for a call happens downstream in `handleCall`. So the re-ask sends byte-identical bytes —
           no second result for a `tool_call_id`, none of the wedging hazards the comments around
-          `toolResultMessage` guard.
+          `keepStep` guard.
 
           Bounded by the run's own clock and by a small count, so a provider that is genuinely down
           still ends the run — with its own error, finally meaning it.
@@ -4004,7 +4112,7 @@ export async function runInvestigation(
           resources.deadline.remainingMs() > 0
         ) {
           unreadableToolCallAnswers += 1;
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.unreadableToolCall) });
+          say(notice(BASELINE_NOTICES.unreadableToolCall));
           await issueGuidance("tool-call-unreadable");
           return null;
         }
@@ -4042,7 +4150,7 @@ export async function runInvestigation(
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.turnCutOff) });
+          say(notice(BASELINE_NOTICES.turnCutOff));
           await issueGuidance("turn-cut-off");
           return null;
         }
@@ -4098,7 +4206,7 @@ export async function runInvestigation(
           resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS
         ) {
           modelOutputLimitAsked += 1;
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.modelOutputLimit) });
+          say(notice(BASELINE_NOTICES.modelOutputLimit));
           await issueGuidance("model-output-limit");
           return null;
         }
@@ -4116,7 +4224,7 @@ export async function runInvestigation(
 
         The id is minted by the server because the model declared none. It correlates this
         loop's own bookkeeping and is never sent back as a `tool_call_id` — see
-        `promptedResultMessage` for why it cannot be.
+        `stepMessages` in `context/assemble.ts` for why it cannot be.
 
         A reply that names nothing stays prose, which is the correct reading: a model told it
         may answer without acting sometimes does.
@@ -4184,8 +4292,8 @@ export async function runInvestigation(
           stoppedWithAToolCall(turn.text, holdsTool)
         ) {
           toolCallAsTextAnswers += 1;
-          messages.push(...turn.assistantMessages);
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.toolCallAsText) });
+          keepStep(turn.assistantMessages, [], []);
+          say(notice(BASELINE_NOTICES.toolCallAsText));
           await issueGuidance("tool-call-as-text");
           return null;
         }
@@ -4230,7 +4338,7 @@ export async function runInvestigation(
         */
         if (turn.text.trim().length === 0 && !emptyTurnRetried && retriesEmptyTurn(model.modelId)) {
           emptyTurnRetried = true;
-          messages.push(...turn.assistantMessages);
+          keepStep(turn.assistantMessages, [], []);
           return null;
         }
         if (record.mode === "agent" && turn.text.trim().length > 0) {
@@ -4291,8 +4399,8 @@ export async function runInvestigation(
           answersUnreadStop(model.modelId)
         ) {
           unreadStopAsked += 1;
-          messages.push(...turn.assistantMessages);
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.unreadStop) });
+          keepStep(turn.assistantMessages, [], []);
+          say(notice(BASELINE_NOTICES.unreadStop));
           await issueGuidance("unread-stop");
           return null;
         }
@@ -4303,17 +4411,22 @@ export async function runInvestigation(
       // A run that has read this much and recorded nothing is looping rather than working,
       // so it is narrowed to what would finish it. Announced once, like every other notice,
       // because a set that shrinks without a word looks to the model like a broken server.
+      let remindAfterStep = false;
       if (!narrowed && toolCallsMade >= ceilingFor(model.modelId)) {
         narrowed = true;
         narrowedAtEvent = (await service.resume(runId)).record.events.length;
         if (reportReminders === 0) {
           reportReminders += 1;
-          messages.push({ role: "user", content: notice(BASELINE_NOTICES.reportReminder) });
+          remindAfterStep = true;
           await issueGuidance("report-reminder");
         }
       }
 
-      messages.push(...turn.assistantMessages);
+      const answers: StepAnswer[] = [];
+      const progress: string[] = [];
+      const answer = (call: (typeof calls)[number], given: Omit<StepAnswer, "callId" | "tool">): void => {
+        answers.push({ callId: call.toolCallId, tool: call.toolName, ...given });
+      };
       for (const call of calls) {
         // A tool this run HOLDS, read from the set the SDK was actually given. A name
         // the model invented reached nothing, and planning mode is handed no set at all
@@ -4398,7 +4511,7 @@ export async function runInvestigation(
             const text = BASELINE_NOTICES.presentBeforeReport;
             presentReminders += 1;
             await holdCall(call.toolName, text, undefined, "present-before-report");
-            messages.push(prompted ? promptedResultMessage(call, notice(text)) : toolResultMessage(call, text));
+            answer(call, { text: notice(text) });
             continue;
           }
         }
@@ -4472,7 +4585,7 @@ export async function runInvestigation(
             if (spoken.advice.narrow) narrowed = true;
             const said = spoken.advice.said;
             await holdCall(call.toolName, said, spoken.shortfall);
-            messages.push(prompted ? promptedResultMessage(call, notice(said)) : toolResultMessage(call, said));
+            answer(call, { text: notice(said) });
             continue;
           }
         }
@@ -4514,7 +4627,7 @@ export async function runInvestigation(
               citedOnlyEmpty,
             );
             await holdCall(call.toolName, text, undefined, "cite-what-you-read");
-            messages.push(prompted ? promptedResultMessage(call, notice(text)) : toolResultMessage(call, text));
+            answer(call, { text: notice(text) });
             continue;
           }
         }
@@ -4566,7 +4679,7 @@ export async function runInvestigation(
           if (text !== null) {
             compareReminders += 1;
             await holdCall(call.toolName, text, undefined, "compare-before-report");
-            messages.push(prompted ? promptedResultMessage(call, notice(text)) : toolResultMessage(call, text));
+            answer(call, { text: notice(text) });
             continue;
           }
         }
@@ -4580,7 +4693,7 @@ export async function runInvestigation(
           narrowedAtEvent,
           offer,
           inventory,
-          answerShare: budget.result,
+          answerShare: contextBudget(served.total, served.input).result,
         });
         if (outcome.kind === "cancelled") {
           // `runStep` already ended the run at its checkpoint; finishing again would
@@ -4593,7 +4706,8 @@ export async function runInvestigation(
           return { runId, status: "paused", stopReason: null, turns, text };
         }
         if (outcome.kind === "reported") return conclude("succeeded", "report-composed");
-        messages.push(prompted ? promptedResultMessage(call, outcome.text) : toolResultMessage(call, outcome.text));
+        answer(call, { text: outcome.text, ...(outcome.short === undefined ? {} : { short: outcome.short }) });
+        if (outcome.progress !== undefined) progress.push(outcome.progress);
         /*
           Due on a plan, and due on READING INSTEAD of one.
 
@@ -4623,7 +4737,9 @@ export async function runInvestigation(
           if (holds) heldNoticeDue = reading.declared.heldNotice;
         }
       }
+      keepStep(turn.assistantMessages, answers, progress);
       // After every result this turn owes, never between two of them.
+      if (remindAfterStep) say(notice(BASELINE_NOTICES.reportReminder));
       await announcePlanBar();
       await announceHeldNotice();
       return null;
@@ -4642,6 +4758,7 @@ export async function runInvestigation(
     while (result === null) {
       const remainingMs = resources.deadline.remainingMs();
       const status = await service.status(runId);
+      if (status !== null) noteProgress(status.record);
       if (status?.cancellationRequested === true) {
         result = await conclude("cancelled", "cancelled");
       } else if (status?.record.status === "paused") {
@@ -4658,6 +4775,13 @@ export async function runInvestigation(
   } finally {
     await service.releaseDrive(runId);
   }
+}
+
+/** The most of a call's arguments that is repeated once its step is folded. */
+const FOLDED_CALL_CHARS = 200;
+
+function callForPrompt(input: unknown): string {
+  return oneLineForPrompt(JSON.stringify(input)).slice(0, FOLDED_CALL_CHARS);
 }
 
 async function handleCall(input: {
@@ -4704,7 +4828,12 @@ async function handleCall(input: {
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
     const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
     if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
-    return { kind: "answered", text: outcome.modelText };
+    return {
+      kind: "answered",
+      text: outcome.modelText,
+      short: { text: `The tables ${call.toolName} answered with are left out here.`, again: call.toolName },
+      progress: `You looked at the schema with ${call.toolName}: ${callForPrompt(call.input)}`,
+    };
   }
   if (call.toolName === "read_result") return readResult(service, context, call.input);
   // Profiling DOES reach a database, but its statement is composed from the run's
@@ -4724,7 +4853,7 @@ async function handleCall(input: {
   // and the same read answers whether the run was paused meanwhile.
   const live = await service.status(record.runId);
   const { stepId, held } = stepOfCall(context, live?.record.events ?? [], name, identifyingInput(call.input, language));
-  if (held !== null) return { kind: "answered", text: held };
+  if (held !== null) return { kind: "answered", ...held };
   // The draft is narrated before the invocation it describes, and only for a step
   // the ledger has not seen: a resumed run that replays a call must not write a
   // second draft for it.
@@ -4750,12 +4879,14 @@ async function handleCall(input: {
   // closure because the settlement the ledger records deliberately does not carry
   // prose.
   let modelText = "";
+  let short: StepAnswer["short"];
   const result = await service.runStep(
     record.runId,
     invocation,
     async (resultId) => {
       const outcome = await invokeDatabaseTool(stepContext(context, resultId), name, call.input, snapshot);
       modelText = outcome.modelText;
+      if (outcome.kind === "completed") short = shortResult(resultId, outcome.artifact);
       return settlementOf(outcome);
     },
     context.readAllowance,
@@ -4763,7 +4894,8 @@ async function handleCall(input: {
 
   if (result.kind === "cancelled") return { kind: "cancelled" };
   if (result.kind === "paused") return { kind: "paused" };
-  if (result.kind === "performed") return { kind: "answered", text: modelText };
+  if (result.kind === "performed")
+    return { kind: "answered", text: modelText, ...(short === undefined ? {} : { short }) };
   if (result.kind === "replayed") {
     return {
       kind: "answered",
@@ -4814,6 +4946,7 @@ export async function profileTable(
   // Recorded under the operation the run's own definition of the tool names, as every database tool's step is.
   const { operationId } = agentToolDefinition(context.statementLanguage, context.workflowType, "profile_table");
   let modelText = "";
+  let short: StepAnswer["short"];
   const result = await service.runStep(
     record.runId,
     { stepId, tool: "profile_table", ...(operationId === undefined ? {} : { operationId }) },
@@ -4828,6 +4961,7 @@ export async function profileTable(
         artifact: outcome.artifact,
         profile: outcome.profile,
       });
+      short = { text: describeTakenProfile(resultId, outcome, context.connection) };
       return { kind: "completed", artifact: outcome.artifact };
     },
     context.readAllowance,
@@ -4835,7 +4969,8 @@ export async function profileTable(
 
   if (result.kind === "cancelled") return { kind: "cancelled" };
   if (result.kind === "paused") return { kind: "paused" };
-  if (result.kind === "performed") return { kind: "answered", text: modelText };
+  if (result.kind === "performed")
+    return { kind: "answered", text: modelText, ...(short === undefined ? {} : { short }) };
   if (result.kind === "replayed") {
     // The profile is already on this run's ledger; re-reading the table would spend
     // a statement to learn what the run already knows. The counts the ledger keeps are
@@ -4845,7 +4980,7 @@ export async function profileTable(
       other.kind === "table-profiled" &&
       event.kind === "tool-completed" &&
       other.artifact.correlationId === event.artifact.correlationId
-        ? [describeTakenProfile(record.events, other, context.connection)]
+        ? [describeTakenProfile(resultNameOf(record.events, other.artifact.correlationId), other, context.connection)]
         : [],
     );
     const settled = describeSettled(event, "profile_table", context.connection);
@@ -4881,10 +5016,11 @@ async function readDeclaredReading(
   const covered = parsed.success ? parsed.data : undefined;
   const { record } = await service.resume(context.runId);
   const { stepId, held } = stepOfCall(context, record.events, tool.name, covered ?? call.input);
-  if (held !== null) return { kind: "answered", text: held };
+  if (held !== null) return { kind: "answered", ...held };
   known.add(stepId);
 
   let modelText = "";
+  let short: StepAnswer["short"];
   const result = await service.runStep(
     context.runId,
     { stepId, tool: tool.name, operationId: tool.operationId },
@@ -4900,6 +5036,7 @@ async function readDeclaredReading(
               ? tool.refused(outcome.refusal, covered)
               : null;
       if (event !== null) await service.recordEvent(context.runId, event);
+      if (outcome.kind === "completed") short = shortResult(resultId, outcome.artifact);
       return settlementOf(outcome);
     },
     context.readAllowance,
@@ -4907,7 +5044,8 @@ async function readDeclaredReading(
 
   if (result.kind === "cancelled") return { kind: "cancelled" };
   if (result.kind === "paused") return { kind: "paused" };
-  if (result.kind === "performed") return { kind: "answered", text: modelText };
+  if (result.kind === "performed")
+    return { kind: "answered", text: modelText, ...(short === undefined ? {} : { short }) };
   if (result.kind === "replayed") {
     return {
       kind: "answered",
@@ -4983,7 +5121,15 @@ async function readResult(service: AgentRunService, context: AgentToolContext, i
   if (asked.kind === "unavailable") return await declined(service, context.runId, "read_result", asked);
   const { record } = await service.resume(context.runId);
   const found = await service.findResult(record, asked.request.result);
-  return { kind: "answered", text: readResultTool(context, found, asked.request) };
+  const text = readResultTool(context, found, asked.request);
+  // An answer that shows no rows is a sentence about the call, such as a column that is not there, and stays as it is.
+  if (found === null || !text.includes(UNTRUSTED_CONTENT_BEGIN)) return { kind: "answered", text };
+  return {
+    kind: "answered",
+    text,
+    short: shortResult(found.resultId, found.artifact),
+    progress: `You read a part of ${found.resultId} with read_result: ${callForPrompt(input)}`,
+  };
 }
 
 /** A proposed change, recorded and offered to the user. Nothing here executes it. */

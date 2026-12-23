@@ -1,0 +1,538 @@
+import { describe, expect, test } from "bun:test";
+import { jsonSchema, type ModelMessage, tool, validateModelMessages } from "ai";
+import {
+  assembleAfterOverflow,
+  type AssembledRequest,
+  assembleRequest,
+  calibrationOf,
+  estimateMessages,
+  INITIAL_CALIBRATION,
+  type OpenStep,
+  type RequestInput,
+  type StepAnswer,
+} from "@/lib/agent/context/assemble";
+import { contextBudget } from "@/lib/agent/context/budget";
+import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import type { AgentContextSnapshot } from "@/lib/agent/types";
+import { RequestTooLargeError } from "@/lib/agent/window-errors";
+import { fenceUntrustedContent, UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
+import { rankingSchema, snapshotOf } from "../../../../helpers/schema-ranking";
+
+const GITLAB = rankingSchema("gitlab");
+const firstTables = (count: number): AgentContextSnapshot => ({ ...GITLAB, objects: GITLAB.objects.slice(0, count) });
+
+const windowOf = (total: number, more: Partial<ModelWindow> = {}): ModelWindow => ({
+  total,
+  basis: "served",
+  overflow: "error",
+  ...more,
+});
+
+const TOOLS = {
+  run_read_query: tool({
+    description: "Reads rows with one SELECT.",
+    inputSchema: jsonSchema({ type: "object", properties: { sql: { type: "string" } } }),
+  }),
+};
+
+const input = (more: Partial<RequestInput> = {}): RequestInput => ({
+  window: windowOf(32_768),
+  calibration: INITIAL_CALIBRATION,
+  instructions: "You read a database and answer from what you read.",
+  tools: TOOLS,
+  offered: new Set(["run_read_query", "read_result", "describe_tables"]),
+  schema: null,
+  preface: [],
+  conversation: [],
+  question: "Which issues are open?",
+  openSteps: [],
+  notices: [],
+  ...more,
+});
+
+const schemaOf = (snapshot: AgentContextSnapshot, text = "Which issues are open?"): RequestInput["schema"] => ({
+  snapshot,
+  question: { text },
+  options: { relayedBy: "Example provider", noun: TABLE_INVENTORY_NOUN, tools: true },
+});
+
+const fenced = (rows: string): string =>
+  fenceUntrustedContent(rows, {
+    label: "rows",
+    operationId: "sql.query.read",
+    reference: "r1",
+    relayedBy: "Example provider",
+  });
+
+const rowsText = (step: number, words: number): string =>
+  `Stored as artifact r${step}.\n${fenced(`row of step ${step} `.repeat(Math.ceil(words / 5)))}`;
+
+const answerOf = (step: number, words: number): StepAnswer => ({
+  callId: `call_${step}`,
+  tool: "run_read_query",
+  text: rowsText(step, words),
+  short: { text: `r${step}: 200 rows, columns id, title.`, again: "read_result" },
+});
+
+const callsOf = (...ids: readonly string[]): ModelMessage => ({
+  role: "assistant",
+  content: ids.map((toolCallId) => ({
+    type: "tool-call",
+    toolCallId,
+    toolName: "run_read_query",
+    input: { sql: `SELECT ${toolCallId}` },
+  })),
+});
+
+/** A step of one read whose answer is about `words` words long. */
+const readStep = (step: number, words = 900): OpenStep => ({
+  assistant: [callsOf(`call_${step}`)],
+  answers: [answerOf(step, words)],
+  progress: [`r${step}: 200 rows, columns id, title, from run_read_query: SELECT ${step}.`],
+});
+
+const steps = (count: number, words?: number): readonly OpenStep[] =>
+  Array.from({ length: count }, (_, at) => readStep(at + 1, words));
+
+const textOf = ({ content }: ModelMessage): string =>
+  typeof content === "string"
+    ? content
+    : content
+        .map((part) =>
+          part.type === "text"
+            ? part.text
+            : part.type === "tool-result" && part.output.type === "text"
+              ? part.output.value
+              : "",
+        )
+        .join("");
+const textsOf = ({ messages }: Pick<AssembledRequest, "messages">): readonly string[] => messages.map(textOf);
+
+const expectValid = async (messages: readonly ModelMessage[]): Promise<void> => {
+  expect(await validateModelMessages({ messages: [...messages] })).toMatchObject({ valid: true });
+};
+
+describe("the order of a request", () => {
+  test("everything a run holds is in it, what changes least first", async () => {
+    const request = assembleRequest(
+      input({
+        contract: "The tools, in prose.",
+        schema: schemaOf(GITLAB),
+        preface: [{ text: "A note about the statistics." }],
+        conversation: [{ messages: [{ role: "user", content: "An earlier question." }] }],
+        openSteps: [{ assistant: [], answers: [], progress: ["An established fact."] }, readStep(1, 10)],
+        notices: [
+          { afterStep: 1, text: "Said before the first step." },
+          { afterStep: 2, text: "Said after it." },
+        ],
+      }),
+    );
+    const texts = textsOf(request);
+    expect(texts).toEqual([
+      "The tools, in prose.",
+      expect.stringContaining("All names"),
+      "An earlier question.",
+      expect.stringContaining("With their columns"),
+      "A note about the statistics.",
+      "Which issues are open?",
+      expect.stringMatching(/^Work so far in this question\.[^]*\nAn established fact\.$/),
+      "Said before the first step.",
+      "",
+      rowsText(1, 10),
+      "Said after it.",
+    ]);
+    await expectValid(request.messages);
+    expect(request.account.leftOut).toMatchObject({ results: 0, steps: 1, notices: 0 });
+    expect(request.account.leftOut.tables).toBeGreaterThan(1_000);
+  });
+
+  test("a schema that fits is one message, and nothing of it is left out", () => {
+    const request = assembleRequest(input({ schema: schemaOf(firstTables(5)) }));
+    expect(request.messages).toHaveLength(2);
+    expect(request.account.leftOut.tables).toBe(0);
+  });
+
+  test("the notes are paid from the schema's share", () => {
+    const preface = [{ text: "A word about the statistics. ".repeat(200) }];
+    const less = assembleRequest(input({ schema: schemaOf(GITLAB), preface }));
+    const more = assembleRequest(input({ schema: schemaOf(GITLAB) }));
+    expect(less.account.leftOut.tables).toBeGreaterThan(more.account.leftOut.tables);
+    expect((less.account.parts.schema + less.account.parts.notes) * 1.2).toBeLessThanOrEqual(
+      contextBudget(32_768).schema,
+    );
+  });
+
+  test("within a question a request grows at its end only, byte for byte", () => {
+    const notices = [
+      { afterStep: 0, text: "First." },
+      { afterStep: 2, text: "Second." },
+    ];
+    let before = "";
+    for (let count = 0; count <= 6; count += 1) {
+      const request = assembleRequest(
+        input({
+          schema: schemaOf(GITLAB),
+          openSteps: steps(count),
+          notices: notices.filter(({ afterStep }) => afterStep <= count),
+        }),
+      );
+      expect(request.account.shortened).toBe(false);
+      const now = JSON.stringify(request.messages).slice(0, -1);
+      expect(now).toStartWith(before);
+      before = now;
+    }
+  });
+
+  test("a call that was written as text is answered as text", async () => {
+    const answer = { ...answerOf(1, 5), callId: "prompted_1" };
+    const written: OpenStep = { assistant: [{ role: "assistant", content: "{}" }], answers: [answer], progress: [] };
+    const { messages } = assembleRequest(input({ openSteps: [written] }));
+    expect(messages.at(-1)).toEqual({
+      role: "user",
+      content: `The server ran run_read_query and answers: ${answer.text}`,
+    });
+    await expectValid(messages);
+  });
+});
+
+describe("shortening", () => {
+  const long = input({ openSteps: steps(20, 1_100) });
+
+  test("starts only where the size passes the budget, and leaves half of the question's room free", () => {
+    expect(assembleRequest(input({ openSteps: steps(5, 900) })).account.shortened).toBe(false);
+    const { account } = assembleRequest(long);
+    expect(account.shortened).toBe(true);
+    const beside = account.parts.instructions * INITIAL_CALIBRATION;
+    expect(account.tokens).toBeLessThanOrEqual(beside + (contextBudget(32_768).shortenAt - beside) / 2);
+  });
+
+  test("names every shortened result with its row count, and the tool that shows it again", () => {
+    const request = assembleRequest(long);
+    const all = textsOf(request).join("\n");
+    expect(request.account.leftOut.results).toBeGreaterThan(5);
+    for (let step = 1; step <= 20; step += 1) {
+      const whole = all.includes(rowsText(step, 1_100));
+      expect(all.includes(`r${step}: 200 rows, columns id, title. read_result shows them again.`)).toBe(!whole);
+    }
+  });
+
+  test.each([
+    [16_384, 1],
+    [32_768, 2],
+    [50_000, 2],
+    [100_000, 3],
+  ])("at %d tokens the newest %d results stay whole", (window, whole) => {
+    const words = Math.floor(window / 7);
+    const request = assembleRequest(input({ window: windowOf(window), openSteps: steps(12, words) }));
+    const texts = textsOf(request);
+    for (let step = 13 - whole; step <= 12; step += 1) expect(texts).toContain(rowsText(step, words));
+    expect(texts).not.toContain(rowsText(12 - whole, words));
+  });
+
+  test("is not repeated: the next request goes on from the shortened one", () => {
+    const first = assembleRequest(long);
+    const next = assembleRequest({ ...long, openSteps: [...first.openSteps, readStep(21)], notices: first.notices });
+    expect(next.account.shortened).toBe(false);
+    expect(JSON.stringify(next.messages)).toStartWith(JSON.stringify(first.messages).slice(0, -1));
+  });
+
+  test("keeps errors, the model's own messages, and does not offer a tool the run no longer holds", () => {
+    const failed: OpenStep = {
+      assistant: [callsOf("call_0")],
+      answers: [{ callId: "call_0", tool: "run_read_query", text: "column does not exist" }],
+      progress: [],
+    };
+    const request = assembleRequest({ ...long, offered: new Set(), openSteps: [failed, ...steps(20, 1_100)] });
+    const texts = textsOf(request);
+    expect(texts).toContain("column does not exist");
+    expect(texts).toContain("r1: 200 rows, columns id, title.");
+    expect<unknown>(request.messages.filter((message) => message.role === "assistant")).toEqual(
+      [failed, ...steps(20)].flatMap((step) => step.assistant),
+    );
+  });
+
+  test("drops every notice but the last, one that changes the run, and one that answers a step without a call", async () => {
+    const prose: OpenStep = { assistant: [{ role: "assistant", content: "I think so." }], answers: [], progress: [] };
+    const request = assembleRequest({
+      ...long,
+      openSteps: [...steps(16, 1_100), prose, readStep(17, 1_100)],
+      notices: [
+        { afterStep: 3, text: "Dropped." },
+        { afterStep: 4, text: "Standing.", standing: true },
+        { afterStep: 17, text: "Read something." },
+        { afterStep: 18, text: "The last." },
+      ],
+    });
+    const texts = textsOf(request);
+    expect(texts).not.toContain("Dropped.");
+    for (const kept of ["Standing.", "Read something.", "The last."]) expect(texts).toContain(kept);
+    expect(request.account.leftOut.notices).toBe(1);
+    await expectValid(request.messages);
+  });
+
+  test("folds the oldest steps into one message where short results are not enough", async () => {
+    const wordy = steps(40, 40).map((step) => ({
+      ...step,
+      assistant: [{ role: "assistant" as const, content: "thinking ".repeat(300) }, ...step.assistant],
+    }));
+    const request = assembleRequest({ ...long, openSteps: wordy });
+    const { steps: folded } = request.account.leftOut;
+    expect(folded).toBeGreaterThan(3);
+    expect(textsOf(request)[1]).toBe(
+      [
+        'Work so far in this question. None of it will be done again. Cite a result by its name, r1 for example as {"source":"artifact","correlationId":"r1"}. read_result shows the rows of a result again.',
+        ...wordy.slice(0, folded).flatMap((step) => step.progress),
+      ].join("\n"),
+    );
+    await expectValid(request.messages);
+    // The next one folds nothing new.
+    const next = assembleRequest({ ...long, openSteps: request.openSteps, notices: request.notices });
+    expect(next.messages).toEqual(request.messages);
+  });
+
+  test("folds nothing where short results are enough to go on, although half of the room is not free", () => {
+    const batch = (first: number): OpenStep => {
+      const ids = Array.from({ length: 6 }, (_, at) => first + at);
+      return {
+        assistant: [callsOf(...ids.map((id) => `call_${id}`))],
+        answers: ids.map((id) => answerOf(id, 2_600)),
+        progress: ids.map((id) => `r${id}: 200 rows.`),
+      };
+    };
+    const request = assembleRequest(input({ openSteps: [batch(1), batch(7)] }));
+    const { shortenAt } = contextBudget(32_768);
+    expect(request.account.leftOut).toMatchObject({ results: 6, steps: 0 });
+    expect(request.account.tokens).toBeGreaterThan(shortenAt / 2);
+    expect(request.account.tokens).toBeLessThanOrEqual(shortenAt);
+  });
+
+  test("keeps every answer the model has not read, until they do not fit at all", async () => {
+    const answers = (count: number): OpenStep => ({
+      assistant: [callsOf(...Array.from({ length: count }, (_, at) => `call_${at + 10}`))],
+      answers: Array.from({ length: count }, (_, at) => answerOf(at + 10, 1_100)),
+      progress: [],
+    });
+    const some = assembleRequest(input({ openSteps: [...steps(4, 1_100), answers(22)] }));
+    expect(some.account.leftOut.results).toBe(4);
+    expect(some.account.tokens).toBeGreaterThan(contextBudget(32_768).shortenAt);
+    const many = assembleRequest(input({ openSteps: [answers(40)] }));
+    expect(many.account.leftOut.results).toBeGreaterThan(10);
+    expect(many.account.tokens).toBeLessThanOrEqual(contextBudget(32_768).input);
+    await expectValid(many.messages);
+  });
+
+  test("keeps the fence of what stays, and cuts none open", () => {
+    const all = textsOf(assembleRequest(long)).join("\n");
+    expect(all.split(UNTRUSTED_CONTENT_BEGIN).length).toBeGreaterThan(2);
+    expect(all.split(UNTRUSTED_CONTENT_BEGIN)).toHaveLength(all.split(UNTRUSTED_CONTENT_END).length);
+  });
+
+  test("ends with the largest part named where nothing is left to shorten", () => {
+    const question = "why ".repeat(40_000);
+    let failure: unknown;
+    try {
+      assembleRequest(input({ question, openSteps: steps(3) }));
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(RequestTooLargeError);
+    const { windowTokens, requestedTokens, largest } = failure as RequestTooLargeError;
+    expect(windowTokens).toBe(32_768);
+    expect(largest.part).toBe("question");
+    expect(largest.tokens).toBeGreaterThan(40_000);
+    expect(requestedTokens).toBeGreaterThan(largest.tokens);
+  });
+});
+
+describe("the size of a request", () => {
+  const openSteps = steps(6);
+  const sent = assembleRequest(input({ openSteps: openSteps.slice(0, 5) }));
+
+  test("is the estimate with the factor on it until the server has reported one", () => {
+    expect(sent.account.measured).toBe(false);
+    expect(sent.account.tokens).toBe(Math.ceil(sent.account.estimated * INITIAL_CALIBRATION));
+  });
+
+  test("counts a part it has no rule for by what it holds, not as nothing", () => {
+    const file = { type: "file" as const, mediaType: "text/csv", data: "id,title;".repeat(500) };
+    expect(estimateMessages([{ role: "assistant", content: [file] }])).toBeGreaterThan(500);
+  });
+
+  test("goes on from what the server counted", () => {
+    const measured = { tokens: Math.round(sent.account.estimated * 0.9), estimated: sent.account.estimated };
+    const { account } = assembleRequest(input({ openSteps, calibration: 0.9, measured }));
+    expect(account.measured).toBe(true);
+    expect(account.tokens).toBe(Math.ceil(measured.tokens + 0.9 * (account.estimated - measured.estimated)));
+  });
+
+  test.each([
+    [0.01, 0.7],
+    [40, 1.5],
+  ])("believes a report of %d times the estimate only as %d", (factor, believed) => {
+    expect(calibrationOf(factor * 1_000, 1_000)).toBe(believed);
+    const measured = { tokens: factor * sent.account.estimated, estimated: sent.account.estimated };
+    const { account } = assembleRequest(input({ openSteps, calibration: believed, measured }));
+    expect(account.tokens).toBe(Math.ceil(believed * account.estimated));
+  });
+
+  test("a higher report starts shortening earlier", () => {
+    const at = (calibration: number) => assembleRequest(input({ calibration, openSteps: steps(17, 1_000) })).account;
+    expect(at(1).shortened).toBe(false);
+    expect(at(1.5).shortened).toBe(true);
+  });
+
+  test("the reply is bounded only for a server that cuts in silence", () => {
+    expect(sent.maxOutputTokens).toBeUndefined();
+    const silent = assembleRequest(input({ window: windowOf(32_768, { overflow: "silent" }) }));
+    expect(silent.maxOutputTokens).toBe(32_768 - silent.account.tokens - 512);
+  });
+
+  test("a tool whose schema has to be waited for is refused, not counted as nothing", () => {
+    const later = tool({ inputSchema: jsonSchema(Promise.resolve({ type: "object" as const })) });
+    expect(() => assembleRequest(input({ tools: { later } }))).toThrow("the input schema of later is not known");
+  });
+});
+
+describe("after the server refused a request", () => {
+  const refusedInput = input({ schema: schemaOf(GITLAB), openSteps: steps(10, 900) });
+  const sent = assembleRequest(refusedInput);
+
+  test("a stated limit becomes the window, and a stated size the calibration", () => {
+    const again = assembleAfterOverflow(refusedInput, sent, {
+      limit: 16_384,
+      requested: sent.account.estimated * 1.3,
+    })!;
+    expect(again.window.total).toBe(16_384);
+    expect(again.calibration).toBeCloseTo(1.3);
+    expect(again.request.account.tokens).toBeLessThanOrEqual(contextBudget(16_384).input);
+    expect(again.request.messages).not.toEqual(sent.messages);
+  });
+
+  test("without a stated limit three quarters of what was sent is the window", () => {
+    const again = assembleAfterOverflow(refusedInput, sent, {})!;
+    expect(again.window.total).toBe(Math.floor(sent.account.tokens * 0.75));
+    expect(again.calibration).toBe(INITIAL_CALIBRATION);
+  });
+
+  test("a limit that changes nothing is followed by the smaller window", () => {
+    const again = assembleAfterOverflow(refusedInput, sent, { limit: 32_768 })!;
+    expect(again.window.total).toBe(Math.floor(sent.account.tokens * 0.75));
+    expect(again.request.messages).not.toEqual(sent.messages);
+  });
+
+  test("nothing is sent where nothing smaller can be", () => {
+    const only = input({ question: "why ".repeat(20_000) });
+    expect(assembleAfterOverflow(only, assembleRequest(only), {})).toBeNull();
+    const small = input();
+    expect(assembleAfterOverflow(small, assembleRequest(small), { limit: 20_000 })).toBeNull();
+  });
+
+  test("an error that is not about the size is not swallowed", () => {
+    const broken = { ...refusedInput, window: windowOf(32_768, { input: -1 }) };
+    expect(() => assembleAfterOverflow(broken, sent, {})).toThrow(RangeError);
+  });
+});
+
+/** A small generator with a stated seed, so a failure names the case that failed. */
+function randomFrom(seed: number): (most: number) => number {
+  let state = seed;
+  return (most) => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return Math.floor((state / 2 ** 32) * (most + 1));
+  };
+}
+
+const WORDS = ["issue ", "2026-12-23 ", '{"id": 41}, ', "ölçüm değeri ", "公開 ", "a_b.c_d ", "\n"];
+
+describe("over random questions, results, schemas and windows", () => {
+  const caseOf = (seed: number): RequestInput => {
+    const random = randomFrom(seed);
+    const text = (most: number): string => {
+      const word = WORDS[random(WORDS.length - 1)];
+      return word.repeat(random(Math.ceil(most / word.length)));
+    };
+    const total = [16_384, 20_000, 32_768, 50_000, 100_000, 200_000][random(5)];
+    const count = random(25);
+    let call = 0;
+    const openSteps = Array.from({ length: count }, (_, at): OpenStep => {
+      const kind = random(9);
+      if (kind === 0) return { assistant: [{ role: "assistant", content: "Prose. " }], answers: [], progress: [] };
+      const ids = Array.from({ length: 1 + random(3) }, () => `call_${(call += 1)}`);
+      const asText = kind === 1;
+      return {
+        assistant: asText ? [{ role: "assistant", content: "{}" }] : [callsOf(...ids)],
+        answers: ids.map((callId, index) => ({
+          callId,
+          tool: "run_read_query",
+          text: random(5) === 0 ? `error ${text(400)}` : fenced(text((total * 4) / 20)),
+          ...(random(5) === 0
+            ? {}
+            : { short: { text: `r${at}_${index}: ${random(500)} rows.`, again: "read_result" } }),
+        })),
+        progress: [`step ${at}: ${text(200)}`],
+      };
+    });
+    const notices = openSteps.flatMap((step, at) =>
+      step.answers.length === 0 || random(4) === 0 ? [{ afterStep: at + 1, text: `Notice ${at}.` }] : [],
+    );
+    return input({
+      window: windowOf(total, random(1) === 0 ? {} : { overflow: "silent" }),
+      calibration: 0.7 + random(80) / 100,
+      schema: random(3) === 0 ? null : schemaOf(random(3) === 0 ? snapshotOf([]) : firstTables(1 + random(60))),
+      preface: random(1) === 0 ? [] : [{ text: text(2_000) }],
+      conversation: random(1) === 0 ? [] : [{ messages: [{ role: "user", content: `Earlier. ${text(3_000)}` }] }],
+      question: `Why? ${text(random(9) === 0 ? 200_000 : 2_000)}`,
+      openSteps,
+      notices,
+    });
+  };
+
+  test("a request fits or the run ends with a reason, and the messages are ones a server takes", async () => {
+    let sent = 0;
+    let shortened = 0;
+    let refused = 0;
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const given = caseOf(seed);
+      const before = structuredClone({ openSteps: given.openSteps, notices: given.notices });
+      let request: AssembledRequest;
+      try {
+        request = assembleRequest(given);
+      } catch (error) {
+        if (!(error instanceof RequestTooLargeError)) throw error;
+        expect(error.largest.tokens).toBeGreaterThan(0);
+        refused += 1;
+        continue;
+      }
+      sent += 1;
+      if (request.account.shortened) shortened += 1;
+      const { account, messages } = request;
+      const where = `seed ${seed}`;
+      expect(account.tokens, where).toBeLessThanOrEqual(contextBudget(given.window.total).input);
+      if (request.maxOutputTokens !== undefined) {
+        expect(account.tokens + request.maxOutputTokens + 512, where).toBe(given.window.total);
+      }
+      // The same input gives the same bytes, and the input is not written to.
+      expect(JSON.stringify(assembleRequest(given)), where).toBe(JSON.stringify(request));
+      expect({ openSteps: given.openSteps, notices: given.notices }).toEqual(before);
+
+      const calls: string[] = [];
+      const answered: string[] = [];
+      for (const { content } of messages) {
+        if (typeof content === "string") continue;
+        for (const part of content) {
+          if (part.type === "tool-call") calls.push(part.toolCallId);
+          if (part.type === "tool-result") answered.push(part.toolCallId);
+        }
+      }
+      expect(answered, where).toEqual(calls);
+      const newest = given.openSteps.flatMap((step) => step.answers).findLast((answer) => answer.short !== undefined);
+      if (newest !== undefined) expect(textsOf(request).join("\n"), where).toContain(newest.text);
+      // oxlint-disable-next-line no-await-in-loop -- one case after the other, so a failure names its seed.
+      expect(await validateModelMessages({ messages }), where).toMatchObject({ valid: true });
+    }
+    expect(sent).toBeGreaterThan(200);
+    expect(shortened).toBeGreaterThan(50);
+    expect(refused).toBeGreaterThan(5);
+  });
+});

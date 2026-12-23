@@ -63,7 +63,7 @@ The agent is tested with models served with a context window of at least 32,768 
 What counts is the window your server gives the model, not the one it was trained for: Ollama, for example, serves 4,096 tokens by default on a card with less than 24 GB, so set `OLLAMA_CONTEXT_LENGTH=32768` before you start it; for llama.cpp start the server with `-c 32768`.
 Where you set `-np`, llama.cpp divides that number among its slots, so give each slot 32,768: `-np 4` needs `-c 131072`.
 Studio reads the served window and shows it.
-Between 16,384 and 32,767 the agent works, but we do not test it.
+Between 16,384 and 32,767 the agent works, but we do not test it, and long conversations are shortened sooner.
 Under 16,384 it does not start and tells you what to change.
 If your server does not state its window, set `LLM_CONTEXT_WINDOW` to the number of tokens it serves.
 

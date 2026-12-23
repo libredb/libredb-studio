@@ -6,7 +6,8 @@
  * rest. No table is left out without being counted: a list that is cut in silence is read as the whole schema.
  *
  * The names are sorted and do not depend on the question, and they stand before everything that does, so a local model
- * server can reuse what it computed for them.
+ * server can reuse what it computed for them. The described tables are a part of their own, because the earlier
+ * questions of a conversation stand between the two in a request (#3887).
  *
  * Names are written by whoever can write to the database, so everything read from it stands inside the untrusted
  * content fence, and the fence is counted inside the share.
@@ -45,10 +46,15 @@ export interface SchemaBlockOptions {
   readonly advice?: string;
   /** Tables that earlier statements of the conversation used. */
   readonly forced?: readonly string[];
+  /** What was written about the schema beside this block, in tokens: it is paid from the same share, before the columns. */
+  readonly taken?: number;
 }
 
 export interface SchemaBlock {
-  readonly text: string;
+  /** What the reading says about itself and the names of all tables, or every table with its columns where they fit. */
+  readonly names: string;
+  /** The tables chosen for the question. Null where `names` describes every table already. */
+  readonly tables: string | null;
   /** The tables shown with their columns. */
   readonly described: readonly AgentInventoryObject[];
 }
@@ -243,10 +249,10 @@ export function schemaBlock(
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names);
   const form = { types: true, indexes: false };
-  const share = weightWithin(options.budget.schema);
-  const compose = (body: readonly string[], closing: string): string =>
+  const share = weightWithin(Math.max(0, options.budget.schema - (options.taken ?? 0)));
+  const compose = (preface: string | undefined, body: readonly string[], closing: string): string =>
     [
-      ...(options.preface === undefined ? [] : [options.preface]),
+      ...(preface === undefined ? [] : [preface]),
       fenceUntrustedContent(body.join("\n"), {
         label: "schema inventory",
         operationId: "agent/context-snapshot",
@@ -262,15 +268,18 @@ export function schemaBlock(
     ...notesWithin(options.notes ?? [], share / NOTES_DIVISOR),
     ...(names.home === undefined ? [] : [`A name written without a prefix is in ${oneLineForPrompt(names.home)}.`]),
   ];
-  if (snapshot.objects.length === 0) return { text: compose(lead, ""), described: [] };
+  if (snapshot.objects.length === 0) {
+    return { names: compose(options.preface, lead, ""), tables: null, described: [] };
+  }
 
   const count = countOf(snapshot, snapshot.objects, noun);
   const only = snapshot.objects.length === 1;
   const all = compose(
+    options.preface,
     [...lead, ...snapshot.objects.map((table) => lines.whole(table, form))],
     `${count}. ${only ? "It is" : "All of them are"} described above.`,
   );
-  if (tokenWeight(all) <= share) return { text: all, described: snapshot.objects };
+  if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
 
   const ranked = rankTables(snapshot, question, options.forced);
   const closing = (described: number): string =>
@@ -290,13 +299,17 @@ export function schemaBlock(
     ...unmatched,
     unmatched.length > 0 ? "With their columns:" : "With their columns, the closest to the question first:",
   ];
+  const named = (list: string): string => compose(options.preface, [...lead, list], "");
+  const chosen = (described: readonly string[], count: number): string =>
+    compose(undefined, [...heading, ...described], closing(count));
   // The frame is measured with the widest count, so the counts written at the end never pass the share.
-  const frame = tokenWeight(compose([...lead, "", ...heading, ""], closing(snapshot.objects.length)));
+  const frame = tokenWeight(named("")) + tokenWeight(chosen([""], snapshot.objects.length));
   const list = namesList(snapshot, names, noun, Math.min(weightWithin(options.budget.names), share - frame));
   const words = new Set(questionWords(question).keys());
   const filled = lines.fill(ranked.tables, form, words, share - frame - tokenWeight(neutraliseUntrustedMarkers(list)));
   return {
-    text: compose([...lead, list, ...heading, ...filled.lines], closing(filled.described.length)),
+    names: named(list),
+    tables: chosen(filled.lines, filled.described.length),
     described: filled.described,
   };
 }

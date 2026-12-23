@@ -3211,7 +3211,7 @@ describe("a run survives the process driving it dying", () => {
     // The rows are gone with the process that read them, and the resumed run is
     // handed references and counts rather than a result it cannot have.
     expect(transcript).not.toContain("All rows are shown");
-    expect(transcript).toContain('Its rows are not repeated here. Read them with read_result({ result: \\"r1\\" })');
+    expect(transcript).toContain("read_result shows the rows of a result again.");
   });
 
   test("a step invoked with no recorded outcome is never repeated", async () => {
@@ -5583,8 +5583,8 @@ describe("prior progress is described from the ledger alone", () => {
     });
 
     const transcript = resumed.turns[0]?.transcript ?? "";
-    expect(transcript).toContain("fp_1");
-    expect(transcript).toContain("has already established");
+    // It established nothing the model could repeat: the inventory is in the schema block of every request.
+    expect(transcript).not.toContain("Work so far in this question");
     expect(transcript).not.toContain("was interrupted");
   });
 
@@ -5690,10 +5690,10 @@ describe("prior progress is described from the ledger alone", () => {
     });
 
     const transcript = resumed.turns[0]?.transcript ?? "";
-    expect(transcript).toContain("fp_1");
-    expect(transcript).toContain("SELECT 1");
     // An older ledger names no result, so its first one is counted.
-    expect(transcript).toContain("Stored as artifact r1.");
+    expect(transcript).toContain("r1: 7 rows, columns id. It came from run_read_query: SELECT 1 (warm up).");
+    expect(transcript).toContain("A report of 1 claim(s) was composed.");
+    expect(transcript).toContain("Step step_e (run_read_query) was started before this run was interrupted");
     expect(transcript).toContain("TARGET_OUT_OF_SCOPE");
     expect(transcript).toContain("sql.explain.analyze");
     expect(transcript).toContain("step_c");
@@ -7770,11 +7770,12 @@ describe("the schema block and the two tools over the captured inventory (#3885)
 
   const blockOf = (turn: Turn | undefined): string => {
     const messages = (turn?.body.messages ?? []) as { content?: unknown }[];
-    const block = messages.find(
-      ({ content }) => typeof content === "string" && content.includes("Schema of this database"),
+    // The names and the tables chosen for the question are two messages, or one where every table fits.
+    const parts = messages.flatMap(({ content }) =>
+      typeof content === "string" && content.includes("CONTENT: schema inventory;") ? [content] : [],
     );
-    if (block === undefined) throw new Error("the turn holds no schema block");
-    return block.content as string;
+    if (parts.length === 0) throw new Error("the turn holds no schema block");
+    return parts.join("\n");
   };
   const toolsOf = (turn: Turn | undefined): readonly string[] =>
     ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((entry) => entry.function.name);
@@ -7802,7 +7803,7 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(b.queryReadOnly).not.toHaveBeenCalled();
     expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
     expect(blockOf(script.turns[0])).toContain("1,173 tables. ");
-    expect(script.turns[0]?.transcript).toContain("Stored as artifact r1.");
+    expect(script.turns[0]?.transcript).toContain("r1: 7 rows, columns table_name. It came from ");
     expect(toolsOf(script.turns[0])).toContain("search_schema");
     expect(toolsOf(script.turns[0])).not.toContain("inspect_schema");
   });
@@ -7975,8 +7976,9 @@ describe("the schema block and the two tools over the captured inventory (#3885)
     expect(messages[contract]?.content).toContain("\n- search_schema: ");
     expect(messages[contract]?.content).toContain("\n- describe_tables: ");
     expect(messages[contract]?.content).not.toContain("inspect_schema");
-    expect(contract).toBeGreaterThan(at(OBJECTIVE));
+    // The tools change least, so they stand before the inventory, and the question stands after both.
     expect(contract).toBeLessThan(at("Schema of this database"));
+    expect(at("Schema of this database")).toBeLessThan(at(OBJECTIVE));
     expect(script.turns[1]?.transcript).toContain("operation search_schema; reference ctx_");
   });
 });

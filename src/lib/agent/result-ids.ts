@@ -11,7 +11,8 @@
  * The ledger's own key for a result stays its correlation id: evidence, answers and comparisons are recorded with that,
  * and `withCorrelationIds` turns the names in a model's arguments into it.
  */
-import type { AgentRunEvent } from "./types";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
+import type { AgentResultSummary, AgentRunEvent } from "./types";
 
 type CompletedStep = Extract<AgentRunEvent, { kind: "tool-completed" }>;
 
@@ -88,4 +89,16 @@ export function withCorrelationIds(events: readonly AgentRunEvent[], input: unkn
     );
   };
   return read(input);
+}
+
+/** The columns a result is told by where its rows are not shown. */
+const COLUMNS_NAMED = 12;
+const COLUMN_CHARS = 64;
+
+/** A stored result in one line, without its rows: `r2: 200 rows, columns id, title, state.` */
+export function resultLine(name: string, { rowCount, columnNames }: AgentResultSummary): string {
+  const named = columnNames.slice(0, COLUMNS_NAMED).map((column) => nameForPrompt(column.slice(0, COLUMN_CHARS)));
+  const more = columnNames.length - named.length;
+  const columns = [...named, ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
+  return `${name}: ${rowCount} ${rowCount === 1 ? "row" : "rows"}${columns === "" ? "" : `, columns ${columns}`}.`;
 }

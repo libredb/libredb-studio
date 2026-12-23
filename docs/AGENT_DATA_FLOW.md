@@ -67,7 +67,7 @@ Naming the workflow under Advanced skips the call.
 
 ## What a run sends
 
-A run sends these messages, in either mode and on any engine:
+Each request of a run holds these parts, in either mode and on any engine; [How a request is built](./AGENT.md#how-a-request-is-built) has their order and when they are shortened:
 
 1. The system instructions, which are server text only.
 2. The objective, verbatim, at most 4,000 characters.
@@ -89,7 +89,8 @@ An Agent-mode run also sends, for each call the model asked for:
    The model can ask for the other rows with `read_result`, also for those of an earlier question of the conversation while they are held.
 7. In the `operations` workflow, the rows of each curated reading the engine declares.
    A reading of the server's own sessions or slow statements can carry other users' statement text and user names.
-8. On a resumed run, the reads the run already made are named by result and row count and not sent again unless the model asks for them (`describeSettled` in `src/lib/agent/investigation.ts`).
+8. In place of older steps, and on a resumed run of everything the run did before, a line for each: the result's name, row count and column names, and the statement the model wrote (`progressLines` in `src/lib/agent/investigation.ts`).
+   The rows are not sent again unless the model asks for them.
 
 Everything derived from the database is wrapped in an untrusted-content fence before it reaches a prompt (`src/lib/ai/untrusted-content.ts`), so a name or a value written into the database is never read as Studio's instruction.
 A model's own earlier messages are sent back defanged the same way.

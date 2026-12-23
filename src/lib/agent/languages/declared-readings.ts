@@ -5,7 +5,7 @@
  *
  * Server only: it reads the installed server catalog (`servedLanguageData` in
  * src/lib/db/operations/served-language-data.ts), composing once per installed catalog. Its readers are the declared
- * goal rules (`./declared-verifiers.ts`), the run loop's account of what a run already did (`describePriorProgress`
+ * goal rules (`./declared-verifiers.ts`), the run loop's account of what a run already did (`progressLines`
  * in src/lib/agent/investigation.ts, through the shared entry `./server.ts`) and the notice it answers a held report
  * with (`declaredShortfallNotice`, the same way), the run store's read of a flat evidence line
  * (`readFlatDeclaredEvidence`, read by src/lib/agent/run-store.ts the same way), and the run loop's tool of each reading

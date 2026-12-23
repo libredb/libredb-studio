@@ -947,7 +947,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     const firstMessages = (run: Driven) => {
       const messages = (run.turns[0]?.body.messages ?? []) as { role: string; content: unknown }[];
       const users = messages.filter((message) => message.role === "user");
-      return { system: String(messages[0]?.content), first: String(users[1]?.content) };
+      return { system: String(messages[0]?.content), first: String(users[0]?.content) };
     };
 
     for (const mode of ["agent", "planning"] as const) {
@@ -1042,8 +1042,8 @@ describe("an agent run's drive on a provider package's engine", () => {
         ]) {
           expect(system).not.toContain(refusal);
         }
-        // The first user message after the objective is still Studio's withheld sentence and its planning note.
-        expect(String(users[1]?.content)).toBe(`${withheld}\n${planningNote}`);
+        // The first user message, before the objective, is still Studio's withheld sentence and its planning note.
+        expect(String(users[0]?.content)).toBe(`${withheld}\n${planningNote}`);
       } else {
         // The sentences are a plan's alone: no prompt of an agent-mode run holds any of them.
         for (const sentence of PLANNED_SENTENCES) {
