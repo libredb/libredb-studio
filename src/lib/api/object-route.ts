@@ -178,7 +178,7 @@ export async function handleObjectRequest(
   req: NextRequest,
   route: string,
   run: EditSessionRun,
-  options: { readonly writes: "upload"; readonly readBody: (req: NextRequest) => Promise<Record<string, unknown>> },
+  options: { readonly writes: "upload"; readonly readBody: SessionBodyReader },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
@@ -192,7 +192,7 @@ export async function handleObjectRequest(
   run: TreeRun | SourceRun | EditSessionRun | ContentRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" | "content" }
-    | { readonly writes: "upload"; readonly readBody: (req: NextRequest) => Promise<Record<string, unknown>> }
+    | { readonly writes: "upload"; readonly readBody: SessionBodyReader }
     | { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> }
     | {
         readonly request: ProviderRequest;
@@ -211,7 +211,7 @@ export async function handleObjectRequest(
   const state: RequestState = {};
   try {
     const readBody = "readBody" in options ? options.readBody : undefined;
-    const body = await (readBody === undefined ? readDefaultBody(req) : readBody(req));
+    const body = await (readBody === undefined ? readDefaultBody(req) : readBody(req, guard.session));
 
     // The body goes to the resolve as-is, unlike the schema routes, which also accept a
     // bare connection object AS the whole body. These routes always carry named fields beside the
@@ -294,6 +294,9 @@ type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRe
  * key scan route's `run`, on the session target it walks a provider package's key space on (./key-scan).
  */
 type SourceRun = (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
+
+/** The upload route's reader of a request's body, told whose request it is before a byte of it is read. */
+type SessionBodyReader = (req: NextRequest, session: TreeRequestContext["session"]) => Promise<Record<string, unknown>>;
 
 /**
  * An edit route's `run`, on a provider package's engine: `open` opens the source target of the record's editor

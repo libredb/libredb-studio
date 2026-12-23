@@ -1780,6 +1780,7 @@ function EditHarness(props: {
   readonly appliedPatch?: ObjectSourcePatch;
   /** The reader the RE-READ gets, so a test may hang it or fail it. Defaults to the document. */
   readonly reader?: ObjectSourceReader;
+  readonly onReplace?: () => void;
 }) {
   const [state, setState] = React.useState<ObjectSourcePatch>(props.seed ?? {});
   const record = props.onPatch;
@@ -1802,6 +1803,7 @@ function EditHarness(props: {
       path={[...EDIT_PATH]}
       kind="function"
       kindLabel="Function"
+      onReplace={props.onReplace}
       displayName={props.displayName ?? "app.f(integer)"}
       /*
        * `in` and not `??`: an explicit `document: undefined` is a CLEAR and must reach the pane,
@@ -2122,15 +2124,19 @@ describe("ObjectSourceView edit mode", () => {
         applier={applier}
         document={withPart(READABLE)}
         reader={reader}
+        onReplace={() => undefined}
         onPatch={(patch) => {
           patches.push(patch);
         }}
       />,
     );
     await enterEditMode();
+    expect((screen.getByTestId("object-source-replace") as HTMLButtonElement).disabled).toBe(false);
 
     await type(`${READABLE.text}a`);
     await waitFor(() => expect((screen.getByTestId("object-source-refresh") as HTMLButtonElement).disabled).toBe(true));
+    // A file would take the place of what is being edited.
+    expect((screen.getByTestId("object-source-replace") as HTMLButtonElement).disabled).toBe(true);
 
     await userEvent.click(screen.getByTestId("object-source-refresh"));
     // The click is a no-op on a disabled button: no re-read went out, so the draft that read is

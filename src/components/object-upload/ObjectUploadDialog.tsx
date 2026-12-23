@@ -29,7 +29,7 @@ export interface ObjectUploadRequest {
   readonly kind: string;
   /** The object whose place the file takes, or the folder in which the reader names a new one. */
   readonly target: { readonly path: readonly string[] } | { readonly folder: string };
-  /** Told the object's full name once the file is stored, or may be. */
+  /** Told the object's full name once the file is stored, or may be, and then after each look at what is there. */
   readonly onWritten: (name: string) => void;
 }
 
@@ -297,9 +297,15 @@ function StepBody({ step, size, connectionName, onStart, onStop, onClose }: Step
       return (
         <>
           <p role="alert" className="text-sm break-words text-danger">
-            {[step.told, step.now].filter(Boolean).join(" ")}
+            {step.told}
           </p>
-          <DialogFooter>{close("Close")}</DialogFooter>
+          {step.now !== undefined && <output className="text-sm break-words text-fg-secondary">{step.now}</output>}
+          <DialogFooter>
+            {close("Close")}
+            <Button type="button" onClick={step.onLook}>
+              Look at what is there
+            </Button>
+          </DialogFooter>
         </>
       );
     case "stored":
@@ -320,5 +326,5 @@ function StepBody({ step, size, connectionName, onStart, onStop, onClose }: Step
 const WAITS = {
   looking: "Looking at what is there.",
   finishing: "Every part is sent. The server is putting the file together.",
-  stopping: "Stopping, and giving up the parts that were sent.",
+  stopping: "Stopping the upload.",
 } as const;

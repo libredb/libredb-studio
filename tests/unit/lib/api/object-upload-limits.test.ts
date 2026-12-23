@@ -11,6 +11,7 @@ import { UPLOAD_PART_BYTES } from "@libredb/provider-sdk/calls";
 import { NextRequest } from "next/server";
 import {
   freeUploadPlace,
+  holdUploadBody,
   OBJECT_UPLOAD_DEFAULT_MAX_BYTES,
   readUploadBody,
   requireUploadSize,
@@ -113,6 +114,25 @@ describe("the uploads of one account", () => {
   });
 });
 
+describe("the requests of one account that carry bytes", () => {
+  test("are four at once, another account's apart, and one that ended makes room once", async () => {
+    const account = randomUUID();
+    const held = Array.from({ length: 4 }, () => holdUploadBody(account));
+    expect(await refusal(() => holdUploadBody(account))).toMatchObject({
+      status: 429,
+      code: "OBJECT_UPLOAD_REFUSED",
+      message:
+        "4 requests of this account are carrying files, which is as many as Studio takes at once. Try again when one has ended.",
+    });
+    holdUploadBody(randomUUID())();
+    held[0]?.();
+    held[0]?.();
+    held[0] = holdUploadBody(account);
+    expect((await refusal(() => holdUploadBody(account))).status).toBe(429);
+    for (const release of held) release();
+  });
+});
+
 /** A request to the upload route with `body`, whose content type the platform writes for a form. */
 function request(body: BodyInit, headers: Record<string, string> = {}): NextRequest {
   return new NextRequest("http://localhost/api/db/objects/upload", {
@@ -148,6 +168,8 @@ describe("an upload request's body", () => {
   });
 
   test("past the bound is refused by name and never cut, also where it does not say how long it is", async () => {
+    // The framework cuts a body at 10 MiB without a word (next.config.ts sets no other bound).
+    expect(UPLOAD_BODY_BYTE_LIMIT).toBeLessThan(10 * 1024 * 1024);
     const over = new Uint8Array(UPLOAD_BODY_BYTE_LIMIT);
     const declared = await refusal(() => readUploadBody(request(form({}, over))));
     expect(declared).toMatchObject({

@@ -203,37 +203,66 @@ describe("a small file", () => {
     await says("Stored, 5 B.");
   });
 
-  test("an unknown end says that the file may be stored, and what is there", async () => {
-    answers.look = [nothingThere(), somethingThere("look-2", 5)];
+  test("an unknown end says that the file may be stored, and what is there each time the reader looks", async () => {
+    // The write may still run while the first look is answered, so that one settles nothing.
+    answers.look = [nothingThere(), nothingThere("look-2"), somethingThere("look-3", 5)];
     answers.whole = [new TypeError("Failed to fetch")];
     open();
     await upload(5);
-    await says("No answer of Studio's arrived, so the file may be stored all the same. An object of 5 B is there now.");
-    expect(actions()).toEqual(["look", "whole", "look"]);
-    expect(written).toEqual(["sales/2026/q4.csv"]);
+    await says("No answer of Studio's arrived, so the file may be stored all the same.");
+    expect(actions()).toEqual(["look", "whole"]);
+    await press("Look at what is there");
+    await says("Nothing is there yet.");
+    await press("Look at what is there");
+    await says("An object of 5 B is there, and your file has 5 B.");
+    expect(screen.queryByText("Nothing is there yet.")).toBeNull();
+    expect(actions()).toEqual(["look", "whole", "look", "look"]);
+    // The place that asked is told each time, so what it lists is as new as what is said here.
+    expect(written).toEqual(["sales/2026/q4.csv", "sales/2026/q4.csv", "sales/2026/q4.csv"]);
     await press("Close");
     expect(closed).toBe(1);
   });
 
-  test("an unknown end that cannot be looked into says only what is known", async () => {
-    for (const second of [new TypeError("Failed to fetch"), { refused: "No." }]) {
-      answers.look = [nothingThere(), second];
-      answers.whole = [{ unconfirmed: "The server's answer was cut off." }];
-      const view = open();
-      await upload(5);
-      await says("The server's answer was cut off.");
-      view.unmount();
-    }
+  test("a look into an unknown end that is not answered says why", async () => {
+    answers.look = [nothingThere(), new TypeError("Failed to fetch"), { refused: "The name takes no file." }];
+    answers.whole = [{ unconfirmed: "The server's answer was cut off." }];
+    open();
+    await upload(5);
+    await says("The server's answer was cut off.");
+    await press("Look at what is there");
+    await says("Studio could not look. No answer of Studio's arrived.");
+    await press("Look at what is there");
+    await says("Studio could not look. The name takes no file.");
   });
 
-  test("Cancel while it is on its way says that it may be stored, and looks", async () => {
+  test("Cancel while it is on its way says that it may be stored, and claims nothing of what is there", async () => {
+    answers.look = [somethingThere()];
     answers.whole = [never()];
     open();
     await upload(5);
+    type("Object store");
+    await press("Replace");
     await press("Cancel");
-    await says(
-      /^You stopped this while the file was on its way, so it may be stored all the same\. Nothing is there now\.$/,
-    );
+    await says("You stopped this while the file was on its way, so it may be stored all the same.");
+    expect(actions()).toEqual(["look", "whole"]);
+    expect(screen.queryByText(/^(Nothing|An object of .*) is there/)).toBeNull();
+  });
+
+  test("an answer that is not Studio's is never a stored file, a failed one or the end of the page", async () => {
+    for (const other of [{ status: "ok" }, { size: 5 }, Response.json(null), Response.json("ok")]) {
+      answers.whole = [other];
+      const view = open();
+      await upload(5);
+      await says("No answer of Studio's arrived, so the file may be stored all the same.");
+      view.unmount();
+    }
+    for (const other of [{ status: "ok" }, { token: "look-1", there: {}, maxBytes: 9, partBytes: 9 }]) {
+      answers.look = [other];
+      const view = open();
+      await upload(5);
+      await says("The answer was not Studio's.");
+      view.unmount();
+    }
   });
 
   test("Cancel at the look or at the question sends nothing", async () => {
@@ -259,15 +288,56 @@ describe("a large file", () => {
     open();
     await upload(LARGE);
     await says("8 MB of 16 MB sent.");
-    // The dialog has no way out but Cancel while it runs.
+    // The dialog has no way out but Cancel while it runs, and its file and name stand.
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    // A click beside the dialog, which the dialog's own layer takes only from the next task on.
+    const task = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+    await task();
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(document.body);
+    await task();
     expect(closed).toBe(0);
+    expect(nameField().readOnly).toBe(true);
+    expect(screen.queryByTestId("object-upload-choose")).toBeNull();
     await act(async () => second.resolve({ receipt: "r2" }));
     await says("Stored, 20 MB.");
     expect(actions()).toEqual(["look", "begin", "part 1", "part 2", "part 3", "finish"]);
     expect(sent[5]).toMatchObject({ receipts: ["r1", "r2", "r3"] });
     expect(written).toEqual(["sales/2026/q4.csv"]);
+  });
+
+  test("a file of exactly one part goes up whole", async () => {
+    open();
+    await upload(UPLOAD_PART_BYTES);
+    await says("Stored, 5 B.");
+    expect(actions()).toEqual(["look", "whole"]);
+  });
+
+  test("a finish that runs has no Cancel: it is not taken back", async () => {
+    const finish = Promise.withResolvers<object>();
+    answers.finish = [finish.promise];
+    open();
+    await upload(LARGE);
+    await says("Every part is sent. The server is putting the file together.");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await act(async () => finish.resolve({ size: LARGE, notices: [] }));
+    await says(/^Stored, /);
+  });
+
+  test("Cancel while it is begun waits for the upload's name and gives it up", async () => {
+    const begin = Promise.withResolvers<object>();
+    answers.begin = [begin.promise];
+    open();
+    await upload(LARGE);
+    await press("Cancel");
+    await says("Stopping the upload.");
+    expect(actions()).toEqual(["look", "begin"]);
+    await act(async () => begin.resolve({ token: "upload-1" }));
+    await says("You stopped the upload, and nothing was stored.");
+    expect(actions()).toEqual(["look", "begin", "abort"]);
+    expect(sent[2]).toMatchObject({ token: "upload-1" });
   });
 
   test("a part that did not arrive is sent again when it is asked for", async () => {
@@ -358,13 +428,23 @@ describe("a large file", () => {
     open();
     await upload(LARGE);
     await says(
-      /^No answer of Studio's arrived\. Nothing is stored under this name, but an unfinished upload may be left/,
+      "No answer of Studio's arrived. Your file is not stored, but an unfinished upload may be left on the server.",
     );
     expect(actions()).toEqual(["look", "begin"]);
   });
 });
 
 describe("leaving", () => {
+  test("focus goes back to where the reader was", async () => {
+    const asked = document.body.appendChild(document.createElement("button"));
+    asked.focus();
+    const view = open();
+    await waitFor(() => expect(document.activeElement).not.toBe(asked));
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(asked));
+    asked.remove();
+  });
+
   test("the page warns before it closes while an upload runs, and gives it up when it goes", async () => {
     answers.part = [never()];
     open();

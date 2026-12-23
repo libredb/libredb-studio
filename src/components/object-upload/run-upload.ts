@@ -47,8 +47,8 @@ export type UploadStep =
   | { readonly at: "stuck"; readonly sent: number; readonly told: string; readonly onAgain: () => void }
   | { readonly at: "finishing" }
   | { readonly at: "stopping" }
-  /** The file may be stored, and `now` says what a look after it found. */
-  | { readonly at: "unsure"; readonly told: string; readonly now?: string }
+  /** The file may be stored, or may still arrive. `onLook` looks what is there, and `now` says what the last look found. */
+  | { readonly at: "unsure"; readonly told: string; readonly now?: string; readonly onLook: () => void }
   | { readonly at: "stored"; readonly size: number; readonly notices: readonly string[] };
 
 export interface UploadJob {
@@ -58,7 +58,7 @@ export interface UploadJob {
   /** Aborted when the reader stops the upload, or leaves its dialog. */
   readonly signal: AbortSignal;
   readonly onStep: (step: UploadStep) => void;
-  /** Told once the file is stored, or may be. */
+  /** Told once the file is stored, or may be, and then after each look at what is there. */
   readonly onWritten: () => void;
 }
 
@@ -95,7 +95,7 @@ async function lastStep(job: UploadJob): Promise<UploadStep> {
       if (!("changed" in written)) return ended(job, written);
     } else {
       // oxlint-disable-next-line no-await-in-loop -- as above.
-      const begun = await beginUpload(connection, { file, partBytes: look.partBytes }, consent, signal);
+      const begun = await begunFor(job, look.partBytes, consent);
       if ("unconfirmed" in begun) throw new UploadRefusal(begun.unconfirmed);
       if ("send" in begun) return sentInParts(job, begun);
     }
@@ -103,6 +103,17 @@ async function lastStep(job: UploadJob): Promise<UploadStep> {
     look = await looked(job);
     // oxlint-disable-next-line no-await-in-loop -- as above.
     consent = await agreed(job, look, true);
+  }
+}
+
+/** Begins `job`'s upload. A stop meanwhile is drawn at once, and carried out once the upload can be named. */
+async function begunFor({ connection, file, signal, onStep }: UploadJob, partBytes: number, consent: UploadConsent) {
+  const stopping = () => onStep({ at: "stopping" });
+  signal.addEventListener("abort", stopping);
+  try {
+    return await beginUpload(connection, { file, partBytes }, consent, signal);
+  } finally {
+    signal.removeEventListener("abort", stopping);
   }
 }
 
@@ -152,8 +163,7 @@ async function sentInParts(job: UploadJob, upload: BegunUpload): Promise<UploadS
       onStep({ at: "finishing" });
       // oxlint-disable-next-line no-await-in-loop -- a next turn is a new yes to what this one answered.
       const written = await upload.finish(again);
-      // oxlint-disable-next-line no-await-in-loop -- the last turn.
-      if (!("changed" in written)) return await ended(job, written);
+      if (!("changed" in written)) return ended(job, written);
       // oxlint-disable-next-line no-await-in-loop -- as above.
       again = await agreed(job, await looked(job), true);
     }
@@ -188,21 +198,36 @@ async function partsSent({ signal, onStep }: UploadJob, upload: BegunUpload): Pr
   }
 }
 
-/** The last step of a write that was carried out, or may have been. */
-async function ended(job: UploadJob, written: Exclude<UploadWritten, { readonly changed: true }>): Promise<UploadStep> {
+/**
+ * The last step of a write that was carried out, or may have been. The server may still be at one whose answer was lost,
+ * so nothing is looked for by itself: what is there then would be read as what became of the file.
+ */
+function ended(job: UploadJob, written: Exclude<UploadWritten, { readonly changed: true }>): UploadStep {
   job.onWritten();
   if (!("unconfirmed" in written)) return { at: "stored", ...written };
-  const unsure = { at: "unsure", told: written.unconfirmed } as const;
-  job.onStep(unsure);
+  const unsure: Extract<UploadStep, { readonly at: "unsure" }> = {
+    at: "unsure",
+    told: written.unconfirmed,
+    onLook: () => {
+      job.onStep(unsure);
+      void nowThere(job).then((now) => {
+        job.onWritten();
+        job.onStep({ ...unsure, now });
+      });
+    },
+  };
+  return unsure;
+}
+
+/** What is under `job`'s name now, in one sentence, or why that is not known. */
+async function nowThere({ connection, object, file }: UploadJob): Promise<string> {
   try {
     // Not the job's signal: the reader may have ended the write by it.
-    const look = await lookAt(job.connection, job.object, new AbortController().signal);
-    if ("refused" in look) return unsure;
-    const { there } = look;
-    const now = there === null ? "Nothing is there now." : `An object of ${formatBytes(there.size)} is there now.`;
-    return { ...unsure, now };
-  } catch {
-    // The sentence above already says that it is not known.
-    return unsure;
+    const look = await lookAt(connection, object, new AbortController().signal);
+    if ("refused" in look) return `Studio could not look. ${look.refused}`;
+    if (look.there === null) return "Nothing is there yet.";
+    return `An object of ${formatBytes(look.there.size)} is there, and your file has ${formatBytes(file.size)}.`;
+  } catch (error) {
+    return `Studio could not look. ${(error as Error).message}`;
   }
 }

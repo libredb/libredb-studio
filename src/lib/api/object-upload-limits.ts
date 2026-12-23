@@ -13,8 +13,10 @@ import { ObjectRouteError, readObjectRouteBody } from "@/lib/api/object-route";
  *   takes, is refused before its first byte, and 0 turns uploads off;
  * - a request carries one part at most (`readUploadBody`), so Studio holds one part of a file in memory and never the
  *   file;
+ * - a fifth request of one account that carries bytes is refused while four run (`holdUploadBody`), before its body is
+ *   read, since nothing in a body can be trusted to say whose upload it belongs to;
  * - a third upload of one account at once is refused (`takeUploadPlace`), since an upload's calls run on the session the
- *   person's own browsing runs on. The count is this process's, as the rate limiter's is (./rate-limit).
+ *   person's own browsing runs on. Both counts are this process's, as the rate limiter's is (./rate-limit).
  *
  * An upload in parts is many requests, and Studio keeps nothing of it but its place in that count. A browser that went
  * away without giving it up would hold the place for good, so one no request named for `UPLOAD_IDLE_MS` is free again. An
@@ -147,6 +149,42 @@ export function freeUploadPlace(account: string, id: string): void {
   if (places?.size === 0) running.delete(account);
 }
 
+/** The requests with bytes one account runs at once: a part of each of its uploads, and one of each sent again beside it. */
+const BODIES_PER_ACCOUNT = 2 * UPLOADS_PER_ACCOUNT;
+
+/** The requests with bytes running now by account. An account with none has no entry. */
+const bodies = new Map<string, number>();
+
+/**
+ * Counts one request of `account` that carries bytes, until the function it answers is called.
+ *
+ * @throws {ObjectRouteError} 429, when the account already runs `BODIES_PER_ACCOUNT`.
+ */
+export function holdUploadBody(account: string): () => void {
+  const running = bodies.get(account) ?? 0;
+  if (running >= BODIES_PER_ACCOUNT) {
+    throw new ObjectRouteError(
+      `${BODIES_PER_ACCOUNT} requests of this account are carrying files, which is as many as Studio takes at once. Try again when one has ended.`,
+      429,
+      ApiErrorCode.OBJECT_UPLOAD_REFUSED,
+    );
+  }
+  bodies.set(account, running + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = (bodies.get(account) ?? 0) - 1;
+    if (left > 0) bodies.set(account, left);
+    else bodies.delete(account);
+  };
+}
+
+/** Whether the request carries bytes of a file beside its fields. */
+export function carriesBytes(req: NextRequest): boolean {
+  return /^multipart\/form-data\b/i.test(req.headers.get("content-type") ?? "");
+}
+
 /** The field of a multipart body that holds the request's other fields as JSON, and the one that holds the file's bytes. */
 const REQUEST_FIELD = "request";
 const BYTES_FIELD = "bytes";
@@ -159,10 +197,7 @@ const MULTIPART_SHAPE = `this request body is not a multipart form of a "${REQUE
  * refused with 413, counted as it is read.
  */
 export async function readUploadBody(req: NextRequest): Promise<Record<string, unknown>> {
-  const type = req.headers.get("content-type") ?? "";
-  if (!/^multipart\/form-data\b/i.test(type)) {
-    return await readObjectRouteBody(req, UPLOAD_BODY_BYTE_LIMIT);
-  }
+  if (!carriesBytes(req)) return await readObjectRouteBody(req, UPLOAD_BODY_BYTE_LIMIT);
   const read = await readBoundedBytes(req, UPLOAD_BODY_BYTE_LIMIT);
   if (!read.ok) {
     if (read.reason === "empty") throw new ObjectRouteError("this request carried no body", 400);
@@ -171,7 +206,9 @@ export async function readUploadBody(req: NextRequest): Promise<Record<string, u
   let fields: unknown;
   let bytes: unknown;
   try {
-    const form = await new Response(read.bytes, { headers: { "content-type": type } }).formData();
+    const form = await new Response(read.bytes, {
+      headers: { "content-type": req.headers.get("content-type") ?? "" },
+    }).formData();
     fields = JSON.parse(String(form.get(REQUEST_FIELD)));
     bytes = form.get(BYTES_FIELD);
   } catch {

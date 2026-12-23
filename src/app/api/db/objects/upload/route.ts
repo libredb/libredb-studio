@@ -13,7 +13,9 @@ import {
 } from "@/lib/api/object-route";
 import { objectUpload, uploadOutcomeUnknown } from "@/lib/api/object-upload";
 import {
+  carriesBytes,
   freeUploadPlace,
+  holdUploadBody,
   readUploadBody,
   requireUploadSize,
   requireUploadsOn,
@@ -62,8 +64,8 @@ const ROUTE = "api/db/objects/upload";
  * THE TOKENS are the only address of a write (src/lib/api/object-upload-token.ts), so no request can put a file under
  * another name than the one the person was shown.
  *
- * WHAT IS REFUSED, AND WHEN. Before the open: a body the route cannot read, a token that does not verify, uploads turned
- * off, a connection in read-only mode, a file over the operator's limit, bytes that are not the ones announced, a third
+ * WHAT IS REFUSED, AND WHEN. Before the body is read: a fifth request of the account that carries bytes, while four run.
+ * Before the open: a body the route cannot read, a token that does not verify, uploads turned off, a connection in read-only mode, a file over the operator's limit, bytes that are not the ones announced, a third
  * upload of the account, and a replacement whose connection name was not typed (`confirmation`), which the server compares
  * as the console's typed confirmation is. After it, before the call: a kind that takes no file, or none of that size.
  *
@@ -76,10 +78,19 @@ const ROUTE = "api/db/objects/upload";
  * (tests/unit/lib/api/object-content-callers.test.ts).
  */
 export async function POST(req: NextRequest) {
-  return handleObjectRequest(req, ROUTE, (open, body, context) => answer({ open, body, context, req }), {
-    writes: "upload",
-    readBody: readUploadBody,
-  });
+  let release: (() => void) | undefined;
+  try {
+    return await handleObjectRequest(req, ROUTE, (open, body, context) => answer({ open, body, context, req }), {
+      writes: "upload",
+      readBody: async (request, session) => {
+        // Held until the request ends: its bytes are in memory for as long.
+        if (carriesBytes(request)) release = holdUploadBody(sessionPrincipal(session));
+        return await readUploadBody(request);
+      },
+    });
+  } finally {
+    release?.();
+  }
 }
 
 /** One request of the route, as each action reads it. */
@@ -109,9 +120,9 @@ const NAME_MISSING =
 const MAY_BE_STORED =
   "Studio sent the file and read no answer it could use, so it may be stored all the same. Look at the object before you send it again.";
 
-/** Studio's sentence for a begin it sent and read no answer of: nothing stands under the name, and something may be left. */
+/** Studio's sentence for a begin it sent and read no answer of: the file is not stored, and something may be left. */
 const MAY_BE_OPEN =
-  "Studio asked for the upload and read no answer it could use. Nothing is stored under this name, but an unfinished upload may be left on the server.";
+  "Studio asked for the upload and read no answer it could use. Your file is not stored, but an unfinished upload may be left on the server.";
 
 async function answer(scope: UploadRequestScope): Promise<unknown> {
   const { body, context } = scope;
@@ -251,8 +262,10 @@ async function finish(scope: SealedScope): Promise<UploadWritten> {
 
 /** Gives an upload up, also where uploads have been turned off since it was begun. */
 async function abort(scope: SealedScope): Promise<{ readonly aborted: true }> {
-  const seal = await sealed("upload", scope, "token");
+  const seal = await verified("upload", scope, "token");
+  // Before the connection may refuse it: read-only mode ends the upload too, and leaves its parts to the store.
   freeUploadPlace(sessionPrincipal(scope.context.session), seal.id);
+  requireWritable(scope, seal);
   const upload = await objectUpload(await scope.open(), seal.path, seal.kind, ROUTE);
   await recordedAbort(scope, seal, () => upload.abort(seal.upload));
   return { aborted: true };
@@ -268,29 +281,41 @@ async function lookedAgain(scope: SealedScope, upload: UploadSeal): Promise<Look
   return seal;
 }
 
+/** What the token in the body's `field` seals, on a connection that may write. */
+async function sealed<Kind extends "look" | "upload">(kind: Kind, scope: SealedScope, field: string) {
+  const seal = await verified(kind, scope, field);
+  requireWritable(scope, seal);
+  return seal;
+}
+
+/** One audit event for a refusal below: a decision about a write that never happened. */
+function auditRefusal(context: TreeRequestContext, reason: AuditReason, target: string): void {
+  emitAuditEvent({ ...auditIdentity(context), target, action: "PLAN", result: "failure", reason });
+}
+
 /**
- * What the token in the body's `field` seals, on a connection that may write. A refusal of either is one audit event: a
- * decision about a write that never happened.
+ * What the token in the body's `field` seals.
  *
- * @throws {ObjectRouteError} 400 `UPLOAD_TOKEN_INVALID` in the verdict's own sentence, or 403 in read-only mode.
+ * @throws {ObjectRouteError} 400 `UPLOAD_TOKEN_INVALID` in the verdict's own sentence.
  */
-async function sealed<Kind extends "look" | "upload">(
+async function verified<Kind extends "look" | "upload">(
   kind: Kind,
   { body, context, holder }: SealedScope,
   field: string,
 ): Promise<Kind extends "look" ? LookSeal : UploadSeal> {
   const verdict = await verifyUploadToken(kind, requireString(body, field), holder);
-  const refused = (reason: AuditReason, target: string) =>
-    emitAuditEvent({ ...auditIdentity(context), target, action: "PLAN", result: "failure", reason });
   if (!verdict.valid) {
-    refused("object_upload_token_invalid", "unverified");
+    auditRefusal(context, "object_upload_token_invalid", "unverified");
     throw new ObjectRouteError(verdict.reason, 400, ApiErrorCode.UPLOAD_TOKEN_INVALID);
   }
-  if (context.connection.readOnly === true) {
-    refused("object_upload_refused", auditTarget(verdict.seal));
-    throw new ObjectRouteError(READ_ONLY, 403, ApiErrorCode.OBJECT_UPLOAD_REFUSED);
-  }
   return verdict.seal as Kind extends "look" ? LookSeal : UploadSeal;
+}
+
+/** Refuses a write of what `seal` names through a connection in read-only mode, 403. */
+function requireWritable({ context }: SealedScope, seal: LookSeal): void {
+  if (context.connection.readOnly !== true) return;
+  auditRefusal(context, "object_upload_refused", auditTarget(seal));
+  throw new ObjectRouteError(READ_ONLY, 403, ApiErrorCode.OBJECT_UPLOAD_REFUSED);
 }
 
 /** How many parts a file of `size` bytes has. */

@@ -22,10 +22,11 @@ import type { PlanSealSession } from "@/lib/api/object-edit-plan-token";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import { sessionPrincipal } from "@/lib/session-principal";
 
-/** A quarter of an hour, as an edit plan's: long enough to read what is replaced and type a connection's name. */
-export const LOOK_TOKEN_TTL_SECONDS = 900;
-
-/** Twelve hours: the largest file the default limit admits, over a connection of about 50 KB/s. */
+/**
+ * Twelve hours: the largest file the default limit admits, over a connection of about 50 KB/s. A look lives as long: a
+ * reader who is asked again at the end of an upload may answer late, and a shorter one would cost them every part. What
+ * a late answer writes over is still what the look showed, since the provider holds the write to the sealed revision.
+ */
 export const UPLOAD_TOKEN_TTL_SECONDS = 12 * 60 * 60;
 
 /**
@@ -67,21 +68,16 @@ export interface UploadSealHolder {
 export type UploadTokenVerdict<Seal> =
   { readonly valid: true; readonly seal: Seal } | { readonly valid: false; readonly reason: string };
 
-const LIFETIMES: Readonly<Record<keyof Seals, number>> = Object.freeze({
-  look: LOOK_TOKEN_TTL_SECONDS,
-  upload: UPLOAD_TOKEN_TTL_SECONDS,
-});
-
 /** Why a token does not verify, by what it seals: another next step each. */
 const REASONS: Readonly<Record<keyof Seals, { readonly expired: string; readonly unverified: string }>> = Object.freeze(
   {
     look: {
-      expired: "what Studio read of this object is older than a quarter of an hour, so it has to look again",
-      unverified: "what Studio read of this object could not be verified, so it has to look again",
+      expired: "What Studio read of this object is more than twelve hours old, so it has to look again.",
+      unverified: "What Studio read of this object could not be verified, so it has to look again.",
     },
     upload: {
-      expired: "this upload was begun more than twelve hours ago, so it has to be started again",
-      unverified: "this upload could not be verified, so it has to be started again",
+      expired: "This upload was begun more than twelve hours ago, so it has to be started again.",
+      unverified: "This upload could not be verified, so it has to be started again.",
     },
   },
 );
@@ -102,7 +98,7 @@ export async function mintUploadToken<Kind extends keyof Seals>(
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + LIFETIMES[kind])
+    .setExpirationTime(issuedAt + UPLOAD_TOKEN_TTL_SECONDS)
     .sign(await signingKey());
 }
 
@@ -126,10 +122,10 @@ export async function verifyUploadToken<Kind extends keyof Seals>(
   }
   if (claims.seals !== kind) return { valid: false, reason: REASONS[kind].unverified };
   if (claims.fingerprint !== holder.fingerprint) {
-    return { valid: false, reason: "this upload was prepared on a different connection" };
+    return { valid: false, reason: "This upload was prepared on a different connection." };
   }
   if (claims.principal !== sessionPrincipal(holder.session)) {
-    return { valid: false, reason: "this upload was prepared in another Studio session" };
+    return { valid: false, reason: "This upload was prepared in another Studio session." };
   }
   // The signature is this server's, so the seal is what `mintUploadToken` was handed.
   return { valid: true, seal: claims.seal as Seals[Kind] };

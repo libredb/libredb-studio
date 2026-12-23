@@ -177,13 +177,13 @@ function taking(there: { size: number; revision: string; replaced: string } | nu
 
 const THERE = { size: 12, revision: "e1", replaced: "It is lost: the bucket keeps no versions." };
 
-/** Hooks for `engine`'s package that open a fresh handle and answer each upload request with `answer`. */
-function hooksFor(engine: string, answer: Answer = taking()) {
+/** Hooks for `engine`'s package that open a fresh handle, with `more`, and answer each upload request with `answer`. */
+function hooksFor(engine: string, answer: Answer = taking(), more: object = {}) {
   const calls: { readonly name: string; readonly request?: UploadRequest }[] = [];
   setHooks(engine, {
     open: () => {
       calls.push({ name: "open" });
-      return Promise.resolve({ handle: { session: randomUUID() } });
+      return Promise.resolve({ handle: { session: randomUUID() }, ...more });
     },
     close: () => {
       calls.push({ name: "close" });
@@ -458,6 +458,10 @@ describe("a write whose end is not the file stored", () => {
     const token = await begun(connection);
     const receipts = ["r1", "r2"];
     expect(await answered(post({ connection, action: "finish", token, receipts }))).toEqual({ changed: true });
+    // Its parts wait for an answer, so it still is one of the account's two.
+    await begun(connection);
+    const third = { connection, action: "begin", token: await looked(connection), size: UPLOAD_PART_BYTES + 5 };
+    expect((await post(third)).status).toBe(429);
     there = THERE;
     const look = await looked(connection);
     const again = { connection, action: "finish", token, receipts, look };
@@ -470,10 +474,12 @@ describe("a write whose end is not the file stored", () => {
     });
     expect(audits.at(-1)?.details).toBe(`${UPLOAD_PART_BYTES + 5} bytes, in place of an object`);
 
-    // A look at another object confirms nothing about this one.
-    const elsewhere = await looked(connection, ["s1", "other"]);
-    const other = await post({ ...again, look: elsewhere, confirmation: "Files" });
-    expect(other.status).toBe(400);
+    // A look at another object confirms nothing about this one, nor one at the same name as another kind.
+    for (const elsewhere of [await looked(connection, ["s1", "other"]), await looked(connection, PATH, "note")]) {
+      const other = await post({ ...again, look: elsewhere, confirmation: "Files" });
+      expect(other.status).toBe(400);
+      expect(((await other.json()) as { error: string }).error).toContain("another object");
+    }
   });
 
   test("a lost answer is told as one that may be stored, by the package or by Studio, and recorded as that", async () => {
@@ -484,7 +490,7 @@ describe("a write whose end is not the file stored", () => {
     const mayBeStored =
       "Studio sent the file and read no answer it could use, so it may be stored all the same. Look at the object before you send it again.";
     const mayBeOpen =
-      "Studio asked for the upload and read no answer it could use. Nothing is stored under this name, but an unfinished upload may be left on the server.";
+      "Studio asked for the upload and read no answer it could use. Your file is not stored, but an unfinished upload may be left on the server.";
     try {
       const small = new Uint8Array(3);
       const cases: [UploadRequest["action"], unknown, string][] = [
@@ -663,10 +669,16 @@ describe("what is refused before the package is called", () => {
     const over = await putWhole(connection, token, new Uint8Array(3));
     expect(over.status).toBe(413);
     expect(await over.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED", size: 3, limit: 2 });
+    const size = UPLOAD_PART_BYTES + 5;
+    const overBegun = await post({ connection, action: "begin", token, size });
+    expect(overBegun.status).toBe(413);
+    expect(await overBegun.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED", size, limit: 2 });
     process.env[LIMIT] = "0";
     for (const fields of [
       { action: "look", path: PATH, kind: "file" },
       { action: "begin", token, size: large },
+      { action: "part", token: upload, number: 2 },
+      { action: "finish", token: upload, receipts: ["r1", "r2"] },
     ]) {
       const off = await post({ connection, ...fields });
       expect(off.status).toBe(403);
@@ -675,6 +687,12 @@ describe("what is refused before the package is called", () => {
     // The session was open; the package was asked for nothing.
     expect(fx.requests()).toEqual([]);
     expect([audits, events]).toEqual([[], []]);
+
+    // The look says the smaller of the two limits, so the page refuses such a file itself.
+    process.env[LIMIT] = "2";
+    expect(await answered(post({ connection, action: "look", path: PATH, kind: "file" }))).toMatchObject({
+      maxBytes: 2,
+    });
   });
 
   test("a connection in read-only mode: the look says it, a write is refused, and nothing is opened", async () => {
@@ -703,6 +721,13 @@ describe("what is refused before the package is called", () => {
     expect(plain.status).toBe(400);
     expect(await plain.json()).toEqual({ error: `${FILES} takes no file for kind "plain"`, outcome: "not-sent" });
     expect(fx.names()).toEqual(["open"]);
+
+    // The kind takes one, and this session's open withdrew the call.
+    const withdrawn = connectionOf();
+    hooksFor(FILES, taking(), { refine: { calls: { objects: { upload: "not-offered" } } } });
+    const closed = await post({ connection: withdrawn, action: "look", path: PATH, kind: "file" });
+    expect(closed.status).toBe(400);
+    expect(await closed.json()).toMatchObject({ error: `${FILES} takes no file for kind "file"` });
 
     const bare = hooksFor(BARE);
     const refused = await post({ connection: connectionOf(BARE), action: "look", path: PATH, kind: "file" });
@@ -749,8 +774,9 @@ describe("what is refused before the package is called", () => {
     const refused = await send();
     expect(refused.status).toBe(429);
     expect(await refused.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED" });
-    // The ones that run go on.
+    // The ones that run go on, and keep their places from one part to the next.
     await answered(post({ connection, action: "part", token: second, number: 2 }, new Uint8Array(5)));
+    expect((await send()).status).toBe(429);
 
     await answered(post({ connection, action: "abort", token: first }));
     await answered(send());
@@ -758,6 +784,47 @@ describe("what is refused before the package is called", () => {
     const third = await begun(connection);
     await answered(send());
     await answered(post({ connection, action: "abort", token: third }));
+  });
+
+  test("an upload whose connection went read-only is not given up in the store, and holds no place of the account", async () => {
+    const connection = connectionOf();
+    const fx = hooksFor(FILES);
+    const uploads = [await begun(connection), await begun(connection)];
+    fx.calls.length = 0;
+    for (const token of uploads) {
+      const refused = await post({ connection: { ...connection, readOnly: true }, action: "abort", token });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED" });
+    }
+    expect(fx.calls).toEqual([]);
+    await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
+  });
+
+  test("a fifth request of the account that carries bytes, before they are read, while four run", async () => {
+    const connection = connectionOf();
+    const gate = Promise.withResolvers<void>();
+    const four = Promise.withResolvers<void>();
+    let parts = 0;
+    hooksFor(FILES, async (request, ctx) => {
+      if (request.action === "part") {
+        parts += 1;
+        if (parts === 4) four.resolve();
+        await gate.promise;
+      }
+      return taking()(request, ctx);
+    });
+    const token = await begun(connection);
+    const send = () => post({ connection, action: "part", token, number: 2 }, new Uint8Array(5));
+    const running = Array.from({ length: 4 }, send);
+    await four.promise;
+    const refused = await send();
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ code: "OBJECT_UPLOAD_REFUSED" });
+    // A request with no bytes is not one of them.
+    await looked(connection);
+    gate.resolve();
+    for (const { status } of await Promise.all(running)) expect(status).toBe(200);
+    await answered(send());
   });
 });
 

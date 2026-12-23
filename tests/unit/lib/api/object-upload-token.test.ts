@@ -8,7 +8,6 @@ import { describe, expect, test } from "bun:test";
 import { decodeJwt, SignJWT } from "jose";
 import {
   type LookSeal,
-  LOOK_TOKEN_TTL_SECONDS,
   mintUploadToken,
   UPLOAD_TOKEN_TTL_SECONDS,
   type UploadSeal,
@@ -26,8 +25,8 @@ const LOOK: LookSeal = {
 const UPLOAD: UploadSeal = { ...LOOK, id: "id-1", size: 20_000_000, upload: "id:upload-1" };
 
 const invalid = (reason: string) => ({ valid: false, reason }) as const;
-const LOOK_AGAIN = invalid("what Studio read of this object could not be verified, so it has to look again");
-const START_AGAIN = invalid("this upload could not be verified, so it has to be started again");
+const LOOK_AGAIN = invalid("What Studio read of this object could not be verified, so it has to look again.");
+const START_AGAIN = invalid("This upload could not be verified, so it has to be started again.");
 
 /** `token` with its payload replaced by `edit`'s answer, its signature kept. */
 function forged(token: string, edit: (claims: Record<string, unknown>) => unknown): string {
@@ -49,22 +48,24 @@ describe("an upload's tokens", () => {
   test("verify until their own time and say that they have expired after it", async () => {
     const now = 1_800_000_000_000;
     const at = (seconds: number) => () => now + seconds * 1000;
+    // A look lives as long as an upload: the reader may be asked again at the end of one, and answer late.
+    expect(UPLOAD_TOKEN_TTL_SECONDS).toBe(12 * 60 * 60);
     const look = await mintUploadToken("look", LOOK, HOLDER, at(0));
     const upload = await mintUploadToken("upload", UPLOAD, HOLDER, at(0));
-    expect((await verifyUploadToken("look", look, HOLDER, at(LOOK_TOKEN_TTL_SECONDS - 1))).valid).toBe(true);
-    expect(await verifyUploadToken("look", look, HOLDER, at(LOOK_TOKEN_TTL_SECONDS))).toEqual(
-      invalid("what Studio read of this object is older than a quarter of an hour, so it has to look again"),
+    expect((await verifyUploadToken("look", look, HOLDER, at(UPLOAD_TOKEN_TTL_SECONDS - 1))).valid).toBe(true);
+    expect(await verifyUploadToken("look", look, HOLDER, at(UPLOAD_TOKEN_TTL_SECONDS))).toEqual(
+      invalid("What Studio read of this object is more than twelve hours old, so it has to look again."),
     );
     expect((await verifyUploadToken("upload", upload, HOLDER, at(UPLOAD_TOKEN_TTL_SECONDS - 1))).valid).toBe(true);
     expect(await verifyUploadToken("upload", upload, HOLDER, at(UPLOAD_TOKEN_TTL_SECONDS))).toEqual(
-      invalid("this upload was begun more than twelve hours ago, so it has to be started again"),
+      invalid("This upload was begun more than twelve hours ago, so it has to be started again."),
     );
   });
 
   test("verify for the connection and the person they were minted for, and for no other", async () => {
     const token = await mintUploadToken("upload", UPLOAD, HOLDER);
     expect(await verifyUploadToken("upload", token, { ...HOLDER, fingerprint: "server-2" })).toEqual(
-      invalid("this upload was prepared on a different connection"),
+      invalid("This upload was prepared on a different connection."),
     );
     const others = [
       { username: "bob" },
@@ -74,7 +75,7 @@ describe("an upload's tokens", () => {
     for (const session of others) {
       // oxlint-disable-next-line no-await-in-loop -- one verification at a time, so each verdict is its own case's.
       expect(await verifyUploadToken("upload", token, { ...HOLDER, session })).toEqual(
-        invalid("this upload was prepared in another Studio session"),
+        invalid("This upload was prepared in another Studio session."),
       );
     }
   });

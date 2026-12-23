@@ -4,9 +4,10 @@
  * finished.
  *
  * WHO ANSWERED DECIDES WHAT IS TOLD. An error Studio answers says that nothing was written. A request that ends in
- * anything else, a proxy's page, a broken connection or the reader's own Cancel, may have been carried out all the same,
- * so a write that ends so is `unconfirmed` and never an error, and no write is sent a second time from here. The one
- * exception is a 429 of the rate limit, which the server answers before it reads what was asked: that one is waited out.
+ * anything else, a proxy's page, a JSON of another shape, a broken connection or the reader's own Cancel, may have been
+ * carried out all the same, so a write that ends so is `unconfirmed` and never an error, and no write is sent a second
+ * time from here. The one exception is a 429 of the rate limit, which the server answers before it reads what was asked:
+ * that one is waited out.
  *
  * ONE PART IS IN MEMORY AT A TIME, read before it is sent, so a file that changed on disk is told from a network that
  * failed: the browser reports both as the same failed request.
@@ -46,23 +47,51 @@ const FILE_UNREADABLE =
 export const UPLOAD_STOPPED = "You stopped the upload, and nothing was stored.";
 
 const NO_ANSWER = "No answer of Studio's arrived.";
+const NOT_STUDIOS = "The answer was not Studio's.";
 const TOO_LARGE_FOR_A_PROXY =
   "A server in front of Studio refused the request as too large (HTTP 413). Its administrator must let requests of 10 MB through.";
 const MAY_BE_STORED = "No answer of Studio's arrived, so the file may be stored all the same.";
 const STOPPED_ON_THE_WAY = "You stopped this while the file was on its way, so it may be stored all the same.";
 const MAY_BE_OPEN =
-  "No answer of Studio's arrived. Nothing is stored under this name, but an unfinished upload may be left on the server.";
+  "No answer of Studio's arrived. Your file is not stored, but an unfinished upload may be left on the server.";
 const PARTS_MAY_BE_LEFT = "The parts that were sent may still be on the server.";
 
 /** How long a rate limit's answer that states no time is waited out. */
 const WAIT_SECONDS = 5;
+
+/** A proxy's answers to a request it gave up on. Studio's own name their code. */
+const GIVEN_UP: ReadonlySet<number> = new Set([408, 499]);
 
 type RequestFields = { readonly action: string } & Readonly<Record<string, unknown>>;
 
 interface RequestOptions {
   readonly bytes?: ArrayBuffer;
   readonly signal?: AbortSignal;
+  /** The signal ends the wait before the request and never the request, whose answer names what has to be ended. */
+  readonly uncut?: true;
 }
+
+type JsonObject = Readonly<Record<string, unknown>>;
+const isObject = (value: unknown): value is JsonObject => typeof value === "object" && value !== null;
+const isText = (value: unknown) => typeof value === "string";
+const isNumber = (value: unknown) => typeof value === "number";
+
+/*
+ * What Studio answers each action (src/lib/api/object-upload-wire.ts), told from any other JSON: a proxy or a captive
+ * portal answers 200 too.
+ */
+const isLook = ({ refused, token, there, maxBytes, partBytes }: JsonObject) =>
+  isText(refused) ||
+  (isText(token) &&
+    isNumber(maxBytes) &&
+    isNumber(partBytes) &&
+    (there === null || (isObject(there) && isNumber(there.size) && isText(there.replaced))));
+const isNotDone = ({ changed, unconfirmed }: JsonObject) => changed === true || isText(unconfirmed);
+const isBeginning = (body: JsonObject) => isText(body.token) || isNotDone(body);
+const isWritten = (body: JsonObject) =>
+  (isNumber(body.size) && Array.isArray(body.notices) && body.notices.every(isText)) || isNotDone(body);
+const isReceipt = ({ receipt }: JsonObject) => isText(receipt);
+const isAborted = ({ aborted }: JsonObject) => aborted === true;
 
 /** The request of `fields`, with `bytes` of the file beside them where there are some. */
 function requestOf(connection: DatabaseConnection, fields: RequestFields, bytes?: ArrayBuffer): RequestInit {
@@ -103,7 +132,7 @@ async function sent(init: RequestInit): Promise<Response> {
 }
 
 /**
- * Studio's answer to one request.
+ * Studio's answer to one request, which `isAnswer` tells from another's.
  *
  * @throws {UploadRefusal} Where Studio refused it, or a proxy did before Studio saw it.
  * @throws {Error} Where the answer is not Studio's, or none arrived.
@@ -111,17 +140,22 @@ async function sent(init: RequestInit): Promise<Response> {
 async function ask<Answer>(
   connection: DatabaseConnection,
   fields: RequestFields,
-  { bytes, signal }: RequestOptions = {},
+  isAnswer: (body: JsonObject) => boolean,
+  { bytes, signal, uncut }: RequestOptions = {},
 ): Promise<Answer> {
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- the next try is sent only once the one before was refused.
-    const response = await sent({ ...requestOf(connection, fields, bytes), signal });
+    const response = await sent({ ...requestOf(connection, fields, bytes), signal: uncut ? undefined : signal });
     // oxlint-disable-next-line no-await-in-loop -- as above.
-    const body = (await response.json().catch(() => undefined)) as { error?: unknown; code?: unknown } | undefined;
-    if (response.ok && body !== undefined) return body as Answer;
+    const read: unknown = await response.json().catch(() => undefined);
+    const body = isObject(read) ? read : {};
+    if (response.ok) {
+      if (isAnswer(body)) return body as Answer;
+      throw new Error(NOT_STUDIOS);
+    }
     // Every 5xx of Studio's names its code, and a proxy's JSON does not name one of them.
-    const studios = typeof body?.error === "string" && (response.status < 500 || typeof body.code === "string");
-    if (!studios) {
+    const refusal = response.status < 500 && !GIVEN_UP.has(response.status);
+    if (!isText(body.error) || !(refusal || isText(body.code))) {
       if (response.status === 413) throw new UploadRefusal(TOO_LARGE_FOR_A_PROXY);
       throw new Error(`The request failed with HTTP ${response.status}.`);
     }
@@ -159,7 +193,7 @@ export async function lookAt(
   { path, kind }: UploadableObject,
   signal: AbortSignal,
 ): Promise<UploadLook> {
-  return await ask(connection, { action: "look", path, kind }, { signal });
+  return await ask(connection, { action: "look", path, kind }, isLook, { signal });
 }
 
 /** Puts `file`, of one part at most, under the name its consent was given for. */
@@ -172,7 +206,7 @@ export async function putWhole(
   const bytes = await bytesOf(file, 0, file.size);
   signal.throwIfAborted();
   const fields = { action: "whole", ...consent, size: file.size, mediaType: file.type };
-  return await confirmed(ask<UploadWritten>(connection, fields, { bytes, signal }), () =>
+  return await confirmed(ask<UploadWritten>(connection, fields, isWritten, { bytes, signal }), () =>
     signal.aborted ? STOPPED_ON_THE_WAY : MAY_BE_STORED,
   );
 }
@@ -192,17 +226,22 @@ export interface BegunUpload {
   readonly leave: () => void;
 }
 
-/** Begins putting `file`, larger than the `partBytes` of one part, under the name its consent was given for. */
+/**
+ * Begins putting `file`, larger than the `partBytes` of one part, under the name its consent was given for.
+ *
+ * It answers also where the reader stops it on its way: the upload may be on the server by then, only this answer names
+ * it, and whoever asked for it gives it up.
+ */
 export async function beginUpload(
   connection: DatabaseConnection,
   { file, partBytes }: { readonly file: File; readonly partBytes: number },
   consent: UploadConsent,
   signal: AbortSignal,
 ): Promise<BegunUpload | Exclude<UploadBeginning, { readonly token: string }>> {
-  const fields = { action: "begin", ...consent, size: file.size, mediaType: file.type };
-  const begun = await confirmed(ask<UploadBeginning>(connection, fields, { signal }), () => MAY_BE_OPEN);
-  // The server gives an upload up whose browser left while it was begun.
   signal.throwIfAborted();
+  const fields = { action: "begin", ...consent, size: file.size, mediaType: file.type };
+  const asked = ask<UploadBeginning>(connection, fields, isBeginning, { signal, uncut: true });
+  const begun = await confirmed(asked, () => MAY_BE_OPEN);
   return "token" in begun ? begunUpload(connection, { file, partBytes, token: begun.token }) : begun;
 }
 
@@ -221,7 +260,10 @@ function begunUpload(
         signal.throwIfAborted();
         const part = { action: "part", token, number: receipts.length + 1 };
         // oxlint-disable-next-line no-await-in-loop -- as above.
-        const { receipt } = await ask<{ readonly receipt: string }>(connection, part, { bytes, signal });
+        const { receipt } = await ask<{ readonly receipt: string }>(connection, part, isReceipt, {
+          bytes,
+          signal,
+        });
         receipts.push(receipt);
         onSent(end);
       }
@@ -229,11 +271,11 @@ function begunUpload(
     finish: async (again) => {
       const looked = again === undefined ? {} : { look: again.token, confirmation: again.confirmation };
       const fields = { action: "finish", token, receipts, ...looked };
-      return await confirmed(ask<UploadWritten>(connection, fields), () => MAY_BE_STORED);
+      return await confirmed(ask<UploadWritten>(connection, fields, isWritten), () => MAY_BE_STORED);
     },
     abort: async () => {
       try {
-        await ask(connection, given);
+        await ask(connection, given, isAborted);
         return undefined;
       } catch (error) {
         return error instanceof UploadRefusal ? `${PARTS_MAY_BE_LEFT} ${error.message}` : PARTS_MAY_BE_LEFT;

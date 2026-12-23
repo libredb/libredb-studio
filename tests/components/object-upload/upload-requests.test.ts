@@ -114,6 +114,11 @@ describe("a look and a whole file", () => {
     const endings: [string, typeof answer][] = [
       ["a proxy's page", () => html(502)],
       ["a proxy's JSON", () => Response.json({ error: "upstream timed out" }, { status: 504 })],
+      ["a proxy's JSON of a request that took too long", () => Response.json({ error: "x" }, { status: 408 })],
+      ["a proxy's JSON of a browser it took for gone", () => Response.json({ error: "x" }, { status: 499 })],
+      ["another JSON", () => Response.json({ status: "ok" })],
+      ["a written file with no notices", () => Response.json({ size: 5 })],
+      ["no value", () => Response.json(null)],
       ["a sign-in page", () => html(200)],
       ["an answer cut short", () => new Response('{"size":')],
       ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
@@ -263,7 +268,7 @@ describe("a file in parts", () => {
     });
   });
 
-  test("a begin that is not begun says so, and one the reader stopped is no upload", async () => {
+  test("a begin that is not begun says so, and one the reader stopped is still answered", async () => {
     answer = () => Response.json({ changed: true });
     expect(
       await beginUpload(CONNECTION, { file: fileOf(SIZE), partBytes: UPLOAD_PART_BYTES }, CONSENT, live()),
@@ -273,20 +278,34 @@ describe("a file in parts", () => {
       await beginUpload(CONNECTION, { file: fileOf(SIZE), partBytes: UPLOAD_PART_BYTES }, CONSENT, live()),
     ).toEqual({
       unconfirmed:
-        "No answer of Studio's arrived. Nothing is stored under this name, but an unfinished upload may be left on the server.",
+        "No answer of Studio's arrived. Your file is not stored, but an unfinished upload may be left on the server.",
     });
+    // The upload is on the server by now, and only this answer names it: whoever stopped it has to give it up.
+    const stop = new AbortController();
+    const begin = () =>
+      beginUpload(CONNECTION, { file: fileOf(SIZE), partBytes: UPLOAD_PART_BYTES }, CONSENT, stop.signal);
+    answer = ({ init }) => {
+      stop.abort();
+      expect(init.signal ?? undefined).toBeUndefined();
+      return Response.json({ token: "upload-1" });
+    };
+    expect(await begin()).toHaveProperty("abort");
+    // Stopped before it, nothing is sent.
+    requests = [];
+    expect((await failure(begin())).name).toBe("AbortError");
+    expect(requests).toEqual([]);
+  });
+
+  test("a stop ends the wait of a begin for a rate limit", async () => {
     const stop = new AbortController();
     answer = () => {
-      stop.abort();
-      return Promise.reject(stop.signal.reason as Error);
+      queueMicrotask(() => stop.abort());
+      return Response.json({ error: "x", code: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": "3600" } });
     };
-    expect(
-      (
-        await failure(
-          beginUpload(CONNECTION, { file: fileOf(SIZE), partBytes: UPLOAD_PART_BYTES }, CONSENT, stop.signal),
-        )
-      ).name,
-    ).toBe("AbortError");
+    const file = fileOf(SIZE);
+    const error = await failure(beginUpload(CONNECTION, { file, partBytes: UPLOAD_PART_BYTES }, CONSENT, stop.signal));
+    expect(error.message).toBe("You stopped the upload, and nothing was stored.");
+    expect(requests).toHaveLength(1);
   });
 
   test("is given up with one request, and an abort that failed says what may be left", async () => {
