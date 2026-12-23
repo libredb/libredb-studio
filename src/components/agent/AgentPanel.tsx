@@ -22,6 +22,7 @@ import {
   ITS_CONNECTION,
   namesNoDatabase,
   NO_CONNECTION,
+  PERSON_UNREAD,
   switchTo,
 } from "./copy";
 import { FirstOpen } from "./FirstOpen";
@@ -72,6 +73,7 @@ export const AgentPanel = memo(function AgentPanel({
   nameOf,
   asks,
   sheet,
+  isPersonUnread,
   onSwitchTo,
   onSignIn,
 }: {
@@ -88,6 +90,8 @@ export const AgentPanel = memo(function AgentPanel({
   /** How often something outside the panel asked for the box, which then gets the focus. */
   readonly asks: number;
   readonly sheet?: AgentSheet;
+  /** It could not be read who is signed in, so nothing can be sent on this page. */
+  readonly isPersonUnread: boolean;
   readonly onSwitchTo: (place: ConversationPlace) => void;
   readonly onSignIn: () => void;
 }) {
@@ -103,6 +107,7 @@ export const AgentPanel = memo(function AgentPanel({
   const box = useRef<HTMLTextAreaElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const reason = useId();
+  const unread = useId();
   const servedAsk = useRef(0);
 
   const focusBox = useCallback(() => box.current?.focus(), []);
@@ -152,13 +157,13 @@ export const AgentPanel = memo(function AgentPanel({
   const actions = useMemo((): AgentActions => {
     if (!isAsking) return { "sign-in": onSignIn };
     return {
-      "ask-again": askAgain,
+      ...(isKnown ? { "ask-again": askAgain } : {}),
       "suggest-only": suggestOnly,
       "sign-in": onSignIn,
       // The notice above the box has the button while the window is too small.
       ...(tooSmall ? {} : { "check-again": checkAgain }),
     };
-  }, [isAsking, askAgain, suggestOnly, onSignIn, tooSmall, checkAgain]);
+  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, tooSmall, checkAgain]);
   const correct = useStableCallback(() => {
     setCorrected(last?.turn.runId ?? null);
     focusBox();
@@ -304,6 +309,7 @@ export const AgentPanel = memo(function AgentPanel({
       {isAsking && (
         <>
           {isUnread && shown.trouble?.cause === "conversation-not-read" && <Line says={GOES_TO_UNREAD} />}
+          {isPersonUnread && <Line id={unread} says={PERSON_UNREAD} />}
           <WindowNotice id={reason} view={window} onRoom={focusBox} />
           <Ask
             conversation={conversation}
@@ -318,7 +324,7 @@ export const AgentPanel = memo(function AgentPanel({
             working={working}
             stopping={shown.stopping}
             canSend={canSend}
-            describedBy={tooSmall ? reason : undefined}
+            describedBy={[isPersonUnread && unread, tooSmall && reason].filter(Boolean).join(" ") || undefined}
             onSend={send}
             onStop={() => void conversation.stop()}
           />
@@ -328,10 +334,20 @@ export const AgentPanel = memo(function AgentPanel({
   );
 });
 
-function Line({ says, children }: { readonly says: string; readonly children?: React.ReactNode }) {
+function Line({
+  id,
+  says,
+  children,
+}: {
+  readonly id?: string;
+  readonly says: string;
+  readonly children?: React.ReactNode;
+}) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-2 text-xs text-fg-secondary">
-      <span className="min-w-0 break-words">{says}</span>
+      <span id={id} className="min-w-0 break-words">
+        {says}
+      </span>
       {children}
     </div>
   );

@@ -74,6 +74,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
       host={{ masking: null }}
       nameOf={nameOf}
       asks={0}
+      isPersonUnread={false}
       onSwitchTo={onSwitchTo}
       onSignIn={onSignIn}
       {...over}
@@ -313,6 +314,24 @@ describe("the permission", () => {
     expect(shownPermission(view)).toBe(SUGGESTS);
     await ask(view, "Who?");
     expect(server.questions).toMatchObject([{ objective: "Who?", permission: "suggest-only" }]);
+  });
+
+  test("where it could not be read who is signed in, the panel says so and offers nothing that would send", async () => {
+    server.keep("Who called?", [DRIVER, ended({ status: "failed" })]);
+    server.instead.set(WINDOW, () => windowOf(AGENT_MINIMUM_WINDOW - 1, { fix: "Set it larger." }));
+    const view = await panel({ isPersonUnread: true }, SHOP, null);
+    const says = "Studio could not read who is signed in, so nothing can be sent. Reload the page.";
+    expect(view.getByText(says)).toBeTruthy();
+    const reasons = (view.getByTestId("agent-send").getAttribute("aria-describedby") ?? "").split(" ");
+    const read = reasons.map((id) => document.getElementById(id)?.textContent ?? "");
+    expect([read.length, read[0], read[1]?.includes("16,383")]).toEqual([2, says, true]);
+
+    await press(view, "History");
+    await act(async () => fireEvent.click(await view.findByRole("button", { name: /^Who called/ })));
+    await view.findByRole("article", { name: "Who called?" });
+    expect(view.queryByRole("button", { name: "Ask again" })).toBeNull();
+    await view.known();
+    expect(view.getByRole("button", { name: "Ask again" })).toBeTruthy();
   });
 
   test("a question asked again and refused late changes nothing where the person went", async () => {

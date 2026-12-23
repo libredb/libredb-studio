@@ -327,6 +327,7 @@ export const serverSettingsUnread = (connection: string): string =>
 /** Stands in a sentence for a connection whose name nobody knows any more. */
 export const ITS_CONNECTION = "the connection";
 export const GOES_TO_UNREAD = "Your next question still goes to this conversation.";
+export const PERSON_UNREAD = "Studio could not read who is signed in, so nothing can be sent. Reload the page.";
 export const CONNECTION_GONE = "The connection of this conversation is no longer here.";
 
 export const WINDOW_UNREADABLE = "The context window could not be read.";

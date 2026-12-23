@@ -3932,6 +3932,14 @@ describe("Studio", () => {
     expect(agentRefusals()[0]).toContain("The server does not have Sample");
   });
 
+  test("the panel is told when it could not be read who is signed in", async () => {
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
+    authOverride = { user: null, isUserUnread: true };
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(capturedAgentPanelProps.isPersonUnread).toBe(true);
+  });
+
   test("with no connection selected there is nothing to ask about", async () => {
     mockAgentConfig(true);
     connMgrOverride = { activeConnection: null, connections: [] };

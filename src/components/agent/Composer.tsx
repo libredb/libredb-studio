@@ -42,7 +42,7 @@ export function Composer({
   readonly stopping: boolean;
   /** False while a question is on its way, and where the model's window is too small to ask at all. */
   readonly canSend: boolean;
-  /** The element that says why nothing can be sent. */
+  /** The elements that say why nothing can be sent. */
   readonly describedBy?: string;
   readonly onChange: (draft: Partial<Draft>) => void;
   readonly onChoose: (permission: AgentPermission) => void;

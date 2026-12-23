@@ -51,6 +51,7 @@ describe("useAuth", () => {
       expect(result.current.user).toEqual({ role: "user" });
     });
 
+    expect(result.current.isUserUnread).toBe(false);
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/me");
   });
 
@@ -202,7 +203,7 @@ describe("useAuth", () => {
     expect(result.current.isAdmin).toBe(false);
   });
 
-  test("/api/auth/me answers another failure → user stays null and the page stays", async () => {
+  test("/api/auth/me answers another failure → user stays null, the page stays, and it is said", async () => {
     mockGlobalFetch({
       "/api/auth/me": { ok: false, status: 500, json: { error: "Server error" } },
     });
@@ -214,12 +215,13 @@ describe("useAuth", () => {
     });
 
     expect(result.current.user).toBeNull();
+    expect(result.current.isUserUnread).toBe(true);
     expect(mockRouterPush).not.toHaveBeenCalled();
   });
 
   // ── /api/auth/me throws network error ──────────────────────────────────────
 
-  test("/api/auth/me throws network error → user stays null, no crash", async () => {
+  test("/api/auth/me throws network error → user stays null, no crash, and it is said", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -237,6 +239,7 @@ describe("useAuth", () => {
 
     expect(result.current.user).toBeNull();
     expect(result.current.isAdmin).toBe(false);
+    expect(result.current.isUserUnread).toBe(true);
 
     globalThis.fetch = originalFetch;
   });

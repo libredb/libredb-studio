@@ -152,7 +152,7 @@ export default function Studio() {
   const { toast } = useToast();
 
   // 1. Auth
-  const { user, isAdmin, handleLogout } = useAuth();
+  const { user, isUserUnread, isAdmin, handleLogout } = useAuth();
 
   // 1.5. Storage sync (write-through cache for server mode)
   const {
@@ -1538,6 +1538,7 @@ export default function Studio() {
         nameOf={agent.nameOf}
         asks={agentAsks}
         sheet={agentSheet}
+        isPersonUnread={isUserUnread}
         onSwitchTo={switchToAgentPlace}
         onSignIn={signInAgain}
       />
