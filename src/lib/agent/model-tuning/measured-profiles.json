@@ -7,7 +7,7 @@
     },
     {
       "id": 2,
-      "text": "five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server"
+      "text": "five tasks, five passes in a row for each, with a served window of at least 32,768 tokens that was read back from the model server"
     }
   ],
   "measuredAgainst": {

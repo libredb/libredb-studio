@@ -50,6 +50,7 @@ Stop ends the model's answer at once and keeps what is there.
 - The button above the box attaches the open tab, or the part of it you have selected.
 
 What you attach stands above the box with its place, such as `Query 1, lines 4 to 9`, and you can remove it before you send.
+With a selection the model also gets the whole tab, where that is at most 16,000 characters long.
 Newer text of the same tab takes the place of the older one.
 Text that is too long is not attached, and a message says so.
 Where the agent cannot open the connection, none of these controls is there.

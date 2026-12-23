@@ -319,7 +319,7 @@ function renderBlock(profiles: Profiles): string {
       ? []
       : [
           "",
-          "## Measured with protocol 2, at 32K",
+          "## Measured with protocol 2",
           "",
           `The protocol: ${second.text}.`,
           ...(passed.length === 0

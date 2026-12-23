@@ -20,9 +20,9 @@ Only the 4 models of protocol 2 were asked with a known context window.
 Each row names the settings that differ from the defaults the measurement recorded: `sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`, `reportReminderLimit: 1`, `verdictHoldLimit: 2`, `retryEmptyTurn: false`, `suppressPlanReasoning: false`, `refusalExamples: false`.
 What each model was measured at, and why each setting is there, is its entry's `measured` and `rationale` text in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json).
 
-## Measured with protocol 2, at 32K
+## Measured with protocol 2
 
-The protocol: five tasks, five passes in a row for each, with a served window of 32,768 tokens that was read back from the model server.
+The protocol: five tasks, five passes in a row for each, with a served window of at least 32,768 tokens that was read back from the model server.
 No model has passed every task yet; the known limits say which tasks each one passed.
 
 ## Known limits
@@ -194,4 +194,5 @@ Protocol 1 did not record the window a model was served with, and did not check 
 
 ### What neither protocol covers
 
-Other databases and questions than those above, a window of 300,000 tokens or more, other hardware, and a tag that was published again after it was measured.
+Other databases and questions than those above, other hardware, and a tag that was published again after it was measured.
+Only the windows in the tables above were measured.

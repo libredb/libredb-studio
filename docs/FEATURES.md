@@ -106,7 +106,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **The agent's queries:** you open a query in a new editor tab, check it and run it.
   One that changes data, or may, says so and was not run.
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
-  What is attached is a copy of the text, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
+  What is attached is a copy of the text and, with a selection, of the tab around it, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
   Your text is replaced only when you press the button for it, and nothing runs then.
 - **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
 - **Explain a plan:** an EXPLAIN plan described in plain language.

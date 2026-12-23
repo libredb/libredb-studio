@@ -42,7 +42,7 @@ const STATED = {
   refusalExamples: false,
 };
 
-const SECOND_HEADING = "## Measured with protocol 2, at 32K";
+const SECOND_HEADING = "## Measured with protocol 2";
 const FIRST_HEADING = "## Measured before it";
 
 /** A planted entry: the stated defaults with `changes` over them. */
