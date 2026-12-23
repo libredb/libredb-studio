@@ -79,6 +79,7 @@ An Agent-mode run also sends, for each call the model asked for:
 
 5. More of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
 6. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
+   Where not all rows fit, the part is the first rows and, where there is room beside them, the last one.
    The facts hold the smallest and largest value of each column of numbers or dates.
    A plan or a profile may take twice that.
    The model can ask for the other rows with `read_result`, also for those of an earlier question of the conversation while they are held.

@@ -261,6 +261,23 @@ describe("the facts beside an answer", () => {
     expect((await compose("Ninety.", [silent])).answerFacts).toBeUndefined();
   });
 
+  test("the last row the model was shown beside the first ones is counted where it stands", async () => {
+    const event = read("r1", 90, 40) as Extract<AgentRunEvent, { kind: "tool-completed" }>;
+    // Rows 1 to 39 and row 90.
+    const events = [{ ...event, lastRowShown: true as const }];
+    const after = async (...parts: readonly { from: number; rows: number }[]) =>
+      (await compose("Ninety.", events, { readAgain: new Map([["r1", parts]]) })).answerFacts;
+    const shown = (count: number) => [{ kind: "part-read" as const, shown: count, rowCount: 90 }];
+    expect(await after()).toEqual(shown(40));
+    expect(await after({ from: 40, rows: 20 })).toEqual(shown(60));
+    // Row 40 was never shown.
+    expect(await after({ from: 41, rows: 50 })).toEqual(shown(89));
+    expect(await after({ from: 40, rows: 51 })).toBeUndefined();
+    const find = async () => ({ resultId: "r1", artifact: event.artifact, rowsShown: 40, lastRowShown: true as const });
+    const readAgain = new Map([["r1", [{ from: 41, rows: 50 }]]]);
+    expect((await compose("As before [r1].", [read("r2", 3)], { find, readAgain })).answerFacts).toEqual(shown(89));
+  });
+
   test("a named result does not exist, and the answer opens as if it had named none", async () => {
     const answer = await compose("It is so [r9].", [read("r1", 5)]);
     expect(answer).toEqual({

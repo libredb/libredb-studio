@@ -82,7 +82,7 @@ A sentence that limits an answer always stands under it and is never folded.
 | *These rows are from an earlier question. No new query was run.* | The answer opens with rows that a question before it read. Its card shows the query that read them while that question is on the screen. |
 | *The query failed, so this answer read no rows.* | The model sent a query and the database refused it. The line under the answer shows the query and the reason. |
 | *200 rows is the most the agent reads at once. There may be more.* | The result was as long as one reading may be. |
-| *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part. |
+| *The model read 50 of these 120 rows.* | You can see all of them, and the model wrote its text from a part, mostly the first rows and the last one. |
 | *The answer names a result that this conversation does not have.* | A claim cites something that was never read, so do not rely on it. |
 | *The answer was cut at the model's limit.* | The text ends where the model had to stop. |
 | *Studio could not read ... of this database.* | The model did not know that part of the schema. |

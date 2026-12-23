@@ -708,6 +708,8 @@ export type AgentToolOutcome =
       readonly modelText: string;
       /** How many of the stored rows `modelText` shows whole; absent for a read whose rows go to the server alone. */
       readonly rowsShown?: number;
+      /** Set where the last of them is the last stored row, apart from the first ones. */
+      readonly lastRowShown?: true;
     }
   | { readonly kind: "refused"; readonly refusal: AgentToolRefusal; readonly modelText: string }
   | AgentToolUnavailable;
@@ -2663,13 +2665,13 @@ export async function runAuditedAgentCall(
   const note = resultNote(context, handover, artifact);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
-  const { text, rowsShown } = resultText(context, result, {
+  const { text, ...shown } = resultText(context, result, {
     handover,
     operationId: artifact.operationId,
     label: call.label ?? "result",
     note,
   });
-  return { kind: "completed", artifact, modelText: text, rowsShown };
+  return { kind: "completed", artifact, modelText: text, ...shown };
 }
 
 // ============================================================================

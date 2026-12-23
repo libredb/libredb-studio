@@ -293,6 +293,8 @@ export type AgentRunStepSettlement =
       readonly artifact: AgentArtifactReference;
       /** How many of the stored rows the model was shown whole; absent where it was shown something else. */
       readonly rowsShown?: number;
+      /** Set where the last of them is the last stored row, apart from the first ones. */
+      readonly lastRowShown?: true;
     }
   | { readonly kind: "refused"; readonly refusal: AgentToolRefusal }
   | { readonly kind: "not-attempted" };
@@ -314,6 +316,8 @@ export interface AgentConversationResult {
   readonly statement?: string;
   /** How many of its rows the step showed the model, where the ledger says so. */
   readonly rowsShown?: number;
+  /** Set where the last of them is the last row of the result, apart from the first ones. */
+  readonly lastRowShown?: true;
 }
 
 export type AgentRunServiceReason =
@@ -712,6 +716,7 @@ export class AgentRunService {
           tool: tool?.kind === "tool-invoked" ? tool.tool : artifact.operationId,
           ...(drafted?.kind === "statement-drafted" ? { statement: drafted.sql } : {}),
           ...(event.rowsShown === undefined ? {} : { rowsShown: event.rowsShown }),
+          ...(event.lastRowShown === undefined ? {} : { lastRowShown: event.lastRowShown }),
         };
       }
     }
@@ -914,8 +919,11 @@ export class AgentRunService {
     // Written only once the run has spent a billed read, so a run on an engine that bills none records nothing new.
     const spend = readsSpent > 0 ? { readsSpent } : {};
     if (settlement.kind === "completed") {
-      const { artifact, rowsShown } = settlement;
-      const shown = rowsShown === undefined ? {} : { rowsShown };
+      const { artifact, rowsShown, lastRowShown } = settlement;
+      const shown = {
+        ...(rowsShown === undefined ? {} : { rowsShown }),
+        ...(lastRowShown === undefined ? {} : { lastRowShown }),
+      };
       return { kind: "tool-completed", atMs, stepId, artifact, resultId: name, ...shown, ...spend };
     }
     if (settlement.kind === "refused") {

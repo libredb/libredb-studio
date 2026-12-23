@@ -177,7 +177,8 @@ Studio stores a result whole or refuses it.
 The model sees as much of it as one result's share allows, and is told what it does not see.
 
 Each stored result has a name, `r1`, `r2` and so on, and the numbers go on through a conversation.
-In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`.
+In the ledger the name is `resultId` on the `tool-completed` event, beside `rowsShown`, the number of rows the model was shown.
+`lastRowShown` stands there too where the last of them is the last row of the result, apart from the first ones.
 
 The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
 
@@ -185,6 +186,8 @@ The rows of a query are written like this (`src/lib/agent/context/digest.ts`):
   Where only a part is shown, the model is told not to count, sum or rank from it.
 - Then, for more than one row, facts over all stored rows: for each column the smallest and largest number or date, or how many different values it has, and how many rows are empty in it.
 - Then the rows, as many as fit.
+  Where not all of them fit, the first ones are followed by a line that says which are left out, and by the last row of the result, because a model can take the last row it sees for the last one there is.
+  The last row is left out where the columns do not all fit, or where fewer than two first rows would stay beside it.
   A cell ends after 200 characters and says how many are left out, and a binary value is shown as its first 16 bytes and its size.
 
 A read returns at most 200 rows, and at exactly 200 the model is told that there may be more.
@@ -192,6 +195,7 @@ Plans, profiles and server readings stay JSON, in at most twice the share.
 Everything that comes from the database stands inside the untrusted fence.
 
 In Agent mode `read_result` shows another part of a stored result: from a row, a number of rows, or some of the columns.
+It shows that part alone, without the last row, so page by page covers every row once.
 It reads only results of the same conversation, sends nothing to the database and spends no statement.
 A report can cite only what its own run read, and an [answer in text](#an-answer-in-text) can point at any result of its conversation.
 
