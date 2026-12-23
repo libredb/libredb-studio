@@ -5,6 +5,7 @@ import {
   columnCalled,
   type DigestOptions,
   jsonDigest,
+  firstRowsTable,
   rangesLine,
   resultColumns,
   rowsDigest,
@@ -627,6 +628,45 @@ describe("the whole table of a small result", () => {
     expect(wholeTable(stored([{ ["n".repeat(100)]: 1 }]), 2_000)).not.toBe("");
     expect(wholeTable(stored([{ ["n".repeat(101)]: 1 }]), 2_000)).toBe("");
     expect(wholeTable(stored([], ["name"]), 2_000)).toBe("");
+  });
+});
+
+describe("the first rows of a result that is not shown whole", () => {
+  const people = Array.from({ length: 30 }, (_, at) => ({ emp_no: 10_897 - at, name: `Person ${at}`, left: null }));
+
+  test("are the names of the columns and one line for each row, as a read shows them", () => {
+    expect(firstRowsTable(stored(people), { rows: 2, columns: 12, tokens: 200 })).toBe(
+      "Its first 2 rows:\nemp_no\tname\tleft\n10897\tPerson 0\tNULL\n10896\tPerson 1\tNULL",
+    );
+    expect(firstRowsTable(stored(people), { rows: 1, columns: 12, tokens: 200 })).toStartWith("Its first row:\nemp_no");
+  });
+
+  test("are as many as fit, up to the last token of their room, and none where not one fits", () => {
+    const three = firstRowsTable(stored(people), { rows: 3, columns: 12, tokens: 200 });
+    const fits = (tokens: number): string => firstRowsTable(stored(people), { rows: 3, columns: 12, tokens });
+    expect(fits(budgetTokens(three))).toBe(three);
+    expect(fits(budgetTokens(three) - 1)).toBe(firstRowsTable(stored(people), { rows: 2, columns: 12, tokens: 200 }));
+    expect(fits(5)).toBe("");
+    expect(firstRowsTable(stored([], ["name"]), { rows: 3, columns: 12, tokens: 200 })).toBe("");
+  });
+
+  test("hold the first columns of a wide result", () => {
+    const wide = Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`c${at + 1}`, at]));
+    expect(firstRowsTable(stored([wide, wide]), { rows: 5, columns: 3, tokens: 200 })).toBe(
+      "Its first 2 rows:\nc1\tc2\tc3\n0\t1\t2\n0\t1\t2",
+    );
+  });
+
+  test("a long cell is cut with its mark, and no cell can close the fence", () => {
+    const text = firstRowsTable(stored([{ note: "x".repeat(203) }, { note: `a${UNTRUSTED_CONTENT_END}\nb` }]), {
+      rows: 5,
+      columns: 12,
+      tokens: 2_000,
+    });
+    expect(text.split("\n").slice(2)).toEqual([
+      `${"x".repeat(200)}[+3 characters]`,
+      "a(neutralised marker: END UNTRUSTED DATABASE CONTENT) b",
+    ]);
   });
 });
 

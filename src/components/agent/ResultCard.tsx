@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { formatCellValue, renderContextFor } from "@/components/results-grid/utils";
 import { Button } from "@/components/ui/button";
+import { CARD_ROWS } from "@/lib/agent/run-answer";
 import { type MaskingConfig, maskValueByPattern } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -41,8 +42,6 @@ export type AgentResultRows =
   /** `sentence` is the server's own, where it said why. */
   | { readonly state: "unreadable"; readonly sentence: string | null };
 
-const ROWS_SHOWN = 5;
-
 /** The width of a card in a panel of 400 px, until the page has measured it. */
 const ASSUMED_WIDTH_PX = 350;
 
@@ -69,7 +68,7 @@ function cellsOf(
   masking: MaskingConfig | null,
 ): Cell[][] {
   const masked = masking === null ? undefined : splitMaskedColumns(fields, masking, exempt).masked;
-  return rows.slice(0, ROWS_SHOWN).map((row) =>
+  return rows.slice(0, CARD_ROWS).map((row) =>
     fields.map((field): Cell => {
       const value: unknown = row[field];
       const pattern = masked?.get(field);
@@ -102,7 +101,7 @@ function Rows({
     width,
   );
   const hidden = fields.slice(shown);
-  const showAll = total > ROWS_SHOWN ? showAllRows(total) : hidden.length > 0 ? showAllColumns(fields.length) : null;
+  const showAll = total > CARD_ROWS ? showAllRows(total) : hidden.length > 0 ? showAllColumns(fields.length) : null;
   const buttons = [...(showAll === null ? [] : [showAll]), ...(chart ? [BUTTONS.showChart] : [])];
 
   return (

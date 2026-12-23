@@ -25,7 +25,7 @@ On a touch keyboard Enter adds a line and the button sends.
 
 Every question stays beside its answer, and the next question goes in the same box.
 The model has the earlier questions, answers and queries of the conversation, so *"only the ones from Turkey"* works.
-With **Can read data** it also has, for an hour, the rows of an earlier result that is small, and it can read those of a larger one again.
+With **Can read data** it also has, for an hour, the rows of an earlier result that is small and the first rows of a larger one, and it can read the others again.
 It runs a new query to count or filter them.
 In a long conversation the older questions are shortened for the model, and the panel then says "Earlier messages were shortened for the model. You still see all."
 Where they are not sent, the panel says so: the operator turned that off, or the connection reads another database now.
