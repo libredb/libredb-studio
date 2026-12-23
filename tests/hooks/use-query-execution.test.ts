@@ -908,6 +908,47 @@ describe("useQueryExecution", () => {
     expect(tabs[0].resultQuery).toBe("SELECT * FROM users");
   });
 
+  // "Fix with agent" is about the query that failed and not about what stands in the tab by then (#3892).
+  test("a failed run keeps its statement with the text and the place it had, also when the tab is typed in since", async () => {
+    const text = "SELECT 1;\nSELEC 2;";
+    const { tabs, setTabs } = mutableTabs([createTab({ query: text })]);
+    const range = { startLine: 2, startColumn: 1, endLine: 2, endColumn: 8 };
+    const answer = Promise.withResolvers<{ ok: false; status: number; json: unknown }>();
+    mockGlobalFetch({ "/api/db/query": () => answer.promise });
+    const queryEditorRef = {
+      current: {
+        getEffectiveQuery: () => "SELEC 2",
+        getEffectiveTarget: () => ({ query: "SELEC 2", range }),
+        focus: () => {},
+      },
+    };
+    const params = createDefaultParams({ tabs, currentTab: tabs[0], setTabs, queryEditorRef });
+    const { result } = renderHook(() => useQueryExecution(params));
+
+    let run: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      run = result.current.executeQuery();
+    });
+    act(() => setTabs((prev: QueryTab[]) => prev.map((tab) => ({ ...tab, query: "SELECT 9" }))));
+    answer.resolve({ ok: false, status: 400, json: { error: "syntax error" } });
+    await act(async () => {
+      await run;
+    });
+    expect(tabs[0].failedRun).toEqual({ statement: "SELEC 2", text, range, message: "syntax error" });
+
+    // Another statement than the editor's has no place there, and the next run takes the failure away.
+    mockGlobalFetch({ "/api/db/query": { ok: false, status: 400, json: { error: "no" } } });
+    await act(async () => {
+      await result.current.executeQuery("SELEC 7");
+    });
+    expect(tabs[0].failedRun).toEqual({ statement: "SELEC 7", text: expect.any(String), message: "no" });
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+    await act(async () => {
+      await result.current.executeQuery("SELECT 7");
+    });
+    expect(tabs[0]).toMatchObject({ failedRun: undefined, runError: undefined });
+  });
+
   // A privilege the credential lacks is the run's error like any other refusal, never a session problem: the
   // browser signs in again only for a 401 carrying AUTH_REQUIRED (`appFetch` in src/lib/config/base-path.ts).
   test("a refused privilege (403 PERMISSION_DENIED) is the run's error and leaves the session alone", async () => {
@@ -1542,6 +1583,11 @@ describe("useQueryExecution", () => {
     expect(tabs[0].runError).toBe("Statement 2 of 3 failed: unknown catalog item 'nope'\nSELECT * FROM nope");
     // The earlier statement's rows stay.
     expect(tabs[0].result?.rows).toHaveLength(1);
+    // The one that failed, in its own lines, with the engine's sentence alone.
+    expect(tabs[0].failedRun).toMatchObject({
+      statement: "SELECT *\n  FROM nope",
+      message: "unknown catalog item 'nope'",
+    });
   });
 
   /**
@@ -1615,6 +1661,10 @@ describe("useQueryExecution", () => {
     });
 
     expect(tabs[0].runError).toBe("Statement 2 of 3 failed: boom");
+    expect(tabs[0].failedRun).toMatchObject({
+      statement: "SELECT 1; SELECT 2",
+      message: "Statement 2 of 3 failed: boom",
+    });
   });
 
   test("a multi-statement run without an error leaves no run error", async () => {
@@ -2103,6 +2153,7 @@ describe("useQueryExecution", () => {
     const mockEditorRef = {
       current: {
         getEffectiveQuery: () => "SELECT id FROM users WHERE active = true",
+        getEffectiveTarget: () => ({ query: "SELECT id FROM users WHERE active = true", range: null }),
         focus: () => {},
       },
     };
@@ -3110,6 +3161,7 @@ describe("useQueryExecution", () => {
 
     const tabWithPlan = snapshots.map((snapshot) => snapshot[0]).find((t) => t.explainPlan);
     expect(tabWithPlan?.explainPlan).toEqual(answer.plan);
+    expect(tabWithPlan?.explainedRun?.statement).toBeTruthy();
   });
 
   // A plan the server could not draw from its rows is answered as null: the Explain leaves no plan on the tab, and the

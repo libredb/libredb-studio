@@ -309,7 +309,10 @@ mock.module("@/components/QueryEditor", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((_props: Record<string, unknown>, ref: unknown) => {
-    React.useImperativeHandle(ref, () => ({ getEffectiveQuery: () => STATEMENT }));
+    React.useImperativeHandle(ref, () => ({
+      getEffectiveQuery: () => STATEMENT,
+      getEffectiveTarget: () => ({ query: STATEMENT, range: null }),
+    }));
     return React.createElement("div", { "data-testid": "query-editor" });
   });
   QueryEditor.displayName = "QueryEditor";

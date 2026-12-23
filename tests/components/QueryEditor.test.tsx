@@ -10,11 +10,13 @@ import React from "react";
 let capturedBlurCb: (() => void) | null = null;
 let capturedSelectionCb: (() => void) | null = null;
 let capturedCommands: Array<{ keybinding: number; handler: () => void }> = [];
-let capturedActions: Array<{ id: string; precondition?: string; run: () => void }> = [];
+let capturedActions: Array<{ id: string; label: string; precondition?: string; run: () => void }> = [];
 let capturedContextKeys: Record<string, boolean> = {};
 // Every query the editor handed its `onExecute`, in order; `createDefaultProps` wires it.
 let executedQueries: string[] = [];
 let mockSelectionReturn: { isEmpty: () => boolean } | null = null;
+/** Every cursor's selection, where a test has more than the main one. */
+let mockSelections: unknown[] | null = null;
 let mockSelectedText = "";
 let mockUseMonacoReturn: unknown = null;
 let mockCursorOffset = 0;
@@ -164,22 +166,34 @@ mock.module("@monaco-editor/react", () => ({
         },
         executeEdits: (_source: string, edits: { range: unknown; text: string }[], endCursor?: unknown) => {
           const [edit] = edits;
-          // The stand-in replaces whole texts only, so an edit of anything else would be applied wrongly.
-          expect(edit.range).toMatchObject({ startColumn: 1, endColumn: valueRef.current.length + 1 });
+          const { startLineNumber, startColumn, endLineNumber, endColumn } = edit.range as Record<string, number>;
+          // The stand-in counts columns over its whole text, so an edit of any other line would be applied wrongly.
+          expect([startLineNumber, endLineNumber]).toEqual([1, 1]);
           capturedUndoSteps.push(edit.text);
           capturedEndCursor = endCursor;
           hasHistoryRef.current = true;
-          valueRef.current = edit.text;
-          setTextValue(edit.text);
-          onChange?.(edit.text);
+          const text = valueRef.current.slice(0, startColumn - 1) + edit.text + valueRef.current.slice(endColumn - 1);
+          valueRef.current = text;
+          setTextValue(text);
+          onChange?.(text);
           return true;
         },
         getSelection: () => mockSelectionReturn,
+        getSelections: () => mockSelections ?? (mockSelectionReturn === null ? null : [mockSelectionReturn]),
         getModel: () =>
           mockGetModelReturn !== null
             ? mockGetModelReturn()
             : {
-                getValueInRange: () => mockSelectedText,
+                getValueInRange: (range: { startColumn?: number; endColumn?: number } | null) =>
+                  // A test's selection carries its text beside it; a range of the caller's own is read.
+                  range === null || range.startColumn === undefined || range === mockSelectionReturn
+                    ? mockSelectedText
+                    : valueRef.current.slice(range.startColumn - 1, range.endColumn! - 1),
+                validateRange: (range: { endLineNumber: number; endColumn: number }) => ({
+                  ...range,
+                  endLineNumber: 1,
+                  endColumn: Math.min(range.endColumn, valueRef.current.length + 1),
+                }),
                 getValue: () => valueRef.current,
                 getOffsetAt: () => mockCursorOffset,
                 getPositionAt: (offset: number) => ({ lineNumber: 1, column: offset + 1 }),
@@ -206,7 +220,7 @@ mock.module("@monaco-editor/react", () => ({
         addCommand: (_keybinding: number, handler: () => void) => {
           capturedCommands.push({ keybinding: _keybinding, handler });
         },
-        addAction: (action: { id: string; precondition?: string; run: () => void }) => {
+        addAction: (action: { id: string; label: string; precondition?: string; run: () => void }) => {
           capturedActions.push(action);
         },
         // Real Monaco resolves an action's `precondition` against context keys at
@@ -411,6 +425,7 @@ describe("QueryEditor", () => {
     capturedActions = [];
     capturedContextKeys = {};
     mockSelectionReturn = null;
+    mockSelections = null;
     mockSelectedText = "";
     mockUseMonacoReturn = null;
     mockCursorOffset = 0;
@@ -1683,6 +1698,150 @@ describe("QueryEditor", () => {
       rerender(React.createElement(QueryEditor, { ...props, value: "SELECT 1" }));
     });
     expect(editor.value).toBe("SELECT 1 and typing");
+  });
+
+  // -----------------------------------------------------------------------
+  // Asking the agent about the editor's text, and an answer in its place (#3892). The real editor, with its undo and
+  // both line endings, is in e2e/.
+  // -----------------------------------------------------------------------
+
+  describe("asking the agent (#3892)", () => {
+    const select = (text: string, range: Record<string, number> = {}) => {
+      mockSelectionReturn = { isEmpty: () => text === "", ...range };
+      mockSelectedText = text;
+      act(() => capturedSelectionCb?.());
+    };
+    const mounted = (overrides: Partial<Parameters<typeof QueryEditor>[0]> = {}) => {
+      const props = createDefaultProps({ value: "SELECT id, nme FROM users", ...overrides });
+      const ref = React.createRef<import("@/components/QueryEditor").QueryEditorRef>();
+      const view = render(React.createElement(QueryEditor, { ...props, ref }));
+      return { ref, view, props };
+    };
+    /** The entries of the context menu that Monaco would show now. */
+    const askEntries = () =>
+      capturedActions
+        .filter(({ id }) => id.startsWith("ask-agent"))
+        .filter(({ precondition }) =>
+          precondition!
+            .split(" && ")
+            .every((key) => (key.startsWith("!") ? !capturedContextKeys[key.slice(1)] : capturedContextKeys[key])),
+        );
+
+    test("without a handler neither the toolbar nor the context menu offers it", () => {
+      const { view } = mounted();
+      expect(view.queryByText(/^Ask about/)).toBeNull();
+      expect(askEntries()).toEqual([]);
+    });
+
+    test("the toolbar and the context menu name the selection, or the query where none has text", () => {
+      const onAskAgent = mock(() => {});
+      const { view } = mounted({ onAskAgent });
+      for (const [text, label] of [
+        ["", "Ask about this query"],
+        ["id, nme", "Ask about selection"],
+        ["  \n", "Ask about this query"],
+      ]) {
+        select(text);
+        expect(view.getAllByText(/^Ask about/).map((entry) => entry.textContent!.trim())).toEqual([label]);
+        expect(askEntries().map((entry) => entry.label)).toEqual([label]);
+      }
+      fireEvent.click(view.getByText("Ask about this query"));
+      expect(onAskAgent).toHaveBeenCalledTimes(1);
+    });
+
+    test("the context menu follows the shell: it calls the handler of now, and goes when the agent does", () => {
+      const first = mock(() => {});
+      const second = mock(() => {});
+      const { view, props } = mounted({ onAskAgent: first });
+      act(() => view.rerender(React.createElement(QueryEditor, { ...props, onAskAgent: second })));
+      askEntries()[0].run();
+      expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+      act(() => view.rerender(React.createElement(QueryEditor, { ...props, onAskAgent: undefined })));
+      expect(askEntries()).toEqual([]);
+    });
+
+    test("the ref gives the selected text with its place, and null while there is no editor", () => {
+      const { ref } = mounted();
+      select("id, nme", { startLineNumber: 1, startColumn: 8, endLineNumber: 1, endColumn: 15 });
+      expect(ref.current?.getSelectedRange()).toEqual({
+        text: "id, nme",
+        range: { startLine: 1, startColumn: 8, endLine: 1, endColumn: 15 },
+      });
+      mockSelectionReturn = null;
+      expect(ref.current?.getSelectedRange()).toBeNull();
+    });
+
+    test("several cursors with text are no one selection, so the whole query is asked about", () => {
+      const { ref } = mounted({ onAskAgent: () => {} });
+      const range = { startLineNumber: 1, startColumn: 8, endLineNumber: 1, endColumn: 10 };
+      const second = { ...range, startColumn: 12, endColumn: 15, isEmpty: () => false };
+      mockSelections = [{ ...range, isEmpty: () => false }, second];
+      select("id", range);
+      expect(askEntries().map((entry) => entry.label)).toEqual(["Ask about this query"]);
+      expect(ref.current?.getSelectedRange()).toBeNull();
+      // What runs and what is copied stays the main selection.
+      expect(ref.current?.getSelectedText()).toBe("id");
+      // A second selection that holds a blank alone takes nothing away.
+      mockSelections = [
+        { ...range, isEmpty: () => false },
+        { ...second, startColumn: 15, endColumn: 16 },
+      ];
+      select("id", range);
+      expect(askEntries().map((entry) => entry.label)).toEqual(["Ask about selection"]);
+    });
+
+    test("the ref gives the query that runs with its place, without what the selection holds beside it", () => {
+      mockUseMonacoReturn = { Range: class {} };
+      const { ref } = mounted();
+      const all = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 26 };
+      select("id, nme", { ...all, startColumn: 8, endColumn: 15 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: NAMES });
+      // What runs of a selection can be less than the selection.
+      select("id, nme", { ...all, startColumn: 6, endColumn: 20 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: NAMES });
+      select("id, nme", { ...all, startColumn: 9 });
+      expect(ref.current?.getEffectiveTarget()).toEqual({ query: "id, nme", range: null });
+    });
+
+    test("the host hears when the editor is there and when the selection moves", () => {
+      const onSelectionChange = mock(() => {});
+      mounted({ onSelectionChange });
+      expect(onSelectionChange).toHaveBeenCalledTimes(1);
+      select("id");
+      expect(onSelectionChange).toHaveBeenCalledTimes(2);
+    });
+
+    const NAMES = { startLine: 1, startColumn: 8, endLine: 1, endColumn: 15 };
+
+    test("a range is replaced as one undo step, with the caret at its start", () => {
+      const sentUp: string[] = [];
+      const { ref } = mounted({ onContentChange: (text) => sentUp.push(text) });
+      act(() => ref.current?.replaceRange(NAMES, "id, name"));
+      expect(sentUp).toEqual(["SELECT id, name FROM users"]);
+      expect(capturedUndoSteps).toEqual(["stop", "id, name", "stop"]);
+      expect(capturedEndCursor).toEqual([
+        { selectionStartLineNumber: 1, selectionStartColumn: 8, positionLineNumber: 1, positionColumn: 8 },
+      ]);
+      expect(capturedReveals).toEqual([{ lineNumber: 1, column: 8 }]);
+    });
+
+    test("a text for a range takes the document's line endings and never changes them", () => {
+      const { ref } = mounted();
+      act(() => ref.current?.replaceRange(NAMES, "id,\r\nname"));
+      expect(capturedUndoSteps).toEqual(["stop", "id,\nname", "stop"]);
+    });
+
+    test("a range that already holds the text is not written", () => {
+      const { ref } = mounted();
+      act(() => ref.current?.replaceRange(NAMES, "id, nme"));
+      expect(capturedUndoSteps).toEqual([]);
+    });
+
+    test("a place the document does not have is an error, and nothing is written", () => {
+      const { ref } = mounted();
+      expect(() => ref.current?.replaceRange({ ...NAMES, endLine: 4 }, "x")).toThrow(RangeError);
+      expect(capturedUndoSteps).toEqual([]);
+    });
   });
 
   // -----------------------------------------------------------------------

@@ -479,6 +479,13 @@ export function kindHasSource(model: ObjectModelView, id: string): boolean {
 }
 
 /**
+ * Whether a kind's label can stand as a word in a sentence of Studio's that the agent's model reads (#3892): letters and
+ * digits, joined by single blanks, hyphens or underscores. A manifest may state any short text as a label.
+ */
+export const isKindWord = (label: string): boolean =>
+  label.length <= 100 && /^[\p{L}\p{N}]+(?:[ _-][\p{L}\p{N}]+)*$/u.test(label);
+
+/**
  * Whether THIS KIND has columns (#789, columns under an object row).
  *
  * Absent and undeclared both read as FALSE, and the name says the scope so a caller cannot inline

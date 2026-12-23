@@ -4136,29 +4136,20 @@ describe("Studio", () => {
   }
   const agentDraft = () => (capturedAgentPanelProps.conversation as ConversationStore).draft();
 
-  test("the palette and the mobile header attach the tab's text, send nothing and ask for the box", async () => {
+  // What the panel does with it is held in studio-agent-ask.test.tsx, where the panel is real.
+  test("the palette asks the panel about nothing and the mobile header about the tab, both for the box", async () => {
     await renderWithAgent("SELECT *\nFROM checkout");
-    act(() => (capturedAgentPanelProps.conversation as ConversationStore).writeDraft({ text: "Why slow?" }));
+    const ask = mock((_entry: string, _attachment: unknown) => null);
+    (capturedAgentPanelProps.ref as { current: unknown }).current = { ask };
 
     act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
     expect(capturedAgentPanelProps.asks).toBe(1);
     act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
     expect(capturedAgentPanelProps.asks).toBe(2);
-
-    expect(agentDraft()).toMatchObject({
-      text: "Why slow?",
-      attachments: [
-        {
-          kind: "editor-text",
-          tab: { id: "tab-1", name: "Query 1" },
-          range: { startLine: 1, startColumn: 1, endLine: 2, endColumn: 14 },
-          whole: true,
-          text: "SELECT *\nFROM checkout",
-        },
-      ],
-    });
-    const asked = (globalThis.fetch as unknown as ReturnType<typeof mock>).mock.calls;
-    expect(asked.filter(([url]) => String(url).includes("/api/agent/runs"))).toEqual([]);
+    expect(ask.mock.calls).toEqual([
+      ["ask", null],
+      ["ask", expect.objectContaining({ kind: "editor-text", whole: true, text: "SELECT *\nFROM checkout" })],
+    ]);
     // Beside the editor there is no sheet, and none that would open once the window is narrow.
     expect(sheetOpen()).toBeUndefined();
   });

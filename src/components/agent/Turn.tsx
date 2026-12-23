@@ -11,12 +11,15 @@ import {
   withAttachments,
 } from "./copy";
 import type { EarlierQuestions, ShownTurn } from "./conversation-turns";
+import type { EditorDesk } from "./editor-desk";
 import { type AgentActions, FactLines, Notice } from "./Notice";
 import { QueryCard } from "./QueryCard";
+import { useReplacement } from "./ReplaceButton";
 import { ResultCard } from "./ResultCard";
 import type { ResultRows } from "./result-rows";
 import { StepsLine } from "./StepsLine";
 import type { AgentTurnFact, AgentTurnResult } from "./turn";
+import { sameQuery } from "./turn-queries";
 import { WorkingLine } from "./WorkingLine";
 
 /** What the shell lends the conversation. Where it has no editor or no grid, the button for it is not there. */
@@ -24,6 +27,8 @@ export interface TurnHost {
   readonly masking: MaskingConfig | null;
   readonly onOpenInTab?: (statement: string) => void;
   readonly onShowRows?: (result: AgentTurnResult, question: string) => void;
+  /** The editor beside the panel, left out for a conversation about another database than the open one. */
+  readonly editor?: EditorDesk;
 }
 
 const isAboutRows = ({ kind }: AgentTurnFact): boolean =>
@@ -104,14 +109,20 @@ export const Turn = memo(function Turn({
   readonly earlierStatement: string | null;
 }) {
   const heading = useId();
-  const { turn, earlier, endedHere } = shown;
+  const { turn, earlier, endedHere, attached } = shown;
   const { question, attachments, text, queries, facts, failure, state } = turn;
   const opened = useMemo(
     () =>
       turn.opened === null || earlierStatement === null ? turn.opened : { ...turn.opened, statement: earlierStatement },
     [turn, earlierStatement],
   );
-  const { onShowRows } = host;
+  const { onShowRows, editor } = host;
+  const replacement = useReplacement(editor, attached, state === "working" ? null : text);
+  const replace =
+    editor === undefined || replacement === null || text === null
+      ? undefined
+      : { label: replacement.button, onPress: () => editor.replace(replacement, attached, text) };
+  const card = replacement === null ? -1 : queries.findIndex((query) => sameQuery(query.statement, replacement.query));
   return (
     <>
       {turn.earlierShortened && (
@@ -139,7 +150,12 @@ export const Turn = memo(function Turn({
           />
         )}
         {text !== null && (
-          <AnswerText text={text} carded={queries.map(({ statement }) => statement)} writing={state === "working"} />
+          <AnswerText
+            text={text}
+            carded={queries.map(({ statement }) => statement)}
+            writing={state === "working"}
+            replace={card === -1 ? replace : undefined}
+          />
         )}
         {opened !== null && (
           <OpenedResult
@@ -152,7 +168,13 @@ export const Turn = memo(function Turn({
           />
         )}
         {queries.map((query, index) => (
-          <QueryCard key={index} query={query} connection={connection} onOpenInTab={host.onOpenInTab} />
+          <QueryCard
+            key={index}
+            query={query}
+            connection={connection}
+            replace={index === card ? replace : undefined}
+            onOpenInTab={host.onOpenInTab}
+          />
         ))}
         <FactLines
           facts={opened === null ? facts : facts.filter((fact) => !isAboutRows(fact))}

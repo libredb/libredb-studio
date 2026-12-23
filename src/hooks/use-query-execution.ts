@@ -2,7 +2,7 @@
 
 import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction, type RefObject } from "react";
-import type { DatabaseConnection, QueryTab, ResultSource } from "@/lib/types";
+import type { DatabaseConnection, QueryTab, ResultSource, StatementAtRun } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
@@ -492,6 +492,14 @@ export function useQueryExecution({
         toast(NO_CONNECTION);
         return false;
       }
+      // Where the statement stands in its tab now: the person can type on before the run answers (#3892).
+      const editorTarget = targetTabId === activeTabId ? queryEditorRef.current?.getEffectiveTarget() : undefined;
+      const ran: StatementAtRun = {
+        statement: queryToExecute,
+        // A tab that opened with this run is not among the tabs of the latest render.
+        text: tabsRef.current.find((t) => t.id === targetTabId)?.query ?? queryToExecute,
+        ...(editorTarget?.range && editorTarget.query === queryToExecute ? { range: editorTarget.range } : {}),
+      };
       // The connection manager opens only a served engine's connection, so any other type is refused by name here,
       // with the server's error. The confirmation gate's readers below read the engine's entry.
       const engine = servedEngine(engineCatalog, activeConnection.type);
@@ -509,6 +517,7 @@ export function useQueryExecution({
           ...t,
           ...NO_ROWS_READ,
           runError: refusal,
+          failedRun: { ...ran, message: refusal },
           isExecuting: false,
           isLoadingMore: false,
         }));
@@ -604,7 +613,7 @@ export function useQueryExecution({
                 // A new run answers the failure before it, whatever its own outcome: a run that
                 // is then cancelled must not leave the previous run's error in the pane (#1294).
                 // A page and an EXPLAIN never owned that error, so they leave it alone.
-                runError: isLoadMore || isExplain ? t.runError : undefined,
+                ...(isLoadMore || isExplain ? {} : { runError: undefined, failedRun: undefined }),
               }
             : t,
         ),
@@ -664,7 +673,13 @@ export function useQueryExecution({
        */
       const declineExplain = (commit: (update: (tab: QueryTab) => QueryTab) => void) => {
         planGenerationRef.current.set(targetTabId, (planGenerationRef.current.get(targetTabId) ?? 0) + 1);
-        commit((t) => ({ ...t, isExecuting: false, isLoadingMore: false, explainPlan: undefined }));
+        commit((t) => ({
+          ...t,
+          isExecuting: false,
+          isLoadingMore: false,
+          explainPlan: undefined,
+          explainedRun: undefined,
+        }));
       };
 
       if (isExplain && !explainAccepted) {
@@ -1112,6 +1127,7 @@ export function useQueryExecution({
         // A script that stopped on an error is also written on the tab, so the panel keeps saying so
         // after the toast has gone (#1385). The rows that stay are the earlier statements' own.
         let scriptFailure: string | undefined;
+        let failedRun: QueryTab["failedRun"];
 
         // Show multi-statement summary
         if (resultData.multiStatement) {
@@ -1130,6 +1146,10 @@ export function useQueryExecution({
               (resultData.openTransaction === "rolled-back"
                 ? "\nThe open transaction was rolled back, so its changes were discarded."
                 : "");
+            failedRun =
+              stmtText === ""
+                ? { ...ran, message: scriptFailure }
+                : { statement: errorStmt.sql, text: ran.text, message: String(errorStmt.error) };
             toast({
               title: `Executed ${executedCount - 1}/${statementCount} statements`,
               description: `Error in statement ${errorStmt?.index + 1}: ${errorStmt?.error}${transactionNotice}`,
@@ -1156,7 +1176,7 @@ export function useQueryExecution({
               // describing the previous statement is worse than no plan at all. A
               // declined Explain takes no run over, so it is asked of separately.
               if (planCleared()) return;
-              commitToTab((t) => ({ ...t, explainPlan: plan }));
+              commitToTab((t) => ({ ...t, explainPlan: plan, explainedRun: ran }));
             })
             .catch((err) => {
               logger.warn("Background EXPLAIN parse failed", {
@@ -1195,11 +1215,11 @@ export function useQueryExecution({
             ...(isExplain ? { result: null } : rowsRead(resultData, queryToExecute, source)),
             isExecuting: false,
             isLoadingMore: false,
-            explainPlan: planCleared() || !isExplain ? t.explainPlan : (resultData.plan ?? undefined),
+            ...(planCleared() || !isExplain ? {} : { explainPlan: resultData.plan ?? undefined, explainedRun: ran }),
             // A run that landed answers the failure before it. An EXPLAIN leaves the
             // results panel alone, so it leaves that panel's error alone too. A script that
             // stopped on an error keeps the earlier statements' rows AND says it stopped (#1385).
-            runError: isExplain ? t.runError : scriptFailure,
+            ...(isExplain ? {} : { runError: scriptFailure, failedRun }),
           };
         });
 
@@ -1321,6 +1341,7 @@ export function useQueryExecution({
             ...t,
             ...NO_ROWS_READ,
             runError: errorMessage,
+            failedRun: { ...ran, message: errorMessage },
           }));
         }
         toast({ title, description: errorMessage, variant: "destructive" });

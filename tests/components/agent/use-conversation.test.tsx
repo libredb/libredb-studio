@@ -1,4 +1,4 @@
-import { wholeTab } from "@/components/agent/turn-attachments";
+import { wholeTab } from "../../helpers/attached-tab";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import "../../setup-dom";
@@ -184,6 +184,36 @@ describe("asking", () => {
     expect(again.snapshot().turns[0].attached).toEqual([attached]);
   });
 
+  test("what is attached while a question is on its way goes with the next one", async () => {
+    const { store } = page();
+    const [first, second] = ["a", "b"].map((id) => wholeTab({ id, name: `Query ${id}` }, "select 1"));
+    store.writeDraft({ text: "One" });
+    store.attach(first);
+    const sending = store.send({ question: "One", permission: "read-data", attachments: store.draft().attachments });
+    store.attach(second);
+    await sending;
+    expect(store.draft()).toEqual({ text: "", attachments: [second] });
+
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    store.writeDraft({ text: "Two" });
+    const next = store.send({ question: "Two", permission: "read-data", attachments: store.draft().attachments });
+    store.writeDraft({ text: "Three" });
+    await next;
+    expect(store.draft()).toEqual({ text: "Three", attachments: [] });
+  });
+
+  test("a question carries four things: a fifth is not taken, and the same one again takes its place", async () => {
+    const { store } = page();
+    const tables = ["a", "b", "c"].map((name) => ({ kind: "object", address: [name], objectKind: "table" }) as const);
+    const tab = { id: "t", name: "Query 1" };
+    for (const one of [...tables, wholeTab(tab, "select 1")]) expect(store.attach(one)).toBe(true);
+    expect(store.attach({ kind: "object", address: ["d"], objectKind: "table" })).toBe(false);
+    expect(store.attach(tables[0])).toBe(true);
+    expect(store.attach(wholeTab(tab, "select 2"))).toBe(true);
+    expect(store.draft().attachments).toEqual([tables[1], tables[2], tables[0], wholeTab(tab, "select 2")]);
+  });
+
   test("an own connection is saved before the question is sent, and a failed save sends nothing", async () => {
     const order: string[] = [];
     const saveOwnConnections = mock(async () => {
@@ -314,7 +344,7 @@ describe("a question the server refuses", () => {
   });
 
   test("the panel and the server draw the line of an attachment that is too long at the same character", async () => {
-    const { tab } = wholeTab({ id: "t", name: "Query 1" }, "") as Extract<AgentAttachment, { kind: "editor-text" }>;
+    const { tab } = wholeTab({ id: "t", name: "Query 1" }, "");
     const half = "x".repeat(8_000);
     const fits: readonly AgentAttachment[] = [
       wholeTab(tab, half + half),

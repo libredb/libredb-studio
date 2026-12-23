@@ -60,7 +60,7 @@ import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
 import { connectionOfId } from "@/components/agent/agent-target";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import type { AgentTurnResult } from "@/components/agent/turn";
-import { wholeTab } from "@/components/agent/turn-attachments";
+import { useAgentEntries } from "@/components/agent/use-agent-entries";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
 import { signInPath } from "@/lib/api/session-ended";
 import { relationObjects } from "@/lib/db/detailed-object";
@@ -879,18 +879,31 @@ export default function Studio() {
     saveOwnConnections: flushStorage,
   });
 
-  /*
-    The command palette's item and the mobile header's button open the agent with the tab's text attached. Nothing is
-    sent, and what the person typed in the box stays. An empty editor attaches nothing.
-  */
-  const [agentAsks, setAgentAsks] = useState(0);
-  // One identity for the memoized header and palette (X5): the tab is read at the press.
-  const askAgentAboutTab = useStableCallback(() => {
-    const { id, name, query } = tabMgr.currentTab;
-    if (query.trim() !== "") agent.conversation.attach(wholeTab({ id, name }, query));
-    agent.show();
-    setAgentAsks((asks) => asks + 1);
+  const setAgentSheetOpen = agent.sheet.onOpenChange;
+  const { setActiveTabId } = tabMgr;
+  /** The tab an answer is written into, with the editor in view: on a phone the sheet covers it. */
+  const bringTabToFront = useStableCallback((tabId: string) => {
+    if (applyInFlight) {
+      refuseWhileApplying();
+      return;
+    }
+    setActiveTabId(tabId);
+    setAgentSheetOpen(false);
+    setActiveMobileTab("editor");
   });
+  // What leads to the agent from everywhere else, absent where it cannot open the connection (#3892).
+  const agentEntries = useAgentEntries({
+    offered: agent.place !== null,
+    tabs: tabMgr.tabs,
+    currentTab: tabMgr.currentTab,
+    engine: activeEngine,
+    catalog: engineCatalog,
+    editor: queryEditorRef,
+    toast,
+    show: agent.show,
+    bringToFront: bringTabToFront,
+  });
+  const { askAboutObject, panel: agentPanelRef } = agentEntries;
 
   // Data Masking
   const [maskingConfig, setMaskingConfig] = useState<MaskingConfig>(() => loadMaskingConfig());
@@ -1425,8 +1438,10 @@ export default function Studio() {
       onCreateObject: openCreateTable,
       onViewSource: openSourceTab,
       onRowAction: runRowAction,
+      onAskAgent: askAboutObject,
     }),
     [
+      askAboutObject,
       statementsRefused,
       handleGenerateSelect,
       handleGenerateCount,
@@ -1480,7 +1495,6 @@ export default function Studio() {
     setPendingDeleteConnectionId(null);
   };
 
-  const setAgentSheetOpen = agent.sheet.onOpenChange;
   /** The agent's query in a tab of its own, where the person reads it and runs it. */
   const handleApplyStatement = useCallback(
     (sql: string) => {
@@ -1511,13 +1525,15 @@ export default function Studio() {
   });
   const signInAgain = useCallback(() => router.push(signInPath(currentAppPath())), [router]);
 
+  const agentDesk = agentEntries.desk;
   const agentHost = useMemo(
     () => ({
+      editor: agentDesk,
       masking: effectiveMasking ? maskingConfig : null,
       onOpenInTab: handleApplyStatement,
       onShowRows: (result: AgentTurnResult, question: string) => void showAgentRows(result, question),
     }),
-    [effectiveMasking, maskingConfig, handleApplyStatement, showAgentRows],
+    [agentDesk, effectiveMasking, maskingConfig, handleApplyStatement, showAgentRows],
   );
   const agentTable = useMemo(
     () => relationObjects(conn.schema, metadata?.capabilities)[0]?.name ?? null,
@@ -1536,7 +1552,9 @@ export default function Studio() {
         table={agentTable}
         host={agentHost}
         nameOf={agent.nameOf}
-        asks={agentAsks}
+        ref={agentPanelRef}
+        asks={agentEntries.asks}
+        onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}
         onSwitchTo={switchToAgentPlace}
@@ -1630,7 +1648,7 @@ export default function Studio() {
               offersFormat={metadata?.capabilities.supportsSqlFormat !== false}
               // Absent while the runtime is off, so the header carries no control
               // that would open a panel that does not exist.
-              onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
+              onAskAgent={agentEntries.askAboutTab}
             />
 
             <StudioDesktopHeader
@@ -1833,6 +1851,8 @@ export default function Studio() {
                                 documentId={tabMgr.currentDocumentId}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
                                 onExecute={queryExec.runEditorStatement}
+                                onAskAgent={agentEntries.askAboutEditor}
+                                onSelectionChange={agentDesk.changed}
                                 onExplain={
                                   metadata?.capabilities.supportsExplain
                                     ? () => queryExec.executeQuery(undefined, undefined, true)
@@ -1952,6 +1972,9 @@ export default function Studio() {
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
                         onOpenMigrationInEditor={openInNewTab}
+                        onFixWithAgent={agentEntries.fixError}
+                        onMakeFaster={agentEntries.makeFaster}
+                        onAskAboutResult={agentEntries.askAboutResult}
                         migration={migration}
                       />
                     </ResizablePanel>
@@ -2041,7 +2064,7 @@ export default function Studio() {
         onShowDiagram={handleShowDiagram}
         onFormatQuery={handleFormatQuery}
         onOpenSaveQuery={openSaveQuery}
-        onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
+        onAskAgent={agentEntries.ask}
         onShowShortcuts={handleShowShortcuts}
         onLogout={handleLogout}
         shortcutsDialogRef={shortcutsDialogRef}

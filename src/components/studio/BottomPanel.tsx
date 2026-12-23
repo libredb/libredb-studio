@@ -11,6 +11,7 @@ import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
+import { AskAgentButton } from "@/components/ask-agent-button";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { type CellChange, ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
@@ -84,6 +85,9 @@ export const RESULT_FORMATS: readonly ResultFormatEntry[] = [
   { format: "sql-ddl", label: "DDL (CREATE TABLE)" },
 ];
 
+/** On a failed query and on a script that stopped (#3892). */
+const FIX_WITH_AGENT = "Fix with agent";
+
 /**
  * The two formats that write a SQL table, offered only where the active engine's dialect row, as its catalog entry
  * states it, says they apply (`offersSqlExport`, backlog U69).
@@ -99,7 +103,7 @@ export type BottomPanelMode =
   Each one is already gated on `mode`, so only one of them can be on screen and most
   sessions never open the others — but a static import puts every one of them, and the
   libraries they pull in, into the bundle that has to arrive before the editor can be
-  typed in. `DataCharts` alone brings recharts; `VisualExplain` and `SchemaDiff` bring
+  typed in. `DataCharts` alone brings recharts; `VisualExplainView` and `SchemaDiff` bring
   their own trees.
 
   `React.lazy` rather than `next/dynamic`: this file is reached from BOTH shells, and
@@ -121,8 +125,8 @@ const PivotTable = React.lazy(
 const DatabaseDocs = React.lazy(
   lazyRetry(() => import("@/components/DatabaseDocs").then((m) => ({ default: m.DatabaseDocs }))),
 );
-const VisualExplain = React.lazy(
-  lazyRetry(() => import("@/components/VisualExplain").then((m) => ({ default: m.VisualExplain }))),
+const VisualExplainView = React.lazy(
+  lazyRetry(() => import("@/components/VisualExplain").then((m) => ({ default: m.VisualExplainView }))),
 );
 const DataCharts = React.lazy(
   lazyRetry(() => import("@/components/DataCharts").then((m) => ({ default: m.DataCharts }))),
@@ -326,6 +330,13 @@ interface BottomPanelProps {
    * included — is unchanged, and null whenever nothing is hydrated.
    */
   agentArtifact?: AgentArtifactHydration | null;
+  /**
+   * The ways from here to the agent (#3892): the query that failed, the plan on screen and the rows on screen. Each entry
+   * is drawn only where its handler is handed, and never over rows or a plan that the agent itself read.
+   */
+  onFixWithAgent?: () => void;
+  onMakeFaster?: () => void;
+  onAskAboutResult?: () => void;
   onDismissAgentArtifact?: () => void;
   onOpenMigrationInEditor?: (sql: string) => void;
   /**
@@ -379,6 +390,9 @@ export const BottomPanel = React.memo(function BottomPanel({
   onExportResults,
   onCopyResults,
   agentArtifact = null,
+  onFixWithAgent,
+  onMakeFaster,
+  onAskAboutResult,
   onDismissAgentArtifact,
   onOpenMigrationInEditor,
   schemaDiffSource,
@@ -831,7 +845,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingExemptColumns={tabExemption}
               />
             ) : mode === "explain" ? (
-              <VisualExplain
+              <VisualExplainView
                 plan={hydratedPlan ?? explainInput}
                 /*
               A run's plan travels without the editor's statement. The AI analysis in
@@ -847,6 +861,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                   onLoadQuery(q);
                   onSetMode("results");
                 }}
+                onMakeFaster={hydratedPlan === null ? onMakeFaster : undefined}
               />
             ) : displayedResult ? (
               <div className="h-full flex flex-col">
@@ -871,6 +886,9 @@ export const BottomPanel = React.memo(function BottomPanel({
                     >
                       {runError}
                     </p>
+                    {onFixWithAgent && (
+                      <AskAgentButton label={FIX_WITH_AGENT} onPress={onFixWithAgent} className="mt-1 -ml-3" />
+                    )}
                   </div>
                 )}
                 {(runError === undefined || hydratedHere || displayedResult.rows.length > 0) && (
@@ -884,6 +902,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                       // for a hydrated result for the same reason `onLoadMore` is: those rows
                       // are an agent run's, and the tab's own statement did not produce them.
                       resultQuery={hydratedHere ? undefined : resultQuery}
+                      // What is attached is the query of these rows, so rows without a known one are not asked about.
+                      onAskAgent={hydratedHere || resultQuery === undefined ? undefined : onAskAboutResult}
                       resultGrammar={resultGrammarOf(engineCatalog, activeConnection)}
                       maskingEnabled={maskingEnabled}
                       onToggleMasking={onToggleMasking}
@@ -937,6 +957,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 >
                   {runError}
                 </p>
+                {onFixWithAgent && <AskAgentButton label={FIX_WITH_AGENT} onPress={onFixWithAgent} className="mt-3" />}
               </div>
             ) : (
               <div className="h-full flex flex-col items-center justify-center opacity-20 bg-surface">

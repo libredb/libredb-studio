@@ -35,7 +35,8 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { writeToClipboard } from "@/components/copy-button";
 import { ResultCard } from "@/components/results-grid/ResultCard";
 import { RowDetailSheet } from "@/components/results-grid/RowDetailSheet";
-import { StatsBar } from "@/components/results-grid/StatsBar";
+import { AskAgentButton } from "@/components/ask-agent-button";
+import { ASK_ABOUT_RESULT, StatsBar } from "@/components/results-grid/StatsBar";
 import {
   describeWarning,
   foldFilterCase,
@@ -269,6 +270,8 @@ const tableFeatureSet = tableFeatures({
 
 export interface ResultsGridViewProps {
   result: QueryResult;
+  /** Asks the agent about this result (#3892). Absent, nothing is drawn. */
+  onAskAgent?: () => void;
   onLoadMore?: () => void;
   isLoadingMore?: boolean;
   /**
@@ -372,6 +375,7 @@ function useScrollVirtualizer(options: Parameters<typeof useVirtualizer<HTMLDivE
  */
 export function ResultsGridView({
   result,
+  onAskAgent,
   onLoadMore,
   isLoadingMore,
   supportsResultPagination,
@@ -1441,6 +1445,7 @@ export function ResultsGridView({
         {affected === undefined && emptyWarnings.length === 0 && (
           <p className="text-xs text-fg-subtle mt-2 max-w-[280px] leading-relaxed">{EMPTY_RESULT_HINT}</p>
         )}
+        {onAskAgent && <AskAgentButton label={ASK_ABOUT_RESULT} onPress={onAskAgent} className="mt-3" />}
       </div>
     );
   }
@@ -1475,6 +1480,7 @@ export function ResultsGridView({
         isLoadingMore={isLoadingMore}
         hiddenColumns={hiddenColumns}
         onToggleColumn={toggleColumn}
+        onAskAgent={onAskAgent}
       />
 
       <div ref={cardContainerRef} className={cn("flex-1 overflow-auto p-4 md:hidden", viewMode !== "card" && "hidden")}>

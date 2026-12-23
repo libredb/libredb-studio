@@ -86,7 +86,7 @@ export default defineConfig({
       // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
       // against the sixth, and the agent's specs against the seventh.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-(?:answer|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-(?:answer|ask|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -275,7 +275,7 @@ export default defineConfig({
       // The sample is seeded after the server has started, and the window that was read is kept for five seconds.
       timeout: 120_000,
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${agentPort}` },
-      testMatch: /(^|\/)agent-(answer|box|history|last-answer|new-tab|window)\.spec\.ts$/,
+      testMatch: /(^|\/)agent-(answer|ask|box|history|last-answer|new-tab|window)\.spec\.ts$/,
     },
     {
       // Passkeys need an account registry, so this server runs in store mode (STORAGE_PROVIDER=sqlite)

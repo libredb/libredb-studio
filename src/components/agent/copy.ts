@@ -5,6 +5,7 @@
  * Two sentences stay where the server writes them too: a window's (`windowSentence`, `windowRangeSentence`). What a model,
  * a database or a provider package said is never written here: the components show it as a quotation.
  */
+import { AGENT_MAX_ATTACHMENTS } from "@/lib/agent/attachments";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
@@ -72,6 +73,8 @@ export const NAMES = Object.freeze({
   answerStopped: "The answer was stopped",
 });
 
+/** Before the place in the name of the button that draws a plus. */
+export const ATTACH = "Attach";
 export const removeAttachment = (name: string): string => `Remove ${name}`;
 
 export const FIRST_OPEN = "Ask for data, or for help with a query.";
@@ -283,6 +286,14 @@ export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the q
 /** A name the model wrote, which can hold a comma, a whole sentence or a character nobody sees. */
 const nameTheModelWrote = (name: string): string =>
   nameForPrompt(name).replace(/\p{Cf}/gu, (hidden) => `\\u{${hidden.codePointAt(0)?.toString(16)}}`);
+
+export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
+export const alreadyThere = (tab: string): string => `${tab} already has this text.`;
+export const changedSince = (tab: string): string =>
+  `${tab} has changed since you asked, so nothing was replaced. Open the query in a new tab instead.`;
+
+export const NOTHING_ATTACHED = "Nothing was attached";
+export const TOO_MANY_ATTACHED = `A question can carry ${AGENT_MAX_ATTACHMENTS} things. Remove one to attach another.`;
 
 export const REPLY_CUT = "The answer was cut at the model's limit.";
 

@@ -314,6 +314,8 @@ const SHELLS: Shell[] = [
             setTabs,
             fetchSchema: mock(async () => {}),
             playgroundMode: false,
+            // No editor is mounted here.
+            queryEditorRef: { current: null },
           } as never),
         { initialProps: { tab: tabs[0] } },
       );

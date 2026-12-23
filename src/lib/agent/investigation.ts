@@ -139,8 +139,11 @@ import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
+import { statementAround } from "./replacement";
 import { suggestedQueryEffect } from "./suggested-query";
+import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
+import { isFromEditor } from "./attachments";
 import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
@@ -255,6 +258,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
@@ -4177,7 +4181,8 @@ export async function runInvestigation(
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once. A run in its last turns or that was narrowed is to
+     * JSON may be meant as they stand. So each is asked about once. Where text of the editor was attached, a written
+     * query is the answer: it can take the place of that text (#3892). A run in its last turns or that was narrowed is to
      * call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
@@ -4201,7 +4206,8 @@ export async function runInvestigation(
       }
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
-      return wroteARead && resultsIn(events) === 0
+      const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
+      return wroteARead && !answersTheEditor && resultsIn(events) === 0
         ? once("query-not-run", now ?? TEXT_ANSWER_NOTICES.writtenQuery)
         : null;
     };
@@ -4222,7 +4228,10 @@ export async function runInvestigation(
       const reply = readAnswerText(written).text;
       const form = formOf(reply, requestTools);
       const engineRecord = runEngine(context);
-      const fenceTags = clientFenceTags(servedClientCatalog().catalog);
+      const { catalog } = servedClientCatalog();
+      const fenceTags = clientFenceTags(catalog);
+      const language = answerLanguage(catalog, servedEngine(catalog, engineRecord.id));
+      const around = statementAround(record.attachments ?? [], readAnswerText(text).text, language);
       const answer = await composeTextAnswer({
         text,
         events: sofar.events,
@@ -4233,7 +4242,10 @@ export async function runInvestigation(
         isQuery: (tag) => isQueryFenceTag(tag, fenceTags),
         classify: (sql, tag) => {
           const named = fenceTagEngine(tag, fenceTags);
-          return named !== null && named !== engineRecord.id ? "unknown" : suggestedQueryEffect(sql, engineRecord);
+          if (named !== null && named !== engineRecord.id) return "unknown";
+          const effect = suggestedQueryEffect(sql, engineRecord);
+          // A part of a query has no effect of its own, so it is read where it would stand (#3892).
+          return effect === "unknown" && around !== null ? suggestedQueryEffect(around, engineRecord) : effect;
         },
       });
       const due = turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, form, sofar.events) : null;

@@ -20,6 +20,7 @@ import {
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
 import { LLMStreamError } from "@/lib/llm/types";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -241,6 +242,38 @@ describe("what the answer says of its reading", () => {
     expect(endingOf(run.events).answerText).toBe(text);
   });
 
+  /** The first `part` of `surrounding`, selected on one line. */
+  const chosen = (surrounding: string, part: string, isAttachedWith = true): AgentAttachment => {
+    const at = surrounding.indexOf(part);
+    return {
+      kind: "editor-text",
+      tab: { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) },
+      range: { startLine: 1, startColumn: at + 1, endLine: 1, endColumn: at + 1 + part.length },
+      whole: false,
+      text: part,
+      ...(isAttachedWith ? { surrounding } : {}),
+    };
+  };
+  const THREE = "SELECT 1; SELECT dept_nme FROM department; SELECT 3;";
+  const IN_DELETE = "DELETE FROM a WHERE id IN (SELECT id FROM b)";
+  const blockOf = (sql: string) => `This:\n\`\`\`sql\n${sql}\n\`\`\``;
+  test.each([
+    ["a read around it, beside other statements", [chosen(THREE, "dept_nme")], blockOf("dept_name"), "read"],
+    ["a change around it", [chosen("DELETE FROM a WHERE id = 1", "id = 1")], blockOf("id = 2"), "change"],
+    ["a change only beside it", [chosen("DELETE FROM a; SELECT b FROM c", "b")], blockOf("d"), "read"],
+    ["the blanks at its ends kept", [chosen(THREE, "dept_nme ")], blockOf("dept_name"), "read"],
+    ["a block with an effect of its own", [chosen(IN_DELETE, "SELECT id FROM b")], blockOf("SELECT id FROM c"), "read"],
+    ["a tab that is not attached", [chosen(THREE, "dept_nme", false)], blockOf("dept_name"), "unknown"],
+    ["two parts", [chosen(THREE, "dept_nme"), chosen(THREE, "3")], blockOf("dept_name"), "unknown"],
+    ["two blocks", [chosen(THREE, "dept_nme")], `${blockOf("a")}\n${blockOf("b")}`, "unknown"],
+    ["a place it does not fit in", [chosen("SELECT 'a b'", "b")], blockOf("c"), "unknown"],
+    ["no attachment", [], blockOf("dept_name"), "unknown"],
+  ] as const)("a part of a query is read where it would stand: %s", async (_what, attachments, text, effect) => {
+    const run = await drive([reads(), answersProse(text)], { attachments });
+    const effects = endingOf(run.events).suggestedQueries?.map((query) => query.effect);
+    expect(new Set(effects)).toEqual(new Set([effect]));
+  });
+
   test("a query tagged for another engine is not classified by this one", async () => {
     forgetEvalPostgres();
     installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-mysql"));
@@ -301,6 +334,26 @@ describe("a turn that is no answer yet", () => {
     const change = await drive([answersProse("Run this:\n```sql\nDELETE FROM employees\n```")]);
     expect(noticesOf(change.events)).toEqual([]);
   });
+
+  const TAB = { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) };
+  const RANGE = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 9 };
+  const TABLE: AgentAttachment = { kind: "object", address: ["employees"], objectKind: "table" };
+  test.each<[string, readonly AgentAttachment[], ReturnType<typeof noticesOf>]>([
+    ["a tab", [{ kind: "editor-text", tab: TAB, range: RANGE, whole: true, text: "SELECT 1" }], []],
+    ["a selection", [TABLE, { kind: "editor-text", tab: TAB, range: RANGE, whole: false, text: "SELECT 1" }], []],
+    ["a failed query", [{ kind: "query-error", tab: TAB, statement: "SELECT nme", message: "no column" }], []],
+    ["a table", [TABLE], ["query-not-run"]],
+    ["a result", [{ kind: "result", tab: TAB, statement: "SELECT 1" }], ["query-not-run"]],
+  ])(
+    "a written query is the answer where it can replace what was attached: %s",
+    async (_what, attachments, notices) => {
+      const text = "The correct query:\n```sql\nSELECT name FROM employees\n```";
+      const run = await drive([answersProse(text), answersProse(text)], { attachments });
+      expect(noticesOf(run.events)).toEqual(notices);
+      expect(run.turns).toBe(notices.length + 1);
+      expect(endingOf(run.events).answerText).toBe(text);
+    },
+  );
 
   test("an earlier ask for something else uses none of these up", async () => {
     const announced = answersProse("Let me count them.");

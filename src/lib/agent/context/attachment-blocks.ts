@@ -8,7 +8,8 @@ import {
   neutraliseUntrustedMarkers,
   quoteIdentifierForPrompt,
 } from "@/lib/ai/untrusted-content";
-import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment, attachmentPlace } from "../attachments";
+import { offsetsOf } from "@/lib/editor/text-range";
+import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment, attachmentPlace, linesOf } from "../attachments";
 
 /** A tab's name as Studio's sentence writes it: "Query 1" as it is, and quoted where it holds more than plain words. */
 const tabName = (name: string): string =>
@@ -29,12 +30,42 @@ const fenced = (text: string, label: string, number: number): string =>
     relayedBy: null,
   });
 
+/**
+ * What was selected, and what a replacement is written for (#3892). Studio puts it exactly there, by line and column, so
+ * a model that wrote the whole line for a part of it would double the rest of the line.
+ */
+function selectionSentence({ range, surrounding }: Extract<AgentAttachment, { kind: "editor-text" }>): string {
+  const lines = linesOf(range);
+  const sentence = (selected: string, replaced: string) =>
+    `The person selected ${selected}. When you suggest a replacement, write only the text that takes the place of ${replaced}, in one fenced block.`;
+  const place = surrounding === undefined ? null : offsetsOf(surrounding, range);
+  if (surrounding === undefined || place === null) {
+    return sentence(`text in ${lines} of a longer query`, "the selected text");
+  }
+  // What stands on the first line before the selection, and on its last line after it.
+  const before =
+    surrounding
+      .slice(0, place.start)
+      .split(/[\r\n]/)
+      .at(-1) ?? "";
+  const after = range.endColumn === 1 ? "" : surrounding.slice(place.end).split(/[\r\n]/)[0];
+  return before.trim() === "" && after.trim() === ""
+    ? sentence(`${lines} of the query below`, lines.startsWith("lines") ? "those lines" : "that line")
+    : sentence(`a part of ${lines} of the query below`, "the selected text, not the whole line");
+}
+
 function bodyOf(attachment: AgentAttachment, number: number): readonly string[] {
   switch (attachment.kind) {
     case "editor-text": {
       const { text, whole, surrounding } = attachment;
-      if (whole) return [fenced(text, "text of an editor tab", number)];
+      if (whole) {
+        return [
+          "When you suggest a replacement, write the whole query, in one fenced block.",
+          fenced(text, "text of an editor tab", number),
+        ];
+      }
       return [
+        selectionSentence(attachment),
         fenced(text, "selected text of an editor tab", number),
         ...(surrounding === undefined
           ? [
@@ -45,6 +76,7 @@ function bodyOf(attachment: AgentAttachment, number: number): readonly string[] 
     }
     case "query-error":
       return [
+        "When you suggest a correction, write the whole statement, in one fenced block.",
         fenced(attachment.statement, "statement that failed", number),
         "What was answered to it:",
         fenced(attachment.message, "error message", number),
