@@ -45,9 +45,9 @@ export function ModelWindowLine({
   return (
     <>
       {answer !== null && <WindowAnswerLine answer={answer} view={view} onCheckAgain={checkAgain} />}
-      <p role="status" className="sr-only">
+      <output className="sr-only">
         {asked && answer !== null && (checking ? CHECKING : (noticeOf(answer) ?? sentenceOf(answer)))}
-      </p>
+      </output>
     </>
   );
 }
