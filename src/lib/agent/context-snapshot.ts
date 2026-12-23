@@ -502,7 +502,8 @@ export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId:
 
 /**
  * A snapshot as a prompt carries it: every provider sentence on it (a kind's refused or sampled count, a parent the
- * walk could not list, a read it could not make, an unread catalog part, a refused index read, a bounded description's reason) passed through core's scrub once more,
+ * walk could not list, a read it could not make, an unread catalog part, a refused index read, a bounded description's
+ * reason) passed through core's scrub once more,
  * because a ledger recorded before the walk scrubbed them holds them raw, and a reused or held snapshot reaches a
  * prompt from that ledger. Packing only: the snapshot itself, which the ledger and the hold keep, is not changed, so
  * its fingerprint stays the identity of the reading it records. A capture taken since already carries scrubbed

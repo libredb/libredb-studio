@@ -97,8 +97,9 @@ export const UNREAD_CATALOG_PART_NAMES: Readonly<Record<AgentUnreadCatalogPart["
 /**
  * What a reading of `inventory` did not read (#3377), as a Plan run's preface counts it, a reuse entry records it and
  * the rail names it: each kind whose count was refused, each parent a scoped walk could not list, then each read the walk
- * could not make, then each part of a composed catalog reading, in that order and each with the sentence it carries; `notNamed` is how many
- * of the parents and the reads of the walk the inventory only counted. A kind refused because nothing could be listed without configuration the connection lacks
+ * could not make, then each part of a composed catalog reading, in that order and each with the sentence it carries;
+ * `notNamed` is how many of the parents and the reads of the walk the inventory only counted.
+ * A kind refused because nothing could be listed without configuration the connection lacks
  * (`unlistedInventoryReason`) is no gap here: that inventory has its own wording, and asking it named nothing.
  */
 export function inventoryGaps(inventory: InventoryReading): AgentInventoryGaps {
