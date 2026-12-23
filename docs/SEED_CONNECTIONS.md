@@ -182,8 +182,9 @@ A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections)
 With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
 A value that repeats can be sent whatever it is, a person's name among them.
 Without it no values are sent with the schema.
-It has an effect only on an engine whose provider package declares how to read those values; there AI access in the connection dialog says whether it is on.
-Columns a masking rule names are left out.
+It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel names those values before the first question where one would send them.
+AI access in the connection dialog says whether the setting is on, for an unmanaged copy only: a managed connection has no dialog.
+Columns a masking rule names are left out, also while masking is switched off.
 For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
 `defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.
 
@@ -379,7 +380,7 @@ A request for a seed the caller's roles exclude is answered 403 with no credenti
 |----------|---------------------------|------------------|
 | In the sidebar | Locked, with a lock icon | An editable copy of the user's own |
 | Credentials in the browser | Never | Copied once with the connection |
-| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied |
+| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied, except `agentColumnValues`, which follows the file |
 | Removed from the file | Disappears for everyone | The copy stays listed and no longer opens (404) |
 | User deletes it | Not possible | Dismissed for good |
 
@@ -851,7 +852,7 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 ### Credentials not updating after config change
 
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, or after `VAULT_CACHE_TTL_MS` for a Vault value.
-An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
+An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, except `agentColumnValues`, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
 To bring a copy up to date with browser storage, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
 With server storage the next load restores both from the server, so edit the copy's fields to match the file instead, or, with `ALLOW_CUSTOM_CONNECTIONS` off and Edit hidden, delete the copy and undo its dismissal as below.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: with browser storage, remove its id there and reload.
