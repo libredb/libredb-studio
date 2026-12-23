@@ -3060,7 +3060,7 @@ describe("AgentRail", () => {
    * They are read on the ANSWER CARD since the 2026-08-21 redesign, and since L6 that
    * is the only place they are: the old `agent-report` section at the foot of the rail
    * rendered the same claims and the same citations a second time, which is what put
-   * three "Apply to editor" controls for one statement on the report path. What each
+   * three "Open in new tab" controls for one statement on the report path. What each
    * test asserts is unchanged — the claim quoted, the label, the ledger's own detail,
    * the model's locator, the statement the artifact came from, and an unresolved
    * reference saying so rather than looking checked. Only the ids moved.
@@ -3248,7 +3248,7 @@ describe("AgentRail", () => {
 
       It had both until the answer card became the answer: the card renders the same
       claims and the same citations, so the section this pinned was a second rendering of
-      them — and its citation's "Apply to editor" was a THIRD offer of the answer's own
+      them — and its citation's "Open in new tab" was a THIRD offer of the answer's own
       statement, since an answer's `sql` is the statement of the step whose artifact it
       presents and the citation quotes that same step. Neither affordance is lost: the
       statement is on the clipboard here, the card offers the marked hand-off, and the
@@ -3368,7 +3368,7 @@ describe("AgentRail", () => {
    * `answer-composed` with `presentation.kind === "chart"` and a valid spec, and
    * neither chart was ever displayed. By the time a user reads the answer the run has
    * ended, its rows are released, and "Show result" is gone with them — so the only
-   * control left was "Apply to editor" and the run's entire output was unreachable.
+   * control left was "Open in new tab" and the run's entire output was unreachable.
    *
    * The delivery is keyed to the ENTRY arriving, not to the fold's status, because the
    * two are not the same moment: a stream chunk carrying `answer-composed` and
@@ -4138,7 +4138,7 @@ describe("AgentRail", () => {
       // with no way to run one cannot keep that promise. Tests about a host without a
       // runner pass `onRunStatement: undefined` explicitly.
       const view = render(
-        <AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} {...props} />,
+        <AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} {...props} />,
         catalog === undefined ? {} : { catalog },
       );
       // Both axes, because the rail opens in PLANNING mode on Automatic and the consent
@@ -4213,7 +4213,7 @@ describe("AgentRail", () => {
         // not present. That is the #350/#356 shape, and this is the test that keeps it
         // from returning.
         const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         openAdvanced(view);
         fireEvent.click(view.getByTestId(`agent-workflow-${workflow}`));
@@ -4395,7 +4395,7 @@ describe("AgentRail", () => {
 
     test("an auto-executed answer is placed in the editor AND run there, once, verbatim", async () => {
       mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine("auto-executed")]);
-      const onRunStatement = mock(() => {});
+      const onRunStatement = mock(() => true);
       const onApplyStatement = mock(() => {});
       const { findAllByTestId } = await runWith({ onRunStatement, onApplyStatement });
 
@@ -4488,7 +4488,11 @@ describe("AgentRail", () => {
 
           const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
           const view = render(
-            <AgentRail {...DEFAULT_PROPS} connectionType={AGENT_PACKAGE_LANGUAGE as never} onRunStatement={() => {}} />,
+            <AgentRail
+              {...DEFAULT_PROPS}
+              connectionType={AGENT_PACKAGE_LANGUAGE as never}
+              onRunStatement={() => true}
+            />,
             { catalog },
           );
           fireEvent.click(view.getByTestId("agent-mode-agent"));
@@ -4561,15 +4565,15 @@ describe("AgentRail", () => {
         expect(onApplyStatement).not.toHaveBeenCalled();
       });
 
-      test("an answer the run did NOT hand over is still applied there, as it always was", async () => {
+      test("an answer the run did NOT hand over to run is still placed there, unrun", async () => {
         // The narrowing is about the hand-over alone: a declined answer is placed in
         // the editor unrun, which is a claim this host can keep.
         mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine("applied", "Not run for you: yours to run.")]);
-        const onApplyStatement = mock(() => {});
-        await runWith({ onApplyStatement, onRunStatement: undefined });
+        const onPlaceStatement = mock(() => true);
+        await runWith({ onPlaceStatement, onRunStatement: undefined });
 
         await waitFor(() => {
-          expect(onApplyStatement).toHaveBeenCalledWith(ANSWER_SQL);
+          expect(onPlaceStatement).toHaveBeenCalledWith(ANSWER_SQL);
         });
       });
     });
@@ -4625,7 +4629,7 @@ describe("AgentRail", () => {
 
       test("the statement is not run, and the entry that claims it ran is contradicted", async () => {
         const stream = mockOpenAgentFetch();
-        const onRunStatement = mock(() => {});
+        const onRunStatement = mock(() => true);
         const onApplyStatement = mock(() => {});
         const view = analyze({ onRunStatement, onApplyStatement });
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
@@ -4669,7 +4673,7 @@ describe("AgentRail", () => {
         // over exactly as before. Without it the test above would pass on a rail that
         // never hands anything over at all.
         const stream = mockOpenAgentFetch();
-        const onRunStatement = mock(() => {});
+        const onRunStatement = mock(() => true);
         const view = analyze({ onRunStatement });
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -4695,9 +4699,9 @@ describe("AgentRail", () => {
         // editor is the user's own next action either way, and the entry beside it says
         // exactly that.
         const stream = mockOpenAgentFetch();
-        const onRunStatement = mock(() => {});
-        const onApplyStatement = mock(() => {});
-        const view = analyze({ onRunStatement, onApplyStatement });
+        const onRunStatement = mock(() => true);
+        const onPlaceStatement = mock(() => true);
+        const view = analyze({ onRunStatement, onPlaceStatement });
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
           fireEvent.click(view.getByTestId("agent-start"));
@@ -4713,7 +4717,7 @@ describe("AgentRail", () => {
             connectionId={{ id: "seed:analytics" }}
             connectionName="Analytics"
             onRunStatement={onRunStatement}
-            onApplyStatement={onApplyStatement}
+            onPlaceStatement={onPlaceStatement}
           />,
         );
         await act(async () => {
@@ -4721,7 +4725,7 @@ describe("AgentRail", () => {
         });
 
         await waitFor(() => {
-          expect(onApplyStatement).toHaveBeenCalledWith(ANSWER_SQL);
+          expect(onPlaceStatement).toHaveBeenCalledWith(ANSWER_SQL);
         });
         expect(view.queryByTestId("agent-handover-declined")).toBeNull();
       });
@@ -4730,23 +4734,52 @@ describe("AgentRail", () => {
     test("a declined answer is placed unrun, and the run's own reason is beside it", async () => {
       const warning = "Not run for you: the engine reported a full table read, so this one is yours to run.";
       mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine("applied", warning)]);
-      const onRunStatement = mock(() => {});
+      const onRunStatement = mock(() => true);
+      const onPlaceStatement = mock(() => true);
       const onApplyStatement = mock(() => {});
-      const { findAllByTestId } = await runWith({ onRunStatement, onApplyStatement });
+      const { findAllByTestId, queryByTestId } = await runWith({ onRunStatement, onPlaceStatement, onApplyStatement });
 
       const items = await findAllByTestId("agent-timeline-item");
       await waitFor(() => {
-        expect(onApplyStatement).toHaveBeenCalledWith(ANSWER_SQL);
+        expect(onPlaceStatement).toHaveBeenCalledTimes(1);
       });
+      expect(onPlaceStatement).toHaveBeenCalledWith(ANSWER_SQL);
       expect(onRunStatement).not.toHaveBeenCalled();
+      // The button's own handler is for a press, and nobody pressed anything.
+      expect(onApplyStatement).not.toHaveBeenCalled();
+      expect(queryByTestId("agent-handover-declined")).toBeNull();
       // Without this sentence an unrun statement is indistinguishable from a broken
       // feature, which is the whole reason the gate states its refusal.
       expect(items.at(-1)?.textContent).toContain(warning);
     });
 
+    /**
+     * The editor takes no query while an object apply waits for its answer (#3881), and says so by its answer. The entry
+     * beside it says that a statement ran or is in the editor, so it is contradicted there.
+     */
+    test.each([
+      ["auto-executed", "onRunStatement"],
+      ["applied", "onPlaceStatement"],
+    ])("an %s hand-over the editor did not take says so at its entry, once", async (handover, taker) => {
+      mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine(handover), FINISHED_LINE]);
+      const refuse = mock(() => false);
+      const onApplyStatement = mock(() => {});
+      const view = await runWith({ onRunStatement: () => true, onApplyStatement, [taker]: refuse });
+
+      const declined = await view.findByTestId("agent-handover-declined");
+      expect(declined.textContent).toBe(
+        "Not opened, because an apply was waiting for its answer. Use Open in new tab.",
+      );
+      expect(refuse).toHaveBeenCalledTimes(1);
+      // The way out that the sentence names is there, and it is the person's own.
+      expect(onApplyStatement).not.toHaveBeenCalled();
+      fireEvent.click(view.getByRole("button", { name: /^Open in new tab/ }));
+      expect(onApplyStatement).toHaveBeenCalledWith(ANSWER_SQL);
+    });
+
     test("an answer the run handed nowhere is handed nowhere here either", async () => {
       mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine("none")]);
-      const onRunStatement = mock(() => {});
+      const onRunStatement = mock(() => true);
       const onApplyStatement = mock(() => {});
       const { findAllByTestId } = await runWith({ onRunStatement, onApplyStatement });
 
@@ -4775,7 +4808,7 @@ describe("AgentRail", () => {
    * surface can do harm:
    *
    *  - **A write must be unmissable, and not only to a sighted user.** The owner ruled
-   *    that plan mode may draft one; what it may never do is let "Apply to editor" put
+   *    that plan mode may draft one; what it may never do is let "Open in new tab" put
    *    a `DELETE` in the editor as though it were a `SELECT`. A colour says that to
    *    nobody using a screen reader, so the mark rides in the button's own accessible
    *    name.
@@ -4884,7 +4917,7 @@ describe("AgentRail", () => {
 
       const apply = await findByTestId("agent-answer-plan-apply");
       const name = apply.getAttribute("aria-label") ?? "";
-      expect(name).toContain("Apply");
+      expect(name).toStartWith("Open in new tab.");
       // WCAG 2.5.3: the accessible name contains the visible label, so a voice user
       // can still say what they read.
       expect(name).toContain("did not read this as a bounded read");
@@ -4951,7 +4984,7 @@ describe("AgentRail", () => {
       The ledger shape a real run produces, which none of the cases above has: the
       closing prose HOLDS the fenced statement, and the drafted event is written from
       it immediately after. So the same `DELETE` was on screen twice — inside the prose,
-      where #389's per-block control offers "Apply to editor" with no mark, no
+      where #389's per-block control offers "Open in new tab" with no mark, no
       accessible name and no colour, and in the card, which marks it.
 
       The unmarked control sits directly above the marked one and is the one a user
@@ -5032,7 +5065,7 @@ describe("AgentRail", () => {
       );
 
       // The finding reaches a screen reader too, on the control that acts on it: a
-      // user who never sees the amber list is otherwise told only "Apply to editor"
+      // user who never sees the amber list is otherwise told only "Open in new tab"
       // about a statement whose names were not all found.
       const name = (await findByTestId("agent-answer-plan-apply")).getAttribute("aria-label") ?? "";
       expect(name).toContain("2 table(s)");
@@ -5197,7 +5230,7 @@ describe("AgentRail", () => {
       // mark a screen-reader user hears is the one about the guard's reach, not the one
       // asserting that nothing established this only reads.
       const name = (await findByTestId("agent-answer-plan-apply")).getAttribute("aria-label") ?? "";
-      expect(name).toContain("Apply");
+      expect(name).toStartWith("Open in new tab.");
       expect(name).toContain("this engine's statements are not SQL");
       expect(name).not.toContain("did not read this as a bounded read");
       // No reason code anywhere, because there was no objection to report.
@@ -5510,7 +5543,7 @@ describe("AgentRail", () => {
 
     test("a classification that is not data-analysis opens the run with no consent step at all", async () => {
       const fetchMock = mockClassifiedFetch(classified("operations"));
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
       fireEvent.click(view.getByTestId("agent-mode-agent"));
 
       await startWith(view, "what is blocked right now");
@@ -5522,7 +5555,7 @@ describe("AgentRail", () => {
 
     test("a data-analysis classification in agent mode asks for consent, and only then opens", async () => {
       const fetchMock = mockClassifiedFetch(classified("data-analysis"));
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
       fireEvent.click(view.getByTestId("agent-mode-agent"));
 
       await startWith(view);
@@ -5548,7 +5581,7 @@ describe("AgentRail", () => {
 
     test("Cancel in the consent step opens nothing", async () => {
       const fetchMock = mockClassifiedFetch(classified("data-analysis"));
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
       fireEvent.click(view.getByTestId("agent-mode-agent"));
 
       await startWith(view);
@@ -5673,7 +5706,7 @@ describe("AgentRail", () => {
     describe("the connection a start was asked on", () => {
       test("a run opens on the connection Start was pressed on, not on whatever the shell moved to", async () => {
         const fetchMock = mockClassifiedFetch(classified("data-analysis"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         await startWith(view);
@@ -5685,7 +5718,7 @@ describe("AgentRail", () => {
             {...DEFAULT_PROPS}
             connectionId={{ id: "seed:analytics" }}
             connectionName="Analytics"
-            onRunStatement={() => {}}
+            onRunStatement={() => true}
           />,
         );
         await act(async () => {
@@ -5702,7 +5735,7 @@ describe("AgentRail", () => {
         mockClassifiedFetch(classified("data-analysis"));
         const planted = deadlineEngine();
         const view = render(
-          <AgentRail {...DEFAULT_PROPS} connectionType={planted.record.id as never} onRunStatement={() => {}} />,
+          <AgentRail {...DEFAULT_PROPS} connectionType={planted.record.id as never} onRunStatement={() => true} />,
           { catalog: planted.catalog },
         );
         fireEvent.click(view.getByTestId("agent-mode-agent"));
@@ -5718,7 +5751,7 @@ describe("AgentRail", () => {
             connectionId={{ id: "seed:analytics" }}
             connectionName="Analytics"
             connectionType="postgres"
-            onRunStatement={() => {}}
+            onRunStatement={() => true}
           />,
         );
 
@@ -5764,7 +5797,7 @@ describe("AgentRail", () => {
     describe("the consent step's announcement", () => {
       async function consentStep() {
         mockClassifiedFetch(classified("data-analysis"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -5843,7 +5876,7 @@ describe("AgentRail", () => {
               release = () => resolve(jsonResponse(classified("data-analysis")));
             }),
         );
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         await startWith(view);
@@ -5867,7 +5900,7 @@ describe("AgentRail", () => {
       });
 
       test("the workflow axis is frozen with it, and both are live again after Cancel", async () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         mockClassifiedFetch(classified("data-analysis"));
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         openAdvanced(view);
@@ -5943,7 +5976,7 @@ describe("AgentRail", () => {
       // nothing for the user to consent to. The classification still happens: plan-mode
       // framing genuinely differs per workflow.
       const fetchMock = mockClassifiedFetch(classified("data-analysis"));
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
 
       await startWith(view);
 
@@ -6287,7 +6320,7 @@ describe("AgentRail", () => {
 
       test("changing to Analyze in agent mode asks for the hand-over consent, as any open does", async () => {
         const fetchMock = mockClassifiedFetch(classified("query-optimization"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         await startWith(view, "why is checkout slow");
         await view.findByTestId("agent-opened-as");
@@ -6315,7 +6348,7 @@ describe("AgentRail", () => {
         // never arrived — and since the objective box is emptied the moment a run opens,
         // the question was gone too, leaving the user nothing to ask again with.
         const fetchMock = mockClassifiedFetch(classified("query-optimization"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         await startWith(view, "why is checkout slow");
         await view.findByTestId("agent-opened-as");
@@ -6486,7 +6519,7 @@ describe("AgentRail", () => {
         // strip beside an open run reads that run's own mode, so a ledger disagreeing with
         // itself is not a run any server could produce.
         mockClassifiedFetch({ workflowType: "data-analysis", outcome: "classified" }, [AGENT_STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -6511,7 +6544,7 @@ describe("AgentRail", () => {
 
       test("a cancelled consent leaves the strip where it was", async () => {
         mockClassifiedFetch({ workflowType: "data-analysis", outcome: "classified" });
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -6541,7 +6574,7 @@ describe("AgentRail", () => {
           AGENT_STARTED_LINE,
           FINISHED_LINE,
         ]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -6573,7 +6606,7 @@ describe("AgentRail", () => {
       */
       test("a consent step raised beside a widened run does not un-widen the strip", async () => {
         mockClassifiedFetch({ workflowType: "data-analysis", outcome: "classified" }, [AGENT_STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -6602,7 +6635,7 @@ describe("AgentRail", () => {
 
       test("ticking a consent step raised beside an open run does not widen the strip either", async () => {
         mockClassifiedFetch({ workflowType: "data-analysis", outcome: "classified" }, [AGENT_STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => {}} />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" onRunStatement={() => true} />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
@@ -7193,7 +7226,7 @@ describe("AgentRail", () => {
 
       test("an agent answer the card renders is not offered twice either", async () => {
         // The card renders this entry's hand-off in its report state, so the transcript
-        // entry withholds its own: two "Apply to editor" controls for one statement, with
+        // entry withholds its own: two "Open in new tab" controls for one statement, with
         // nothing on either saying they are the same act, is what item 8 is about.
         const onApplyStatement = mock((_sql: string) => {});
         const answer = `${JSON.stringify({
@@ -7230,7 +7263,7 @@ describe("AgentRail", () => {
 
         The card read the status first, so it rendered a failure banner — and the rail
         withheld the transcript's copies anyway, because its suppression was keyed on the
-        LEDGER rather than on what the card renders. Net: no "Apply to editor" anywhere in
+        LEDGER rather than on what the card renders. Net: no "Open in new tab" anywhere in
         the rail for a drafted statement, no guard claims reachable, and an entry still
         saying they were "in the answer at the top of this rail". One reading now answers
         both surfaces (`answerCardState`).
@@ -7356,7 +7389,7 @@ describe("AgentRail", () => {
       /**
        * L6, measured in Chrome on 2026-08-21 against live PostgreSQL and Gemini.
        *
-       * The report path offered THREE "Apply to editor" controls at once —
+       * The report path offered THREE "Open in new tab" controls at once —
        * `agent-answer-apply-statement` on the card, `agent-apply-statement` on the
        * `Statement drafted` entry and `agent-citation-apply-statement` in a surviving
        * `agent-report` section — and printed the model's claim twice, because the old

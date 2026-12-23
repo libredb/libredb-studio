@@ -329,7 +329,12 @@ describe("an edit is written where its rows were read", () => {
     await run("SELECT * FROM users");
     act(() => result.current.setTabs((tabs) => tabs.map((tab) => ({ ...tab, runError: "an earlier script stopped" }))));
     await act(
-      async () => void (await result.current.run.executeHandedOverStatement("arun_1", "the text the rail shows")),
+      async () =>
+        void (await result.current.run.executeHandedOverStatement(
+          "arun_1",
+          "the text the rail shows",
+          result.current.currentTab,
+        )),
     );
     // The statement the server ran, not the caller's copy of it.
     expect(result.current.currentTab.resultQuery).toBe(HANDED_OVER);
@@ -359,7 +364,7 @@ describe("an edit is written where its rows were read", () => {
     let handed: Promise<void> | undefined;
     const startHandOver = () =>
       act(async () => {
-        handed = result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER);
+        handed = result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER, result.current.currentTab);
       });
     if (pageFirst) await loadMore();
     await startHandOver();
@@ -393,7 +398,14 @@ describe("an edit is written where its rows were read", () => {
     const { result, run } = mount({ connection, activeCatalog: "app1" });
     await run("SELECT * FROM users");
     await act(async () => result.current.run.handleLoadMore());
-    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", "SELECT * FROM users")));
+    await act(
+      async () =>
+        void (await result.current.run.executeHandedOverStatement(
+          "arun_1",
+          "SELECT * FROM users",
+          result.current.currentTab,
+        )),
+    );
     await act(async () => {
       page.resolve();
       await new Promise((settled) => setTimeout(settled, 0));
@@ -407,7 +419,10 @@ describe("an edit is written where its rows were read", () => {
   test("rows an agent run read in a database are written to that one, whichever is active", async () => {
     const { result, edit, apply } = mount({ connection, activeCatalog: "app2" });
     handedOver = { ...handedOver, catalog: "app1" };
-    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
+    await act(
+      async () =>
+        void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER, result.current.currentTab)),
+    );
     edit("paid");
     await apply();
 

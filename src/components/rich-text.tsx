@@ -146,7 +146,7 @@ function CodeBlock({
 }
 
 /**
- * A block's "Apply to editor" control, rendered only where the host offers an editor: offered when the page's engine
+ * A block's "Open in new tab" control, rendered only where the host offers an editor: offered when the page's engine
  * catalog reads the block's tag as a query tag, and nothing otherwise.
  *
  * @throws {EngineCatalogOutsideProviderError} Rendered outside an engine catalog value.
@@ -170,7 +170,7 @@ function ApplyControl({
       className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
     >
       <PencilLine strokeWidth={1.5} className="w-3 h-3" />
-      Apply to editor
+      Open in new tab
     </button>
   );
 }

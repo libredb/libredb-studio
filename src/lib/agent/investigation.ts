@@ -1606,7 +1606,7 @@ const planningProseEngineRule = (type: string): string =>
  * produce", and a plan-mode Operate run driven in a browser on 2026-08-17 — Automatic
  * classification, dvdrental, 22 tables, grounded — closed with a fenced
  * `pg_stat_user_indexes` read ordered by `idx_scan`, which the rail duly offered as
- * "Apply to editor". A rule the run visibly disobeys is the #350/#356 failure class:
+ * "Open in new tab". A rule the run visibly disobeys is the #350/#356 failure class:
  * the code asserts one thing while every live run does another, and the assertion is
  * the part that is wrong here.
  *
@@ -3929,7 +3929,7 @@ export async function runInvestigation(
      *    not what was asked for, so recording it as this run's drafted statement would file
      *    a deliverable the contract never named and put it in front of the plan verdict,
      *    which is prose-judged on purpose. The user still gets the block — #389's fence
-     *    reading in the browser is what offers "Apply to editor", and it is withheld only
+     *    reading in the browser is what offers "Open in new tab", and it is withheld only
      *    on a closing entry this layer read a statement out of.
      *  - a run that refused, or that fenced nothing. A refusal is an outcome the verdict
      *    reads for itself; it is not a statement, and recording one would be this layer

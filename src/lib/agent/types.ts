@@ -1855,7 +1855,7 @@ export type AgentRunEvent =
        */
       readonly kind: "answer-composed";
       /**
-       * The statement the answer rests on — what "Apply to editor" hands over.
+       * The statement the answer rests on — what "Open in new tab" hands over.
        *
        * Read from this run's own ledger, never supplied by the model: a statement the
        * model described about its own work could name a read that produced something

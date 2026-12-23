@@ -321,15 +321,17 @@ A `data-analysis` run in Agent mode may hand its answer's statement to the edito
 The user consents before the run opens, and only where the workflow's variant on that engine can auto-execute.
 The start request carries that consent as `autoExecute`, off when absent, and `POST /api/agent/runs` answers 400 to `true` in Plan mode, on another workflow, or where the engine's variant cannot auto-execute.
 
-The statement is run in the editor only when all three conditions of `src/lib/agent/auto-execute.ts` hold:
+The statement gets a new tab, and no tab that is open changes; its rows arrive in the new tab, also when the user has gone to another one by then.
+It is run there only when all three conditions of `src/lib/agent/auto-execute.ts` hold:
 
 1. The run executed this exact statement itself.
 2. The statement's plan reads as safe by the engine's verified plan reading; an unknown or partly read plan is risky.
 3. The run measured that execution as taking at most 2 seconds.
 
-Otherwise the statement is placed in the editor unrun, with a warning naming the condition that failed.
+Otherwise the new tab holds the statement unrun, with a warning naming the condition that failed.
 No `LIMIT` is ever added to the statement: a read over a bound is refused, because a truncated result would be a different answer than the one the run cited.
-An engine with no verified plan reading never meets condition 2, so its statement is always placed unrun.
+An engine with no verified plan reading never meets condition 2, so its statement is always opened unrun.
+While an object apply waits for its answer, no tab is opened and nothing is run, and the timeline entry says so.
 
 `POST /api/agent/runs/<runId>/handover` replays the statement.
 It takes no statement from the request: it reads the one the run recorded, and runs it under the engine's read-only profile with the editor's row limit, a 64 MiB result bound and no practical time limit.

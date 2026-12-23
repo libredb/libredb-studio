@@ -237,7 +237,7 @@ describe("an operations run is grounded in the objects its readings will name (#
       // is a prohibition on fencing one — an operational reading on these two engines is
       // very often an ordinary SELECT over the engine's own reporting views, and a run
       // driven in a browser on 2026-08-17 fenced `pg_stat_user_indexes` and was offered
-      // "Apply to editor" while its rules said there was no block to produce.
+      // "Open in new tab" while its rules said there was no block to produce.
       expect(first).not.toContain("There is no statement to write here");
       expect(first).not.toContain("no fenced block to produce");
       expect(first).toContain("A reading is not always prose");

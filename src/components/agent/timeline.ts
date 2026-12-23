@@ -242,7 +242,7 @@ export interface AgentTimelineItem {
    * The statement a PLAN run drafted, when this entry is the ledger's record of one.
    *
    * Deliberately NOT `applySql`, which is the field the shared hydration control
-   * reads: that control's "Apply to editor" carries no mark, and the one thing this
+   * reads: that control's "Open in new tab" carries no mark, and the one thing this
    * entry may not do is put a `DELETE` one unremarkable click from the user's editor.
    * A surface that renders this field renders the mark with it, or it renders neither.
    */
@@ -264,7 +264,7 @@ export interface AgentTimelineItem {
    * the run's deliverable is already offered, MARKED, from the card below this entry.
    *
    * The prose this flag sits on is the text the statement was read out of, so the same
-   * SQL is in both places. #389's per-block "Apply to editor" inside the prose carries
+   * SQL is in both places. #389's per-block "Open in new tab" inside the prose carries
    * no mark, no accessible name and no colour — it was written for a mode that had no
    * ledger record to mark from — so a surface rendering this entry withholds it and
    * lets the card be the hand-off. That is the whole point of item 4 of the design:
@@ -764,7 +764,7 @@ function describeRecommendation(
  */
 const HANDOVER_SENTENCES: Readonly<Record<Extract<AgentRunEvent, { kind: "answer-composed" }>["handover"], string>> =
   Object.freeze({
-    none: "Nothing was sent to the editor; applying the statement is the user's own action.",
+    none: "Nothing was sent to the editor; opening the statement is the user's own action.",
     applied: "The statement is in your editor and was not run there.",
     "auto-executed":
       "This run handed the statement to your editor to run: it ran on your connection, under the editor's own limits, and what it did with it is visible there rather than here.",
@@ -1725,7 +1725,7 @@ function describeEvent(
         detail: `${guardSentence(event.readOnly, event.guardViolation, guardApplicable)} ${identifierSentence(event.identifiers, noun)}`,
         // The ledger's own record, carried whole so the card can show the statement
         // AND what was found about it in one place (item 7). Still no `applySql`: that
-        // field drives the shared hydration control, whose "Apply to editor" says
+        // field drives the shared hydration control, whose "Open in new tab" says
         // nothing about what it is applying, and a write reaching the editor unmarked
         // is the one failure this entry exists to prevent. The card offers the
         // statement through a control whose accessible name carries the mark.

@@ -29,7 +29,7 @@ The mode is fixed when the run opens, and nothing can widen a Plan run into an A
 
 | Mode | What the run does |
 | --- | --- |
-| **Plan** | The model has no tools. Before its first turn the server reads your schema for it, so the one statement it writes names your real objects. The statement is in your engine's own language, and the run never executes it: you get it with **Copy** and **Apply to editor**. This is the mode the rail opens in. |
+| **Plan** | The model has no tools. Before its first turn the server reads your schema for it, so the one statement it writes names your real objects. The statement is in your engine's own language, and the run never executes it: you get it with **Copy** and **Open in new tab**. This is the mode the rail opens in. |
 | **Agent** | The model gets read-only tools. It drafts statements, runs them through the agent's audited read-only path, reads the results and finishes with a report whose every claim cites what it read. |
 
 Plan mode opens on every connection.
@@ -55,7 +55,7 @@ That is a successful ending for a Plan run.
 A Plan run that only lists things it would look at, with no statement and no refusal, did not answer.
 
 An **Operate** plan hands back prose: the readings it would take, in what order, and what each would settle.
-Where a reading is a statement your engine can run, it is in a code block with **Apply to editor** and **Copy**.
+Where a reading is a statement your engine can run, it is in a code block with **Open in new tab** and **Copy**.
 Those blocks get none of the checks above, so read one before you run it.
 
 ## Workflows
@@ -78,7 +78,7 @@ What each workflow will not do, and says so:
 - **Optimize** plans are estimates.
   The comparison entry says *"Estimates only: these plans were described, not executed."*, because the executing form of a plan is refused.
 - **Optimize** never applies a recommendation.
-  Each one carries *"Not applied: nothing here runs this statement."*, and **Apply to editor** only puts the text in your editor.
+  Each one carries *"Not applied: nothing here runs this statement."*, and **Open in new tab** only opens the text in a tab.
 - **Assess** records counts, never values: row counts, distinct counts and how many values match a shape, computed inside the database.
 - **Operate** readings are a moment, not a history, and the entry says so.
   It cannot propose an operational action such as ending a session; that is a claim in its report.
@@ -117,7 +117,7 @@ Asking on another connection also starts a new conversation, and the rail says s
 
 After a reload the rail opens the last run of the conversation again, whatever connection is active: a working one with its steps and **Stop**, an ended one with its answer.
 The next question continues it.
-What the run answered before the reload is not put in the editor, run or opened a second time, and the timeline says so beside the query; an answer that arrives afterwards is delivered as usual.
+What the run answered before the reload is not opened in a tab, run or shown a second time, and the timeline says so beside the query; an answer that arrives afterwards is delivered as usual.
 Only the browser tab that asked the question delivers its answer; another tab shows the run and puts nothing in its editor.
 Where the run cannot be read any more the rail says so, and your next question starts a new conversation.
 The browser remembers one conversation, by the id of its last run and the connection.
@@ -168,7 +168,7 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Schema captured in part` / `Schema reused in part` | Some reads were refused; the entry names the parts the run was not given. Not folded. |
 | `Schema not captured` | No inventory could be read. A Plan run is then asked to refuse rather than invent names. |
 | `Tool invoked` / `Result stored` | A call, then its result: rows, columns, elapsed time and the result's id. |
-| `Statement drafted` | Plan mode: the statement the run wrote, with a one-line summary of the checks; the statement itself is in the answer. Agent mode: each statement the model drafts, quoted with its rationale and an **Apply to editor** button. A suffix such as `not classified as a read` carries the guard's mark. |
+| `Statement drafted` | Plan mode: the statement the run wrote, with a one-line summary of the checks; the statement itself is in the answer. Agent mode: each statement the model drafts, quoted with its rationale and an **Open in new tab** button. A suffix such as `not classified as a read` carries the guard's mark. |
 | `Plans compared` / `Index recommended` / `Rewrite recommended` | Optimize. |
 | `Profiled <table>` | Assess: counts and findings. |
 | `Answer composed` | Analyze: the result the run named as its answer, and whether it is shown as a chart or a table. |
@@ -189,7 +189,8 @@ The closing statement is rendered as simple markdown (headings, lists, bold, inl
 
 The controls under an entry:
 
-- **Apply to editor** puts a statement into your editor and runs nothing.
+- **Open in new tab** opens a new tab with the statement and runs nothing.
+  The tabs that are open keep their text and their results.
 - **Show result** opens a stored result in the bottom panel: the grid, the plan view or a chart, as the run recorded it, with a badge naming the run.
   It works for up to one hour after the run ends, unless newer results needed the room or Studio was restarted.
 - **Copy all** copies the model's whole prose.
@@ -207,7 +208,7 @@ Pressing **Start** on such a run shows a consent step first: the checkbox *"Also
 **Cancel** sends nothing and keeps your objective.
 The choice is recorded on the run and cannot be changed afterwards.
 
-With consent, the answer's statement is placed in your editor and run there, on the connection the run was opened on, in the same read-only session the run used, at the editor's 500-row limit and with no time limit.
+With consent, the answer's statement is opened in a new tab of your editor and run there, on the connection the run was opened on, in the same read-only session the run used, at the editor's 500-row limit and with no time limit.
 Nothing is added to the statement, not even a row limit.
 It runs only when all three hold:
 
@@ -216,8 +217,9 @@ It runs only when all three hold:
    Anything it cannot read counts as risky.
 3. The run's own execution of it took 2 seconds or less.
 
-Otherwise the statement is put in your editor unrun, with a sentence beginning *"Not run for you:"* that names the condition that failed.
+Otherwise the statement is opened in a new tab unrun, with a sentence beginning *"Not run for you:"* that names the condition that failed.
 If you switched the editor to another connection meanwhile, the statement is not run either.
+While an edit of an object waits for the database's answer, no tab is opened, and the timeline says so beside the query.
 [AGENT.md](./AGENT.md#handing-the-answer-to-the-editor-auto-execute) has the operator's side.
 
 ## What "answered" means

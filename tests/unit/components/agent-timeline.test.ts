@@ -581,7 +581,7 @@ describe("foldLedgerEntries", () => {
       // an inventory records what exists, not what this user's role may select from.
       expect(item?.detail).toContain("not what your role is permitted to read");
       // No hand-off from this entry yet: the statement card that can mark a write as a
-      // write is item 7, and an "Apply to editor" control here would run ahead of it.
+      // write is item 7, and an "Open in new tab" control here would run ahead of it.
       expect(item?.applySql).toBeUndefined();
     });
 
@@ -987,7 +987,7 @@ describe("foldLedgerEntries", () => {
         noun: { singular: "table", plural: "tables" },
       });
       // Still no `applySql`, and that stays deliberate: that field drives the rail's
-      // shared hydration control, whose "Apply to editor" carries no mark at all. The
+      // shared hydration control, whose "Open in new tab" carries no mark at all. The
       // card offers this statement through its OWN control, whose accessible name says
       // what the statement is.
       expect(item?.applySql).toBeUndefined();
@@ -1125,7 +1125,7 @@ describe("foldLedgerEntries", () => {
       The real ledger shape, and the one no test had: a plan run's closing prose HOLDS
       the fenced statement, and `recordPlanStatement` writes the drafted event from it
       immediately afterwards. So the same SQL reaches the rail twice — once as a fenced
-      block inside the prose, where #389's per-block "Apply to editor" carries no mark
+      block inside the prose, where #389's per-block "Open in new tab" carries no mark
       at all, and once in the statement card that marks it.
 
       The unmarked control is the silent hand-off the design's item 4 exists to

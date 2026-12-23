@@ -81,6 +81,7 @@ const mockRunEditorStatement = mock((_query: string) => {});
 const mockForceExecuteQuery = mock(() => {});
 const mockProceedSafetyCheck = mock(() => {});
 const mockExecuteHandedOverStatement = mock(() => {});
+const mockOpenQueryTab = mock((_query: string) => ({ id: "tab-new", name: "Query 2" }));
 const mockCancelQuery = mock(() => {});
 const mockSetSafetyCheckQuery = mock(() => {});
 const mockSetBottomPanelMode = mock(() => {});
@@ -220,6 +221,7 @@ mock.module("@/hooks/use-tab-manager", () => ({
     setEditingTabId: mockSetEditingTabId,
     setEditingTabName: mockSetEditingTabName,
     addTab: mockAddTab,
+    openQueryTab: mockOpenQueryTab,
     closeTab: mockCloseTab,
     updateCurrentTab: mockUpdateCurrentTab,
     updateTabById: mockUpdateTabById,
@@ -682,6 +684,7 @@ describe("Studio", () => {
     mockForceExecuteQuery.mockClear();
     mockProceedSafetyCheck.mockClear();
     mockExecuteHandedOverStatement.mockClear();
+    mockOpenQueryTab.mockClear();
     mockCancelQuery.mockClear();
     mockSetSafetyCheckQuery.mockClear();
     mockSetBottomPanelMode.mockClear();
@@ -3973,35 +3976,65 @@ describe("Studio", () => {
   /**
    * The handover the answer's `auto-executed` outcome names (see the "Handing the answer
    * to the editor (auto-execute)" section of `docs/AGENT.md`). The shell does both
-   * halves — the statement goes into the editor AND is run there — through the hook's
+   * halves — the statement gets a tab of its own AND is run there — through the hook's
    * own capped entry point,
    * which is what keeps the run's answer off the tab's widened execution options.
    */
-  test("a statement the run handed over is shown in the editor and run through the run's own route", async () => {
+  test("a statement the run handed over gets its own tab and is run through the run's own route", async () => {
     mockAgentConfig(true);
     const { findByTestId } = render(<Studio />);
     await findByTestId("agent-rail");
 
-    act(() => (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => void)("SELECT 1", "arun_1"));
+    let taken: boolean | undefined;
+    act(() => {
+      taken = (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => boolean)("SELECT 1", "arun_1");
+    });
 
-    expect(mockUpdateCurrentTab).toHaveBeenCalledWith({ query: "SELECT 1" });
+    expect(taken).toBe(true);
+    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT 1");
+    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
     // The RUN is what is executed against, not the text (#373 review): the text is
-    // put in the editor so the user can read what is running.
-    expect(mockExecuteHandedOverStatement).toHaveBeenCalledWith("arun_1", "SELECT 1");
+    // put in the editor so the user can read what is running. The rows are for the tab
+    // that was opened for them (#3881).
+    expect(mockExecuteHandedOverStatement).toHaveBeenCalledWith("arun_1", "SELECT 1", {
+      id: "tab-new",
+      name: "Query 2",
+    });
     // Never the general entry point: that one posts to the editor's read-WRITE route,
     // which is the boundary this hand-over exists to keep.
     expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
-  test("a statement the user applies is placed and not run", async () => {
+  test("a statement the run handed over unrun gets its own tab and is not run", async () => {
     mockAgentConfig(true);
     const { findByTestId } = render(<Studio />);
     await findByTestId("agent-rail");
 
-    act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT 2"));
+    let taken: boolean | undefined;
+    act(() => {
+      taken = (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
+    });
 
-    expect(mockUpdateCurrentTab).toHaveBeenCalledWith({ query: "SELECT 2" });
+    expect(taken).toBe(true);
+    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT 2");
+    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
     expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
+  test("below md, Open in new tab leaves the sheet and shows the editor, where the tab is", async () => {
+    mockAgentConfig(true);
+    const { findByTestId } = render(<Studio />);
+    await findByTestId("agent-rail");
+    act(() => (capturedMobileNavProps.onTabChange as (tab: string) => void)("schema"));
+    act(() => (capturedMobileNavProps.onOpenAgent as () => void)());
+    expect(capturedAgentRailProps.sheetOpen).toBe(true);
+    expect(capturedMobileNavProps.activeTab).toBe("schema");
+
+    act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT 3"));
+
+    expect(capturedAgentRailProps.sheetOpen).toBe(false);
+    expect(capturedMobileNavProps.activeTab).toBe("editor");
   });
 
   /**
@@ -4565,15 +4598,43 @@ describe("Studio", () => {
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
   });
 
-  test("applying a drafted statement reaches the editor, and only the editor", async () => {
+  test("the tab a hand-over opens keeps the run's own result on screen, until its rows or another tab come", async () => {
+    // The answer is handed over and shown in the same pass, so its request is under way when the new tab comes to the
+    // front. That change is not the person leaving the result.
+    mockAgentArtifactFetch(200, ARTIFACT_BODY);
+    const { findByTestId, rerender } = render(<Studio />);
+    await findByTestId("agent-rail");
+    const goTo = (override: Record<string, unknown>) =>
+      act(async () => {
+        tabMgrOverride = override;
+        rerender(<Studio />);
+      });
+
+    let shown: Promise<void> | undefined;
+    act(() => {
+      (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
+      shown = (
+        capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
+      )({ runId: "arun_1", correlationId: "corr_9" });
+    });
+    await goTo({ activeTabId: "tab-new" });
+    await act(async () => shown);
+    expect(capturedBottomPanelProps.agentArtifact ?? null).not.toBeNull();
+
+    await goTo({ activeTabId: "tab-1" });
+    expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
+  });
+
+  test("a drafted statement the person opens reaches a new tab, and only that", async () => {
     mockAgentConfig(true);
     const { findByTestId } = render(<Studio />);
     await findByTestId("agent-rail");
 
     act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT count(*) FROM orders"));
 
-    expect(mockUpdateCurrentTab).toHaveBeenCalledWith({ query: "SELECT count(*) FROM orders" });
-    // Applying is not executing: nothing runs until the user runs it.
+    expect(mockOpenQueryTab).toHaveBeenCalledWith("SELECT count(*) FROM orders");
+    expect(mockUpdateCurrentTab).not.toHaveBeenCalled();
+    // Opening is not executing: nothing runs until the user runs it.
     expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 

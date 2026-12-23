@@ -1,7 +1,7 @@
 /**
  * The fence tags of a client catalog (`ClientCatalog`, ./client-catalog): every served engine's id and each of its
  * declared `editor.fenceAliases`, each naming that engine. The fence tag
- * readers (src/lib/sql/fence-tags.ts) read this map: the browser's "Apply to editor" control composes it from the
+ * readers (src/lib/sql/fence-tags.ts) read this map: the browser's "Open in new tab" control composes it from the
  * page's engine catalog (`useEngineCatalog`), and plan mode's draft reader from the catalog the server serves the
  * browser (src/lib/agent/served-plan-draft.ts), so both sides read one composition of one catalog.
  *

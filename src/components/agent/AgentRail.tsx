@@ -154,8 +154,8 @@ export interface AgentRailProps {
    */
   readonly prefill?: AgentPrefillRequest | null;
   /**
-   * Puts a statement the run drafted into the host's editor (#329 T11). Absent when
-   * the host has no editor to put it in, and the control is then not rendered.
+   * Opens a statement the run drafted in a new tab of the host's editor (#329 T11, #3881), when the
+   * user presses the control. Absent when the host has no editor, and the control is then not rendered.
    */
   readonly onApplyStatement?: (sql: string) => void;
   /**
@@ -165,8 +165,8 @@ export interface AgentRailProps {
    */
   readonly connectionType?: string | null;
   /**
-   * Puts a statement the RUN handed over into the host's editor and runs it there,
-   * at the editor's own default row limit (§2.1). Distinct from `onApplyStatement`
+   * Opens a statement the RUN handed over in a new tab of the host's editor and runs it
+   * there, at the editor's own default row limit (§2.1). Distinct from `onApplyStatement`
    * because the two are different acts: that one is the user taking a statement, this
    * one is the run delivering the answer it was told to deliver.
    *
@@ -182,8 +182,13 @@ export interface AgentRailProps {
    * `POST /api/agent/runs/[runId]/handover`, which reads the statement off that run's
    * ledger and runs it under the engine's own read-only session. The `sql` is for the
    * editor to SHOW — it is what the user reads while the answer arrives.
+   *
+   * It answers whether the host took the statement. False means that an object apply was
+   * waiting for its answer, so no tab could be opened, and the entry then says so (#3881).
    */
-  readonly onRunStatement?: (sql: string, runId: string) => void;
+  readonly onRunStatement?: (sql: string, runId: string) => boolean;
+  /** The same for a statement the run handed over to be read and not run. */
+  readonly onPlaceStatement?: (sql: string) => boolean;
   /**
    * Asks the host to show a result the run stored. The rail hands over identifiers
    * and nothing else: the rows are fetched and rendered by the surface that already
@@ -517,7 +522,7 @@ function ProseBlock({
    * A plan run's closing prose is the text its statement was read out of, so the same
    * SQL is in both places. Two consequences, and they are the same fact seen twice:
    *
-   *  - #389's per-block "Apply to editor" says nothing about what it is applying —
+   *  - #389's per-block "Open in new tab" says nothing about what it is applying —
    *    `renderProse` is handed text and knows nothing of the guard's verdict — so
    *    leaving it puts an unmarked control immediately above the marked one, against
    *    the SQL, which is the silent hand-off the marking exists to prevent;
@@ -569,7 +574,7 @@ function ProseBlock({
  * four of that guard's six objections say only that it could not settle the text.
  *
  * **And there is exactly ONE such control.** The closing prose the statement was read out
- * of has its per-block "Apply to editor" withheld (`planStatementRecorded`) because
+ * of has its per-block "Open in new tab" withheld (`planStatementRecorded`) because
  * `renderProse` is handed text and cannot say what it is applying; this entry now reprints
  * no statement at all, so it offers nothing to apply either. An unmarked control against
  * the statement, one line above the marked one, is the control a user reaches for first — it is
@@ -606,12 +611,17 @@ function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }
           guardReadingMarked(guardReading(draft)) ? "text-warning-bright" : "text-fg-muted",
         )}
       >
-        {guardSummaryLine(draft)} The statement, what the name check found and what applying it would and would not
+        {guardSummaryLine(draft)} The statement, what the name check found and what running it would and would not
         establish are in the answer at the top of this rail.
       </p>
     </section>
   );
 }
+
+/** A hand-over this rail did not carry out: the editor is on another connection, or an apply was waiting. */
+type DeclinedHandover = { readonly id: string } & (
+  { readonly reason: "connection-changed"; readonly openedOn: string | null } | { readonly reason: "apply-waiting" }
+);
 
 /**
  * One timeline entry's content, so the chronology and the folded scaffolding inside it
@@ -636,7 +646,7 @@ function TimelineEntryBody({
   readonly item: AgentTimelineItem;
   readonly onApplyStatement: ((sql: string) => void) | undefined;
   readonly showArtifact: ((correlationId: string, chartSpec: AgentChartSpec | undefined) => void) | undefined;
-  readonly declinedHandovers: readonly { readonly id: string; readonly openedOn: string | null }[];
+  readonly declinedHandovers: readonly DeclinedHandover[];
   /** This page is the one that delivers what the entry hands over (`run.toDeliver`). */
   readonly delivered: boolean;
   /** The entry whose hand-off the answer card is already offering, or undefined. */
@@ -706,7 +716,7 @@ function TimelineEntryBody({
         closing prose of a plan run HOLDS the fenced statement, so without it the
         same `DELETE` renders twice: once in the card below, amber, with the guard's
         verdict and an accessible name that carries it — and once here, immediately
-        above it, as a plain grey "Apply to editor" with no mark and no name, which
+        above it, as a plain grey "Open in new tab" with no mark and no name, which
         is the control a user reaches for first because it sits against the SQL.
         `renderProse` cannot label it: it is handed text and knows nothing of the
         ledger. So the marked hand-off is the only hand-off, and the block keeps its
@@ -777,10 +787,9 @@ function TimelineEntryBody({
         .filter((declined) => declined.id === item.id)
         .map((declined) => (
           <p key={declined.id} data-testid="agent-handover-declined" className="mt-0.5 pl-3.5 text-xs text-warning/80">
-            It was not run: this run was opened on {declined.openedOn ?? "another connection"} and your editor has moved
-            to a different one since. The answer would have arrived in a tab that is connected somewhere else, so
-            nothing was executed. The statement is below: take it yourself if you want it on the connection you are on
-            now.
+            {declined.reason === "apply-waiting"
+              ? "Not opened, because an apply was waiting for its answer. Use Open in new tab."
+              : `It was not run: this run was opened on ${declined.openedOn ?? "another connection"} and your editor has moved to a different one since. The answer would have arrived in a tab that is connected somewhere else, so nothing was executed. The statement is below: take it yourself if you want it on the connection you are on now.`}
           </p>
         ))}
       {/* The other case: the run is opened again, or in a tab that did not ask, and nothing of it is carried out. */}
@@ -800,7 +809,7 @@ function TimelineEntryBody({
         of the redesign), and rendered here for every other entry exactly as before.
 
         The card renders this entry a second time — that is what it is — so leaving both
-        would put two "Apply to editor" controls in the rail for one statement, with
+        would put two "Open in new tab" controls in the rail for one statement, with
         nothing on either saying they are the same act. A read the run took along the way
         keeps its own controls, because it is another statement and the card renders none
         of them — unless it IS the card's statement, which is what the `sql` below is
@@ -869,6 +878,7 @@ export const AgentRail = React.memo(function AgentRail({
   onSheetOpenChange,
   onApplyStatement,
   onRunStatement,
+  onPlaceStatement,
   onShowArtifact,
   prefill = null,
 }: AgentRailProps) {
@@ -1589,9 +1599,7 @@ export const AgentRail = React.memo(function AgentRail({
    * Ids rather than a single flag: the fact is about ONE entry, and a notice detached
    * from it would be a sentence a reader has to match to a line themselves.
    */
-  const [declinedHandovers, setDeclinedHandovers] = useState<
-    readonly { readonly id: string; readonly openedOn: string | null }[]
-  >([]);
+  const [declinedHandovers, setDeclinedHandovers] = useState<readonly DeclinedHandover[]>([]);
   useEffect(() => {
     if (handedOverRun.current !== run.opened) {
       handedOverRun.current = run.opened;
@@ -1622,7 +1630,11 @@ export const AgentRail = React.memo(function AgentRail({
         taking it is the user's own action, on the connection they chose.
       */
       if (item.handover.kind === "auto-executed" && connectionId !== openedOn?.id) {
-        setDeclinedHandovers((declined) => [...declined, { id: item.id, openedOn: openedOn?.name ?? null }]);
+        const openedOnName = openedOn?.name ?? null;
+        setDeclinedHandovers((declined) => [
+          ...declined,
+          { id: item.id, reason: "connection-changed", openedOn: openedOnName },
+        ]);
         continue;
       }
       // An `auto-executed` entry says the statement RAN, so it is delivered to the
@@ -1637,10 +1649,14 @@ export const AgentRail = React.memo(function AgentRail({
       // item carrying a hand-over exists only on a run this rail is following, so the
       // narrowing below never falls through — it is the type system's question, not a
       // second condition.
-      if (item.handover.kind !== "auto-executed") onApplyStatement?.(item.handover.sql);
-      else if (run.runId !== null) onRunStatement?.(item.handover.sql, run.runId);
+      let taken: boolean | undefined;
+      if (item.handover.kind !== "auto-executed") taken = onPlaceStatement?.(item.handover.sql);
+      else if (run.runId !== null) taken = onRunStatement?.(item.handover.sql, run.runId);
+      if (taken === false) {
+        setDeclinedHandovers((declined) => [...declined, { id: item.id, reason: "apply-waiting" }]);
+      }
     }
-  }, [run.runId, run.opened, run.toDeliver, onApplyStatement, onRunStatement, connectionId]);
+  }, [run.runId, run.opened, run.toDeliver, onPlaceStatement, onRunStatement, connectionId]);
 
   /*
     Showing the answer the run composed (#373 review).
@@ -2020,13 +2036,13 @@ export const AgentRail = React.memo(function AgentRail({
     the entry), which is a second, independent answer to "what is the card showing". The
     two disagreed on a run that ended `failed` holding a product — the card rendered a
     failure banner while this withheld the transcript's copies anyway, so the only
-    "Apply to editor" a drafted statement had disappeared from every surface, and the
+    "Open in new tab" a drafted statement had disappeared from every surface, and the
     entry went on saying the statement was "in the answer at the top of this rail".
     One reading, asked in one place, cannot disagree with itself.
 
      - `agent`: the card renders that answer's `applySql` through `HydrationControls` in
        its report state, so the same control on the same entry below would be a second
-       "Apply to editor" for one statement — and a user who clicks the lower one has no
+       "Open in new tab" for one statement — and a user who clicks the lower one has no
        way to know they were the same act. A live run whose answer has arrived but whose
        report has not is NOT that state, and the transcript's control is then the only
        one there is.
@@ -3121,7 +3137,7 @@ export const AgentRail = React.memo(function AgentRail({
 
           It was not a duplicate by accident: the card renders the same claims, quoted the
           same way, with the same citations — so the rail printed the model's claim twice
-          and offered "Apply to editor" three times for one statement, the card's, this
+          and offered "Open in new tab" three times for one statement, the card's, this
           section's citation and the `Statement drafted` entry that recorded it. Not one of
           the three carried an accessible name.
 

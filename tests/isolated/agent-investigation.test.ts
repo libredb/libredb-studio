@@ -2768,7 +2768,7 @@ describe("planning mode runs no statement of the user's", () => {
     ledger rather than something the browser parses back out of markdown.
 
     It mattered because the ledger is the only thing that outlives the drive. #389's
-    "Apply to editor" control reads SQL out of a fence in the browser — it works when
+    "Open in new tab" control reads SQL out of a fence in the browser — it works when
     the model fences its SQL and silently offers nothing when it does not — so plan
     mode's entire deliverable was recorded nowhere and could be checked by nothing
     at all.
@@ -2882,7 +2882,7 @@ describe("planning mode runs no statement of the user's", () => {
 
     /*
       The owner's decision, wired: a write is MARKED, not blocked. What the mark is for
-      is the rail — "Apply to editor" must never silently hand a user a DELETE — and
+      is the rail — "Open in new tab" must never silently hand a user a DELETE — and
       the run itself still executed nothing.
     */
     test("a write is marked with the guard's own reason rather than dropped", async () => {

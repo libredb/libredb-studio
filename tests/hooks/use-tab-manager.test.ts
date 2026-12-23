@@ -3355,8 +3355,9 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     const sql = "CREATE TABLE new_table (id integer);";
+    let opened: { id: string; name: string } | undefined;
     act(() => {
-      result.current.openQueryTab(sql);
+      opened = result.current.openQueryTab(sql);
     });
 
     expect(result.current.tabs).toHaveLength(2);
@@ -3364,5 +3365,26 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(result.current.tabs[1].query).toBe(sql);
     expect(result.current.tabs[1].type).toBe("sql");
     expect(result.current.tabs[1].isExecuting).toBe(false);
+    // The caller can name the tab before it is on the screen.
+    expect(opened).toEqual({ id: result.current.tabs[1].id, name: "Query 2" });
+    expect(result.current.tabs[1].name).toBe("Query 2");
+  });
+
+  test("tabs opened in one tick, and after one was closed, are named by their place as before", () => {
+    const { result } = renderHook(() =>
+      useTabManager({ activeConnection: makeConnection({ type: "postgres" }), metadata: null, schema: [] }),
+    );
+
+    const names: string[] = [];
+    act(() => {
+      names.push(result.current.openQueryTab("SELECT 1").name, result.current.openQueryTab("SELECT 2").name);
+    });
+    expect(names).toEqual(["Query 2", "Query 3"]);
+    expect(result.current.tabs.map(({ name }) => name)).toEqual(["Query 1", "Query 2", "Query 3"]);
+
+    act(() => void result.current.closeTab(result.current.tabs[2].id, { stopPropagation: () => {} } as never));
+    act(() => void names.push(result.current.openQueryTab("SELECT 3").name));
+    expect(names.at(-1)).toBe("Query 3");
+    expect(result.current.tabs.map(({ name }) => name)).toEqual(["Query 1", "Query 2", "Query 3"]);
   });
 });

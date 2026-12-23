@@ -4,6 +4,7 @@ import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction, type RefObject } from "react";
 import type { DatabaseConnection, QueryTab, ResultSource } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { OpenedTab } from "@/hooks/use-tab-manager";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import { useToast } from "@/hooks/use-toast";
@@ -1413,21 +1414,22 @@ export function useQueryExecution({
    * the published package's module graph by construction
    * (`tests/unit/agent-package-boundary.test.ts`), and this hook is in it.
    *
+   * `target` is the tab the shell opened for the statement (#3881). It is named by the caller because that tab is not
+   * in this render's `tabs` yet, and because the person may be in another tab when the rows arrive.
+   *
    * Nothing here appends a `LIMIT`, and nothing refreshes the schema afterwards: the
    * text stays the text the run's ledger holds, and a read that the engine itself
    * holds read-only cannot have changed one.
    */
   const executeHandedOverStatement = useCallback(
-    async (runId: string, sql: string) => {
+    async (runId: string, sql: string, target: OpenedTab) => {
       if (!activeConnection) {
         toast(NO_CONNECTION);
         return;
       }
       const engine = servedEngine(engineCatalog, activeConnection.type);
-      const targetTabId = activeTabId;
-      const tabToExec = tabs.find((t) => t.id === targetTabId) || currentTab;
 
-      setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: true } : t)));
+      setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: true } : t)));
       setBottomPanelMode("results");
 
       const startTime = Date.now();
@@ -1443,7 +1445,7 @@ export function useQueryExecution({
           id: newLocalId(),
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
-          tabName: tabToExec.name,
+          tabName: target.name,
           query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: result.executionTime ?? Date.now() - startTime,
           status: "success",
@@ -1460,7 +1462,7 @@ export function useQueryExecution({
         };
         setTabs((prev) =>
           prev.map((t) =>
-            t.id === targetTabId
+            t.id === target.id
               ? { ...t, ...rowsRead(result, payload.sql, source), runError: undefined, isExecuting: false }
               : t,
           ),
@@ -1471,7 +1473,7 @@ export function useQueryExecution({
           id: newLocalId(),
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
-          tabName: tabToExec.name,
+          tabName: target.name,
           query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: Date.now() - startTime,
           status: "error",
@@ -1479,11 +1481,11 @@ export function useQueryExecution({
           errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(engine.client.editor.dialect)),
         });
         setHistoryKey((prev) => prev + 1);
-        setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: false } : t)));
+        setTabs((prev) => prev.map((t) => (t.id === target.id ? { ...t, isExecuting: false } : t)));
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
       }
     },
-    [activeConnection, engineCatalog, activeTabId, tabs, currentTab, setTabs, toast],
+    [activeConnection, engineCatalog, setTabs, toast],
   );
 
   /**

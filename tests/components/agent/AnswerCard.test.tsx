@@ -31,7 +31,7 @@ import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-edito
  *
  * Three of them are correctness rather than presentation:
  *
- *  - **`Apply to editor` keeps the accessible name `applyStatementName` builds.** That
+ *  - **`Open in new tab` keeps the accessible name `applyStatementName` builds.** That
  *    name carries the guard's marks (WCAG 2.5.3), and the whole point of moving the
  *    control up here is that it must not lose them on the way.
  *  - **On an engine whose statements are not SQL there is no read-only chip.** Nothing
@@ -366,7 +366,7 @@ describe("AnswerCard — a plan run's statement", () => {
     const apply = getByTestId("agent-answer-plan-apply");
     // The name the rail already builds, not a label written again here.
     expect(apply.getAttribute("aria-label")).toBe(applyStatementName(draft!));
-    expect(apply.getAttribute("aria-label")).toContain("Apply to editor.");
+    expect(apply.getAttribute("aria-label")).toContain("Open in new tab.");
     expect(apply.getAttribute("aria-label")).toContain("MULTIPLE_STATEMENTS");
   });
 
@@ -494,7 +494,7 @@ describe("AnswerCard — a plan run's statement", () => {
 
   /*
     L5, measured in Chrome on 2026-08-21 against live MongoDB: the card showed
-    `db.orders.find()…`, its own `Copy`, `Apply to editor`, the `not checked` chip — and
+    `db.orders.find()…`, its own `Copy`, `Open in new tab`, the `not checked` chip — and
     then, inside `Why this statement`, the SAME statement again with a second `Copy`.
 
     The rationale IS the prose the statement was read out of, so the statement is in it;
@@ -801,7 +801,7 @@ describe("AnswerCard: what the engine's request check said of a draft", () => {
     expect(unknown.queryByTestId("agent-plan-statement-names-unread")).toBeNull();
   });
 
-  test("Apply to editor carries the request check's mark in its name", () => {
+  test("Open in new tab carries the request check's mark in its name", () => {
     const sentence = `refused ${randomUUID()}`;
     const cases: readonly [PlanDraftRequestCheck, string][] = [
       [
@@ -824,7 +824,7 @@ describe("AnswerCard: what the engine's request check said of a draft", () => {
       const apply = getByTestId("agent-answer-plan-apply");
       const name = apply.getAttribute("aria-label") ?? "";
 
-      expect(name.startsWith("Apply to editor.")).toBe(true);
+      expect(name.startsWith("Open in new tab.")).toBe(true);
       expect(name).toContain(mark);
       expect(name).toContain("The names it uses were not looked for in anything.");
       expect(name).not.toContain("reads SQL");
@@ -892,7 +892,7 @@ describe("AnswerCard — an agent run's report", () => {
 
   /*
     L6, measured in Chrome on 2026-08-21: on the report path the rail offered three
-    "Apply to editor" controls at once and NOT ONE of them carried an accessible name.
+    "Open in new tab" controls at once and NOT ONE of them carried an accessible name.
     The whole reason the redesign was allowed to move this control up here is that the
     card names the act it performs, so the name is built by the same function that names
     the plan card's — one author for every hand-off name in this rail, which is what
@@ -912,8 +912,8 @@ describe("AnswerCard — an agent run's report", () => {
     expect(control.getAttribute("aria-label")).toBe(applyStatementName(null));
     // WCAG 2.5.3: the visible label comes first and unaltered, so a voice user can say
     // what they can see.
-    expect(control.getAttribute("aria-label")).toBe("Apply to editor.");
-    expect(control.textContent).toContain("Apply to editor");
+    expect(control.getAttribute("aria-label")).toBe("Open in new tab.");
+    expect(control.textContent).toContain("Open in new tab");
   });
 
   test("offers nothing to act on for a report whose run composed no answer", () => {
