@@ -4,6 +4,7 @@
  */
 import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment } from "@/lib/agent/attachments";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentConversationItem, AgentConversationTurn, AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentPermission } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -160,11 +161,15 @@ export interface AskedQuestion {
   readonly attachments: readonly AgentAttachment[];
 }
 
-/** Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. */
+/**
+ * Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. Only a
+ * question that may read data asks for `columnValues`.
+ */
 export async function askQuestion(
   { question, permission, attachments }: AskedQuestion,
   place: ConversationPlace,
   conversationId: string | null,
+  columnValues: AgentColumnValuesRequest | null,
 ): Promise<Answer<string>> {
   const answer = await answered("/api/agent/runs", {
     method: "POST",
@@ -176,6 +181,7 @@ export async function askQuestion(
       connectionId: place.connectionId,
       ...(place.catalog === undefined ? {} : { catalog: place.catalog }),
       ...(conversationId === null ? {} : { conversationId }),
+      ...(permission === "read-data" && columnValues !== null ? { columnValues } : {}),
     }),
   });
   if ("refusal" in answer) {

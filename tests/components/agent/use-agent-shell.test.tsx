@@ -6,6 +6,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
 import { railLanguageOf } from "@/lib/agent/posture";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import type { DatabaseConnection } from "@/lib/types";
 import { AgentConversationServer, closing, DRIVER, ended, ran } from "../../helpers/agent-conversation-server";
 import { defaultClientCatalog } from "../../helpers/engine-catalog";
@@ -30,7 +32,7 @@ afterEach(() => {
   restoreGlobalFetch();
 });
 
-const shell = (connection: DatabaseConnection, over: { enabled?: boolean } = {}) => {
+const shell = (connection: DatabaseConnection, over: { enabled?: boolean; readMasking?: () => MaskingRules } = {}) => {
   const state = {
     enabled: true,
     person: "ada",
@@ -40,6 +42,7 @@ const shell = (connection: DatabaseConnection, over: { enabled?: boolean } = {})
     connections: [connection],
     engineCatalog: catalog,
     saveOwnConnections: async () => ({ ok: true }) as const,
+    readMasking: (): MaskingRules => DEFAULT_MASKING_CONFIG,
     ...over,
   };
   return renderHook(() => useAgentShell(state)).result;
@@ -51,6 +54,29 @@ describe("what the shell holds of the agent", () => {
     expect(shell(connectionOf(speaks(true)), { enabled: false }).current.place).toBeNull();
     expect(shell(connectionOf({ id: "acme-db" as ClientEngine["id"] })).current.place).toBeNull();
     expect(server.requests).toEqual([]);
+  });
+
+  test("column values are asked for where the connection says so and every masking rule is a plain name", async () => {
+    const own = (columnPatterns: string[]): MaskingRules => ({
+      ...DEFAULT_MASKING_CONFIG,
+      patterns: [
+        { id: "custom-1", name: "Own", columnPatterns, maskType: "full", enabled: true, isBuiltin: false },
+        ...DEFAULT_MASKING_CONFIG.patterns,
+      ],
+    });
+    const on = { ...connectionOf(speaks(true)), agentColumnValues: true };
+    const asked = async (connection: DatabaseConnection, rules: MaskingRules) => {
+      const { conversation } = shell(connection, { readMasking: () => rules }).current;
+      await act(async () => {
+        conversation.startNew();
+        await conversation.send({ question: "Who?", permission: "read-data", attachments: [] });
+      });
+      return server.questions.at(-1)?.columnValues;
+    };
+    expect(await asked(on, own(["city"]))).toEqual({ except: ["city"] });
+    expect(await asked(on, own(["city.*"]))).toBeUndefined();
+    expect(await asked({ ...on, agentColumnValues: undefined }, own(["city"]))).toBeUndefined();
+    expect(server.questions).toHaveLength(3);
   });
 
   test.each([

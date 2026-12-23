@@ -1845,6 +1845,7 @@ describe("Studio", () => {
       agentUser: "agent_ro",
       agentPassword: "fixture_agent",
       mcp: true,
+      agentColumnValues: true,
       ssl: { mode: "verify-full", caCert: "fixture-ca" },
       sshTunnel: {
         enabled: true,
@@ -1873,6 +1874,7 @@ describe("Studio", () => {
       seedId: undefined,
       managed: false,
       mcp: undefined,
+      agentColumnValues: undefined,
     });
     // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
     expect(copy.mcp).toBeUndefined();
@@ -3902,6 +3904,23 @@ describe("Studio", () => {
     await render(<Studio />).findByTestId("agent-panel");
     expect(capturedAgentPanelProps.place).toBeNull();
     expect(agentRefusals()).toHaveLength(1);
+  });
+
+  test.each([
+    ["the masking rules this browser has", {}, { except: [] }],
+    ["no values while they were not read from the server", { hold: { reason: "unread", legacyKeys: [] } }, undefined],
+    ["no values before the browser copy is open", { isReady: false }, undefined],
+  ])("a question on a connection that sends column values goes with %s", async (_, sync, columnValues) => {
+    const fetchMock = mockAgentConfig(true);
+    storageSyncOverride = sync;
+    const sending = { ...managedConn, agentColumnValues: true };
+    connMgrOverride = { activeConnection: sending, connections: [sending] };
+    await render(<Studio />).findByTestId("agent-panel");
+    const conversation = capturedAgentPanelProps.conversation as ConversationStore;
+    await act(() => conversation.send({ question: "Who?", permission: "read-data", attachments: [] }));
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit?][];
+    const sent = calls.flatMap(([url, init]) => (String(url).endsWith("/api/agent/runs") ? [String(init?.body)] : []));
+    expect(sent.map((body) => JSON.parse(body).columnValues)).toEqual([columnValues]);
   });
 
   // The two connections a default deployment ships are editable seed copies, so this is the path that decides whether

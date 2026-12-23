@@ -54,6 +54,7 @@ const settings = (over: Partial<ConversationSettings> = {}): ConversationSetting
   person: "ada",
   place: SHOP,
   saveOwnConnections: async () => ({ ok: true }),
+  columnValues: () => null,
   readingOf: () => ({}),
   ...over,
 });
@@ -127,6 +128,24 @@ describe("asking", () => {
     await settled(store);
     expect(turns(store)[0]).toMatchObject({ state: "answered", text: "Acme spent the most.", working: null });
     expect(store.snapshot().turns[0]).toMatchObject({ earlier: "none", endedHere: true });
+  });
+
+  test("a question that may read data asks for column values as the shell says at that moment, and no other does", async () => {
+    let except = ["city"];
+    const { store } = page({ columnValues: () => ({ except }) });
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    except = ["city", "nick"];
+    await ask(store, "Two");
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    await store.send({ question: "Three", permission: "suggest-only", attachments: [] });
+    expect(server.questions.map((sent) => sent.columnValues)).toEqual([
+      { except: ["city"] },
+      { except: ["city", "nick"] },
+      undefined,
+    ]);
   });
 
   test("a follow-up names its conversation, New does not", async () => {

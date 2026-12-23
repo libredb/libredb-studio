@@ -54,6 +54,7 @@ describe("ConnectionModal with the AI access panel", () => {
             form={form}
             fromSeedFile={false}
             ownConnections={{ state: "answered", availability: { available: true, unmet: [] } }}
+            readMasking={() => "off"}
           />
         )}
       />,

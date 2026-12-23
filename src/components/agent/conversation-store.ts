@@ -7,6 +7,7 @@
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
 import { AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
@@ -45,6 +46,8 @@ export interface ConversationSettings {
   readonly place: ConversationPlace | null;
   /** Sends this browser's pending changes to the server, which opens its own copy of a person's connection. */
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
+  /** What a question on `place` asks for of the values of columns, null for none. Read as each question is sent. */
+  readonly columnValues: () => AgentColumnValuesRequest | null;
   readonly readingOf: (connectionId: string) => TurnReading;
 }
 
@@ -231,7 +234,7 @@ export class ConversationStore {
 
   /** Sends a question, and answers whether the server took it. A refused one stays in the box. */
   async send(asked: AskedQuestion): Promise<boolean> {
-    const { place, person } = this.settings;
+    const { place, person, columnValues } = this.settings;
     const question = asked.question.trim();
     if (person === null || place === null || question === "" || this.isBusy() || !samePlace(place, this.shown.place))
       return false;
@@ -245,7 +248,7 @@ export class ConversationStore {
       const saved = await this.settings.saveOwnConnections();
       if (!saved.ok) return this.refuse(failureOfCause("not-saved", saved.error), signal);
     }
-    const answer = await askQuestion({ ...asked, question }, place, conversationId);
+    const answer = await askQuestion({ ...asked, question }, place, conversationId, columnValues());
     if ("refusal" in answer) return this.refused(answer.refusal, conversationId, signal);
 
     const runId = answer.value;

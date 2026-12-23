@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type AgentRunConnection, catalogField } from "@/hooks/use-connection-payload";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { columnValuesOf, type MaskingRules } from "@/lib/agent/column-values-masking";
 import { railLanguageOf } from "@/lib/agent/posture";
 import { readStatementTables } from "@/lib/agent/statement-tables";
 import { type ClientCatalog, engineOf } from "@/lib/catalog/client-catalog";
@@ -27,6 +28,8 @@ interface ShellState {
   readonly connections: readonly DatabaseConnection[];
   readonly engineCatalog: ClientCatalog;
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
+  /** The person's masking rules as they are at the call. */
+  readonly readMasking: () => MaskingRules;
 }
 
 export interface AgentShell {
@@ -51,6 +54,7 @@ export function useAgentShell({
   connections,
   engineCatalog,
   saveOwnConnections,
+  readMasking,
 }: ShellState): AgentShell {
   const [rows] = useState(() => new ResultRows());
   const target = useMemo(() => agentTarget(connection, resolved, engineCatalog), [connection, resolved, engineCatalog]);
@@ -72,8 +76,17 @@ export function useAgentShell({
     },
     [engineCatalog, connections],
   );
+  const sendsColumnValues = connection?.agentColumnValues === true;
+  const columnValues = useCallback(() => {
+    if (!sendsColumnValues) return null;
+    const answer = columnValuesOf(readMasking());
+    return "request" in answer ? answer.request : null;
+  }, [sendsColumnValues, readMasking]);
   const conversation = useConversation(
-    useMemo(() => ({ person, place, saveOwnConnections, readingOf }), [person, place, saveOwnConnections, readingOf]),
+    useMemo(
+      () => ({ person, place, saveOwnConnections, columnValues, readingOf }),
+      [person, place, saveOwnConnections, columnValues, readingOf],
+    ),
   );
   const nameOf = useCallback((id: string) => connectionOfId(connections, id)?.name ?? null, [connections]);
 
