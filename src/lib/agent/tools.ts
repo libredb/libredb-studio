@@ -5465,8 +5465,8 @@ function heldPlanFor(context: AgentToolContext, events: readonly AgentRunEvent[]
 /** What the model is told about where its statement went. Total, so a new outcome cannot go unsaid. */
 const HANDOVER_MODEL_TEXT: Readonly<Record<AgentComposedAnswer["handover"], string>> = Object.freeze({
   none: "Nothing was executed and nothing was sent to the editor.",
-  applied: "The statement was placed in the user's editor and NOT run there.",
-  "auto-executed": "The statement was placed in the user's editor and handed over to be run there.",
+  applied: "The statement is handed to the user's editor, NOT to be run there.",
+  "auto-executed": "The statement is handed to the user's editor to be run there.",
 });
 
 /**

@@ -190,8 +190,8 @@ export interface AgentTimelineItem {
   readonly prose?: string;
   /**
    * The statement this entry drafted, when it drafted one (#329 T11). Present is
-   * what makes the rail offer to apply it to the editor; a user action is still what
-   * applies it.
+   * what makes the rail offer to open it in a new tab; a user action is still what
+   * opens it.
    */
   readonly applySql?: string;
   /**
@@ -757,17 +757,17 @@ function describeRecommendation(
  * what stops a sentence outliving its truth.
  *
  * The `auto-executed` wording is the distinction §2.3 says must be stated rather
- * than glossed. The run handed the statement over; the editor ran it on the user's
- * own connection, against a route this runtime does not own, so there is no ledger
- * entry for what happened next and this entry does not pretend to one. What the
- * editor did is visible in the editor.
+ * than glossed. The run handed the statement over; whether the editor took it, and
+ * what it did with it on the user's own connection, is the editor's (#3881). The
+ * ledger has no entry for that, so both hand-over sentences say only what the run
+ * did, which stays true when the editor declined and after a reload.
  */
 const HANDOVER_SENTENCES: Readonly<Record<Extract<AgentRunEvent, { kind: "answer-composed" }>["handover"], string>> =
   Object.freeze({
     none: "Nothing was sent to the editor; opening the statement is the user's own action.",
-    applied: "The statement is in your editor and was not run there.",
+    applied: "This run handed the statement to your editor, not to be run there.",
     "auto-executed":
-      "This run handed the statement to your editor to run: it ran on your connection, under the editor's own limits, and what it did with it is visible there rather than here.",
+      "This run handed the statement to your editor to run on your connection, under the editor's own limits. What the editor did with it is visible there rather than here.",
   });
 
 /**

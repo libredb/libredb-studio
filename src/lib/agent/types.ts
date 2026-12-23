@@ -1763,7 +1763,7 @@ export type AgentRunEvent =
        * `statement` is DDL or SQL that is never executed by anything in this
        * runtime — no tool maps onto a write, and this event reaches no database at
        * all. It exists so the rail can offer it to the user, who owns the decision;
-       * "apply to editor" hands them the statement, and nothing else happens.
+       * "Open in new tab" hands them the statement, and nothing else happens.
        *
        * `evidence` is non-empty by type for the same reason a claim's is: a
        * recommendation nothing backs is a recommendation the run invented.

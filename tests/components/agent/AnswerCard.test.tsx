@@ -365,6 +365,7 @@ describe("AnswerCard — a plan run's statement", () => {
     const { getByTestId } = render(<AnswerCard timeline={timeline} onApplyStatement={() => {}} />);
     const apply = getByTestId("agent-answer-plan-apply");
     // The name the rail already builds, not a label written again here.
+    expect(apply.textContent).toBe("Open in new tab");
     expect(apply.getAttribute("aria-label")).toBe(applyStatementName(draft!));
     expect(apply.getAttribute("aria-label")).toContain("Open in new tab.");
     expect(apply.getAttribute("aria-label")).toContain("MULTIPLE_STATEMENTS");

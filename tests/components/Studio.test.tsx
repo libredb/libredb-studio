@@ -4598,31 +4598,53 @@ describe("Studio", () => {
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
   });
 
-  test("the tab a hand-over opens keeps the run's own result on screen, until its rows or another tab come", async () => {
-    // The answer is handed over and shown in the same pass, so its request is under way when the new tab comes to the
-    // front. That change is not the person leaving the result.
-    mockAgentArtifactFetch(200, ARTIFACT_BODY);
-    const { findByTestId, rerender } = render(<Studio />);
-    await findByTestId("agent-rail");
-    const goTo = (override: Record<string, unknown>) =>
-      act(async () => {
-        tabMgrOverride = override;
-        rerender(<Studio />);
+  describe("the run's own result, when its hand-over opens a tab", () => {
+    /**
+     * The answer is handed over and shown in the same pass, so its request is under way when the new tab comes to the
+     * front. That change is not the person leaving the result.
+     */
+    async function shownInItsNewTab() {
+      mockAgentArtifactFetch(200, ARTIFACT_BODY);
+      const { findByTestId, rerender } = render(<Studio />);
+      await findByTestId("agent-rail");
+      const goTo = (override: Record<string, unknown>) =>
+        act(async () => {
+          tabMgrOverride = override;
+          rerender(<Studio />);
+        });
+
+      let shown: Promise<void> | undefined;
+      act(() => {
+        (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
+        shown = (
+          capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
+        )({ runId: "arun_1", correlationId: "corr_9" });
+      });
+      await goTo({ activeTabId: "tab-new" });
+      await act(async () => shown);
+      expect(capturedBottomPanelProps.agentArtifact ?? null).not.toBeNull();
+      return goTo;
+    }
+
+    test("stays on screen until the person goes to another tab", async () => {
+      const goTo = await shownInItsNewTab();
+
+      await goTo({ activeTabId: "tab-1" });
+
+      expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
+    });
+
+    test("gives way to the rows that arrive in the tab", async () => {
+      const goTo = await shownInItsNewTab();
+      const result = { rows: [], fields: [], rowCount: 0, executionTime: 1 };
+
+      await goTo({
+        activeTabId: "tab-new",
+        currentTab: { id: "tab-new", name: "Query 2", query: "SELECT 2", type: "sql", isExecuting: false, result },
       });
 
-    let shown: Promise<void> | undefined;
-    act(() => {
-      (capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean)("SELECT 2");
-      shown = (
-        capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
-      )({ runId: "arun_1", correlationId: "corr_9" });
+      expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
     });
-    await goTo({ activeTabId: "tab-new" });
-    await act(async () => shown);
-    expect(capturedBottomPanelProps.agentArtifact ?? null).not.toBeNull();
-
-    await goTo({ activeTabId: "tab-1" });
-    expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
   });
 
   test("a drafted statement the person opens reaches a new tab, and only that", async () => {

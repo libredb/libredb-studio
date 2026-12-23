@@ -3803,7 +3803,9 @@ describe("an answer reads as the app's decision, with the model's caption quoted
     const view = foldLedgerEntries([OPENED, handedOver("auto-executed")]);
 
     expect(view.items[1]?.detail).toContain("handed the statement to your editor to run");
-    expect(view.items[1]?.detail).toContain("what it did with it is visible there");
+    expect(view.items[1]?.detail).toContain("What the editor did with it is visible there");
+    // The editor may have taken nothing, and the ledger does not know that it did not (#3881).
+    expect(view.items[1]?.detail).not.toMatch(/\bran on\b/);
   });
 
   test("a gate that declined says so, in the run's own words, and never silently", () => {
@@ -3812,7 +3814,7 @@ describe("an answer reads as the app's decision, with the model's caption quoted
       handedOver("applied", "Not run for you: the plan reads as a full table read, so this one is yours to run."),
     ]);
 
-    expect(view.items[1]?.detail).toContain("The statement is in your editor and was not run");
+    expect(view.items[1]?.detail).toContain("This run handed the statement to your editor, not to be run there.");
     expect(view.items[1]?.detail).toContain("Not run for you: the plan reads as a full table read");
   });
 
@@ -3821,8 +3823,8 @@ describe("an answer reads as the app's decision, with the model's caption quoted
     // not fall through to the sentence describing the outcome that DID run.
     const view = foldLedgerEntries([OPENED, handedOver("applied")]);
 
-    expect(view.items[1]?.detail).toContain("The statement is in your editor and was not run");
-    expect(view.items[1]?.detail).not.toContain("handed the statement");
+    expect(view.items[1]?.detail).toContain("This run handed the statement to your editor, not to be run there.");
+    expect(view.items[1]?.detail).not.toContain("to your editor to run");
   });
 
   describe("the four entries a run writes about being turned back", () => {

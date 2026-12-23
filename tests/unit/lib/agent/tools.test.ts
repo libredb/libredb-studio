@@ -7689,7 +7689,7 @@ describe("control 3.43: present_answer records which result IS the answer, and h
     expect(outcome.answer.handoverWarning).toContain("Not run for you");
   });
 
-  test("a risky plan is applied to the editor unrun, and the run says which condition refused", () => {
+  test("a risky plan is handed to the editor unrun, and the run says which condition refused", () => {
     const h = harness();
     const events = [...answered(h), ...planned(h, ANSWER_SQL, SCAN_PLAN)];
 

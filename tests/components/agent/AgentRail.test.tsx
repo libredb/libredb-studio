@@ -4755,13 +4755,24 @@ describe("AgentRail", () => {
 
     /**
      * The editor takes no query while an object apply waits for its answer (#3881), and says so by its answer. The entry
-     * beside it says that a statement ran or is in the editor, so it is contradicted there.
+     * is read whole, because the ledger's sentence stands above the decline: it says what the run did, and nothing in it
+     * may say that a statement is in the editor or ran there.
      */
     test.each([
-      ["auto-executed", "onRunStatement"],
-      ["applied", "onPlaceStatement"],
-    ])("an %s hand-over the editor did not take says so at its entry, once", async (handover, taker) => {
-      mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine(handover), FINISHED_LINE]);
+      [
+        "auto-executed",
+        "onRunStatement",
+        undefined,
+        "This run handed the statement to your editor to run on your connection, under the editor's own limits. What the editor did with it is visible there rather than here.",
+      ],
+      [
+        "applied",
+        "onPlaceStatement",
+        "Not run for you: yours to run.",
+        "This run handed the statement to your editor, not to be run there. Not run for you: yours to run.",
+      ],
+    ])("an %s hand-over the editor did not take says so at its entry, once", async (handover, taker, warning, said) => {
+      mockAgentFetch([OPENED_LINE, STARTED_LINE, answerLine(handover, warning), FINISHED_LINE]);
       const refuse = mock(() => false);
       const onApplyStatement = mock(() => {});
       const view = await runWith({ onRunStatement: () => true, onApplyStatement, [taker]: refuse });
@@ -4769,6 +4780,9 @@ describe("AgentRail", () => {
       const declined = await view.findByTestId("agent-handover-declined");
       expect(declined.textContent).toBe(
         "Not opened, because an apply was waiting for its answer. Use Open in new tab.",
+      );
+      expect(declined.closest("li")?.textContent).toBe(
+        `Answer composedShown as a table, from 4 row(s). ${said}${declined.textContent}Open in new tab`,
       );
       expect(refuse).toHaveBeenCalledTimes(1);
       // The way out that the sentence names is there, and it is the person's own.

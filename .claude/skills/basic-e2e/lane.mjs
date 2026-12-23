@@ -629,12 +629,12 @@ async function stepPlan(check, s) {
   const card = page.getByTestId("agent-answer-plan");
   check("the rail renders the drafted plan", await visible(card, 10_000));
   s.evidence.push(await shot("09-plan-c-finished"));
-  // The draft must also run as the user would run it: Apply to editor, then RUN.
+  // The draft must also run as the user would run it: Open in new tab, then RUN.
   await page.getByTestId("agent-answer-plan-apply").click();
   await page.waitForTimeout(1000);
   const ran = await clickRun("09-plan-d-applied-and-run");
   check(
-    "the applied draft runs in the editor",
+    "the draft runs in the tab it was opened in",
     ran.status === 200 && !ran.body.error,
     `HTTP ${ran.status}, ${ran.body.rows?.length ?? 0} rows${ran.body.error ? `, ${ran.body.error}` : ""}`,
   );
