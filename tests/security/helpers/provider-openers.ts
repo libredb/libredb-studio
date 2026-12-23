@@ -161,6 +161,8 @@ export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<s
     requireUploadSize: "refuses a file larger than a bound it is handed",
     takeUploadPlace: "counts the uploads one account runs, in a map of its own",
     freeUploadPlace: "counts the uploads one account runs, in a map of its own",
+    carriesBytes: "reads one header of the request",
+    holdUploadBody: "counts the requests with bytes one account runs, in a map of its own",
     readUploadBody: READS_THE_BODY,
   },
   "src/lib/api/object-download.ts": {
