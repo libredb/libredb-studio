@@ -24,8 +24,9 @@ Shift+Enter adds a line, and Ctrl+Enter or Cmd+Enter sends too.
 On a touch keyboard Enter adds a line and the button sends.
 
 Every question stays beside its answer, and the next question goes in the same box.
-The model has the earlier questions, answers and queries of the conversation, not their rows, so *"only the ones from Turkey"* works.
-It can read the rows of an earlier result again for an hour, and it runs a new query to count or filter them.
+The model has the earlier questions, answers and queries of the conversation, so *"only the ones from Turkey"* works.
+For an hour it also has the rows of an earlier result that is small, and it can read those of a larger one again.
+It runs a new query to count or filter them.
 In a long conversation the older questions are shortened for the model, and the panel then says "Earlier messages were shortened for the model. You still see all."
 Where they are not sent, the panel says so: the operator turned that off, or the connection reads another database now.
 

@@ -384,7 +384,8 @@ When a question starts, the server reads the earlier ones from the ledgers of th
    For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
-   The ranges of numbers and dates are there while the rows are held, which is an hour from the end of the run.
+   Where all rows of the result fit 200 tokens and no cell is cut, the rows stand there in place of the ranges, as a read shows them, and nothing is said about reading them again.
+   The rows or the ranges are there while the rows are held, which is an hour from the end of the run.
    After that, and after a restart of Studio, the digest has the count and the column names, and says that the rows are no longer held and that the statement can be run again.
 4. The answer.
    A question that was stopped or ended without an answer says so instead.

@@ -219,7 +219,9 @@ describe("while an answer is written, and after", () => {
       "Model: m, used about 9,840 tokens, by Studio's estimate",
     );
     expect(copy.modelLine({ id: "m", used: null })).toBe("Model: m");
-    expect(copy.EARLIER_ROWS).toBe("The model has the earlier questions, answers and queries, not their rows.");
+    expect(copy.EARLIER_ROWS).toBe(
+      "The model has the earlier questions, answers and queries, and at most a few of their rows.",
+    );
     expect(copy.EARLIER_NOT_SENT).toBe("Earlier questions are not sent to the model on this server.");
     expect(copy.EARLIER_SHORTENED).toBe("Earlier messages were shortened for the model. You still see all.");
   });

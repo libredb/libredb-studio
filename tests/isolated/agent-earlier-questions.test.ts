@@ -202,6 +202,9 @@ function conversation(window = 32_768) {
         await running.store.appendEvent(runId, { kind: "tool-invoked", atMs: now, ...invocation });
         await running.store.appendEvent(runId, { kind: "tool-completed", atMs: now, stepId, artifact });
       } else {
+        const names = Array.from({ length: 9 }, (_, at) => ({ department: `Department ${at + 1}` }));
+        const value = { rows: names, fields: ["department"], rowCount: 9, executionTime: 1 };
+        running.artifacts.put({ ...artifact, createdAtMs: now, value }, now);
         await running.service.runStep(runId, invocation, async () => ({ kind: "completed", artifact }));
       }
       await running.service.recordEvent(runId, { kind: "closing-statement", text: answer });
@@ -371,6 +374,36 @@ describe("the digest of an earlier result", () => {
     expect(text).toEndWith("Its rows are no longer held. Its statement can be run again.");
   });
 
+  const DEPARTMENTS = {
+    columns: ["dept_no", "dept_name", "people"],
+    rows: [
+      ["d005", "Development", 203],
+      ["d009", "Customer Service", 61],
+    ],
+  };
+  test.each([undefined, "prompted"] as const)(
+    "holds the rows of a small result in place of the ranges (%p)",
+    async (protocol) => {
+      const talk = conversation();
+      const more = { ...DEPARTMENTS, protocol };
+      const called =
+        protocol === undefined
+          ? answers("Two.")
+          : [
+              { text: JSON.stringify({ action: "run_read_query", arguments: { sql: PEOPLE_SQL, rationale: "why" } }) },
+              { text: "Two." },
+              { text: "Two." },
+            ];
+      await talk.ask("How many work in each department?", called, more);
+      const { first } = await talk.ask("Split the largest one by title.", done, { protocol });
+      const text = first.messages[placeOf(first, "How many work in each department?") + 2]!.text;
+      expect(text).toContain(
+        "\nr1: 2 rows, 3 columns. All rows are shown.\ndept_no\tdept_name\tpeople\nd005\tDevelopment\t203\nd009\tCustomer Service\t61\n",
+      );
+      expect(text).toEndWith(UNTRUSTED_CONTENT_END);
+    },
+  );
+
   test("says the same in a question that is driven again after a restart", async () => {
     const talk = conversation();
     await talk.ask("List the highest salaries.", answers("Here they are."));
@@ -411,6 +444,10 @@ describe("a long conversation", () => {
     expect(full).toBeGreaterThan(0);
     if (count === 1) expect([full, hidden]).toEqual([1, 0]);
     if (count === 30) expect(hidden).toBeGreaterThan(0);
+    // The rows of these results are held and small, so each question in full carries them.
+    expect(sent.filter(({ text }) => text.includes("All rows are shown.\ndepartment\nDepartment 1\n"))).toHaveLength(
+      full,
+    );
     const ending = record.events.find((event) => event.kind === "run-finished");
     expect(ending?.kind === "run-finished" && ending.contextUse?.earlierShortened).toBe(
       full === count ? undefined : count - full,
@@ -590,18 +627,19 @@ describe("what an earlier question was", () => {
     await talk.ask(`List ${forged}`, evil, { columns: [forged], rows: [["2024-01-01"], ["2025-01-01"]] });
     const { first } = await talk.ask("And now?", done);
     const text = textOf(first);
-    expect(text).toContain("2024-01-01 to 2025-01-01");
+    expect(text).toContain("\n2024-01-01\n2025-01-01\n");
     expect(text).not.toContain(forged);
     expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(text.split(UNTRUSTED_CONTENT_BEGIN).length);
   });
 
   test("nothing of the conversation is sent once the operator has turned it off", async () => {
     const talk = conversation();
-    await talk.ask("List the highest salaries.", answers("Here they are."));
+    await talk.ask("List the highest salaries.", answers("Here they are."), { rows: [["Ada", "Sales", 83_290]] });
     process.env.LIBREDB_AGENT_THREAD_CONTEXT = "false";
     try {
       const { first } = await talk.ask("How many of them are in Sales?", done);
       expect(textOf(first)).not.toContain("List the highest salaries.");
+      expect(textOf(first)).not.toContain("83290");
     } finally {
       delete process.env.LIBREDB_AGENT_THREAD_CONTEXT;
     }

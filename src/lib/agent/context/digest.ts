@@ -470,6 +470,30 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
   return composed(first + lines.length - 2, lines, [facts, namedColumns]);
 }
 
+/**
+ * Every row of a small result as a read shows them, the names of the columns first: how an earlier result is told where
+ * all of it fits `tokens` (#3886). Empty where it does not, where a cell or a name would be cut, and where there are no
+ * rows, so what is shown is always the whole result.
+ */
+export function wholeTable(stored: StoredRows, tokens: number): string {
+  const columns = resultColumns(stored);
+  let whole = stored.rows.length > 0;
+  const binary = (bytes: Uint8Array): string => {
+    whole &&= bytes.length <= BINARY_HEAD_BYTES;
+    return binaryHead(bytes);
+  };
+  const uncut = (text: string, max: number): string => {
+    whole &&= cut(text, max) === text;
+    return oneCell(text, max);
+  };
+  const lines = [
+    columns.map((column) => uncut(column, COLUMN_NAME_MAX_CHARACTERS)),
+    ...stored.rows.map((row) => columns.map((column) => uncut(valueText(row[column], binary), CELL_MAX_CHARACTERS))),
+  ];
+  const text = lines.map((line) => line.join("\t")).join("\n");
+  return whole && budgetTokens(text) <= tokens ? text : "";
+}
+
 // ============================================================================
 // Every other result
 // ============================================================================

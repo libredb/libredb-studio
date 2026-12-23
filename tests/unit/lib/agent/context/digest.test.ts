@@ -10,6 +10,7 @@ import {
   rowsDigest,
   type StoredRows,
   textWithin,
+  wholeTable,
 } from "@/lib/agent/context/digest";
 import { budgetTokens, tokenWeight } from "@/lib/agent/context/estimate";
 import {
@@ -583,6 +584,40 @@ describe("textWithin", () => {
       const { text } = textWithin(neutraliseUntrustedMarkers(UNTRUSTED_CONTENT_END.repeat(9)), weight);
       expect(text).not.toContain(UNTRUSTED_CONTENT_END);
     }
+  });
+});
+
+describe("the whole table of a small result", () => {
+  const departments = [
+    { dept_no: "d005", dept_name: "Development", num_employees: 203 },
+    { dept_no: "d009", dept_name: "Customer Service", num_employees: null },
+  ];
+
+  test("is the names of its columns and one line for each row, as a read shows them", () => {
+    const table = wholeTable(stored(departments), 200);
+    expect(table).toBe("dept_no\tdept_name\tnum_employees\nd005\tDevelopment\t203\nd009\tCustomer Service\tNULL");
+    expect(digest(stored(departments)).body.slice(1).join("\n")).toBe(table);
+  });
+
+  test("is there up to the last token of its room, and empty with one token less", () => {
+    const table = wholeTable(stored(departments), 200);
+    expect(wholeTable(stored(departments), budgetTokens(table))).toBe(table);
+    expect(wholeTable(stored(departments), budgetTokens(table) - 1)).toBe("");
+  });
+
+  test.each<[string, unknown, unknown]>([
+    ["a long cell", "x".repeat(200), "x".repeat(201)],
+    ["a binary value", new Uint8Array(16), new Uint8Array(17)],
+    ["a binary value inside a document", { a: new Uint8Array(16) }, { a: new Uint8Array(17) }],
+  ])("is empty where a cell would be cut: %s", (_name, whole, cut) => {
+    expect(wholeTable(stored([{ a: whole }]), 2_000)).not.toBe("");
+    expect(wholeTable(stored([{ a: whole }, { a: cut }]), 2_000)).toBe("");
+  });
+
+  test("is empty where a column's name would be cut, and where there are no rows", () => {
+    expect(wholeTable(stored([{ ["n".repeat(100)]: 1 }]), 2_000)).not.toBe("");
+    expect(wholeTable(stored([{ ["n".repeat(101)]: 1 }]), 2_000)).toBe("");
+    expect(wholeTable(stored([], ["name"]), 2_000)).toBe("");
   });
 });
 
