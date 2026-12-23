@@ -33,22 +33,24 @@ describe("a reply that writes in circles", () => {
     expect((script.match(/[^ ]* /g) ?? []).filter((piece) => inCircles(piece))).toEqual([]);
   });
 
-  test("is not a script whose every line names something new, however its lines and pieces fall", () => {
-    const script = Array.from(
-      { length: 300 },
-      (_, at) =>
-        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tenant_${String(at + 1).padStart(3, "0")} TO app;\n`,
-    ).join("");
-    // The lines are 80 characters wide, twice the length of what is held to be new.
-    expect(script.length).toBe(300 * 80);
-    const stoppedInPiecesOf = Array.from({ length: 16 }, (_, at) => at + 1).filter((size) => {
-      const inCircles = circlesReader();
-      const pieces = Array.from({ length: Math.ceil(script.length / size) }, (_, at) =>
-        script.slice(at * size, (at + 1) * size),
-      );
-      return pieces.some((piece) => inCircles(piece));
-    });
-    expect(stoppedInPiecesOf).toEqual([]);
+  test("is not a script whose every line names something new, however wide the lines are and however they come in", () => {
+    const script = (width: number) =>
+      Array.from(
+        { length: 300 },
+        (_, at) =>
+          `${`GRANT SELECT ON ALL TABLES IN SCHEMA tenant_${String(at + 1).padStart(3, "0")} TO app; -- `.padEnd(width - 1, "read only ")}\n`,
+      ).join("");
+    // Widths at which every line is cut at the same places, and the name can stand on a cut.
+    for (const width of [40 * 2, 80 * 2]) {
+      const text = script(width);
+      expect(text.length).toBe(300 * width);
+      const stoppedInPiecesOf = Array.from({ length: 12 }, (_, at) => at + 1).filter((size) => {
+        const inCircles = circlesReader();
+        for (let at = 0; at < text.length; at += size) if (inCircles(text.slice(at, at + size))) return true;
+        return false;
+      });
+      expect(stoppedInPiecesOf).toEqual([]);
+    }
   });
 
   test("is a list of lines that are all the same, once it is long", () => {
