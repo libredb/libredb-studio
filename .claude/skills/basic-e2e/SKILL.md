@@ -1,6 +1,6 @@
 ---
 name: basic-e2e
-description: Use after a critical libredb-studio change, or before tagging a release, to prove in a real Chrome browser that the basic functions still work - create a connection and connect, read/write/read-back queries, the object list, the AI agent in Plan mode and in Agent mode with auto-execute - on PostgreSQL, MySQL, SQL Server, MongoDB and SQLite, in parallel isolated lanes.
+description: Use after a critical libredb-studio change, or before tagging a release, to prove in a real Chrome browser that the basic functions still work - create a connection and connect, read/write/read-back queries, the object list, the AI agent suggesting a query and reading the database for an answer - on PostgreSQL, MySQL, SQL Server, MongoDB and SQLite, in parallel isolated lanes.
 argument-hint: "[commit-or-branch] [providers] [concurrency]"
 disable-model-invocation: true
 ---
@@ -16,14 +16,14 @@ This skill does, the way a user does it: a prebuilt Studio, real databases in co
 It was distilled from the pre-release run of 2026-10-30 (25 of 25 steps passed on 12e81a05f).
 The lane code is next to this file, so a run never rewrites it:
 
-- `providers.mjs`: per provider, the compose service, ports, seed data, the agent's least-privilege principal, the queries, the object tree path and the documented auto-execute expectation.
+- `providers.mjs`: per provider, the compose service, ports, seed data, the agent's least-privilege principal, the queries, and the object tree path.
 - `lane.mjs`: one isolated lane, one provider, end to end, including its own cleanup and its own `RESULT.md`.
 - `run.mjs`: runs the lanes at most N at a time and writes `SUMMARY.md` with the table.
 
 Three properties drive every rule below:
 
 1. **An agent step passes only on a real run.** An earlier API-only check reported agent success on an HTTP 200 while the run had `runId: null` and no events.
-   A pass needs a run id, a ledger with events, the statements the run executed and an answer the rail rendered.
+   A pass needs a run id, a ledger with events, the statements the run executed and an answer the panel rendered.
 2. **Lanes share nothing.** Each lane has its own Studio port, database container and host port, data dirs, seed file and Chrome profile.
    Five testers on one machine stepped on each other through a shared `SEED_CONFIG_PATH` before this was enforced.
 3. **The run reports, it does not repair.** A defect found here is written up with a repro.
@@ -38,7 +38,7 @@ After any change that could break what a user does first, before it merges or be
 - the connection dialog, connection fields or connection-string parsing;
 - query execution, the editor, the result grid or the Query Safety Check;
 - the object tree;
-- the agent runtime, the rail, the read-only execution profiles or the LLM layer;
+- the agent runtime, the panel, the read-only execution profiles or the LLM layer;
 - any of the five providers;
 - a Next.js, Bun, React or Playwright upgrade, or a change to `next.config.ts`.
 
@@ -150,7 +150,7 @@ Every lane, set up and torn down by `lane.mjs`:
 Never drive a lane with the shared Playwright MCP browser or the Chrome DevTools MCP: every lane would share one browser, one profile and one cookie jar.
 
 The lane runs the agent on a **seed** connection, because it does not set `LIBREDB_AI_ON_USER_CONNECTIONS`, which is off by default.
-`resolveAgentRunConnectionId` (`src/hooks/use-connection-payload.ts`) answers `own:<id>` for a connection without a `seedId` only while the server's policy answer offers the user's own connections (`ownConnections.available`); otherwise it answers no id, and the rail disables Start and, once the policy is read, names each unmet condition under it.
+`resolveAgentRunConnectionId` (`src/hooks/use-connection-payload.ts`) answers `own:<id>` for a connection without a `seedId` only while the server's policy answer offers the user's own connections (`ownConnections.available`); otherwise it answers no id, and the panel takes no question and names each unmet condition.
 So steps 1 to 3 use the connection typed into the dialog, and steps 4 and 5 use the lane's seed connection to the same database, signed in as `libredb_agent`.
 That principal is least-privilege on purpose: each engine's agent profile refuses a superuser, owner or `db_owner` login with `PROFILE_PRIVILEGES_TOO_BROAD` (the recipe is the engine's provider package document, `providers/<name>/docs/<type-id>.md` in libredb/libredb-studio-plugins, where the package has one).
 The seed is `roles: ["admin"]`, because a SQLite seed shared with any other role is refused outright, agent runs included.
@@ -174,30 +174,16 @@ Each statement runs alone: with two statements in the editor and no selection, R
 Passes when the tree lists `customers` and `orders` under the connection's database (PostgreSQL `public > Tables`, MySQL `shop > Tables`, SQL Server `shopdb > dbo > Tables`, MongoDB `shop > Collections`, SQLite `Tables`) and each expands, through its `Expand <name>` twisty, to its columns or fields.
 Containers toggle on a row click; an object row click opens a data tab instead, so the lane never clicks the name.
 
-**4. Agent, Plan mode.**
-On the seed connection: Plan, objective "Which city has the most customers, and how many customers live there?", Start.
-Passes when `POST /api/agent/runs` answers 202 with a run id, `GET /api/agent/runs/<id>` shows status `succeeded`, the ledger holds a `plan-statement-drafted` event with a statement and **no** `tool-invoked` event (nothing executed), the goal verifier says `answered`, the rail renders the plan card, and the draft, opened in a new tab and run, answers without an error.
-Whether the draft's answer is Istanbul is recorded as a note: it is model quality, not a Studio property.
+**4. Agent, only suggests queries.**
+On the seed connection: "Only suggests queries" in the menu under the box, the question "Which city has the most customers, and how many customers live there?", Enter.
+Passes when `POST /api/agent/runs` answers 202 with a run id, `GET /api/agent/runs/<id>` shows status `succeeded`, the ledger holds a `plan-statement-drafted` event with a statement and **no** `run_read_query` call, the panel shows the turn as answered with the query, and "Open in new tab" opens one more tab whose query runs without an error.
+Whether its rows name Istanbul is recorded as a note: it is model quality, not a Studio property.
 
-**5. Agent, Agent mode with auto-execute.**
-On the seed connection: Agent, Advanced, Analyze (`data-analysis`), objective "What is the combined total value of all orders whose status is shipped?", Start, tick "Also run the final answer in my editor" on the consent card, Start run.
-Passes when the run id is real, the status is `succeeded`, the ledger shows at least one `run_read_query` call and a completed tool, an `answer-composed` event carries the statement, the verifier says `answered`, the record's `autoExecute` matches what the engine offers, the hand-over is what the engine allows, and the answer rendered on the rail contains 4321.
+**5. Agent, can read data.**
+In a new conversation on the seed connection: "Can read data", the question "What is the combined total value of all orders whose status is shipped?", Enter.
+Passes when the run id is real, the status is `succeeded`, the ledger shows at least one `run_read_query` call and a completed tool, the panel shows the turn as answered with 4321 and a table of rows, and the query behind those rows opens in one more tab and runs without an error.
 
 An HTTP 200 from any agent route is never evidence of a pass on its own.
-
-The auto-execute outcome differs by engine: `docs/AGENT.md`, "Handing the answer to the editor (auto-execute)", states the three conditions, and the rows below are what each engine measured against them, not defects:
-
-| Engine | Checkbox | Hand-over the lane accepts | Why |
-| --- | --- | --- | --- |
-| PostgreSQL | offered | `applied` or `auto-executed` | The gate weighs PostgreSQL plans, but a 10-row table always plans a sequential scan, so the answer is placed unrun with "the plan reads the whole table". |
-| MySQL | offered | `applied` only | The gate never fires on MySQL. |
-| SQL Server | offered | `applied` only | The gate never fires on SQL Server (backlog A6). |
-| MongoDB | absent | `none`, `autoExecute: false` | Not offered on MongoDB (B118). |
-| SQLite | offered | aggregate `applied` or `auto-executed`; probe `auto-executed` | The uncosted rule needs every plan step to be a SEARCH. |
-
-Every `applied` hand-over must carry the gate's warning.
-SQLite is the lane that proves the hand-over itself: a second Agent run asks "What are the name and city of the customer whose id is 8?", whose plan is a primary-key SEARCH, and passes only when the hand-over is `auto-executed`, `POST /api/agent/runs/<id>/handover` answers 200 and its rows hold Marco Rossi.
-If MySQL, SQL Server or MongoDB ever reports `auto-executed`, the lane fails on purpose: the measured behaviour changed, so `providers.mjs` changes with it.
 
 ## Evidence and secrets
 
@@ -263,10 +249,10 @@ A release goes ahead only on a table with no `FAIL`, or with every `FAIL` classi
 
 - Monaco takes clicks on `.monaco-editor .view-lines`; clicking its hidden textarea times out.
 - The Query Safety Check's execute button stays disabled while its analysis runs; wait for it, do not click through.
-- Agent Start is disabled on a connection typed into the UI, by design; that is not a failure of step 4 or 5, which use the seed.
+- The agent takes no question on a connection typed into the UI, by design; that is not a failure of step 4 or 5, which use the seed.
 - The editor also posts a background EXPLAIN and a dry-run estimate to `/api/db/query`; the statement the user ran is the request without an `explain` field.
   Waiting on the first response to that route reads the plan, not the result.
-- Read the run id from the `POST /api/agent/runs` response, not from the rail: after a reload the rail may still show the previous run's terminal status.
+- Read the run id from the `POST /api/agent/runs` response, not from the panel, which also shows the conversation's earlier questions.
 - Grepping a server log for `error` matches harmless lines; read the matches, and treat `[ERROR` lines and unhandled rejections as the signal.
 - The lanes need Google Chrome at `/usr/bin/google-chrome` (`channel: 'chrome'`); Playwright's bundled Chromium is not what users run.
 - `bun run start` serves `.next` from the build worktree; a later `bun run build` there changes what every running lane serves.
@@ -274,4 +260,4 @@ A release goes ahead only on a table with no `FAIL`, or with every `FAIL` classi
 ## Changing the skill
 
 A selector, a flow or an expectation that changed in Studio changes `lane.mjs` or `providers.mjs` in the same PR that changed Studio, the same way a provider change keeps its code and tests in lockstep.
-A new provider is a new entry in `providers.mjs`: its compose service, the agent principal recipe from its provider doc, its queries in the engine's own syntax, its tree path and its auto-execute row, measured against the conditions `docs/AGENT.md` states.
+A new provider is a new entry in `providers.mjs`: its compose service, the agent principal recipe from its provider doc, its queries in the engine's own syntax and its tree path.
