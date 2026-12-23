@@ -58,6 +58,7 @@ describe("the window a question starts with", () => {
     configure("ollama", "qwen3:0.6b");
     let size = 4_096;
     routes["GET /api/ps"] = () => answers.ollamaLoaded("qwen3:0.6b", size);
+    routes["POST /api/generate"] = () => answers.OLLAMA_LOAD_DONE;
 
     expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "silent" });
     size = 32_768;
@@ -83,6 +84,15 @@ describe("the window a question starts with", () => {
     await windowForQuestion(1_000);
     configure("custom", "n");
     expect((await windowForQuestion(1_000)).total).toBe(65_536);
+  });
+
+  test("a llama.cpp router's window is read once its model is loaded, and the trained length never", async () => {
+    configure("custom", "DeepSeek-R1-0528-Qwen3-8B-Q8_0");
+    routes["GET /v1/models"] = () => answers.LLAMA_CPP_ROUTER_UNLOADED;
+    expect(await windowForQuestion(1_000)).toEqual({ total: 32_768, basis: "assumed", overflow: "error" });
+
+    routes["GET /v1/models"] = () => answers.LLAMA_CPP_ROUTER_LOADED;
+    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "error" });
   });
 
   test("a server that did not answer is asked again", async () => {

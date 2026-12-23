@@ -40,6 +40,48 @@ export const LLAMA_CPP_MODELS_TRAINED_ONLY = {
   data: [{ id: "qwen3.6:35b", object: "model", owned_by: "llamacpp", meta: { n_ctx_train: 262144 } }],
 };
 
+/**
+ * One model of a llama.cpp router (build b12407, started without a model and with `-c 4096`), `GET /v1/models`, recorded
+ * on 2026-12-23 before and after a request loaded the model; `status` is shortened. `context_length` is the length the
+ * model was trained for in both, and only the loaded one says what is served.
+ */
+const LLAMA_CPP_ROUTER_ENTRY = {
+  id: "DeepSeek-R1-0528-Qwen3-8B-Q8_0",
+  aliases: [],
+  tags: [],
+  object: "model",
+  owned_by: "llamacpp",
+  created: 1797998908,
+  status: { value: "unloaded" },
+  architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+  source: "models_dir",
+  can_remove: false,
+  context_length: 131072,
+};
+
+export const LLAMA_CPP_ROUTER_UNLOADED = { data: [LLAMA_CPP_ROUTER_ENTRY], object: "list" };
+
+export const LLAMA_CPP_ROUTER_LOADED = {
+  data: [
+    {
+      ...LLAMA_CPP_ROUTER_ENTRY,
+      created: 1797998921,
+      status: { value: "loaded" },
+      meta: {
+        vocab_type: 2,
+        n_vocab: 151936,
+        n_ctx: 4096,
+        n_ctx_train: 131072,
+        n_embd: 4096,
+        n_params: 8190735360,
+        size: 8703561728,
+        ftype: "Q8_0",
+      },
+    },
+  ],
+  object: "list",
+};
+
 /** vLLM 0.33.0, recorded and cut in `permission`: started with `--max-model-len 32768 --served-model-name tiny`, `GET /v1/models`. */
 export const VLLM_MODELS = {
   object: "list",
@@ -70,6 +112,27 @@ export const SGLANG_MODELS = {
       parent: null,
       max_model_len: 32768,
     },
+  ],
+};
+
+/**
+ * A server with a LoRA adapter, `GET /v1/models`, from the sources, not recorded: vLLM 0.33.0 builds an adapter's card
+ * without `max_model_len` (`vllm/entrypoints/openai/models/serving.py`), SGLang 0.5.23 with a null one
+ * (`python/sglang/srt/entrypoints/http_server.py`). Both name the base model as its `parent`.
+ */
+export const VLLM_ADAPTER_MODELS = {
+  object: "list",
+  data: [
+    { id: "base", object: "model", owned_by: "vllm", root: "/model", parent: null, max_model_len: 8192 },
+    { id: "adapter", object: "model", owned_by: "vllm", root: "/adapters/sql", parent: "base" },
+  ],
+};
+
+export const SGLANG_ADAPTER_MODELS = {
+  object: "list",
+  data: [
+    { id: "base", object: "model", owned_by: "sglang", root: "base", parent: null, max_model_len: 8192 },
+    { id: "adapter", object: "model", owned_by: "sglang", root: "/adapters/sql", parent: "base", max_model_len: null },
   ],
 };
 

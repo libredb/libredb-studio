@@ -737,10 +737,10 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       ...(driveOptions.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: driveOptions.turnTimeoutMs }),
     });
 
-    if (outcome.status === "paused") {
-      // A paused drive is not an eval outcome: the harness never asks to pause, so a
-      // paused return can only mean the run was stopped from outside the script.
-      throw new Error(`run ${record.runId} paused mid-eval`);
+    if (outcome.stopReason === null) {
+      // A drive without a stop reason is not an eval outcome: the harness never asks to pause, so
+      // it can only mean the run was paused or ended from outside the script.
+      throw new Error(`run ${record.runId} was ${outcome.status} from outside its loop mid-eval`);
     }
 
     const view = await store.read(record.runId);

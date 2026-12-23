@@ -109,6 +109,49 @@ describe("an OpenAI-compatible server", () => {
     });
   });
 
+  test("a llama.cpp router states nothing before the model is loaded, though it lists the trained length", async () => {
+    const { origin } = serving({ "GET /v1/models": answers.LLAMA_CPP_ROUTER_UNLOADED });
+
+    expect((await readCompatibleWindow(endpoint(origin, "DeepSeek-R1-0528-Qwen3-8B-Q8_0"), {})).outcome).toBe(
+      "not-stated",
+    );
+  });
+
+  test("a llama.cpp router's loaded model states what it is served with, and not the length beside it", async () => {
+    const { origin } = serving({ "GET /v1/models": answers.LLAMA_CPP_ROUTER_LOADED });
+
+    expect((await readCompatibleWindow(endpoint(origin, "DeepSeek-R1-0528-Qwen3-8B-Q8_0"), {})).outcome).toEqual({
+      tokens: 4_096,
+      basis: "served",
+    });
+  });
+
+  test.each([
+    ["vLLM", answers.VLLM_ADAPTER_MODELS],
+    ["SGLang", answers.SGLANG_ADAPTER_MODELS],
+  ])("%s: an adapter is served with the window of its base model", async (_server, list) => {
+    const { origin } = serving({ "GET /v1/models": list });
+
+    expect((await readCompatibleWindow(endpoint(origin, "adapter"), {})).outcome).toEqual({
+      tokens: 8_192,
+      basis: "served",
+    });
+  });
+
+  test("a parent that states nothing is not followed to its own parent", async () => {
+    const { origin } = serving({
+      "GET /v1/models": {
+        data: [
+          { id: "adapter", parent: "middle" },
+          { id: "middle", parent: "base" },
+          { id: "base", max_model_len: 8_192 },
+        ],
+      },
+    });
+
+    expect((await readCompatibleWindow(endpoint(origin, "adapter"), {})).outcome).toBe("not-stated");
+  });
+
   test("another model's entry is not this model's window", async () => {
     const { origin } = serving({ "GET /v1/models": answers.VLLM_MODELS });
 
@@ -250,13 +293,36 @@ describe("Ollama", () => {
     expect((await readOllamaWindow(endpoint(origin, "llama3.2"), {})).outcome).toBe("not-loaded");
   });
 
-  test("a loaded model whose entry has no window states none, and is not loaded again", async () => {
-    const { origin, asked } = serving({ "GET /api/ps": answers.ollamaLoaded("qwen3:0.6b") });
+  test("a model another program loaded with its own size is loaded for a question all the same, and then read", async () => {
+    let size = 32_768;
+    const { origin, asked } = serving({
+      "GET /api/ps": () => Response.json(answers.ollamaLoaded("qwen3:0.6b", size)),
+      "POST /api/generate": () => {
+        size = 4_096;
+        return Response.json(answers.OLLAMA_LOAD_DONE);
+      },
+    });
+
+    expect((await readOllamaWindow(endpoint(origin, "qwen3:0.6b"), {})).outcome).toEqual({
+      tokens: 32_768,
+      basis: "served",
+    });
+    expect(paths(asked)).toEqual(["GET /api/ps"]);
+
+    const forQuestion = await readOllamaWindow(endpoint(origin, "qwen3:0.6b"), { loadTimeoutMs: 5_000 });
+    expect(forQuestion.outcome).toEqual({ tokens: 4_096, basis: "served" });
+    expect(forQuestion.asked).toEqual(["/api/ps", "/api/generate", "/api/ps"]);
+  });
+
+  test("a loaded model whose entry has no window states none", async () => {
+    const { origin } = serving({
+      "GET /api/ps": answers.ollamaLoaded("qwen3:0.6b"),
+      "POST /api/generate": answers.OLLAMA_LOAD_DONE,
+    });
 
     const reading = await readOllamaWindow(endpoint(origin, "qwen3:0.6b"), { loadTimeoutMs: 5_000 });
 
     expect(reading.outcome).toBe("not-stated");
-    expect(paths(asked)).toEqual(["GET /api/ps"]);
   });
 
   test("a load that is refused leaves the window unknown", async () => {
@@ -373,6 +439,34 @@ describe("OpenAI", () => {
       expect((await readOpenAIWindow(openai(model), { fetch: refused })).outcome).toBe("not-stated");
     },
   );
+
+  test.each(["https://eu.api.openai.com/v1", "https://us.api.openai.com/v1"])(
+    "%s is OpenAI's own, and asked nothing",
+    async (baseUrl) => {
+      const reading = await readOpenAIWindow({ model: "gpt-6-luna", baseUrl, headers: {} }, { fetch: refused });
+
+      expect(reading.asked).toEqual([]);
+      expect(reading.outcome).toEqual({ tokens: 1_050_000, basis: "declared", input: 922_000 });
+    },
+  );
+
+  test.each([
+    "https://x.openai.azure.com/openai/v1",
+    "https://notapi.openai.com/v1",
+    "https://api.openai.com.gateway.internal/v1",
+    "http://api.openai.com/v1",
+  ])("%s is not, so it is asked and the vendored list is not read", async (baseUrl) => {
+    const asked: string[] = [];
+    const fetch = async (input: string) => {
+      asked.push(input);
+      return Response.json({}, { status: 404 });
+    };
+
+    expect((await readOpenAIWindow({ model: "gpt-6-luna", baseUrl, headers: {} }, { fetch })).outcome).toBe(
+      "not-stated",
+    );
+    expect(asked[0]).toBe(`${baseUrl}/models`);
+  });
 
   test("on another host the server is asked, as for a custom endpoint", async () => {
     const { origin } = serving({ "GET /v1/models": answers.VLLM_MODELS });

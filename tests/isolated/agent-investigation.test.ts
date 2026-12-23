@@ -3405,6 +3405,44 @@ describe("the window is read before the first turn", () => {
     expect(kindsOf(await eventsOf(b.store, run.runId))).toEqual(["run-started", "run-paused"]);
   });
 
+  test("a pause and then a stop while a model is being loaded for it end the drive as cancelled", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel();
+
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+      readWindow: async () => {
+        await b.service.pause(run.runId);
+        await b.service.cancel(run.runId, ACTOR);
+        return WINDOW;
+      },
+    });
+
+    expect(result).toEqual({ runId: run.runId, status: "cancelled", stopReason: "cancelled", turns: 0, text: "" });
+    expect(kindsOf(await eventsOf(b.store, run.runId))).toEqual(["run-started", "run-paused", "run-finished"]);
+  });
+
+  test("a run that was ended outside its loop meanwhile keeps that ending, which has no stop reason", async () => {
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+    const script = scriptedModel();
+
+    const result = await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+      readWindow: async () => {
+        await b.service.finish(run.runId, "failed");
+        return WINDOW;
+      },
+    });
+
+    expect(result).toEqual({ runId: run.runId, status: "failed", stopReason: null, turns: 0, text: "" });
+  });
+
   test("a stop while a model is being loaded for it ends the run before its first turn", async () => {
     const b = boot(freshDataDir());
     const run = await startRun(b);

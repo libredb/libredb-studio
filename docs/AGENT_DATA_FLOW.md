@@ -42,11 +42,11 @@ A redirect is not followed.
 | `LLM_PROVIDER` | What is asked |
 | --- | --- |
 | `gemini` | The configured model's own entry, which has its name in the path. |
-| `openai` | Nothing on `api.openai.com`, whose windows Studio ships as a table; the model list on any other host. |
+| `openai` | Nothing on `api.openai.com` and OpenAI's regional hosts below it, whose windows Studio ships as a table. Any other host is asked what `custom` is asked. |
 | `ollama` | `/api/ps`, the models in memory. |
 | `custom` | The model list, then `/api/ps`, then `/api/v1/models`, until one states the window. |
 
-Before a run's first turn only, a model that Ollama does not have in memory is loaded with `POST /api/generate`, which carries the model's name and no prompt.
+Before a run's first turn only, a server that answers `/api/ps` as Ollama does is also sent `POST /api/generate`, which carries the model's name and no prompt, so that the model is loaded with the size the run gets.
 
 ## Before a run: the probe
 

@@ -60,8 +60,10 @@ The length a model was trained for is never used, because it says nothing about 
 The model is looked up in the server's list by the exact name in `LLM_MODEL`.
 A server that answers to any name, as llama.cpp does, states the window only for a name in its list.
 
+A llama.cpp router, which loads a model on its first request, states no window before that, so the first question counts on the assumed one unless the model is loaded.
+
 Ollama decides the size when it loads a model, so a model that is not in memory has no window yet and the rail says so.
-A run then loads it first, for at most the time limit of one turn.
+A run loads it first, for at most the time limit of one turn, also when another program has it in memory with a size of its own.
 Ollama also cuts a longer request without an error, which the run's record marks as `silent`.
 
 An administrator's answer from `GET /api/agent/window` also names the address and the paths that were asked.

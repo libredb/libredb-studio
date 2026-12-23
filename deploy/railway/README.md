@@ -130,5 +130,7 @@ Add these variables on the Studio service to extend the deployment:
 - **AI** — `LLM_PROVIDER` (`gemini` | `openai` | `ollama` | `custom`),
   `LLM_API_KEY`, `LLM_MODEL`, `LLM_API_URL`, and for `openai` only
   `LLM_MODEL_EFFORT` (`none` through `max`; unset keeps the model's default).
+  `LLM_CONTEXT_WINDOW` sets how many tokens the agent may count on; unset uses
+  what the model server states.
 
 More details and docs: https://github.com/libredb/libredb-studio

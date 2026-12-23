@@ -34,6 +34,9 @@ function listedWindow(entry: Record<string, unknown>): StatedWindow | undefined 
     // vLLM and SGLang, then llama.cpp, whose number is that of one request slot.
     tokenCount(entry.max_model_len) ?? tokenCount(isRecord(entry.meta) ? entry.meta.n_ctx : undefined);
   if (served !== undefined) return { tokens: served, basis: "served" };
+  // A llama.cpp router lists a model with the length it was trained for as `context_length`, and with `meta` only once
+  // the model is loaded. So its entry states a window through `meta.n_ctx` or not at all.
+  if (entry.owned_by === "llamacpp") return undefined;
 
   const context = tokenCount(entry.context_length);
   if (context !== undefined) {
@@ -57,7 +60,10 @@ function loadedInstanceWindow(answer: unknown, model: string): StatedWindow | un
     const windows = instances
       .map((instance) => tokenCount(isRecord(instance.config) ? instance.config.context_length : undefined))
       .filter((window) => window !== undefined);
-    return windows.length === 0 ? undefined : { tokens: Math.min(...windows), basis: "served" };
+    // Compared one by one: a list that fits the size limit can hold more numbers than a call takes arguments.
+    return windows.length === 0
+      ? undefined
+      : { tokens: windows.reduce((smallest, window) => Math.min(smallest, window)), basis: "served" };
   }
   return undefined;
 }
@@ -69,10 +75,13 @@ export async function readCompatibleWindow(
 ): Promise<WindowReading> {
   const source = new WindowSource(endpoint, options);
 
-  const listed = recordsIn(await source.get(`${source.basePath}/models`), "data")?.find(
+  const entries = recordsIn(await source.get(`${source.basePath}/models`), "data") ?? [];
+  const listed = entries.find(
     (entry) => entry.id === endpoint.model || (Array.isArray(entry.aliases) && entry.aliases.includes(endpoint.model)),
   );
-  const stated = listed === undefined ? undefined : listedWindow(listed);
+  // vLLM and SGLang list a LoRA adapter without a window. It is served with that of the model its `parent` names.
+  const parent = typeof listed?.parent === "string" ? entries.find((entry) => entry.id === listed.parent) : undefined;
+  const stated = (listed && listedWindow(listed)) ?? (parent && listedWindow(parent));
   if (stated !== undefined) return source.reading("error", stated);
 
   // An Ollama is often configured as a custom endpoint. Its shape is what tells it, because LM Studio answers a path it
@@ -103,9 +112,14 @@ function inMemoryEntry(
 }
 
 /**
- * The window of a server that answered as Ollama. It decides the size when it loads the model and states it nowhere
- * before, so for a question the model is loaded first. A request that does not fit loses its oldest messages, and the
+ * The window of a server that answered as Ollama. A request that does not fit loses its oldest messages, and the
  * answer says nothing about it, whatever kind the server is configured as.
+ *
+ * It decides the size when it loads the model and states it nowhere before, so for a question the model is loaded
+ * first. Also one that is in memory: another program may have loaded it with a `num_ctx` of its own, and the model call,
+ * which names none, makes Ollama load it again with its default. The load names none either, so what is read after it is
+ * what the model call gets. This is read in Ollama v0.40.25 and was not run: `reloadReason` in `server/sched.go`
+ * compares the options, and `GenerateHandler` in `server/routes.go` schedules a request without a prompt like any other.
  */
 async function ollamaReading(
   source: WindowSource,
@@ -114,8 +128,9 @@ async function ollamaReading(
   inMemory: readonly Record<string, unknown>[],
 ): Promise<WindowReading> {
   let entry = inMemoryEntry(inMemory, model);
-  if (entry === undefined) {
-    if (options.loadTimeoutMs === undefined) return source.reading("silent", "not-loaded");
+  if (options.loadTimeoutMs === undefined) {
+    if (entry === undefined) return source.reading("silent", "not-loaded");
+  } else {
     // A model and no prompt loads it and generates nothing.
     const loaded = await source.post("/api/generate", { model }, options.loadTimeoutMs);
     if (loaded === undefined) return source.reading("silent", "not-stated");
@@ -135,18 +150,19 @@ export async function readOllamaWindow(endpoint: WindowEndpoint, options: Window
 
 // ─── Hosted providers ───────────────────────────────────────────────────────
 
-const OPENAI_HOST = "https://api.openai.com";
+/** OpenAI's own API: its host, and the regional ones below it (`eu.api.openai.com`). */
+const OPENAI_ADDRESS = /^https:\/\/([a-z0-9-]+\.)*api\.openai\.com$/;
 
 const OPENAI_WINDOWS: Readonly<Record<string, { readonly context: number; readonly input?: number }>> =
   openaiWindows.models;
 
 /**
- * The reader of `openai`. OpenAI's own model list has no window in it, so on its host the vendored list answers, by
+ * The reader of `openai`. OpenAI's own model list has no window in it, so on its hosts the vendored list answers, by
  * exact id: an id it does not hold is unknown, and is never guessed from a prefix or a family.
  */
 export async function readOpenAIWindow(endpoint: WindowEndpoint, options: WindowReadOptions): Promise<WindowReading> {
   const source = new WindowSource(endpoint, options);
-  if (source.address !== OPENAI_HOST) return readCompatibleWindow(endpoint, options);
+  if (!OPENAI_ADDRESS.test(source.address)) return readCompatibleWindow(endpoint, options);
   if (!Object.hasOwn(OPENAI_WINDOWS, endpoint.model)) return source.reading("error", "not-stated");
   const { context, input } = OPENAI_WINDOWS[endpoint.model];
   return source.reading("error", { tokens: context, basis: "declared", ...(input === undefined ? {} : { input }) });

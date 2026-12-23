@@ -216,8 +216,8 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
     resources,
   });
 
-  if (result.status === "paused") {
-    throw new Error(`run ${run.runId} paused mid-e2e`);
+  if (result.stopReason === null) {
+    throw new Error(`run ${run.runId} was ${result.status} from outside its loop mid-e2e`);
   }
 
   const view = await store.read(run.runId);
