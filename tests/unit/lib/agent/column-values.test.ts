@@ -3,9 +3,10 @@ import { COLUMN_VALUES_MOST, readColumnValues } from "@/lib/agent/column-values"
 import { columnValuesOf } from "@/lib/agent/column-values-body";
 import { COLUMN_VALUES_EXCEPT_MAX, COLUMN_VALUES_NAME_MAX_CHARACTERS } from "@/lib/agent/column-values-request";
 import { AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "@/lib/agent/execution-policy";
+import type { AgentToolContext } from "@/lib/agent/tools";
 import type { AgentPermission } from "@/lib/agent/types";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
-import { ExecutionProfileError } from "@/lib/db/errors";
+import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { providerError } from "@libredb/provider-sdk/errors";
@@ -31,6 +32,8 @@ interface Case {
   readonly offers?: boolean;
   readonly build?: NonNullable<PlantedSqlOverlayOptions["columnValues"]>["build"];
   readonly answer?: PlantedRunOptions["answer"];
+  /** What the case replaces of the run it reads in. */
+  readonly run?: (context: AgentToolContext) => Partial<AgentToolContext>;
 }
 
 /** One reading on a planted engine whose package lists `values`, and what reached the database for it. */
@@ -54,7 +57,11 @@ async function readingOf(values: Values, more: Case = {}) {
       ...(more.answer === undefined ? {} : { answer: more.answer }),
     });
     const reading = await readColumnValues(
-      { ...context, connection: { ...context.connection, agentColumnValues: more.setting ?? true } },
+      {
+        ...context,
+        connection: { ...context.connection, agentColumnValues: more.setting ?? true },
+        ...more.run?.(context),
+      },
       {
         permission: more.permission ?? "read-data",
         ...(more.except === null ? {} : { columnValues: { except: more.except ?? [] } }),
@@ -144,6 +151,29 @@ describe("reading the values of columns", () => {
       kind: "unread",
       reason: "PACKAGE_ANSWER_REFUSED",
     });
+  });
+
+  test.each<[string, Error]>([
+    ["the database cannot be reached", new ConnectionError("no route to 10.1.2.3")],
+    ["the read-only profile is refused", new StudioProfileRefusal("no", "PROFILE_PRIVILEGES_TOO_BROAD")],
+  ])("where %s nothing is sent, and the question goes on without the values", async (_, unopened) => {
+    const { reading, requests } = await readingOf(
+      { orders: { status: ["paid"] } },
+      { run: ({ sessions }) => ({ sessions: { ...sessions, readOnlyStatements: () => Promise.reject(unopened) } }) },
+    );
+    expect(reading).toMatchObject({ kind: "unread", reason: "READ_REFUSED" });
+    expect(requests).toEqual([]);
+  });
+
+  test("a defect of Studio's own is thrown, not taken for a list that could not be read", async () => {
+    const defect = new TypeError("a defect");
+    const run = ({ artifacts }: AgentToolContext) => {
+      spyOn(artifacts, "get").mockImplementation(() => {
+        throw defect;
+      });
+      return {};
+    };
+    await expect(readingOf({ orders: { status: ["paid"] } }, { run })).rejects.toBe(defect);
   });
 
   test("a reading that fails is logged with its reason and the kind of the error, and with no value", async () => {
