@@ -22,18 +22,21 @@ export const resultNameText = (name: string): string => `This is result ${name}.
 
 const NOTHING = /^-?0+(?:\.0+)?$/;
 
-/** Whether a result says that there is none: no row, or one row of only nulls, zeros and falses, as a count gives it. */
+/** Whether a result can say that there is none: no row, or one row of only nulls, zeros and falses, as a count gives. */
 export function holdsNothing(rows: readonly Readonly<Record<string, unknown>>[]): boolean {
   if (rows.length !== 1) return rows.length === 0;
-  return Object.values(rows[0]).every((value) => value == null || value === false || NOTHING.test(String(value)));
+  return Object.values(rows[0]).every(
+    (value) => value == null || value === false || (typeof value !== "object" && NOTHING.test(String(value))),
+  );
 }
 
 /**
  * Said with a result that holds nothing. The model answered one at once with "there are 0", where the column holds
- * another word than the one it had taken from the question or from another table.
+ * another word than the one it had taken from the question or from another table. The one row can also be a row that was
+ * found and holds a zero, so nothing is claimed about the query.
  */
 export const LOOK_AT_THE_VALUES =
-  "If the query compares a text column with a word, do not say yet that there is none: the column can hold another word for it. Select its distinct values first, and run the query again with the right one.";
+  "This result is empty, zero, false or null. A text column can hold other words than the ones the query compares it with, so before you say that there is none, select the distinct values of that column and run the query again with the right one.";
 
 /** The most rows a result may have for its values to belong in the answer's own sentences. */
 const FEW_ROWS = 10;

@@ -60,6 +60,8 @@ describe("what the run is told", () => {
     ["an empty text, which is a value somebody stored", [{ note: "" }], false],
     ["a name", [{ name: "0-9" }], false],
     ["two rows", [{ count: 0 }, { count: 0 }], false],
+    ["a list that holds a zero", [{ counts: [0] }], false],
+    ["a stored object whose text cannot be asked for", [{ settings: { toString: "x" } }], false],
   ] as const)("a result holds nothing: %s", (_, rows, nothing) => {
     expect(holdsNothing(rows)).toBe(nothing);
   });

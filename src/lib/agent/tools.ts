@@ -542,7 +542,7 @@ export interface AgentResultHandover {
  * name only. `earlier` is a result of an earlier question.
  */
 const resultNote = (
-  { answersInText }: AgentToolContext,
+  { answersInText, mayQuery }: AgentToolContext,
   { resultId, results }: Required<AgentResultHandover>,
   { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
   { rows }: Pick<QueryResult, "rows">,
@@ -551,7 +551,7 @@ const resultNote = (
   if (answersInText !== true) return handoverText(resultId);
   if (!isStatementReadOperation(operationId)) return resultNameText(resultId);
   const marker = markerText(resultId, earlier || results > 1, summary.rowCount);
-  return holdsNothing(rows) ? `${marker} ${LOOK_AT_THE_VALUES}` : marker;
+  return mayQuery !== false && holdsNothing(rows) ? `${marker} ${LOOK_AT_THE_VALUES}` : marker;
 };
 
 /**

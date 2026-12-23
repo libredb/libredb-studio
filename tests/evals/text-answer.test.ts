@@ -161,7 +161,7 @@ describe("the first text without a call is the answer", () => {
   });
 
   test("a result that holds nothing sends it to the values of the column, however its text comes back", async () => {
-    const LOOK = "Select its distinct values";
+    const LOOK = "select the distinct values";
     const again = callsTool("read_result", { result: "r1" }, "call_2");
     const drives = [[{ count: "0" }], [], [{ count: "4" }]].map(async (rows) => {
       const answer = async () => ({ rows, fields: ["count"], rowCount: rows.length, executionTime: 1 });
@@ -169,6 +169,16 @@ describe("the first text without a call is the answer", () => {
       return run.sent.at(-1)?.transcript.split(LOOK).length;
     });
     expect(await Promise.all(drives)).toEqual([4, 4, 1]);
+  });
+
+  test("nor is it sent there once it can run no further query", async () => {
+    const answer = async () => ({ rows: [], fields: ["name"], rowCount: 0, executionTime: 1 });
+    const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
+    const run = await drive([...twelve, callsTool("read_result", { result: "r1" }, "call_12"), answersProse("None.")], {
+      answer,
+    });
+    expect(toolsOf(run.sent.at(-1))).toEqual(["read_result"]);
+    expect(run.sent.at(-1)?.transcript.split("select the distinct values")).toHaveLength(13);
   });
 
   test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {
