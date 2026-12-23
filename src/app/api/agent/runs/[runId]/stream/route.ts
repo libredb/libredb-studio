@@ -1,3 +1,5 @@
+import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 
 /**
@@ -10,6 +12,9 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  * where SSE's `EventSource` would buy reconnection this stream does not want
  * (a reconnect must resume at an index, which is what the ledger's own cursor is
  * for).
+ *
+ * One entry is not sent as recorded: a capture's inventory goes without its objects and with their number
+ * (`streamedLedgerEntry`), because no reader of the timeline reads one and they are over a megabyte on a large schema.
  */
 
 type RunParams = { params: Promise<{ runId: string }> };
@@ -22,9 +27,9 @@ export async function GET(req: Request, { params }: RunParams) {
   const entries = await access.service.stream(runId);
   const encoder = new TextEncoder();
   const body = entries.pipeThrough(
-    new TransformStream<unknown, Uint8Array>({
+    new TransformStream<AgentLedgerEntry, Uint8Array>({
       transform(entry, controller) {
-        controller.enqueue(encoder.encode(`${JSON.stringify(entry)}\n`));
+        controller.enqueue(encoder.encode(`${JSON.stringify(streamedLedgerEntry(entry))}\n`));
       },
     }),
   );

@@ -213,7 +213,7 @@ import {
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
 import type { AgentDeadlineDenyCode, AgentRunDeadline } from "./deadline";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
+import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "./execution-policy";
 import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { fingerprintStatement } from "./repair-ledger";
 import { statementFamilyOf } from "./languages/client";
@@ -685,6 +685,9 @@ export type AgentRecommendationOutcome =
 /** Everything an `answer-composed` event carries except when it happened. */
 export type AgentComposedAnswer = Omit<Extract<AgentRunEvent, { kind: "answer-composed" }>, "kind" | "atMs">;
 
+/** The limits a call names for its answer, where they are not the workflow's own. */
+export type AgentResultLimits = "catalog";
+
 /** How an answer is to be shown, as the event records it and the description shows it. */
 type AgentAnswerPresentation = AgentComposedAnswer["presentation"];
 
@@ -740,6 +743,12 @@ export interface AgentOperationRequest {
    * and still refused by the same policy — and the model is still handed no tools.
    */
   readonly grounding?: boolean;
+  /**
+   * Which limits the answer is held to. Absent, the workflow's own, sized for an answer the model reads. `"catalog"`
+   * is a catalog read whose rows go to the server and to no prompt (`catalogReadPolicy` in execution-policy.ts): a
+   * larger row and byte limit, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
+   */
+  readonly resultLimits?: AgentResultLimits;
   /**
    * The engine's answer turned into the rows the call reads as, before the run keeps it: only the catalog read sets
    * it, from its engine's row mapper (`AgentCatalogRead.mapRows`). Absent keeps the answer as the engine gave it.
@@ -1759,6 +1768,7 @@ export async function executeAgentOperation(
     ...(request.label === undefined ? {} : { label: request.label }),
     ...(request.target === undefined ? {} : { target: request.target }),
     ...(request.grounding === undefined ? {} : { grounding: request.grounding }),
+    ...(request.resultLimits === undefined ? {} : { resultLimits: request.resultLimits }),
     invoke: (validatedInput, budget, phase, holdUntilSettled) => {
       const answered = runStatement(context, validatedInput, budget, phase, holdUntilSettled, argument, request.mode);
       const { mapRows } = request;
@@ -1825,6 +1835,8 @@ export interface AuditedAgentCall {
   readonly target?: { readonly catalog?: string; readonly schema?: string };
   /** The server's own grounding read. See `AgentOperationRequest.grounding`. */
   readonly grounding?: boolean;
+  /** Which limits the answer is held to. See `AgentOperationRequest.resultLimits`. */
+  readonly resultLimits?: AgentResultLimits;
   /**
    * A statement this call sends that its descriptor's input does not carry, set by the operations-profile statistics
    * read alone: it is audited under `db.schema.read`, whose input is empty, and sends a composed statement through
@@ -2070,7 +2082,9 @@ export async function runAuditedAgentCall(
   // The ceilings this run is bounded by, chosen by its OWN persisted workflow. Read
   // once here so that the deadline admission, the clamp and the denial text a model
   // reads can never come from three different rows.
-  const workflowPolicy = AGENT_WORKFLOW_BUDGETS[context.workflowType].policy;
+  const forServer = call.resultLimits === "catalog";
+  const { policy: modelPolicy } = AGENT_WORKFLOW_BUDGETS[context.workflowType];
+  const workflowPolicy = forServer ? catalogReadPolicy(modelPolicy) : modelPolicy;
 
   const admission = context.deadline.admit({
     statementTimeoutMs: workflowPolicy.budgets.statementTimeoutMs,
@@ -2243,21 +2257,27 @@ export async function runAuditedAgentCall(
     const record = errorRecord(scrub, error);
     const notSent = error instanceof RefusedBeforeSendError;
     const studioRefused = isStudioRefusal(error);
-    const columns = notSent ? undefined : columnsThatExist(message, context.connection);
-    const advice = notSent
-      ? studioRefused
-        ? READ_ALLOWANCE_ADVICE
-        : REFUSED_BEFORE_SEND_ADVICE
-      : (columns ??
-        otherStatementAdvice(
-          record.kind,
-          message,
-          context.connection.type,
-          call.fingerprintSource,
-          call.fingerprintLanguage ?? CURATED_CALL_LANGUAGE,
-        ));
+    const columns = notSent || forServer ? undefined : columnsThatExist(message, context.connection);
+    // No advice on a catalog read of the server's own: the model wrote no statement it could correct or narrow.
+    const advice = forServer
+      ? undefined
+      : notSent
+        ? studioRefused
+          ? READ_ALLOWANCE_ADVICE
+          : REFUSED_BEFORE_SEND_ADVICE
+        : (columns ??
+          otherStatementAdvice(
+            record.kind,
+            message,
+            context.connection.type,
+            call.fingerprintSource,
+            call.fingerprintLanguage ?? CURATED_CALL_LANGUAGE,
+          ));
     const answered = columns !== undefined;
-    context.repairs.recordFailure(fingerprint, answered ? "database-error-answered" : "database-error");
+    context.repairs.recordFailure(
+      fingerprint,
+      forServer ? "grounding-error" : answered ? "database-error-answered" : "database-error",
+    );
     return {
       kind: "refused",
       // `elapsedMs` is the tracker's own charge for this failed execution, recorded so
@@ -2374,12 +2394,15 @@ export async function runAuditedAgentCall(
     // id and still never produced the object, so naming an id is demonstrably not
     // the same as saying how to cite it. The id is a server-minted UUID, so nothing
     // untrusted is spliced into this sentence.
-    modelText: `${handoverText(artifact.correlationId)}\n${fenceUntrustedContent(renderRows(result.rows), {
-      label: `${call.label ?? "result"}, ${result.rowCount} row(s)`,
-      operationId: artifact.operationId,
-      reference: artifact.correlationId,
-      relayedBy: runAuthor(context),
-    })}${warned}`,
+    // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
+    modelText: forServer
+      ? handoverText(artifact.correlationId)
+      : `${handoverText(artifact.correlationId)}\n${fenceUntrustedContent(renderRows(result.rows), {
+          label: `${call.label ?? "result"}, ${result.rowCount} row(s)`,
+          operationId: artifact.operationId,
+          reference: artifact.correlationId,
+          relayedBy: runAuthor(context),
+        })}${warned}`,
   };
 }
 
@@ -2787,7 +2810,7 @@ export async function inspectSchemaTool(
   context: AgentToolContext,
   input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
 ): Promise<AgentToolOutcome> {
-  return readCatalog(context, catalogSelectorSchema, input, false);
+  return readCatalog(context, catalogSelectorSchema, input, { grounding: false });
 }
 
 /**
@@ -2802,12 +2825,19 @@ export async function inspectSchemaTool(
  * the model's tool dispatch calls that one by name: an option there could be set by a
  * future caller wiring the dispatch through, and this cannot be reached from it at
  * all.
+ *
+ * `resultLimits` is named by the caller, because `grounding` alone does not decide it: the inventory's reads answer the
+ * server and ask for `"catalog"`, and the statistics read's answer goes into a plan run's prompt and names none.
  */
 export async function readCatalogForGrounding(
   context: AgentToolContext,
   input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
+  resultLimits?: AgentResultLimits,
 ): Promise<AgentToolOutcome> {
-  return readCatalog(context, groundingSelectorSchema, input, true);
+  return readCatalog(context, groundingSelectorSchema, input, {
+    grounding: true,
+    ...(resultLimits === undefined ? {} : { resultLimits }),
+  });
 }
 
 /**
@@ -3508,7 +3538,7 @@ function recordUnreadPart(
  * A control character is read as a space and a lone surrogate as U+FFFD, because the note quotes the sentence as JSON,
  * which writes either as six characters: so quoted, a sentence at the cut stays near its own length.
  */
-function unlistedReason(message: string): string {
+export function unlistedReason(message: string): string {
   const line = message
     .toWellFormed()
     .replace(/[\s\p{Cc}]+/gu, " ")
@@ -3725,7 +3755,7 @@ async function readCatalog(
   context: AgentToolContext,
   selectorSchema: z.ZodType<{ kind?: AgentCatalogKind; schema?: string; table?: string }>,
   input: { readonly kind?: AgentCatalogKind; readonly schema?: string; readonly table?: string },
-  grounding: boolean,
+  read: Pick<AgentOperationRequest, "grounding" | "resultLimits">,
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(selectorSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
@@ -3743,7 +3773,7 @@ async function readCatalog(
   const request: AgentOperationRequest = {
     operationId: "sql.query.read",
     sql,
-    grounding,
+    ...read,
     label: CATALOG_LABELS[selector.kind ?? "columns"],
     ...(mapRows === undefined ? {} : { mapRows }),
     // Minted right after composing, where Studio grants the overlay's claim that its catalog statement is a command
@@ -3824,7 +3854,7 @@ async function readCatalog(
     there is the honest state of a database with no tables — the drive reads that itself and
     says so in the opening note rather than being refused.
   */
-  if (!grounding && outcome.kind === "completed" && outcome.artifact.summary.rowCount === 0) {
+  if (read.grounding !== true && outcome.kind === "completed" && outcome.artifact.summary.rowCount === 0) {
     /*
       Which empty answer this is, because the two mean opposite things.
 

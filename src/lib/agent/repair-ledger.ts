@@ -82,12 +82,21 @@ export type AgentRepairDenyCode = "STATEMENT_ALREADY_FAILED" | "REPAIR_BUDGET_EX
  * Measured on `lfm2:24b`, which spent all three attempts on `no such column` errors the server
  * answered and had the correct statement refused as its fourth.
  *
- * The CALLER decides which of the two it is, from its own state — whether it could build the
+ * `grounding-error` is a failure of a statement the SERVER composed to ground the run. It costs nothing, because the
+ * model wrote no part of it and has nothing to repair, and a run whose foreign key and index reads both failed would
+ * otherwise start with one attempt of its three.
+ *
+ * The CALLER decides which of the classes it is, from its own state — whether it could build the
  * advice out of the inventory this process holds. Never from the engine's message: that text is
  * untrusted everywhere else here, and a run's remaining attempts must not be decided by it.
  */
 export type AgentRepairFailureClass =
-  "database-error" | "database-error-answered" | "policy-denied" | "approval-required" | "reading-refused";
+  | "database-error"
+  | "database-error-answered"
+  | "grounding-error"
+  | "policy-denied"
+  | "approval-required"
+  | "reading-refused";
 
 export type AgentRepairAdmission =
   { readonly admitted: true } | { readonly admitted: false; readonly reasonCode: AgentRepairDenyCode };

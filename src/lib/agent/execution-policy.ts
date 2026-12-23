@@ -38,6 +38,7 @@
 import type { ExecutionBudget } from "@/lib/db/operations/budgets";
 import type { ExecutionPolicy } from "@/lib/db/operations/policy";
 import type { ReadOnlyStatementBudget } from "@/lib/db/types";
+import { CATALOG_READ_MAX_BYTES, CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import type { AgentRunWorkflowType } from "./types";
 
@@ -334,6 +335,25 @@ export const AGENT_WORKFLOW_BUDGETS: Readonly<Record<AgentRunWorkflowType, Agent
     maxTotalRunMs: 180_000,
   }),
 } satisfies Record<AgentRunWorkflowType, AgentWorkflowBudget>);
+
+/**
+ * `policy`, a workflow's own, as the server's catalog reads of a run's grounding are held to it: the same risk class,
+ * roles, statement budget, database time, statement timeout and concurrency, with the result limits of
+ * `src/lib/db/inventory-bounds.ts` in place of the 200 rows and 256 KiB, which bound an answer the model reads.
+ *
+ * Named `{version}.catalog`, so a recorded refusal still leads to the numbers that caused it.
+ */
+export function catalogReadPolicy(policy: ExecutionPolicy): ExecutionPolicy {
+  return Object.freeze({
+    ...policy,
+    version: `${policy.version}.catalog`,
+    budgets: Object.freeze({
+      ...policy.budgets,
+      maxResultRows: CATALOG_READ_MAX_ROWS,
+      maxResultBytes: CATALOG_READ_MAX_BYTES,
+    }),
+  });
+}
 
 /**
  * The most billed reads one run may spend, across all its drives, on an engine that bills every read (`RunReadAllowance` in

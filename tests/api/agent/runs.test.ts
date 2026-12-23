@@ -1757,6 +1757,52 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
     expect(await res.text()).toBe('{"kind":"event","event":{"kind":"run-started","atMs":1,"mode":"agent"}}\n');
   });
 
+  test("sends a capture without its objects and with their number, and every other member as recorded", async () => {
+    const capture = {
+      kind: "context-captured",
+      atMs: 2,
+      fingerprint: "ctx_1",
+      tableCount: 2,
+      charged: { statements: 3, elapsedMs: 9 },
+      snapshot: {
+        connectionId: "seed:orders",
+        fingerprint: "ctx_1",
+        capturedAtMs: 2,
+        kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        unreadCatalogParts: [{ part: "indexes", reason: "refused" }],
+        objects: [
+          { name: "orders", columns: [], indexes: [] },
+          { name: "customers", columns: [], indexes: [] },
+        ],
+      },
+    };
+    const bare = { kind: "context-captured", atMs: 3, fingerprint: "ctx_2", tableCount: 1 };
+    const opened = { kind: "run-opened", atMs: 1, runId: "arun_1", mode: "agent" };
+    mockStream.mockResolvedValueOnce(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(opened);
+          controller.enqueue({ kind: "event", event: capture });
+          controller.enqueue({ kind: "event", event: bare });
+          controller.close();
+        },
+      }),
+    );
+
+    const res = await STREAM(createMockRequest("/api/agent/runs/arun_1/stream"), params("arun_1"));
+
+    const lines = (await res.text())
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    const { objects, ...rest } = capture.snapshot;
+    expect(lines).toEqual([
+      opened,
+      { kind: "event", event: { ...capture, snapshot: { ...rest, objectCount: objects.length } } },
+      { kind: "event", event: bare },
+    ]);
+  });
+
   test("another session cannot follow the run", async () => {
     mockGetSession.mockResolvedValue({ role: "user", username: "grace" });
 

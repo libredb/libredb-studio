@@ -8,6 +8,7 @@ import {
   AGENT_REPORT_RESERVE_MS,
   AGENT_REPORT_RESERVE_TURNS,
   AGENT_WORKFLOW_BUDGETS,
+  catalogReadPolicy,
 } from "@/lib/agent/execution-policy";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -439,5 +440,22 @@ describe("the per-turn ceiling reads its environment", () => {
     const smallest = Math.min(...Object.values(AGENT_WORKFLOW_BUDGETS).map((budget) => budget.runDeadlineMs));
 
     expect(agentModelTurnTimeoutMs() * 2).toBeLessThan(smallest);
+  });
+});
+
+describe("catalogReadPolicy, the limits of the server's own catalog reads (#3878)", () => {
+  test.each(workflowTypes)("%s: only the result limits and the name differ from the workflow's row", (workflow) => {
+    const { policy } = AGENT_WORKFLOW_BUDGETS[workflow];
+
+    const catalog = catalogReadPolicy(policy);
+
+    expect(catalog.version).toBe(`${DECIDED[workflow].version}.catalog`);
+    expect(catalog).toEqual({
+      ...policy,
+      version: catalog.version,
+      budgets: { ...policy.budgets, maxResultRows: 50_000, maxResultBytes: 16_777_216 },
+    });
+    expect(Object.isFrozen(catalog) && Object.isFrozen(catalog.budgets)).toBe(true);
+    expect(decide(catalog, readRequest, { sessionId: "s-1", role: "user", mode: "agent" }).kind).toBe("allow");
   });
 });

@@ -36,7 +36,7 @@
  *    does not declare them; and one such engine's inventory is parsed out of the DDL
  *    text the engine stored, which its provider does not expose in the same shape.
  *  - **The catalog path's rows come back out of the run's artifact store**, keyed by
- *    the correlation id the tool returned — the same store a later claim cites. A
+ *    the correlation id the tool returned, and are released once they are read. A
  *    result that has been released or has expired yields no snapshot rather than a
  *    reconstruction from the model-facing text. The provider path does not round-trip
  *    through the store, because it never turned its inventory into text: it returns
@@ -45,7 +45,8 @@
  *  - **No inventory claims to be whole when it is not.** On the provider inventory
  *    path a read of one part that the package refused or failed costs that part, which
  *    the snapshot records as not read (`AgentInventory.unreadParts`), and the rest is
- *    kept; the composed catalog path is all-or-nothing. A reading of nothing loses the
+ *    kept. On the composed catalog path a refused foreign key or index read costs that part
+ *    the same way (`AgentInventory.unreadCatalogParts`). A reading of no table loses the
  *    whole snapshot, because an inventory missing its keys while claiming to be whole is
  *    worse than no inventory: the model would reason about relations that are
  *    simply absent from what it was shown. The run then continues WITHOUT a
@@ -82,14 +83,16 @@ import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from ".
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
-import { unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
+import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
 import { engineServerDialect } from "./package-dialect";
 import {
   type AgentObjectInventoryRead,
   type AgentToolContext,
+  type AgentToolOutcome,
   readCatalogForGrounding,
   readObjectInventoryForGrounding,
   refusedErrorKind,
+  unlistedReason,
 } from "./tools";
 import type {
   AgentContextSnapshot,
@@ -97,6 +100,7 @@ import type {
   AgentInventoryKind,
   AgentInventoryObject,
   AgentRunEvent,
+  AgentUnreadCatalogPart,
   AgentUnreadPart,
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "@/lib/ai/untrusted-content";
@@ -281,7 +285,8 @@ function composedKindResolver(
  * the tree say the same words. It reports NO COUNT, because `AgentInventoryKind` carries
  * none and this reading took none, and no `sampledFrom`, because nothing here sampled: the
  * composed reads REFUSE over the row budget rather than truncating, so an inventory that
- * came back at all came back whole. A declared kind that this reading cannot see is simply
+ * came back at all lists every object, and says which of its other parts were not read
+ * (`unreadCatalogParts`). A declared kind that this reading cannot see is simply
  * absent, which is the one thing that must not be mistaken for "the database holds none":
  * `inventoryNotes` and `kindLabel` both speak only about what is in front of them, and
  * `docs/AGENT.md` states the loss.
@@ -365,8 +370,8 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  * but a withheld kind's count (`withheldCount`, `withheldUncounted`) does not, since no
  * object of that kind is listed: a withheld object added or removed leaves the fingerprint
  * as it was, and a snapshot reused under that fingerprint says the count as of its capture.
- * The same holds for `unreadContainers`, which says what a scoped walk read, and for `unreadParts`, which says what
- * the walk could not read.
+ * The same holds for `unreadContainers`, which says what a scoped walk read, for `unreadParts`, which says what
+ * the walk could not read, and for `unreadCatalogParts`, which says what a composed reading could not.
  *
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
@@ -497,14 +502,14 @@ export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId:
 
 /**
  * A snapshot as a prompt carries it: every provider sentence on it (a kind's refused or sampled count, a parent the
- * walk could not list, a read it could not make, a refused index read, a bounded description's reason) passed through core's scrub once more,
+ * walk could not list, a read it could not make, an unread catalog part, a refused index read, a bounded description's reason) passed through core's scrub once more,
  * because a ledger recorded before the walk scrubbed them holds them raw, and a reused or held snapshot reaches a
  * prompt from that ledger. Packing only: the snapshot itself, which the ledger and the hold keep, is not changed, so
  * its fingerprint stays the identity of the reading it records. A capture taken since already carries scrubbed
  * sentences, which this answers unchanged.
  */
 export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: ProviderTextScrub): AgentContextSnapshot {
-  const { kinds, truncated, unreadContainers, unreadParts } = snapshot;
+  const { kinds, truncated, unreadContainers, unreadParts, unreadCatalogParts } = snapshot;
   return {
     ...snapshot,
     objects: snapshot.objects.map((object) =>
@@ -538,6 +543,14 @@ export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: Pr
     ...(unreadParts === undefined
       ? {}
       : { unreadParts: unreadParts.map((part) => ({ ...part, reason: scrubProviderText(scrub, part.reason) })) }),
+    ...(unreadCatalogParts === undefined
+      ? {}
+      : {
+          unreadCatalogParts: unreadCatalogParts.map((part) => ({
+            ...part,
+            reason: scrubProviderText(scrub, part.reason),
+          })),
+        }),
   };
 }
 
@@ -582,6 +595,30 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
 }
 
 /**
+ * The catalog kinds a composed inventory stands without, each by the part it reads. A kind that is not here reads the
+ * tables themselves, and with them missing there is nothing to stand.
+ */
+const CATALOG_PART_OF_KIND: Partial<Record<AgentCatalogKind, AgentUnreadCatalogPart["part"]>> = {
+  relations: "foreign-keys",
+  indexes: "indexes",
+};
+
+/** What each object's `indexes` says where the index read is an unread part, whose reason the part states once. */
+const INDEXES_NOT_READ = { unavailable: "not read" } as const;
+
+/**
+ * Why a part's read did not complete: the failure's own sentence, already scrubbed, for a read the database or a limit
+ * refused, and Studio's for one that was never sent. On one line and cut, since the note of it is read in every packing,
+ * and without its last full stop, since a sentence is written around it.
+ */
+function unreadPartReason(outcome: Exclude<AgentToolOutcome, { kind: "completed" }>): string {
+  if (outcome.kind === "refused" && outcome.refusal.class === "database-error") {
+    return unlistedReason(outcome.refusal.message).replace(/(?<!\.)\.$/, "");
+  }
+  return `the read was not sent (${outcome.kind === "refused" ? outcome.refusal.class : outcome.reasonCode})`;
+}
+
+/**
  * The reading itself, through whichever of the two paths this dialect has.
  *
  * Separate from the measurement above so the delta cannot be taken around part of a
@@ -602,6 +639,9 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   if (plan === "unsupported") return captureFromProvider(context, nowMs);
 
   const rows = new Map<AgentCatalogKind, readonly Record<string, unknown>[]>();
+  // A foreign key or index read that did not complete costs that part and not the tables (#3878). A failure raised
+  // before the statement left is about the connection and not about a part, so it still ends the reading below.
+  const unreadCatalogParts: AgentUnreadCatalogPart[] = [];
 
   // The same catch the provider path has, and B48 is the record of it having been
   // absent here: a failure raised BEFORE the statement left — an unreachable host, a
@@ -613,18 +653,29 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   // come to answer one environment in two voices.
   try {
     for (const kind of plan.kinds) {
-      const outcome = await readCatalogForGrounding(context, { kind });
+      const part = CATALOG_PART_OF_KIND[kind];
+      const outcome = await readCatalogForGrounding(context, { kind }, "catalog");
       if (outcome.kind !== "completed") {
+        if (part !== undefined) {
+          unreadCatalogParts.push({ part, reason: unreadPartReason(outcome) });
+          continue;
+        }
         return unavailable("CATALOG_READ_REFUSED", outcome.modelText, { errorKind: refusedErrorKind(outcome) });
       }
       const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
       if (artifact === undefined) {
+        if (part !== undefined) {
+          unreadCatalogParts.push({ part, reason: "the rows were read but are no longer held by this run" });
+          continue;
+        }
         return unavailable(
           "CATALOG_RESULT_UNAVAILABLE",
           `The ${kind} inventory was read but its rows are no longer held by this run.`,
         );
       }
       rows.set(kind, artifact.value.rows);
+      // Nothing cites a catalog read, and up to 16 MiB of rows a read would stay in memory for as long as the run does.
+      context.artifacts.release(outcome.artifact.correlationId);
     }
   } catch (error) {
     const failure = environmentFailure(error, context);
@@ -659,8 +710,17 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     What a composed reading cannot know, it does not say: see `composedKinds`.
   */
   const kindOf = composedKindResolver(context, plan.kindWords);
-  const objects = finalize(plan.build(rows, kindOf));
-  const inventory: AgentInventory = { objects, kinds: composedKinds(objects, context) };
+  const built = finalize(plan.build(rows, kindOf));
+  // With no index read, an empty list would say that a table has no index, and a finding about an unindexed key would
+  // follow from it.
+  const objects = unreadCatalogParts.some(({ part }) => part === "indexes")
+    ? built.map((object) => ({ ...object, indexes: INDEXES_NOT_READ }))
+    : built;
+  const inventory: AgentInventory = {
+    objects,
+    kinds: composedKinds(objects, context),
+    ...(unreadCatalogParts.length === 0 ? {} : { unreadCatalogParts }),
+  };
   return {
     kind: "captured",
     snapshot: {
@@ -1234,7 +1294,7 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
 /**
  * What the run is told ABOUT the inventory, as opposed to what is in it.
  *
- * Seven sentences, none of them decoration, each closing one way a model reads a true
+ * The sentences below, none of them decoration, each closing one way a model reads a true
  * list as a true statement about the database:
  *
  *  - **Incompleteness.** The bulk read bounds both the listings it issues and the objects
@@ -1284,6 +1344,9 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    listing in one container, or a folder's bulk description, whose names are still below. Each is named by the read
  *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (tools.ts) the rest are only
  *    counted; and the note closes once on what their absence is not, for the reason a kind that could not be read is.
+ *
+ *  - **Foreign keys or indexes a composed reading did not read** (`AgentInventory.unreadCatalogParts`, #3878). The
+ *    tables stand without them, and a list with no reference and no index in it reads as a schema that declares none.
  *
  * Inside the fence with the inventory rather than in the preface, the same as the omission
  * notice already is: each one is about the lines beside it, and the bound belongs to the
@@ -1349,6 +1412,10 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
         `Nothing ${unreadParts.length + unreadNotNamed === 1 ? "this read" : "these reads"} would have answered is below. Do not read its absence as an absence in the database.`,
       ].join(" "),
     );
+  }
+  for (const { part, reason } of inventory.unreadCatalogParts ?? []) {
+    const name = UNREAD_CATALOG_PART_NAMES[part];
+    notes.push(`${name.charAt(0).toUpperCase()}${name.slice(1)} of this database were not read: ${reason}.`);
   }
   // Each kind note says "the X BELOW are", so it is gated on the kind being in what was
   // actually rendered rather than on what the engine declared. Ranking and the character

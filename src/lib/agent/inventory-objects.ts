@@ -35,8 +35,16 @@ import type {
   AgentInventoryGap,
   AgentInventoryGaps,
   AgentInventoryObject,
+  AgentUnreadCatalogPart,
   AgentUnreadPart,
 } from "./types";
+
+/**
+ * An inventory as a reader of its gaps needs it: with its objects, or with their number alone, which is what the stream
+ * route sends the browser (`streamedLedgerEntry` in streamed-entry.ts).
+ */
+export type InventoryReading = Omit<AgentInventory, "objects"> &
+  (Pick<AgentInventory, "objects"> | { readonly objectCount: number });
 
 export function addressableObjects(inventory: AgentInventory): readonly AgentInventoryObject[] {
   const addressable = new Set(
@@ -55,9 +63,10 @@ export function addressableObjects(inventory: AgentInventory): readonly AgentInv
  *
  * Here rather than beside the packing because the rail reads it too, and this module imports nothing but types.
  */
-export function unlistedInventoryReason(inventory: AgentInventory): string | undefined {
+export function unlistedInventoryReason(inventory: InventoryReading): string | undefined {
   const kinds = inventory.kinds ?? [];
-  if (inventory.objects.length > 0 || kinds.length === 0) return undefined;
+  const listed = "objects" in inventory ? inventory.objects.length : inventory.objectCount;
+  if (listed > 0 || kinds.length === 0) return undefined;
   const reason = kinds[0].unavailable;
   return kinds.every((kind) => kind.unavailable === reason) ? reason : undefined;
 }
@@ -69,7 +78,7 @@ export function unlistedInventoryReason(inventory: AgentInventory): string | und
  * Libraries` with no container level) for a kind's listing or bulk description. A kind id the inventory declares
  * nothing about is named by its id. Here, beside `inventoryGaps`, because the packing's note of each part says it too.
  */
-export function unreadPartSubject(inventory: AgentInventory, part: AgentUnreadPart): string {
+export function unreadPartSubject(inventory: InventoryReading, part: AgentUnreadPart): string {
   const where =
     part.container === undefined ? undefined : `the ${part.containerLabel} ${JSON.stringify(part.container)}`;
   if (part.read === "containers" || part.read === "count") return where ?? "this database";
@@ -79,14 +88,20 @@ export function unreadPartSubject(inventory: AgentInventory, part: AgentUnreadPa
   return where === undefined ? `the ${plural}` : `the ${plural} of ${where}`;
 }
 
+/** What an unread part of a composed catalog reading is called, in the prompt and in the panel. */
+export const UNREAD_CATALOG_PART_NAMES: Readonly<Record<AgentUnreadCatalogPart["part"], string>> = Object.freeze({
+  "foreign-keys": "the foreign keys",
+  indexes: "the indexes",
+});
+
 /**
  * What a reading of `inventory` did not read (#3377), as a Plan run's preface counts it, a reuse entry records it and
  * the rail names it: each kind whose count was refused, each parent a scoped walk could not list, then each read the walk
- * could not make, in that order and each with the sentence it carries; `notNamed` is how many of the last two the
- * inventory only counted. A kind refused because nothing could be listed without configuration the connection lacks
+ * could not make, then each part of a composed catalog reading, in that order and each with the sentence it carries; `notNamed` is how many
+ * of the parents and the reads of the walk the inventory only counted. A kind refused because nothing could be listed without configuration the connection lacks
  * (`unlistedInventoryReason`) is no gap here: that inventory has its own wording, and asking it named nothing.
  */
-export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
+export function inventoryGaps(inventory: InventoryReading): AgentInventoryGaps {
   const named: AgentInventoryGap[] = [];
   if (unlistedInventoryReason(inventory) === undefined) {
     for (const kind of inventory.kinds ?? []) {
@@ -99,6 +114,9 @@ export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
   for (const part of inventory.unreadParts ?? []) {
     const subject = unreadPartSubject(inventory, part);
     named.push({ part: part.read === "describeMany" ? `the columns of ${subject}` : subject, reason: part.reason });
+  }
+  for (const { part, reason } of inventory.unreadCatalogParts ?? []) {
+    named.push({ part: UNREAD_CATALOG_PART_NAMES[part], reason });
   }
   return {
     named,

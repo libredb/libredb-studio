@@ -60,6 +60,7 @@ A run sends these messages, in either mode and on any engine:
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
    A provider may work out a document collection's fields from a sample of stored documents: no value from them is sent, but such a field name is derived from data.
    When the reading cannot be taken, a server sentence saying why goes in its place.
+   When only the foreign keys or the indexes could not be read, a sentence in the inventory names the part and the reason, which can be the engine's error text.
 5. The relations between those objects, names only, at most 2,000 characters (`MAX_ER_CHARS`).
 
 An Agent-mode run also sends, for each read the model asked for:
@@ -86,6 +87,7 @@ The frozen execution policies bound one run's egress (`AGENT_WORKFLOW_BUDGETS` i
 | `AGENT_MAX_OBJECTIVE_LENGTH` | 4000 | The objective. |
 | `maxModelTurns` | 20-60, by workflow | Model calls per drive. |
 
+The server's own catalog reads may answer up to 50,000 rows and 16 MiB each; their rows stay on the server, and what the model gets of them is the schema inventory and the relations above.
 A read over a bound is refused, not truncated, so a result that reaches the model is whole.
 The rows are counted after the driver returned them, so an oversized read is still paid for at the database.
 Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyRows` in `src/lib/db/operations/read-only-statement.ts`).

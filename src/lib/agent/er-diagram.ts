@@ -197,10 +197,12 @@ function keyColumns(snapshot: AgentContextSnapshot, tableName: string): string {
   const table = snapshot.objects.find((candidate) => candidate.name === tableName);
   if (table === undefined) return "";
   const primary = table.columns.filter((column) => column.isPrimary).map((column) => column.name);
+  const indexesRead = Array.isArray(table.indexes);
   const indexes = Array.isArray(table.indexes) ? table.indexes : [];
   const leading = indexes.map((index) => index.columns[0]).filter((name): name is string => name !== undefined);
   const parts = [
     primary.length === 0 ? null : `primary key ${primary.map(quote).join(", ")}`,
+    indexesRead ? null : "indexes not read",
     leading.length === 0 ? null : `indexed on ${[...new Set(leading)].map(quote).join(", ")}`,
   ].filter((part) => part !== null);
   return parts.length === 0 ? "no primary key and no index in this inventory" : parts.join("; ");

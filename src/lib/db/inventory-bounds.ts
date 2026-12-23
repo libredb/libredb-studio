@@ -40,3 +40,20 @@ export const INVENTORY_PAIR_LIMIT = 1000;
 
 /** The sentence the pair bound is reported with, in both readers. */
 export const PAIR_TRUNCATION_REASON = "container and kind pair limit reached";
+
+/**
+ * The most rows ONE catalog read of a run's grounding answers: its tables with their columns, its foreign keys or its
+ * indexes, each read by one statement (`captureContextSnapshot` in `src/lib/agent/context-snapshot.ts`).
+ *
+ * Its own number and not the 200 rows of a query result, because that one keeps an answer affordable in a prompt and
+ * this answer goes to the server. A table is one row, and a foreign key and an index are one row a column, so a schema
+ * of 1,173 tables with 1,911 foreign keys, the largest measured, answers under 2,000 rows a read: 50,000 leaves room
+ * for one more than twenty times as large and still ends a catalog nobody sized.
+ */
+export const CATALOG_READ_MAX_ROWS = 50_000;
+
+/**
+ * The most bytes one such read answers, its rows as UTF-8 JSON: 16 MiB, half the 32 MiB one page of the provider host
+ * holds, so the limit that refuses is this one, which names itself, and one read stays affordable in process memory.
+ */
+export const CATALOG_READ_MAX_BYTES = 16_777_216;
