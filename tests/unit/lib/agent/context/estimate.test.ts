@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { estimateTokens } from "@/lib/agent/context/estimate";
+import { budgetTokens, estimateTokens, tokenWeight, weightWithin } from "@/lib/agent/context/estimate";
 
 /** The rule of the estimate: a digit 1, a character outside ASCII 1, ASCII punctuation 0.5, anything else 1/4.5. */
 describe("estimateTokens", () => {
@@ -58,5 +58,28 @@ describe("estimateTokens", () => {
     expect([sql.length, marks, digits]).toEqual([86, 10, 2]);
     // 74/4.5 + 10/2 + 2 = 23.4
     expect(estimateTokens(sql)).toBe(24);
+  });
+});
+
+describe("the margin on an estimate that has to stay inside a share", () => {
+  test("is a fifth of the estimate, rounded up", () => {
+    expect(budgetTokens("")).toBe(0);
+    expect(budgetTokens("1")).toBe(2);
+    // 15 * 1.2 is exactly 18.
+    expect(budgetTokens("1".repeat(15))).toBe(18);
+    expect(budgetTokens("1".repeat(100))).toBe(120);
+  });
+
+  test("the weights of the parts are the weight of the whole", () => {
+    const parts = ["select ", "count(*) ", "from işler ", "where id = 42"];
+    expect(parts.reduce((sum, part) => sum + tokenWeight(part), 0)).toBe(tokenWeight(parts.join("")));
+  });
+
+  test("a text of the weight a share allows fits it, and one character more does not", () => {
+    for (const share of [819, 1_638, 3_276, 6_553, 24_000]) {
+      const digits = weightWithin(share) / tokenWeight("1");
+      expect(budgetTokens("1".repeat(digits))).toBeLessThanOrEqual(share);
+      expect(budgetTokens("1".repeat(digits + 1))).toBeGreaterThan(share);
+    }
   });
 });

@@ -36,7 +36,7 @@ import { nameForPrompt } from "@/lib/ai/untrusted-content";
  * segments rather than the item: a `DatabaseObject` always has a `path` and never needs
  * this fallback.
  */
-function addressSegments(object: AgentInventoryObject): readonly string[] {
+export function addressSegments(object: AgentInventoryObject): readonly string[] {
   return object.path ?? object.name.split(".");
 }
 

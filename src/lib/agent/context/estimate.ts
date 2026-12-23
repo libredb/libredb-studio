@@ -28,9 +28,35 @@ const ASCII_WEIGHTS: readonly number[] = Array.from({ length: 128 }, (_, code) =
   return ASCII_PUNCTUATION.test(character) ? PUNCTUATION : OTHER;
 });
 
-/** The plain estimate, with no margin added. A character that takes two code units counts once. */
-export function estimateTokens(text: string): number {
+/**
+ * What a text weighs, in eighteenths of a token. Weights add up exactly, so a text that is put together from parts is
+ * measured part by part and not again for each part. A character that takes two code units counts once.
+ */
+export function tokenWeight(text: string): number {
   let sum = 0;
   for (const character of text) sum += ASCII_WEIGHTS[character.codePointAt(0)!] ?? OUTSIDE_ASCII;
-  return Math.ceil(sum / EIGHTEENTHS);
+  return sum;
+}
+
+/** The plain estimate, with no margin added. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(tokenWeight(text) / EIGHTEENTHS);
+}
+
+/**
+ * The factor on an estimate that has to stay inside a share of the window (#3885), in percent.
+ *
+ * The estimate was between 0.83 and 1.35 of the real count on the tokenizers it was compared with, and 1 / 0.83 is 1.2.
+ * In percent, because 1.2 has no exact floating point value.
+ */
+export const ESTIMATE_MARGIN_PERCENT = 120;
+
+/** The tokens a text is counted with against a share: the estimate with the margin on it. */
+export function budgetTokens(text: string): number {
+  return Math.ceil((estimateTokens(text) * ESTIMATE_MARGIN_PERCENT) / 100);
+}
+
+/** The most a text may weigh so that `budgetTokens` of it is at most `tokens`. */
+export function weightWithin(tokens: number): number {
+  return Math.floor((tokens * 100) / ESTIMATE_MARGIN_PERCENT) * EIGHTEENTHS;
 }
