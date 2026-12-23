@@ -525,9 +525,9 @@ A turn that turns out not to be the answer, because it called a tool or because 
 
 The text is scrubbed of the connection's secrets as provider text is, and the ledger records the text of a turn as the stream shows it.
 The words the model gives a tool, such as a report's claims, are scrubbed when they are recorded (`src/lib/agent/model-words.ts`); a statement is stored as it was written, because it is run again by it.
-A secret can fall on the border of two batches, so as many characters as the longest form of a secret has are held back until the turn ends.
+A secret can fall on the border of two batches, so an end of the text that can be the beginning of one is held back until more of the text says that it is not, or the turn ends.
+Where the end holds an escape or a control character, which can hide a part of a secret, as many characters as the longest form of a secret has are held back.
 A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
-On a connection whose secret is a long key file, a short answer is therefore shown only when its turn ends.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 
 ## Operations and the audit stream

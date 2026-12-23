@@ -6,9 +6,10 @@
  * word whether a turn is the answer; a turn that was not is ended with `final: false`.
  *
  * The text is scrubbed of the connection's secrets as every provider text is. A secret can fall on the border of two
- * batches, so as many characters as the longest secret has are held back until the turn ends, and the whole text of
- * the turn is looked at before each batch. A turn that did not end by itself can have been cut inside a secret, so what
- * is held back of it is never written. The ledger records what `during` gives it (`said`), so the two cannot differ.
+ * batches, so an end that can be the beginning of one is held back until more of the text says that it is not, or the
+ * turn ends (`secretFreeLength`), and the whole text of the turn is looked at before each batch. A turn that did not
+ * end by itself can have been cut inside a secret, so what is held back of it is never written. The ledger records what
+ * `during` gives it (`said`), so the two cannot differ.
  */
 import {
   PROVIDER_TEXT_WITHHELD,

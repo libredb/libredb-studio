@@ -239,4 +239,50 @@ describe("a secret of the connection", () => {
     expect(h.texts().length).toBeGreaterThan(1);
     expect(h.texts().join("")).toBe(text);
   });
+
+  test("that is a long key does not keep a text from being shown as it comes, nor a cut one from being kept", async () => {
+    const key = Buffer.from(crypto.getRandomValues(new Uint8Array(2_250))).toString("base64");
+    const keyScrub: ProviderTextScrub = { type: undefined, forms: secretForms([key]) };
+    expect(key).toHaveLength(3_000);
+    const text = "There are 12 orders. ".repeat(60);
+    for (const finishReason of ["stop", "length", null]) {
+      const h = harness(keyScrub);
+      const words = text.split(/(?<= )/);
+      let shown = 0;
+      const { said } = await h.writer.during(async (onText) => {
+        for (const word of words) onText(word);
+        await pause(0);
+        shown = h.texts().join("").length;
+        return { toolCalls: [], finishReason };
+      });
+      expect(shown).toBeGreaterThanOrEqual(1_200);
+      expect(said).toBe(text);
+      expect(h.texts().join("")).toBe(text);
+    }
+    const inside = harness(keyScrub);
+    expect((await inside.say([text, key.slice(0, 2_000)], 0, "length")).said).toBe(text);
+  });
+
+  test("split over two, three and many batches at random places never reaches the stream", async () => {
+    let state = 3_890;
+    const next = (below: number) => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return Math.floor((state / 2 ** 32) * below);
+    };
+    for (let round = 0; round < 150; round += 1) {
+      const form = scrub.forms[next(scrub.forms.length)] ?? "";
+      const before = "It is a word. ".repeat(40 + next(60)).slice(next(14));
+      const text = `${before}${form}${" And more.".repeat(next(60))}`;
+      const parts = [2, 3, 200][round % 3];
+      const cuts = Array.from({ length: parts - 1 }, () =>
+        round % 2 ? next(text.length) : before.length + next(form.length),
+      ).sort((a, b) => a - b);
+      const h = harness(scrub);
+      const said = await h.say([0, ...cuts].map((from, at) => text.slice(from, cuts[at])));
+      const shown = h.texts();
+      expect(shown.at(-1), `round ${round}`).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(said.said).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(before.startsWith(shown.slice(0, -1).join("")), `round ${round}`).toBe(true);
+    }
+  });
 });
