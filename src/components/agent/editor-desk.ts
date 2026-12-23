@@ -42,7 +42,6 @@ export interface EditorHands {
 export type ReplaceOutcome = "replaced" | "same" | "changed";
 
 interface Judged {
-  readonly answer: string;
   readonly tab: TabText;
   readonly language: AnswerLanguage;
   readonly replacement: Replacement | null;
@@ -54,8 +53,12 @@ export class EditorDesk {
   private now: EditorTabs = { tabs: [], front: null, language: null };
   private readonly hands: EditorHands;
   private readonly listeners = new Set<() => void>();
-  /** The last answer about each question's attachments: every change of any tab asks again for all of them. */
-  private readonly judged = new WeakMap<readonly AgentAttachment[], Judged>();
+  /**
+   * What was said last of each question's attachments and of each answer to it, since "Ask again" leaves two answers to
+   * one list. The same question gets the same object as long as nothing it was judged by has changed: React compares the
+   * objects, and draws without end where each asking gives a new one.
+   */
+  private readonly judged = new WeakMap<readonly AgentAttachment[], Map<string, Judged>>();
   /** The edit that waits until its tab is in the editor. */
   private waiting: { readonly replacement: Replacement; readonly textHash: string } | null = null;
 
@@ -107,17 +110,13 @@ export class EditorDesk {
     const { tabs, language } = this.now;
     const tab = tabs.find(({ id }) => attached.some((one) => isOfEditor(one) && "tab" in one && one.tab.id === id));
     if (tab === undefined || language === null) return null;
-    const last = this.judged.get(attached);
-    if (
-      last?.answer === answer &&
-      last.language === language &&
-      last.tab.text === tab.text &&
-      last.tab.name === tab.name
-    ) {
+    const answers = this.judged.get(attached) ?? new Map<string, Judged>();
+    const last = answers.get(answer);
+    if (last?.language === language && last.tab.text === tab.text && last.tab.name === tab.name) {
       return last.replacement;
     }
     const replacement = replacementOf(attached, answer, [tab], language);
-    this.judged.set(attached, { answer, tab, language, replacement });
+    this.judged.set(attached, answers.set(answer, { tab, language, replacement }));
     return replacement;
   };
 
