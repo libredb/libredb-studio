@@ -126,6 +126,17 @@ describe("the markers of a text that is still being written", () => {
     expect(readTextSoFar(text).trim()).toBe(whole);
   });
 
+  test("a long run of spaces stays as it is, goes with a marker behind it, and is read once", () => {
+    const spaces = " ".repeat(64_000);
+    const startedAtMs = performance.now();
+    expect(readTextSoFar(`Sales${spaces}leads`) === `Sales${spaces}leads`).toBe(true);
+    expect(readTextSoFar(`Sales${spaces}[r1`)).toBe("Sales");
+    expect(readTextSoFar(`Sales [r1]${spaces}, [r2]${spaces}[r3] lead`)).toBe("Sales lead");
+    expect(readTextSoFar(`Sales [r1]${spaces}lead`) === `Sales${spaces}lead`).toBe(true);
+    // Read again from each of its spaces, this takes forty seconds; read once, a few milliseconds.
+    expect(performance.now() - startedAtMs).toBeLessThan(2_000);
+  });
+
   test.each([
     ["Read `arr[r", "Read `arr[r"],
     ["Read `a [r1] b", "Read `a [r1] b"],

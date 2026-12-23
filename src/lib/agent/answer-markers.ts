@@ -12,8 +12,8 @@ const FENCE_LINE = /^\s*```([^`]*)$/;
  */
 const NAMES = String.raw`\[r[1-9]\d*(?:\s*,\s*r[1-9]\d*)*\](?!\()`;
 
-/** Several of them in a row. */
-const MARKERS = String.raw`${NAMES}(?:[ \t]*,?[ \t]*${NAMES})*`;
+/** Several of them in a row. No spaces can be read in two ways here or below, or a long run of them takes seconds. */
+const MARKERS = String.raw`${NAMES}(?:[ \t]*(?:,[ \t]*)?${NAMES})*`;
 
 /** The same between stars that open there, which would be left with nothing in them. */
 const STARRED = String.raw`(?<![^\s(])(\*{1,3})${MARKERS}\1`;
@@ -23,13 +23,13 @@ const STARRED = String.raw`(?<![^\s(])(\*{1,3})${MARKERS}\1`;
  * nothing else. Straight after a letter or a digit it is a subscript, `arr[r3]`, and stays.
  */
 const MARKER = new RegExp(
-  String.raw`[ \t]*(?:\((?:${STARRED}|${MARKERS})\)|${STARRED.replace(String.raw`\1`, String.raw`\2`)}|(?<![\p{L}\p{N}_])${MARKERS})`,
+  String.raw`(?<![ \t])[ \t]*(?:\((?:${STARRED}|${MARKERS})\)|${STARRED.replace(String.raw`\1`, String.raw`\2`)}|(?<![\p{L}\p{N}_])${MARKERS})`,
   "gu",
 );
 
 /** What a marker begins with at the end of a text that goes on: its bracket, or one around it that is not closed yet. */
 const HALF = new RegExp(
-  String.raw`[ \t]*(?<![\p{L}\p{N}_])(?:(?:\(\*{0,3}|(?<![^\s(])\*{1,3})?(?:${MARKERS}[ \t]*,?[ \t]*)?\[(?:r[\dr, \t]*)?|(?:\(\*{0,3}|(?<![^\s(])\*{1,3})${MARKERS}\**)$`,
+  String.raw`(?<![ \t])[ \t]*(?<![\p{L}\p{N}_])(?:(?:\(\*{0,3}|(?<![^\s(])\*{1,3})?(?:${MARKERS}[ \t]*(?:,[ \t]*)?)?\[(?:r[\dr, \t]*)?|(?:\(\*{0,3}|(?<![^\s(])\*{1,3})${MARKERS}\**)$`,
   "u",
 );
 
