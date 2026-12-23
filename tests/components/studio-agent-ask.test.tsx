@@ -545,6 +545,16 @@ describe("into the conversation", () => {
     });
   });
 
+  test("a plan's query that moved in its tab is sent from where it stands now", async () => {
+    await studio(`SELECT 0;\n${TEXT}`);
+    run({ explainedRun: { statement: QUERY, text: TEXT } });
+    await call(bottomPanel.onMakeFaster);
+    expect(toast).not.toHaveBeenCalled();
+    expect(server.questions).toMatchObject([
+      { attachments: [{ kind: "editor-text", text: QUERY, range: { startLine: 3, endLine: 4 } }] },
+    ]);
+  });
+
   test("a whole request attaches only where text is in the box, and while an answer is written", async () => {
     const { box, attached } = await studio();
     run(FAILED);
