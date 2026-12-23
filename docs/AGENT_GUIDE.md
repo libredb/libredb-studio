@@ -46,10 +46,13 @@ Stop ends the model's answer at once and keeps what is there.
 - On a window under 768 pixels there is no editor toolbar: the context menu stays, and the header at the top has **Ask about this query**.
 - A failed query has **Fix with agent**, and a query plan has **Make it faster**.
 - The bar of a result has **Ask about this result**, which attaches the query and never the rows.
-- The menu of a table has **Ask about this table**, in your engine's own word for it.
+- The menu of a table or a view has **Ask about this table**, in your engine's own word for it.
 - The button above the box attaches the open tab, or the part of it you have selected.
 
 What you attach stands above the box with its place, such as `Query 1, lines 4 to 9`, and you can remove it before you send.
+Newer text of the same tab takes the place of the older one.
+Text that is too long is not attached, and a message says so.
+Where the agent cannot open the connection, none of these controls is there.
 A label that begins with "Ask about" sends nothing.
 **Fix with agent** and **Make it faster** send at once when the agent is ready for a question.
 They only attach when there is something in the box, while a question is on its way or an answer is being written, while a conversation is opening, and when the model's context window is too small.

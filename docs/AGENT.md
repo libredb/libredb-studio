@@ -293,7 +293,9 @@ The text of one attachment is at most 16,000 characters, a statement and its mes
 The count is that of a JavaScript string, so an emoji is two characters.
 Longer text is refused with its number and never cut.
 Where `surrounding` is left out of a selection, the model is told that the rest of the tab is not attached because it is too long.
+For text of the editor the model is also told what to write in one fenced block when it suggests a replacement: only the selected part, the whole query of a tab, or the whole statement that failed.
 A tab is named with the SHA-256 of its text, so a reader of the conversation can tell whether it has changed since.
+The browser decides from the stored attachment whether the answer's one query can take the place of that text (`src/lib/agent/replacement.ts`), and the server writes nothing into the editor.
 
 Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
 A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
@@ -309,7 +311,7 @@ The ending is the `run-finished` event with the stop reason `answered-in-text`, 
 | `answerText` | The text a person is shown and the next question is given, without its result markers. |
 | `answerResult` | The result the answer opens with: the first one the text names with a marker such as `[r3]`, or else the last read that returned rows, or else the last read. Where the question read nothing itself, the earlier result it looked at last with `read_result`. |
 | `answerFacts` | What the text cannot show: no query was run (a plan is none), the row count equals the limit, how many of the rows the model was shown in all its looks at them, a named result does not exist, the reply was cut. Each is there only when it is true. |
-| `suggestedQueries` | Each query in a fenced block, as `read`, `change` or `unknown` by the engine's own classifier (`src/lib/agent/suggested-query.ts`). None is ever run. |
+| `suggestedQueries` | Each query in a fenced block, as `read`, `change` or `unknown` by the engine's own classifier (`src/lib/agent/suggested-query.ts`). A part of a query that is `unknown` by itself is read as it would stand in the tab, where the tab went along with the selection. None is ever run. |
 
 The evidence is the run's own `tool-completed` events, so the model does not list it.
 Each result of a statement that has rows tells the model that the person sees them in a table below the answer; a plan, a profile and a reading of the server give their name only.
@@ -323,6 +325,7 @@ A number in the text is not checked against the rows.
 
 An empty turn is asked for the answer twice.
 A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
+A query written for a question with text of the editor or a failed query attached is the answer, and is not asked about.
 A text that ends in a fenced block of nothing but the arguments of a tool its request offered announces a call too, unless the words before it end with a question.
 Each is the answer when it comes again, except a reply that is nothing but such arguments: that is a call no tool was named for, and the run ends as not answered.
 Where only one offered tool takes them, the call is made; the same arguments again, with no other call between, are asked about as any other JSON.
