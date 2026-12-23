@@ -156,8 +156,8 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 ## A migration whose transaction ended early
 
 `/api/db/schema-migration` runs a migration in one transaction where the engine can.
-When that transaction ends before Studio sends COMMIT, the server may have committed it or rolled it back, and Studio does not know which.
-The answer then has the `status` `interrupted`, and its `message` names the statement the transaction ended at.
+When a statement succeeds and that transaction is already over, before Studio has sent COMMIT, the server may have committed it or rolled it back, and Studio does not know which.
+The answer then has the `status` `interrupted`, and its `message` names that statement.
 The statements that ran are in `unconfirmedStatements`, never in `appliedStatements`, also when the last statement was the one.
 The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.

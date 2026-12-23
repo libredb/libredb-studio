@@ -484,14 +484,17 @@ async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome): P
  */
 function endedEarly(run: StartedRun, last: number): MigrationEnd {
   const notExecutedStatements = statementsFrom(run, last + 1);
-  const notSent = notExecutedStatements.length === 0 ? "" : " Nothing after it was sent.";
+  const unknown =
+    notExecutedStatements.length === 0
+      ? "whether the migration was applied."
+      : "whether what it sent was applied. The rest of the migration was not sent.";
   const result = resultOf(run, {
     status: "interrupted",
     unconfirmedStatements: statementsFrom(run, 0).slice(0, last + 1),
     notExecutedStatements,
     rollback: { attempted: false, outcome: "unknown" },
     schemaRefreshRecommended: true,
-    message: `The transaction ended at ${unitName(run, last)}, before Studio sent COMMIT, so Studio does not know whether the migration was applied.${notSent} Check the refreshed schema before retrying.`,
+    message: `The transaction ended at ${unitName(run, last)}, before Studio sent COMMIT, so Studio does not know ${unknown} Check the refreshed schema before retrying.`,
   });
   return { result, left: "not-in-transaction" };
 }

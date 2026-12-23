@@ -1026,7 +1026,7 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
           ...unknownOutcome,
           unconfirmedStatements: ran,
           notExecutedStatements: rest,
-          message: `The transaction ended at statement ${ran.length}, before Studio sent COMMIT, so Studio does not know whether the migration was applied. Nothing after it was sent. Check the refreshed schema before retrying.`,
+          message: `The transaction ended at statement ${ran.length}, before Studio sent COMMIT, so Studio does not know whether what it sent was applied. The rest of the migration was not sent. Check the refreshed schema before retrying.`,
         });
         expect(body.failedStatement).toBeUndefined();
         expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
