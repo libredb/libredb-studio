@@ -28,6 +28,11 @@ let capturedEditorProps: { value?: string; defaultValue?: string } | null = null
 // already holds is not free in real Monaco: it replaces the model's content, which drops
 // the undo stack and moves the caret, so "did not write" is worth asserting.
 let capturedSetValues: string[] = [];
+// Every edit of the model that keeps the undo stack, in order: the texts `executeEdits` wrote, the line endings
+// `pushEOL` set and the undo stops around them, so a test can assert that a write is one step of its own.
+let capturedUndoSteps: string[] = [];
+// The caret the last `executeEdits` asked for.
+let capturedEndCursor: unknown = null;
 // Every language id the mock Monaco was asked to register before the editor mounted, in order
 // (#1085). The mock's `getLanguages` answers none, so each idempotent register call records.
 let capturedLanguageRegistrations: string[] = [];
@@ -61,6 +66,9 @@ mock.module("@monaco-editor/react", () => ({
     const valueRef = React.useRef(value ?? defaultValue ?? "");
     const [textValue, setTextValue] = React.useState(value ?? defaultValue ?? "");
     const mountedRef = React.useRef(false);
+    // Whether the model holds an undo step: any edit adds one, and `setValue` drops them all.
+    const hasHistoryRef = React.useRef(false);
+    const eolRef = React.useRef("\n");
     // 4.7.0 keeps the first render's `beforeMount` and `onMount` in refs and calls each once, so
     // a mount that `deferEditorMount` holds back still runs the handlers of the first render.
     const firstMountHandlersRef = React.useRef({ beforeMount, onMount });
@@ -96,8 +104,17 @@ mock.module("@monaco-editor/react", () => ({
             public endColumn: number,
           ) {}
         },
+        Selection: {
+          fromPositions: (start: { lineNumber: number; column: number }) => ({
+            selectionStartLineNumber: start.lineNumber,
+            selectionStartColumn: start.column,
+            positionLineNumber: start.lineNumber,
+            positionColumn: start.column,
+          }),
+        },
         editor: {
           defineTheme: mock(() => {}),
+          EndOfLineSequence: { LF: 0, CRLF: 1 },
         },
         languages: {
           getLanguages: () => [] as { id: string }[],
@@ -113,11 +130,19 @@ mock.module("@monaco-editor/react", () => ({
         },
       };
 
+      const fullRange = () => ({
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: valueRef.current.length + 1,
+        getStartPosition: () => ({ lineNumber: 1, column: 1 }),
+      });
       const editorMock = {
         getId: () => "vs.editor.ICodeEditor:1",
         getValue: () => valueRef.current,
         setValue: (next: string) => {
           capturedSetValues.push(next);
+          hasHistoryRef.current = false;
           valueRef.current = next;
           setTextValue(next);
           // Real Monaco reports a programmatic write through the same model-change event
@@ -125,6 +150,23 @@ mock.module("@monaco-editor/react", () => ({
           // setValue and the external-change sync alike. The component counts on that:
           // it is how the parent's mirror learns about a write it did not make.
           onChange?.(next);
+        },
+        revealPosition: mock(() => {}),
+        pushUndoStop: () => {
+          capturedUndoSteps.push("stop");
+          return true;
+        },
+        executeEdits: (_source: string, edits: { range: unknown; text: string }[], endCursor?: unknown) => {
+          const [edit] = edits;
+          // The stand-in replaces whole texts only, so an edit of anything else would be applied wrongly.
+          expect(edit.range).toMatchObject({ startColumn: 1, endColumn: valueRef.current.length + 1 });
+          capturedUndoSteps.push(edit.text);
+          capturedEndCursor = endCursor;
+          hasHistoryRef.current = true;
+          valueRef.current = edit.text;
+          setTextValue(edit.text);
+          onChange?.(edit.text);
+          return true;
         },
         getSelection: () => mockSelectionReturn,
         getModel: () =>
@@ -135,6 +177,14 @@ mock.module("@monaco-editor/react", () => ({
                 getValue: () => valueRef.current,
                 getOffsetAt: () => mockCursorOffset,
                 getPositionAt: (offset: number) => ({ lineNumber: 1, column: offset + 1 }),
+                getFullModelRange: fullRange,
+                canUndo: () => hasHistoryRef.current,
+                canRedo: () => false,
+                getEOL: () => eolRef.current,
+                pushEOL: (eol: number) => {
+                  eolRef.current = eol === 1 ? "\r\n" : "\n";
+                  capturedUndoSteps.push(eol === 1 ? "CRLF" : "LF");
+                },
               },
         getPosition: () => ({ lineNumber: 1, column: mockCursorOffset + 1 }),
         deltaDecorations: (...args: unknown[]) => mockDeltaDecorations(...args),
@@ -177,6 +227,7 @@ mock.module("@monaco-editor/react", () => ({
       "data-testid": "mock-monaco-editor",
       value: textValue,
       onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        hasHistoryRef.current = true;
         valueRef.current = e.target.value;
         setTextValue(e.target.value);
         onChange?.(e.target.value);
@@ -359,6 +410,8 @@ describe("QueryEditor", () => {
     mockUpdateOptions = mock((..._a: unknown[]) => {});
     capturedEditorProps = null;
     capturedSetValues = [];
+    capturedUndoSteps = [];
+    capturedEndCursor = null;
     capturedLanguageRegistrations = [];
     deferEditorMount = false;
     mountDeferredEditor = null;
@@ -1348,6 +1401,7 @@ describe("QueryEditor", () => {
       rerender(React.createElement(QueryEditor, { ...props, value: "SELECT 1 FROM t" }));
     });
     expect(capturedSetValues).toEqual([]);
+    expect(capturedUndoSteps).toEqual([]);
     expect(editor.value).toBe("SELECT 1 FROM t");
   });
 
@@ -1369,6 +1423,7 @@ describe("QueryEditor", () => {
       rerender(React.createElement(QueryEditor, { ...props, value: "SELECT 2" }));
     });
     expect(capturedSetValues).toEqual([]);
+    expect(capturedUndoSteps).toEqual([]);
     expect(editor.value).toBe("SELECT 2");
   });
 
@@ -1617,6 +1672,121 @@ describe("QueryEditor", () => {
       rerender(React.createElement(QueryEditor, { ...props, value: "SELECT 1" }));
     });
     expect(editor.value).toBe("SELECT 1 and typing");
+  });
+
+  // -----------------------------------------------------------------------
+  // Text from outside is one undoable step (#3880). The undo itself is asserted in the real
+  // editor, by e2e/editor-undo.spec.ts; these pin which write the component chooses.
+  // -----------------------------------------------------------------------
+
+  describe("a text set from outside (#3880)", () => {
+    const mounted = (overrides: Partial<Parameters<typeof QueryEditor>[0]> = {}) => {
+      const props = createDefaultProps({
+        value: "SELECT 1",
+        documentId: "tab-1",
+        onContentChange: mock(() => {}),
+        ...overrides,
+      });
+      const ref = React.createRef<import("@/components/QueryEditor").QueryEditorRef>();
+      const view = render(React.createElement(QueryEditor, { ...props, ref }));
+      return {
+        ref,
+        editor: view.queryByTestId("mock-monaco-editor") as HTMLTextAreaElement,
+        getByText: view.getByText,
+        show: (next: Partial<typeof props>) =>
+          act(() => view.rerender(React.createElement(QueryEditor, { ...props, ...next, ref }))),
+      };
+    };
+
+    test("a new value of the same document is one undo step, with the caret at its start", () => {
+      const { editor, show } = mounted();
+      show({ value: "SELECT saved" });
+      expect(editor.value).toBe("SELECT saved");
+      expect(capturedUndoSteps).toEqual(["stop", "SELECT saved", "stop"]);
+      expect(capturedSetValues).toEqual([]);
+      expect(capturedEndCursor).toEqual([
+        { selectionStartLineNumber: 1, selectionStartColumn: 1, positionLineNumber: 1, positionColumn: 1 },
+      ]);
+    });
+
+    test("the line endings of the new text belong to the same step", () => {
+      const { show } = mounted();
+      show({ value: "SELECT 1,\r\n2" });
+      expect(capturedUndoSteps).toEqual(["stop", "SELECT 1,\r\n2", "CRLF", "stop"]);
+      capturedUndoSteps = [];
+      show({ value: "SELECT 1,\n2" });
+      expect(capturedUndoSteps).toEqual(["stop", "SELECT 1,\n2", "LF", "stop"]);
+    });
+
+    test("the ref's setValue, Format and Clear are one undo step each, and equal text is none", () => {
+      const { ref, getByText } = mounted({ value: '{"a":1}', language: "json" });
+      act(() => ref.current?.format());
+      act(() => ref.current?.format());
+      act(() => ref.current?.setValue("{}"));
+      act(() => ref.current?.setValue("{}"));
+      fireEvent.click(getByText("Clear"));
+      fireEvent.click(getByText("Clear"));
+      expect(capturedUndoSteps).toEqual(["stop", '{\n  "a": 1\n}', "stop", "stop", "{}", "stop", "stop", "", "stop"]);
+      expect(capturedSetValues).toEqual([]);
+    });
+
+    test("another document's text drops the history, and so does an equal text over an edited buffer", () => {
+      const { editor, show } = mounted();
+      show({ value: "SELECT 2", documentId: "tab-2" });
+      expect(capturedSetValues).toEqual(["SELECT 2"]);
+
+      // Tab 2 is edited and ends with the text tab 3 holds. Leaving the model alone would keep tab 2's steps, so an
+      // undo in tab 3 would show tab 2's text.
+      act(() => {
+        fireEvent.change(editor, { target: { value: "SELECT secret" } });
+        fireEvent.change(editor, { target: { value: "" } });
+      });
+      show({ value: "", documentId: "tab-3" });
+      expect(capturedSetValues).toEqual(["SELECT 2", ""]);
+      expect(capturedUndoSteps).toEqual([]);
+    });
+
+    test("a document that changed before the editor mounted is not a change of document afterwards", () => {
+      // Both hosts restore their tabs while Monaco is still loading, so the tab the editor mounts on is not the one
+      // of the first render.
+      deferEditorMount = true;
+      const { editor, show } = mounted({ value: "", documentId: "tab-default" });
+      show({ value: "", documentId: "tab-restored" });
+      act(() => mountDeferredEditor?.());
+      act(() => {
+        fireEvent.change(editor, { target: { value: "SELECT typed" } });
+      });
+      show({ value: "SELECT typed", documentId: "tab-restored" });
+      show({ value: "SELECT saved", documentId: "tab-restored" });
+      expect(capturedSetValues).toEqual([]);
+      expect(capturedUndoSteps).toEqual(["stop", "SELECT saved", "stop"]);
+    });
+
+    test("an outside text lands while a keystroke is on its way up, and its echo undoes no newer keystroke", () => {
+      const sentUp: string[] = [];
+      const { editor, show } = mounted({ onContentChange: (text) => sentUp.push(text) });
+      act(() => {
+        fireEvent.change(editor, { target: { value: "SELECT 12" } });
+      });
+      // The parent has not rendered with the keystroke yet when the saved query replaces the text.
+      show({ value: "SELECT saved" });
+      expect(editor.value).toBe("SELECT saved");
+      // The outside text goes up after the keystroke, so a parent that applies what it is told in order ends on it.
+      expect(sentUp).toEqual(["SELECT 12", "SELECT saved"]);
+
+      act(() => {
+        fireEvent.change(editor, { target: { value: "SELECT saved a" } });
+        fireEvent.change(editor, { target: { value: "SELECT saved ab" } });
+      });
+      // The echoes come back late: first the outside text's own, on a render that carries it again, then a keystroke's.
+      show({ value: "SELECT saved", schemaContext: "[]" });
+      expect(editor.value).toBe("SELECT saved ab");
+      show({ value: "SELECT saved a" });
+      expect(editor.value).toBe("SELECT saved ab");
+      show({ value: "SELECT saved ab" });
+      expect(editor.value).toBe("SELECT saved ab");
+      expect(capturedUndoSteps).toEqual(["stop", "SELECT saved", "stop"]);
+    });
   });
 
   // -----------------------------------------------------------------------
@@ -2091,8 +2261,8 @@ describe("QueryEditor", () => {
   }
 
   test("the format shortcut and Format SQL leave a tab retyped from SQL to another language as written", () => {
-    // The SQL formatter rewrites `up == 0` as `up = = 0`, and Monaco's setValue clears the undo history, so on a tab in
-    // a language other than SQL the rewrite would damage the text and could not be taken back.
+    // The SQL formatter rewrites `up == 0` as `up = = 0`, so on a tab in a language other than SQL the rewrite would
+    // damage the text.
     mockSqlFormat.mockClear();
     const other = plantedOtherLanguageEngine();
     const props = createDefaultProps({ value: "up == 0", language: "sql", databaseType: "postgres" });
@@ -2108,7 +2278,7 @@ describe("QueryEditor", () => {
     });
 
     expect(mockSqlFormat).not.toHaveBeenCalled();
-    expect(capturedSetValues).toEqual([]);
+    expect(capturedUndoSteps).toEqual([]);
     expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe("up == 0");
   });
 
@@ -2117,7 +2287,7 @@ describe("QueryEditor", () => {
     const props = createDefaultProps({ value: "up == 0", language: "sql", databaseType: "postgres" });
     const { rerender } = render(React.createElement(QueryEditor, props));
     rerender(React.createElement(QueryEditor, { ...props }));
-    capturedSetValues = [];
+    mockSqlFormat.mockImplementationOnce(() => "up = = 0").mockImplementationOnce(() => "up = = = 0");
 
     act(() => {
       capturedCommands[1].handler();
@@ -2127,7 +2297,7 @@ describe("QueryEditor", () => {
     });
 
     expect(mockSqlFormat).toHaveBeenCalledTimes(2);
-    expect(capturedSetValues).toEqual(["up == 0", "up == 0"]);
+    expect(capturedUndoSteps).toEqual(["stop", "up = = 0", "stop", "stop", "up = = = 0", "stop"]);
   });
 
   test("Format SQL is offered on an SQL tab only, and follows the tab's language after mount (#1085)", () => {
@@ -2199,7 +2369,7 @@ describe("QueryEditor", () => {
       capturedActions.find((a) => a.id === "format-sql")!.run();
     });
     expect(mockSqlFormat).not.toHaveBeenCalled();
-    expect(capturedSetValues).toEqual([]);
+    expect(capturedUndoSteps).toEqual([]);
     expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe("SELECT r'C:\\' AS a");
   });
 

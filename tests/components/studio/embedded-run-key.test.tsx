@@ -70,7 +70,8 @@ const MONACO = {
       public endColumn: number,
     ) {}
   },
-  editor: { defineTheme: () => {} },
+  Selection: { fromPositions: (start: { lineNumber: number; column: number }) => start },
+  editor: { defineTheme: () => {}, EndOfLineSequence: { LF: 0, CRLF: 1 } },
   languages: {
     getLanguages: () => [] as { id: string }[],
     register: () => {},
@@ -123,6 +124,13 @@ mock.module("@monaco-editor/react", () => {
         setValue: (next: string) => {
           state.type(next);
         },
+        revealPosition: () => {},
+        pushUndoStop: () => true,
+        // QueryEditor writes an outside text as one edit over the whole text (#3880).
+        executeEdits: (_source: string, edits: { text: string }[]) => {
+          state.type(edits[0].text);
+          return true;
+        },
         getSelection: () => {
           const selection = state.selection;
           return selection === null ? null : { ...selection, isEmpty: () => selection.start === selection.end };
@@ -133,6 +141,10 @@ mock.module("@monaco-editor/react", () => {
           getValueInRange: (range: { start: number; end: number }) => state.buffer.slice(range.start, range.end),
           getOffsetAt: (position: { column: number }) => position.column - 1,
           getPositionAt: positionAt,
+          getFullModelRange: () => ({ getStartPosition: () => positionAt(0) }),
+          getEOL: () => "\n",
+          canUndo: () => false,
+          canRedo: () => false,
         }),
         deltaDecorations: () => [],
         onDidBlurEditorText: () => {},

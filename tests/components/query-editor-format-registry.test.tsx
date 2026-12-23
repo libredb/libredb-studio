@@ -50,13 +50,20 @@ mock.module("@monaco-editor/react", () => ({
       const editor = {
         getId: () => "vs.editor.ICodeEditor:1",
         getValue: () => valueRef.current,
-        setValue: (next: string) => {
-          valueRef.current = next;
-          setText(next);
-          onChange?.(next);
+        revealPosition: () => undefined,
+        pushUndoStop: () => true,
+        // QueryEditor writes the formatted text as one edit over the whole text (#3880).
+        executeEdits: (_source: string, edits: { text: string }[]) => {
+          valueRef.current = edits[0].text;
+          setText(edits[0].text);
+          onChange?.(edits[0].text);
+          return true;
         },
         getSelection: () => null,
-        getModel: () => null,
+        getModel: () => ({
+          getValue: () => valueRef.current,
+          getFullModelRange: () => ({ getStartPosition: () => ({ lineNumber: 1, column: 1 }) }),
+        }),
         getPosition: () => null,
         onDidBlurEditorText: () => undefined,
         onDidChangeCursorSelection: () => undefined,
@@ -74,7 +81,11 @@ mock.module("@monaco-editor/react", () => ({
         deltaDecorations: () => [],
         focus: () => undefined,
       };
-      const monaco = { KeyMod: { CtrlCmd: 1, Alt: 2, Shift: 4 }, KeyCode: { Enter: 3, KeyF: 36 } };
+      const monaco = {
+        KeyMod: { CtrlCmd: 1, Alt: 2, Shift: 4 },
+        KeyCode: { Enter: 3, KeyF: 36 },
+        Selection: { fromPositions: (start: unknown) => start },
+      };
       onMount?.(editor, monaco);
       // Mounted once, as @monaco-editor/react calls the first render's onMount once.
       // oxlint-disable-next-line react-hooks/exhaustive-deps
