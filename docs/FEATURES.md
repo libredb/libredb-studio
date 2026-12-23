@@ -96,10 +96,17 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## AI
 
 - **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables.
-- **No model configured:** the database agent is not drawn, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
-- **Database agent:** a read-only run that drafts statements, reads their results and answers with the evidence beside it ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+- **No model configured:** an administrator sees in the place of the database agent what is missing and everybody else sees no agent, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
+- **Database agent:** in a panel beside the editor you ask about the connected database in your own words, and ask on in the same conversation ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+  The answer is text, with the first rows it read in a card below it; all of them open in the results grid.
+  The line under an answer lists the queries that ran, and says when none did.
+- **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
+  Where the only reading an engine allows is what its server reports about itself, the choice is that one.
+  None of them lets it change anything.
+- **The agent's queries:** a query opens in a new editor tab, where you check it and run it, and never replaces text you wrote.
+  One that changes data, or may, says so and was not run.
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
-- **Plan mode:** a model with no tools drafts a statement for you to run yourself.
+- **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
 - **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.
