@@ -239,6 +239,10 @@ function copyKeyName(name: string): void {
   });
 }
 
+/** `Scan more` and `Scan all`, which are off by `aria-disabled` alone (see `walkOver`). */
+const WALK_CONTROL =
+  "rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 export function KeyBrowser({
   connection,
   capability,
@@ -650,20 +654,28 @@ export function KeyBrowser({
     if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
     return panelRows.findIndex((row) => panelRowId(row) === focused.id);
   }, [panelRows, focused]);
+  /*
+   * A LOAD-MORE ROW THAT GOES WITH THE FOCUS ON IT HANDS IT TO THE ROW THAT TOOK ITS PLACE (#3868), or the browser
+   * drops it on the document and the next Tab starts at the top of the page. The row's own ref cleanup is what knows,
+   * because React runs it while the element is still in the document: a reader who has gone on to the editor or to the
+   * filter, whose first letter takes every such row away, keeps the focus where they put it. The effect is the same
+   * commit's, so nothing that lands later is taken for the row leaving. A row the window unmounted is still listed,
+   * and keeps no focus to hand over, as any row scrolled out of sight.
+   */
+  const loadMoreLeftFocused = useRef(false);
+  const watchLoadMore = useCallback(
+    (element: HTMLButtonElement | null) => () => {
+      if (document.activeElement === element) loadMoreLeftFocused.current = true;
+    },
+    [],
+  );
   useEffect(() => {
-    if (focused === null || focusedRow !== -1 || !focused.id.startsWith("loadMore ")) return;
-    if (panelRows.length === 0 || treeRef.current === null) return;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && treeRef.current.contains(active)) return;
-    const nextIndex = Math.min(focused.index, panelRows.length - 1);
-    const nextRow = panelRows[nextIndex];
-    if (nextRow === undefined) return;
-    const nextId = panelRowId(nextRow);
-    setFocused({ id: nextId, index: nextIndex });
-    const rows = treeRef.current.querySelectorAll<HTMLElement>("[data-row-id]");
-    const target = Array.from(rows).find((el) => el.dataset.rowId === nextId);
-    target?.focus();
-  }, [focused, focusedRow, panelRows]);
+    if (!loadMoreLeftFocused.current) return;
+    loadMoreLeftFocused.current = false;
+    if (focused === null || focusedRow !== -1) return;
+    const place = Math.min(focused.index, panelRows.length - 1);
+    treeRef.current?.querySelector<HTMLElement>(`[data-row="${place}"]`)?.focus();
+  });
   const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
@@ -835,6 +847,26 @@ export function KeyBrowser({
     return `${listed.toLocaleString("en-US")} entr${listed === 1 ? "y" : "ies"} listed in this folder${more}`;
   };
 
+  /*
+   * WHEN THE TWO WALK CONTROLS ARE OFF. Neither is ever `disabled`: a browser takes the focus off a button that turns
+   * `disabled` under a press, and the next Tab starts at the top of the page (#3868). `aria-disabled` says the same to
+   * a reader, and the handler is what refuses the press.
+   *
+   * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no cursor to continue from, so
+   * pressing either of these fires nothing: measured in a browser with the prefix `nosuch/`, where the panel showed its
+   * refusal and `List all of this level` still took the press and did nothing at all. `error` is the level's own
+   * refusal; the walk's end is `exhausted` beside it.
+   *
+   * `exhausted` ends both. Without it `Scan all` stays on for an engine whose walk is over and does nothing when
+   * pressed: measured on a message broker connection, a press fired zero requests while the panel's own sentence advised
+   * reading again, so the screen recommended an action its only working button could not perform. For every other engine
+   * `exhausted` is true exactly when the cursor says the walk ended, which is when `Scan all` has nothing left to ask
+   * for either.
+   */
+  const walkOver = exhausted || heldFull || error !== null;
+  const scanMoreOff = busy || scanningAll || walkOver;
+  const scanAllOff = (busy && !scanningAll) || walkOver;
+
   const [menu, setMenu] = useState<KeyMenu | null>(null);
   /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
   const menuIndex =
@@ -957,55 +989,28 @@ export function KeyBrowser({
           {progressSuffix}
         </span>
         <div className="flex items-center gap-1">
-          {(() => {
-            const scanMoreBlocked = exhausted || heldFull || error !== null;
-            const scanMoreDisabled = busy || scanningAll || scanMoreBlocked;
-            const scanAllBlocked = exhausted || heldFull || error !== null;
-            const scanAllDisabled = (busy && !scanningAll) || scanAllBlocked;
-            return (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!scanMoreDisabled) void scanMore();
-                  }}
-                  /*
-                   * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no
-                   * cursor to continue from, so pressing either of these fires nothing: measured in a
-                   * browser with the prefix `nosuch/`, where the panel showed its refusal and `List all of
-                   * this level` still took the press and did nothing at all. `error` is the level's own
-                   * refusal; the walk's end is `exhausted` beside it.
-                   */
-                  disabled={scanMoreBlocked}
-                  aria-disabled={scanMoreDisabled}
-                  className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                >
-                  {levels ? "List more" : "Scan more"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (scanAllDisabled) return;
-                    if (scanningAll) stop();
-                    else void scanAll();
-                  }}
-                  /*
-                   * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
-                   * stays enabled on an engine whose walk is over and does nothing when pressed: measured on a
-                   * message broker connection, a press fired zero requests while the panel's own sentence advised reading
-                   * again, so the screen recommended an action its only enabled button could not perform. For every
-                   * other engine `exhausted` is true exactly when the cursor says the walk ended, which is when
-                   * `Scan all` has nothing left to ask for either.
-                   */
-                  disabled={scanAllBlocked}
-                  aria-disabled={scanAllDisabled}
-                  className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                >
-                  {scanningAll ? "Stop" : levels ? "List all of this level" : "Scan all"}
-                </button>
-              </>
-            );
-          })()}
+          <button
+            type="button"
+            onClick={() => {
+              if (!scanMoreOff) void scanMore();
+            }}
+            aria-disabled={scanMoreOff}
+            className={WALK_CONTROL}
+          >
+            {levels ? "List more" : "Scan more"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (scanAllOff) return;
+              if (scanningAll) stop();
+              else void scanAll();
+            }}
+            aria-disabled={scanAllOff}
+            className={WALK_CONTROL}
+          >
+            {scanningAll ? "Stop" : levels ? "List all of this level" : "Scan all"}
+          </button>
         </div>
       </div>
 
@@ -1233,7 +1238,7 @@ export function KeyBrowser({
               return (
                 <div
                   key="database"
-                  data-row-id={panelRowId(row)}
+                  data-row={index}
                   role="treeitem"
                   aria-level={1}
                   aria-setsize={1}
@@ -1293,7 +1298,8 @@ export function KeyBrowser({
                 <button
                   key={`more:${key}`}
                   type="button"
-                  data-row-id={panelRowId(row)}
+                  data-row={index}
+                  ref={watchLoadMore}
                   data-testid="key-browser-load-more"
                   aria-disabled={loading}
                   onClick={() => {
@@ -1403,7 +1409,7 @@ export function KeyBrowser({
             return (
               <div
                 key={key}
-                data-row-id={panelRowId(row)}
+                data-row={index}
                 ref={focusKey === key ? focusReturned : undefined}
                 role="treeitem"
                 aria-labelledby={ROW_NAME_PARTS.map((part) => `${rowId}-${part}`).join(" ")}

@@ -89,6 +89,17 @@ function renderLevel(request?: KeyPatternRequest, level: ContainerLevelSpec = LE
   return render(<KeyBrowser connection={CONNECTION} capability={CAPABILITY} databaseLevel={level} request={request} />);
 }
 
+/**
+ * Whether a walk control is off. It says so in `aria-disabled` and never in `disabled`, whose browser behaviour is to
+ * take the focus off a button that turns off under a press (#3868). happy-dom keeps that focus, so the attribute is
+ * what a test here can hold.
+ */
+function isOff(label: string): boolean {
+  const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  return button.getAttribute("aria-disabled") === "true";
+}
+
 /** The progress line's text, which is the one number the panel promises to keep honest. */
 function progress(): string {
   return screen.getByTestId("key-browser-progress").textContent ?? "";
@@ -333,7 +344,7 @@ describe("KeyBrowser", () => {
      * that ignored the reader.
      */
     for (const label of ["Scan more", "Scan all"]) {
-      expect((screen.getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff(label)).toBe(true);
     }
   });
 
@@ -417,8 +428,37 @@ describe("KeyBrowser", () => {
     // A spent cursor is the only end-of-walk signal there is, and a button that stayed enabled would
     // re-walk a key space it has already seen.
     await waitFor(() => {
-      expect((screen.getByText("Scan more") as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff("Scan more")).toBe(true);
     });
+  });
+
+  test("Scan all keeps the focus through its walk, and asks nothing once the walk is over", async () => {
+    let call = 0;
+    mockGlobalFetch({
+      "/api/db/keys/scan": () => {
+        call += 1;
+        return page([`app:${call}`], call < 4 ? String(call) : "0");
+      },
+    });
+    renderBrowser();
+    await waitFor(() => {
+      expect(isOff("Scan all")).toBe(false);
+    });
+
+    const all = screen.getByText("Scan all");
+    all.focus();
+    fireEvent.click(all);
+    await waitFor(() => {
+      expect(call).toBe(4);
+      expect(isOff("Scan all")).toBe(true);
+    });
+    expect(document.activeElement).toBe(all);
+
+    fireEvent.click(all);
+    fireEvent.click(screen.getByText("Scan more"));
+    // A press that asked would have sent its request in the click, before this render.
+    expect(call).toBe(4);
+    expect(isOff("Scan more")).toBe(true);
   });
 
   test("Stop ends the loop and leaves the walk resumable", async () => {
@@ -782,7 +822,83 @@ describe("KeyBrowser", () => {
       await waitFor(() => {
         expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
       });
-      expect(document.activeElement).not.toBe(document.body);
+      // The row went with the focus on it, so the row that took its place has it.
+      expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      expect(document.activeElement?.textContent).toContain("app:last");
+    });
+
+    test("leaves the focus where the reader put it when the row goes", async () => {
+      let land!: () => void;
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": async () => {
+          call += 1;
+          if (call === 1) return page(["app:env"], "9");
+          await new Promise<void>((resolve) => {
+            land = resolve;
+          });
+          return page(["app:last"], "0");
+        },
+      });
+      render(
+        <>
+          <textarea aria-label="Editor" />
+          <KeyBrowser connection={CONNECTION} capability={CAPABILITY} />
+        </>,
+      );
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const more = screen.getByTestId("key-browser-load-more");
+      more.focus();
+      fireEvent.click(more);
+
+      // The page is still on its way when the reader goes back to the statement.
+      screen.getByLabelText("Editor").focus();
+      land();
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      expect(document.activeElement).toBe(screen.getByLabelText("Editor"));
+
+      // And a page that lands later, with the focus on nothing, does not bring it back into the tree.
+      screen.getByLabelText("Editor").blur();
+      fireEvent.click(screen.getByTestId("key-browser-refresh"));
+      await waitFor(() => {
+        expect(call).toBe(3);
+      });
+      land();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0", "app:last@1"]);
+      });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    test("does not take the focus from the filter, whose first letter takes the row away", async () => {
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          return page([`app:env${call}`], "9");
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId("key-browser-load-more"));
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0", "app:env1@1", "app:env2@1"]);
+      });
+
+      const filter = screen.getByLabelText("Filter the keys found") as HTMLInputElement;
+      await user.click(filter);
+      await user.keyboard("env2");
+      expect(filter.value).toBe("env2");
+      expect(document.activeElement).toBe(filter);
     });
 
     test("stops offering itself for a prefix whose own walk came back spent", async () => {
@@ -1491,8 +1607,8 @@ describe("KeyBrowser", () => {
       expect(progress()).toBe("Scanned 10000/12000");
 
       // The two controls that take pages do not offer one...
-      expect((screen.getByText("Scan more") as HTMLButtonElement).disabled).toBe(true);
-      expect((screen.getByText("Scan all") as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff("Scan more")).toBe(true);
+      expect(isOff("Scan all")).toBe(true);
 
       // ...and a prefix's own row does not either: a scoped page would be filtered, deduplicated and
       // dropped, so an offer that cannot deliver is worse than none. The cursor is still live, which
@@ -2879,7 +2995,7 @@ describe("a panel listed one level at a time", () => {
         "Holding 10,000 keys and folders, which is this panel's limit. Narrow the prefix to list a smaller part of the key space.",
       );
     });
-    expect((screen.getByText("List more") as HTMLButtonElement).disabled).toBe(true);
+    expect(isOff("List more")).toBe(true);
     expect(progress()).toBe("Listed 10000");
     held.unmount();
     restoreGlobalFetch();
@@ -2934,8 +3050,8 @@ describe("a panel listed one level at a time", () => {
       expect(screen.queryByTestId("key-browser-held")).not.toBeNull();
     });
 
-    expect((screen.getByText("List more") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByText("List all of this level") as HTMLButtonElement).disabled).toBe(true);
+    expect(isOff("List more")).toBe(true);
+    expect(isOff("List all of this level")).toBe(true);
   });
 
   test("a folder above a handed-over prefix claims no listing, and opening it after a close lists its level", async () => {
