@@ -23,10 +23,12 @@ import { configureMonacoLoader } from "@/lib/editor/monaco-loader";
 import { defineStudioThemes, STUDIO_THEME_DARK, STUDIO_THEME_LIGHT } from "@/lib/editor/monaco-theme";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { useMonacoInstance } from "@/hooks/use-monaco-instance";
+import type { TextRange } from "@/lib/editor/text-range";
 import { logger } from "@/lib/logger";
 import { connectionEngineRefusal, engineRefusalError, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { setLineNumbersPreference, useLineNumbersPreference } from "@/hooks/use-line-numbers-preference";
+import { AskAgentButton } from "@/components/ask-agent-button";
 import { writeToClipboard } from "@/components/copy-button";
 import { toast } from "sonner";
 import { cursorTarget, selectionTarget } from "@/lib/sql/run-target";
@@ -47,11 +49,28 @@ const CAN_EXPLAIN_CONTEXT_KEY = "libredbCanExplain";
 // entry is offered, which is an SQL tab only (see the format gate below).
 const CAN_FORMAT_SQL_CONTEXT_KEY = "libredbCanFormatSql";
 
+// Context keys of the two entries that ask the agent (#3892): whether there is an agent to ask, and whether the
+// selection holds text. An action's label is fixed at registration, so each label is an entry of its own.
+const CAN_ASK_AGENT_CONTEXT_KEY = "libredbCanAskAgent";
+const SELECTS_TEXT_CONTEXT_KEY = "libredbSelectsText";
+
+const ASK_ABOUT_SELECTION = "Ask about selection";
+const ASK_ABOUT_QUERY = "Ask about this query";
+
 export interface QueryEditorRef {
   getSelectedText: () => string;
+  /** The selected text with its place in the document, which is empty at a bare caret. Null before the editor is there. */
+  getSelectedRange: () => { readonly text: string; readonly range: TextRange } | null;
   getEffectiveQuery: () => string;
   getValue: () => string;
   setValue: (value: string) => void;
+  /**
+   * Writes `text` over a part of the document as one undoable edit, in the document's own line endings. The caret goes to
+   * its start.
+   *
+   * @throws {RangeError} The document has no such place.
+   */
+  replaceRange: (range: TextRange, text: string) => void;
   focus: () => void;
   format: () => void;
 }
@@ -90,6 +109,11 @@ export interface QueryEditorProps {
    * editors on one page the key runs only in the one that has focus.
    */
   onExecute?: (query: string) => void;
+  /**
+   * Asks the agent about the selection, or about the whole text where the selection holds none. The host reads both from
+   * the ref. Without it neither the toolbar nor the context menu offers it.
+   */
+  onAskAgent?: () => void;
   language?: EditorLanguage;
   /**
    * The connected engine, whose catalog entry's SQL text decides how an SQL tab completes, formats and where its
@@ -230,6 +254,42 @@ function replaceText(
   if (!keepView) editor.revealPosition(start);
 }
 
+/**
+ * Writes `newText` over `range` alone, as one step of the undo history.
+ *
+ * It never changes the document's line endings, as `replaceText` does for a whole text: that empties the buffer on the
+ * way and would rewrite every line around the range. The new text takes the document's endings instead.
+ */
+function replacePart(
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  monaco: typeof Monaco,
+  { startLine, startColumn, endLine, endColumn }: TextRange,
+  newText: string,
+): void {
+  const model = editor.getModel();
+  if (model === null) return;
+  const range = new monaco.Range(startLine, startColumn, endLine, endColumn);
+  // Monaco moves a place outside the document to the nearest one inside it and writes there.
+  const held = model.validateRange(range);
+  if (
+    held.startLineNumber !== startLine ||
+    held.startColumn !== startColumn ||
+    held.endLineNumber !== endLine ||
+    held.endColumn !== endColumn
+  ) {
+    throw new RangeError(
+      `The document has no place from line ${startLine}, column ${startColumn} to line ${endLine}, column ${endColumn}.`,
+    );
+  }
+  const text = newText.replace(/\r\n|\r|\n/g, model.getEOL());
+  if (model.getValueInRange(range) === text) return;
+  const start = { lineNumber: startLine, column: startColumn };
+  editor.pushUndoStop();
+  editor.executeEdits("query-editor", [{ range, text }], [monaco.Selection.fromPositions(start)]);
+  editor.pushUndoStop();
+  editor.revealPosition(start);
+}
+
 export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
   (
     {
@@ -239,6 +299,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       onContentChange,
       onExplain,
       onExecute,
+      onAskAgent,
       language = "sql",
       databaseType,
       schemaContext,
@@ -277,9 +338,13 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     // The mounted editor's text, replaced as one undoable step. Set with `editorRef`, at mount.
     const replaceTextRef = useRef<((text: string, options?: { keepView: boolean }) => void) | null>(null);
+    // The same for a part of the text.
+    const replacePartRef = useRef<((range: TextRange, text: string) => void) | null>(null);
     // True while `replaceText` is between two texts, when a change is nobody's text and is not reported.
     const midWriteRef = useRef(false);
     const [hasSelection, setHasSelection] = useState(false);
+    // Whether the selection holds more than blanks: a blank one is no text to ask about.
+    const [selectsText, setSelectsText] = useState(false);
 
     // Both themes are defined in `beforeMount`, from `@/lib/editor/monaco-theme`; this only picks
     // which is applied.
@@ -320,6 +385,16 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       // Null until the editor mounts; onMount seeds the key from the ref instead.
       canFormatSqlKeyRef.current?.set(canFormatSql);
     }, [canFormatSql]);
+
+    // The agent's entries in the context menu, read at invocation time for the same reason (#3892).
+    const askAgentRef = useRef(onAskAgent);
+    const canAskAgentKeyRef = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
+
+    useEffect(() => {
+      askAgentRef.current = onAskAgent;
+      // Null until the editor mounts; onMount seeds the key from the ref instead.
+      canAskAgentKeyRef.current?.set(onAskAgent !== undefined);
+    }, [onAskAgent]);
 
     // Line numbers toggle. The store keeps the default SSR-stable and applies the stored
     // value at hydration, so there is no local default left that could overwrite it.
@@ -522,13 +597,22 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       }
     };
 
-    const getSelectedText = () => {
-      if (!editorRef.current) return "";
-      const selection = editorRef.current.getSelection();
-      const model = editorRef.current.getModel();
-      if (!selection || !model) return "";
-      return model.getValueInRange(selection);
+    const getSelectedRange = () => {
+      const selection = editorRef.current?.getSelection();
+      const model = editorRef.current?.getModel();
+      if (!selection || !model) return null;
+      return {
+        text: model.getValueInRange(selection),
+        range: {
+          startLine: selection.startLineNumber,
+          startColumn: selection.startColumn,
+          endLine: selection.endLineNumber,
+          endColumn: selection.endColumn,
+        },
+      };
     };
+
+    const getSelectedText = () => getSelectedRange()?.text ?? "";
 
     const getEffectiveQuery = () => {
       const editorValue = editorRef.current?.getValue() || "";
@@ -623,9 +707,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
     useImperativeHandle(ref, () => ({
       getSelectedText,
+      getSelectedRange,
       getEffectiveQuery: () => getEffectiveQuery().query,
       getValue: () => editorRef.current?.getValue() || "",
       setValue: (newValue: string) => replaceTextRef.current?.(newValue),
+      replaceRange: (range: TextRange, text: string) => replacePartRef.current?.(range, text),
       focus: () => editorRef.current?.focus(),
       format: handleFormat,
     }));
@@ -818,6 +904,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
             <Copy strokeWidth={1.5} className="w-3 h-3" /> {hasSelection ? "Copy Sel" : "Copy"}
           </Button>
 
+          {onAskAgent && (
+            <AskAgentButton label={selectsText ? ASK_ABOUT_SELECTION : ASK_ABOUT_QUERY} onPress={onAskAgent} />
+          )}
+
           <Button
             variant="ghost"
             size="sm"
@@ -900,15 +990,21 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
               };
               replaceTextRef.current = (text, { keepView } = { keepView: false }) =>
                 replaceText(editor, monaco, text, { keepView, silently });
+              replacePartRef.current = (range, text) => replacePart(editor, monaco, range, text);
 
               // Sync to parent when editor loses focus
               editor.onDidBlurEditorText(() => {
                 latestHandlersRef.current.blur();
               });
 
+              const selectsTextKey = editor.createContextKey<boolean>(SELECTS_TEXT_CONTEXT_KEY, false);
               editor.onDidChangeCursorSelection(() => {
                 const selection = editor.getSelection();
-                setHasSelection(selection ? !selection.isEmpty() : false);
+                const isSelected = selection ? !selection.isEmpty() : false;
+                const holdsText = isSelected && getSelectedText().trim() !== "";
+                setHasSelection(isSelected);
+                setSelectsText(holdsText);
+                selectsTextKey.set(holdsText);
               });
 
               // Monaco's `addCommand` binds its key for every editor on the page unless a context names one
@@ -960,6 +1056,24 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
                 contextMenuOrder: 2,
                 run: () => explainHandlerRef.current?.(),
               });
+
+              canAskAgentKeyRef.current = editor.createContextKey<boolean>(
+                CAN_ASK_AGENT_CONTEXT_KEY,
+                askAgentRef.current !== undefined,
+              );
+              for (const [id, label, selects] of [
+                ["ask-agent-selection", ASK_ABOUT_SELECTION, SELECTS_TEXT_CONTEXT_KEY],
+                ["ask-agent-query", ASK_ABOUT_QUERY, `!${SELECTS_TEXT_CONTEXT_KEY}`],
+              ]) {
+                editor.addAction({
+                  id,
+                  label,
+                  precondition: `${CAN_ASK_AGENT_CONTEXT_KEY} && ${selects}`,
+                  contextMenuGroupId: "navigation",
+                  contextMenuOrder: 3,
+                  run: () => askAgentRef.current?.(),
+                });
+              }
 
               canFormatSqlKeyRef.current = editor.createContextKey<boolean>(
                 CAN_FORMAT_SQL_CONTEXT_KEY,
