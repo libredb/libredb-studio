@@ -57,6 +57,18 @@ The chat surface sends the value as it is, so there the refusal is always OpenAI
 Automatic workflow selection works on GPT-6 Luna and Sol as on any other model: its one call leaves a reasoning model room to think before it answers.
 Leave the variable unset for the model's default; set with any other provider it is refused as a configuration error.
 
+## The context window
+
+The agent panel shows how many tokens the model is served with and who said so.
+When it says that the window is assumed, the server did not state one: set it to what the server was started with.
+
+```bash
+LLM_CONTEXT_WINDOW=32768    # optional: a whole number of tokens above zero
+```
+
+The variable does not change how the server loads the model.
+It lowers a window the server serves and never raises one ([AGENT.md](../AGENT.md#the-context-window)).
+
 Restart the server after editing the file: the variables are read at startup.
 
 ## Checking a model the roster does not list

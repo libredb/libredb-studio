@@ -98,6 +98,7 @@ import {
   CHAT_COMPLETIONS_PATH,
   type EndpointRequest,
   endpointRequestProblems,
+  MODELS_PATH,
   STAND_IN_MODEL,
   startModelEndpoint,
 } from "../../../scripts/out-of-tree-model-endpoint";
@@ -2254,6 +2255,14 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
           .map((frame) => frame.slice("data: ".length))
           .map((data) => (data === "[DONE]" ? data : JSON.parse(data)));
 
+      // A drive reads its model's window before its first turn (#3883): answered, and no part of the script.
+      const models = await ask("GET", MODELS_PATH);
+      expect(await models.json()).toEqual({
+        object: "list",
+        data: [{ id: STAND_IN_MODEL, object: "model", max_model_len: 32_768 }],
+      });
+      expect(endpoint.requests).toEqual([]);
+
       const first = await ask("POST", CHAT_COMPLETIONS_PATH, chat);
       expect(first.status).toBe(200);
       expect(first.headers.get("content-type")).toStartWith("text/event-stream");
@@ -2272,7 +2281,9 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
       const elsewhere = await ask("GET", CHAT_COMPLETIONS_PATH);
       expect(elsewhere.status).toBe(404);
       expect(await elsewhere.json()).toEqual({
-        error: { message: `The stand-in model endpoint answers only POST ${CHAT_COMPLETIONS_PATH}, not GET.` },
+        error: {
+          message: `The stand-in model endpoint answers only POST ${CHAT_COMPLETIONS_PATH} and GET ${MODELS_PATH}, not GET ${CHAT_COMPLETIONS_PATH}.`,
+        },
       });
       expect((await ask("POST", "/v1/models", chat)).status).toBe(404);
       for (const body of ["not json", "[1]"]) {

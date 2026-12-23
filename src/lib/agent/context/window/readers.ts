@@ -13,10 +13,7 @@ import type { StatedWindow } from "./model-window";
 import openaiWindows from "./openai-windows.generated.json";
 import { type WindowEndpoint, type WindowReading, type WindowReadOptions, WindowSource } from "./source";
 
-export type { WindowEndpoint, WindowFetch, WindowReading, WindowReadOptions } from "./source";
-
-/** How the reader of one provider kind is called. */
-export type WindowReader = (endpoint: WindowEndpoint, options: WindowReadOptions) => Promise<WindowReading>;
+export type { WindowEndpoint, WindowReading, WindowReadOptions } from "./source";
 
 /** `value` as a number of tokens, or undefined: zero, null and text are how servers say that they do not know. */
 function tokenCount(value: unknown): number | undefined {

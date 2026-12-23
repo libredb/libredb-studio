@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.139
+version: 0.1.140
 appVersion: "2.5.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -396,6 +396,9 @@ annotations:
   # The rest of the upgrade is the image, with provider SDK 0.7.0 and its bundled packages; the
   # node-opcua the OPC UA package moved from was in no published advisory's range. Beyond the
   # default image, no template, value or default moves.
+  # False: 0.1.140 adds one value, config.llmContextWindow, which writes LLM_CONTEXT_WINDOW only
+  # when set, so an install that does not set it renders as before. It takes effect with an
+  # application image that reads the variable: appVersion 2.5.0 does not.
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
@@ -416,7 +419,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The mcp.tokenLabel description in values.yaml and the README no longer calls a label change the only way to revoke MCP tokens; no template, value or default moves"
+    - "New value config.llmContextWindow writes LLM_CONTEXT_WINDOW, how many tokens the agent may count on; unset, the default, writes nothing"
 dependencies:
   - name: postgresql
     version: "16.x.x"

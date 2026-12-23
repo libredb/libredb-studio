@@ -6,10 +6,11 @@
  */
 
 /**
- * llama.cpp started with `-c 32768`, `GET /v1/models`: both lengths are the measured ones, the fields around them those
- * of its `tools/server/server-context.cpp`. `n_ctx_train` is what the model was trained for.
+ * llama.cpp (build b12407) started with `-c 32768`, `GET /v1/models`, recorded on 2026-12-23. The second alias is added,
+ * for the case that asks by one. `n_ctx_train` is what the model was trained for.
  */
 export const LLAMA_CPP_MODELS = {
+  models: [{ name: "qwen3.6:35b", model: "qwen3.6:35b", type: "model", capabilities: ["completion"] }],
   object: "list",
   data: [
     {
@@ -17,16 +18,17 @@ export const LLAMA_CPP_MODELS = {
       aliases: ["qwen3.6:35b", "qwen36"],
       tags: [],
       object: "model",
-      created: 1797993000,
+      created: 1797993679,
       owned_by: "llamacpp",
       meta: {
         vocab_type: 2,
-        n_vocab: 151936,
+        n_vocab: 248320,
         n_ctx: 32768,
         n_ctx_train: 262144,
         n_embd: 2048,
         n_params: 34660610688,
-        size: 20603871232,
+        size: 20531743232,
+        ftype: "Q4_K - Medium",
       },
     },
   ],
@@ -55,14 +57,14 @@ export const VLLM_MODELS = {
   ],
 };
 
-/** SGLang, from its source (`python/sglang/srt/entrypoints/http_server.py`, `available_models`), `GET /v1/models`. */
+/** SGLang 0.5.23 started with `--context-length 32768`, `GET /v1/models`, recorded on 2026-12-23. */
 export const SGLANG_MODELS = {
   object: "list",
   data: [
     {
       id: "tiny",
       object: "model",
-      created: 1797993761,
+      created: 1797993922,
       owned_by: "sglang",
       root: "tiny",
       parent: null,

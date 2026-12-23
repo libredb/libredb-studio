@@ -23,7 +23,7 @@ Three settings hold the agent off whatever else is set, because a run cannot yet
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the rail and asks only `GET /api/agent/config` until the user starts a run; the ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
+In the app, the browser loads the rail and asks only `GET /api/agent/config` and `GET /api/agent/window` until the user starts a run; the ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
 It answers `{"enabled": true}` or `{"enabled": false, "reason": ...}` to every signed-in session, and an admin session also gets the detail sentence, the state of the model tuning file and the thread context setting.
@@ -39,6 +39,32 @@ The reasons, one per operator action:
 | `LEDGER_INCOMPATIBLE` | The ledger already there was written by a release this one cannot read; move it aside. |
 | `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
+
+## The context window
+
+A model server accepts a fixed number of tokens per request, its context window.
+Studio asks the server for it before a run's first turn, records it with the run, and shows it under the model's name in the rail together with who stated it.
+
+| Basis | Where the number comes from |
+| --- | --- |
+| `served` | What the server runs the model with now: llama.cpp, vLLM, SGLang, Ollama and LM Studio state it. |
+| `declared` | What the model accepts, as a hosted provider's model list, Gemini, or Studio's own table for OpenAI's endpoint states it. |
+| `setting` | `LLM_CONTEXT_WINDOW`. |
+| `assumed` | 32,768 tokens, when nothing else is known. |
+
+`LLM_CONTEXT_WINDOW` lowers a served window and never raises one, because the server refuses or cuts what is longer.
+Over a declared window it decides, in both directions.
+A value that is not a whole number above zero stops the agent, and `GET /api/agent/config` names it as `NO_MODEL_CONFIGURED`.
+The length a model was trained for is never used, because it says nothing about what is served.
+
+The model is looked up in the server's list by the exact name in `LLM_MODEL`.
+A server that answers to any name, as llama.cpp does, states the window only for a name in its list.
+
+Ollama decides the size when it loads a model, so a model that is not in memory has no window yet and the rail says so.
+A run then loads it first, for at most the time limit of one turn.
+Ollama also cuts a longer request without an error, which the run's record marks as `silent`.
+
+An administrator's answer from `GET /api/agent/window` also names the address and the paths that were asked.
 
 ## Plan mode and Agent mode
 
@@ -208,6 +234,7 @@ Every route needs a signed-in session.
 | Route | Method | What it does |
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
+| `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
 | `/api/agent/classify` | POST | The workflow an objective would open as. |
 | `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |

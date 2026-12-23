@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.139 \
+  --version 0.1.140 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -207,6 +207,9 @@ helm install libredb libredb/libredb-studio \
 ```
 
 With `config.llmProvider=openai`, `config.llmModelEffort` sets the model's reasoning effort; empty keeps the model's default.
+
+The agent uses the context window the model server states.
+Set `config.llmContextWindow` to a number of tokens when the server states none, or to use less than it serves.
 
 ## Agent Runtime
 
@@ -477,6 +480,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `stickySessions.enabled` | Records that cookie affinity is configured at the ingress; under governance, more than one replica or autoscaling renders only with it. Renders nothing itself | `false` |
 | `config.llmProvider` | AI provider | `""` |
 | `config.llmModelEffort` | `LLM_MODEL_EFFORT`, the reasoning effort for `config.llmProvider=openai` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Empty writes nothing and the model keeps its own default. Which values a model takes is the model's own | `""` |
+| `config.llmContextWindow` | `LLM_CONTEXT_WINDOW`, how many tokens the agent may count on, a whole number above zero. Empty writes nothing and the agent uses the window the model server states. It lowers a served window and never raises one. Needs an application image after 2.5.0 | `""` |
 | `agent.enabled` | Explicit off-switch for the agent runtime. Unset writes nothing and the app derives availability (a configured model plus a writable ledger); `false` writes `LIBREDB_AGENT_ENABLED=false`; `true` declines the off-switch but cannot conjure a model. Rendering fails when an agent could run above one replica | unset |
 | `agent.modelTuning.existingConfigMap` | A ConfigMap holding measured per-model settings to layer over the ones the image ships with; naming a source enables the feature. Mounted read-only at `/app/model-tuning` and named to the app through `AGENT_MODEL_TUNING_PATH` | `""` |
 | `agent.modelTuning.document` | The same document inline, rendered into a ConfigMap by this chart and converted to JSON. For a short overlay; `existingConfigMap` wins when both are given | `{}` |
