@@ -239,7 +239,7 @@ describe("a question in a conversation", () => {
     expect(await runCount()).toBe(before);
   });
 
-  test("a second question continues the first: its text is carried, and both are turns of one conversation", async () => {
+  test("a second question continues the first: its answer is read for it, and both are turns of one conversation", async () => {
     const first = await asked();
     await answered(first, "Orders and customers.");
     const second = await asked({ conversationId: first, permission: "suggest-only", objective: "How many orders?" });
@@ -248,7 +248,11 @@ describe("a question in a conversation", () => {
       threadId: first,
       steps: [{ runId: first, objective: QUESTION }],
     });
-    expect((await recordOf(second)).thread.text).toContain("Orders and customers.");
+    // What the model is told of the first is built from these records (`context/history.ts`).
+    const earlier = await at().service.earlierRuns(await recordOf(second));
+    expect(
+      earlier.map(({ runId, events }) => [runId, events.some((event) => event.kind === "closing-statement")]),
+    ).toEqual([[first, true]]);
     const shown = await conversation(first);
     expect(shown.turns.map(({ runId, state }) => [runId, state])).toEqual([
       [first, expect.any(String)],
