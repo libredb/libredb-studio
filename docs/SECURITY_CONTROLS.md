@@ -99,6 +99,8 @@ Each is a decision with a reason, not an oversight.
 - **A `user` can connect to any host and port and run any statement.**
   `ALLOW_CUSTOM_CONNECTIONS=false` (control 0.7) narrows the connections to the seeded ones; nothing narrows the statements beyond what the connection's credential allows.
 - **Without governance every user of a connection shares its provider:** one pool, one database session state and one interactive transaction.
+- **Whoever may read a connection may download what it stores, unmasked, where the engine hands it over as a file.**
+  A file is at most `OBJECT_DOWNLOAD_MAX_BYTES`, 2 GiB by default and 0 to turn downloads off, two run at once per account and process, one whose browser takes next to nothing for 5 minutes is stopped, and each is one query event under governance.
 - **Query history keeps a statement whole, except the values of the credential flags its engine declares.**
   A value the mask does not read, such as one written before its flag, stays in the entry (`src/lib/history-mask.ts`).
 - **Env-mode local passwords are not hashed.**

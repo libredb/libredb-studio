@@ -4,7 +4,8 @@
  * its answer with `checkTreeAnswer` against its action's form: one that is not that form is refused as a record, and
  * one that is is answered as the session's own answer, by reference, as the console calls answer theirs. Its key scan
  * call is held to the session's offer and its engine's key scan shape before it is made, and its page to
- * `checkKeyScanAnswer`.
+ * `checkKeyScanAnswer`. Its content call is held to the session's offer and its object model, and a range to exactly the
+ * bytes its request makes it.
  *
  * Every session here is a fake whose `tree` the test drives through promises it settles itself; no assertion follows a
  * timer. `objects-bounds.test.ts` holds a tree call that never settles, with a real deadline, in a bounded Node child.
@@ -14,6 +15,11 @@ import { randomUUID } from "node:crypto";
 import {
   type CallContext,
   type CallRefusal,
+  CONTENT_CHUNK_MAX_BYTES,
+  type ContentAnswer,
+  type ContentReadRequest,
+  type ContentRequest,
+  type ContentStatRequest,
   type EditAnswer,
   type EditRequest,
   envReader,
@@ -37,7 +43,14 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { editCall, keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import {
+  contentCall,
+  editCall,
+  keyScanCall,
+  type ObjectsSession,
+  sourceCall,
+  treeCall,
+} from "@/lib/provider-host/core/objects";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
@@ -1332,6 +1345,200 @@ describe("editCall", () => {
     answering.resolve({ current: { text: "", language: "sql" } });
     await stopped.settled;
     await turn();
+    expect(late).toEqual([thrown]);
+  });
+});
+
+describe("contentCall", () => {
+  const ADDRESS = { path: ["app", "report"], kind: "document" } as const;
+  const STAT: ContentStatRequest = { action: "stat", ...ADDRESS };
+  const readOf = (more: Partial<ContentReadRequest> = {}): ContentReadRequest => ({
+    action: "read",
+    ...ADDRESS,
+    revision: "r1",
+    size: 5,
+    offset: 0,
+    length: 5,
+    ...more,
+  });
+  const stated = { size: 5, revision: "r1", fileName: "report.txt", mediaType: null };
+
+  /**
+   * A session that offers the content unless told otherwise, whose model states the kinds `document`, with content, and
+   * `archive`, with content and versions, and `table`, with none, recording each call.
+   */
+  function contentSessionOf(
+    answer: (request: ContentRequest, ctx: CallContext) => Promise<unknown>,
+    options: { readonly offered?: boolean; readonly model?: boolean; readonly bound?: boolean } = {},
+  ) {
+    const reads: { readonly request: ContentRequest; readonly ctx: CallContext }[] = [];
+    const called = Promise.withResolvers<void>();
+    const calls = callsOf(false);
+    const objectKinds: ObjectModel["objectKinds"] = [
+      kindOf("table"),
+      { ...kindOf("document"), hasContent: true },
+      { ...kindOf("archive"), hasContent: true, hasContentVersions: true },
+    ];
+    const session: ObjectsSession = {
+      calls: {
+        ...calls,
+        objects: { ...calls.objects, content: options.offered === false ? "not-offered" : "offered" },
+      },
+      ...(options.model === false ? {} : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds }) }),
+      ...(options.bound === false
+        ? {}
+        : {
+            content: (request: ContentRequest, ctx: CallContext) => {
+              reads.push({ request, ctx });
+              called.resolve();
+              return answer(request, ctx) as Promise<ContentAnswer>;
+            },
+          }),
+    };
+    return { session, reads, called: called.promise };
+  }
+
+  test("a content call is refused as a record before the provider is called: a passed deadline, an aborted signal, a facet not offered, and a request the model does not admit", async () => {
+    const fx = contentSessionOf(async () => stated);
+    const { ports } = portsOf();
+    const controller = new AbortController();
+    const reason = new Error(marker());
+    controller.abort(reason);
+    const unstated = marker();
+
+    expect(await contentCall(fx.session, STAT, contextOf(controller), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-signal-aborted", pointer: "/signal" }],
+      cause: reason,
+    });
+    expect(await contentCall(fx.session, STAT, contextOf(new AbortController(), Date.now() - 1), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+    });
+    const unoffered = contentSessionOf(async () => stated, { offered: false });
+    expect(await contentCall(unoffered.session, STAT, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/objects/content", name: "objects.content" }],
+    });
+    const refused: [ContentRequest, CallRefusal[]][] = [
+      [{ ...STAT, kind: unstated }, [{ rule: "request-kind-not-stated", pointer: "/kind" }]],
+      [{ ...STAT, kind: "table" }, [{ rule: "request-content-not-stated", pointer: "/kind" }]],
+      [
+        { ...STAT, version: unstated },
+        [{ rule: "request-content-version-not-stated", pointer: "/version", name: "version" }],
+      ],
+      [{ ...STAT, path: ["a", "b", "c"] }, [{ rule: "request-path-not-admitted", pointer: "/path" }]],
+      [
+        readOf({ length: CONTENT_CHUNK_MAX_BYTES + 1 }),
+        [{ rule: "request-content-value-refused", pointer: "/length", name: "length" }],
+      ],
+    ];
+    for (const [request, refusals] of refused) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await contentCall(fx.session, request, contextOf(), ports);
+      expect(record).toEqual({ kind: "refused", called: false, refusals });
+      expect(JSON.stringify(record)).not.toContain(unstated);
+    }
+    expect(fx.reads).toEqual([]);
+    expect(unoffered.reads).toEqual([]);
+    expect(createHostCore().contentCall).toBe(contentCall);
+  });
+
+  test("a session that offers objects.content and states no object model or holds no content function is a host defect, named", async () => {
+    const { ports } = portsOf();
+    const noModel = await failure(() =>
+      contentCall(contentSessionOf(async () => stated, { model: false }).session, STAT, contextOf(), ports),
+    );
+    const noFunction = await failure(() =>
+      contentCall(contentSessionOf(async () => stated, { bound: false }).session, STAT, contextOf(), ports),
+    );
+    expect((noModel as Error).message).toBe(
+      "The session offers objects.content and states no object model, a defect of the host's session.",
+    );
+    expect((noFunction as Error).message).toBe(
+      "The session offers objects.content and has no content function, a defect of the host's session.",
+    );
+  });
+
+  test("a content call answers the check's own copy: a stat, a sentence, a range of exactly the bytes asked for and a revision that is gone, with the request and context frozen", async () => {
+    const { ports, late } = portsOf();
+    const kept = { ...stated };
+    const bytes = Buffer.from("hello");
+    const answers: [ContentRequest, unknown, unknown][] = [
+      [{ ...STAT }, kept, stated],
+      [
+        { ...STAT, kind: "archive", version: "v1" },
+        { unavailable: "It is archived." },
+        { unavailable: "It is archived." },
+      ],
+      [readOf(), { bytes }, { bytes: new Uint8Array(bytes) }],
+      [readOf({ offset: 3, length: 100 }), { bytes: Buffer.from("lo") }, { bytes: new Uint8Array(Buffer.from("lo")) }],
+      [readOf(), { changed: true }, { changed: true }],
+    ];
+    for (const [request, answer, expected] of answers) {
+      const ctx = contextOf();
+      const fx = contentSessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await contentCall(fx.session, request, ctx, ports);
+      expect(record).toEqual({ kind: "answered", answer: expected } as never);
+      expect(record.kind === "answered" && record.answer).not.toBe(answer as never);
+      expect(fx.reads[0]).toEqual({ request, ctx });
+      expect(Object.isFrozen(request)).toBe(true);
+      expect(Object.isFrozen(ctx)).toBe(true);
+    }
+    // What the package does with its answer afterwards reaches nothing Studio holds.
+    kept.fileName = marker();
+    bytes.fill(0);
+    expect(late).toEqual([]);
+  });
+
+  test("a content answer that is not its request's is refused, called true, a range one byte short among them, and the provider's error reaches the caller as the same object", async () => {
+    const { ports, late } = portsOf();
+    const refused: [ContentRequest, unknown, CallRefusal[]][] = [
+      [{ ...STAT }, { ...stated, size: -1 }, [{ rule: "content-answer-unreadable", pointer: "/size" }]],
+      [
+        readOf(),
+        { bytes: Buffer.from("hell") },
+        [{ rule: "content-answer-unreadable", pointer: "/bytes", limit: 5, size: 4 }],
+      ],
+    ];
+    for (const [request, answer, refusals] of refused) {
+      const fx = contentSessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      expect(await contentCall(fx.session, request, contextOf(), ports)).toEqual({
+        kind: "refused",
+        called: true,
+        refusals,
+      });
+    }
+    const thrown = new Error(marker());
+    const failing = contentSessionOf(async () => {
+      throw thrown;
+    });
+    expect(await failure(() => contentCall(failing.session, { ...STAT }, contextOf(), ports))).toBe(thrown);
+    expect(late).toEqual([]);
+  });
+
+  test("a content call the caller stops waiting for answers a stop at once, and its later failure reaches the late handler once", async () => {
+    const { ports, late, firstLate } = portsOf();
+    const failing = Promise.withResolvers<unknown>();
+    const fx = contentSessionOf(() => failing.promise);
+    const controller = new AbortController();
+    const reason = new Error(marker());
+
+    const running = contentCall(fx.session, readOf(), contextOf(controller), ports);
+    await fx.called;
+    controller.abort(reason);
+    const record = await running;
+    if (record.kind !== "stopped") throw new Error(`A stop was expected, not ${record.kind}.`);
+    expect(record.reason).toBe(reason);
+    const thrown = new Error(marker());
+    failing.reject(thrown);
+    await record.settled;
+    await firstLate;
     expect(late).toEqual([thrown]);
   });
 });

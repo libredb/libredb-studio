@@ -160,8 +160,8 @@ export interface TreeTarget extends SessionTarget<ObjectsSession> {
 }
 
 /**
- * A session target of the object source read and the object edit (src/lib/api/object-source.ts,
- * src/lib/api/object-edit-session.ts): where it is a server-level connection's server session, how each request
+ * A session target of the object source read, the object edit and the content read (src/lib/api/object-source.ts,
+ * src/lib/api/object-edit-session.ts, src/lib/api/object-content.ts): where it is a server-level connection's server session, how each request
  * reaches the session of the catalog its path names first (`CatalogRoute`), absent on every other target.
  */
 export interface SourceTarget extends SessionTarget<ObjectsSession> {
@@ -915,7 +915,13 @@ function packageTarget<Session>(
  * its request's action.
  */
 export type ObjectRead =
-  "tree read" | "source read" | "key scan" | "object edit plan" | "object edit current read" | "object edit apply";
+  | "tree read"
+  | "source read"
+  | "key scan"
+  | "object edit plan"
+  | "object edit current read"
+  | "object edit apply"
+  | "content read";
 
 /**
  * What `recordingRaised` records a raised value by: the read of the session's member that raised it, or the open of a
@@ -932,8 +938,8 @@ const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
 
 /**
  * `target` with each function its session holds, the tree read where the session offers `objects.tree`, the source read
- * where it offers `objects.source`, the key scan where it offers `objects.keyScan` and the edit where it offers
- * `objects.edit`, recording in `raised` each value
+ * where it offers `objects.source`, the key scan where it offers `objects.keyScan`, the edit where it offers
+ * `objects.edit` and the content read where it offers `objects.content`, recording in `raised` each value
  * it threw or rejected with by the read of the member that raised it, passed on as the same value, so a caller answers
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
@@ -946,7 +952,7 @@ export function recordingRaised<
   Target extends SessionTarget<ObjectsSession> & { readonly catalogs?: CatalogRoute<SessionTarget<ObjectsSession>> },
 >(target: Target, raised: Map<unknown, RaisedBy>): Target {
   const { session, catalogs } = target;
-  const { tree, source, keyScan, edit } = session;
+  const { tree, source, keyScan, edit, content } = session;
   const recorded =
     <Request, Answer>(call: (request: Request, ctx: CallContext) => Promise<Answer>, read: ObjectRead) =>
     async (request: Request, ctx: CallContext): Promise<Answer> => {
@@ -972,6 +978,7 @@ export function recordingRaised<
         : {
             edit: (request: EditRequest, ctx: CallContext) => recorded(edit, EDIT_READS[request.action])(request, ctx),
           }),
+      ...(content === undefined ? {} : { content: recorded(content, "content read") }),
     },
   };
 }

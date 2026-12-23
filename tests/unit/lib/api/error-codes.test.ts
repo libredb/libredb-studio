@@ -37,6 +37,7 @@ const GROUPS = {
     "INVENTORY_PAIR_LIMIT",
     "PLAN_DECLINED",
   ],
+  objectDownload: ["OBJECT_DOWNLOAD_REFUSED", "OBJECT_CONTENT_UNAVAILABLE", "OBJECT_CHANGED"],
   llm: ["LLM_SAFETY", "LLM_AUTH", "LLM_RATE_LIMIT", "LLM_CONFIG", "LLM_UNCONFIGURED", "LLM_STREAM", "LLM_ERROR"],
   rateLimit: ["RATE_LIMITED"],
   session: [
@@ -87,6 +88,10 @@ describe("ApiErrorCode", () => {
 
   test("contains the agent run refusal of a run whose ledger names an id this Studio does not have", () => {
     for (const code of GROUPS.agentRun) expect(ApiErrorCode[code]).toBe(code);
+  });
+
+  test("contains the codes a refused download answers", () => {
+    for (const code of GROUPS.objectDownload) expect(ApiErrorCode[code]).toBe(code);
   });
 
   test("contains generic error codes", () => {

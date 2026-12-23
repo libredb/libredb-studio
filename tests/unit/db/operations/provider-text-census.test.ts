@@ -558,6 +558,10 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [fleetHealth, "POST", "connectionTextScrub"],
   [fleetHealth, "POST", "withheldProviderError"],
   [objectRoute, "handleObjectRequest", "connectionTextScrub"],
+  // The failure of an object route's request, before its response and after it began: rendered under the scrub the
+  // handler took of the resolved connection.
+  [objectRoute, "failureResponse", "createErrorResponse"],
+  [dbRoute("objects", "content"), "stat", "providerSentence"],
   [dbRoute("objects", "counts"), "POST", "scrubKindCounts"],
   [dbRoute("objects", "describe"), "POST", "scrubObjectDetail"],
   [dbRoute("objects", "inventory"), "POST", "scrubObjectDetail"],
@@ -724,6 +728,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "the audit sink's own failure",
   [`${join("src", "app", "api", "mcp", "route.ts")}: admit: logger.error(undefined)`]: "a fixed log line with no error",
   [`${dbRoute("multi-query")}: carriedChannels: source.warnings`]: "a statement result runStatement scrubbed",
+  [`${dbRoute("objects", "content")}: POST: stated.unavailable`]:
+    "the reason `stat` answered in the same declaration, already through providerSentence",
   [`${dbRoute("objects", "request")}: answeredRequest: error.message`]:
     "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("sql-writing")}: POST: error.message`]:

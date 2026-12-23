@@ -29,12 +29,16 @@ Inside the public TLS virtual host, forward the original authority including its
 ```nginx
 location / {
     proxy_pass http://studio:3000;
+    proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
+
+Keep `proxy_http_version 1.1`, which is nginx's own default only from 1.29.7 on.
+Over HTTP/1.0 a response that broke off half way looks complete, so a downloaded object could be cut short with no error.
 
 ## Caddy
 
@@ -118,6 +122,7 @@ In nginx, a `proxy_pass` without a URI keeps the original path:
 ```nginx
 location ~ ^/tools/libredb(?:/|$) {
     proxy_pass http://studio:3000;
+    proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;

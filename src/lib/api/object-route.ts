@@ -39,9 +39,10 @@ import type {
 } from "@/lib/db/types";
 import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { UserPayload } from "@/lib/auth";
+import { logger } from "@/lib/logger";
 
 /**
- * Shared request handling for the ten object routes under /api/db/objects (#789).
+ * Shared request handling for the eleven object routes under /api/db/objects (#789).
  *
  * One handler rather than ten copies: the guard-then-parse ordering below is a security
  * property, and ten copies of it would be ten chances for one of them to drift back to
@@ -52,7 +53,8 @@ import type { UserPayload } from "@/lib/auth";
  * directories under `src/app/api/db/objects/`, and not as a bare digit: `src/lib/api/rate-limit.ts`
  * carries the same census and moved in the same commit. All nine directories exist: this sentence
  * used to say seven of them did, because the count moved before the last two routes landed. The
- * tenth, the request route, which writes a provider package's request for an object, made it ten.
+ * tenth, the request route, which writes a provider package's request for an object, made it ten, and
+ * the eleventh, the content route, which hands over an object's stored bytes, made it eleven.
  *
  * `route` is the same string the caller passes for error-response context, so `POST /${route}`
  * reuses it rather than threading a second, guard-specific string through every call site.
@@ -100,6 +102,12 @@ import type { UserPayload } from "@/lib/auth";
  *   (`editorSourceTarget` in ./editor-provider), which it reads through the host core's source call (`objectSource` in
  *   ./object-source). Its failures are answered as the tree arm's are, the run's as a source read, and its context is
  *   the tree arm's.
+ * - `{ reads: "content" }`, which the content route passes: a record whose declared calls do not offer `objects.content`
+ *   is refused before any open as the source arm refuses `objects.source`, and `run` is handed a function that opens the
+ *   source target of the record's editor session when the route calls it, as the edit arm's is, so what the route
+ *   refuses from the body and its own bounds is refused before any open. `run` answers the response itself, a file's
+ *   bytes being no JSON (`ContentRun`). Its failures are answered as a content read, and one after the response was
+ *   answered is logged (`ContentRequestContext.brokeOff`).
  * - `{ request: "editPlan" | "editApply", readBody? }`, which the edit plan and the edit apply pass: a record that
  *   does not offer the request (`EngineOffers.objectEdit`) is refused before any open as `FacetNotOfferedError` naming
  *   the request, 400, outcome not-sent. A provider package's record whose manifest offers `objects.edit` is handed to
@@ -158,15 +166,21 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
+  run: ContentRun,
+  options: { readonly reads: "content" },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
   run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
   options: { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: TreeRun | SourceRun | EditSessionRun | EngineRun,
+  run: TreeRun | SourceRun | EditSessionRun | ContentRun | EngineRun,
   options:
-    | { readonly reads: "tree" | "source" }
+    | { readonly reads: "tree" | "source" | "content" }
     | { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> }
     | {
         readonly request: ProviderRequest;
@@ -181,7 +195,7 @@ export async function handleObjectRequest(
 
   // Core's scrub of the resolved connection, held out here for the `catch` below: before the connection resolves no
   // provider ran. `failing` is the record's call a failure is answered by, once a read arm reached it.
-  const state: { scrub?: ProviderTextScrub; failing?: FailingCall } = {};
+  const state: RequestState = {};
   try {
     const readBody = "readBody" in options ? options.readBody : undefined;
     const body = await (readBody === undefined ? readDefaultBody(req) : readBody(req));
@@ -205,8 +219,9 @@ export async function handleObjectRequest(
         const tree = () => metadataTreeTarget(guard.session, connection, engine);
         return await readRun("tree read", tree, run as TreeRun, body, resolved, state);
       }
-      assertSourceOffered(engine);
+      assertReadOffered(engine, options.reads);
       const source = () => editorSourceTarget(guard.session, connection, engine);
+      if (options.reads === "content") return await contentRun(source, run as ContentRun, body, resolved, state);
       return await readRun("source read", source, run as SourceRun, body, resolved, state);
     }
     assertRequestOffered(engine, options.request);
@@ -217,21 +232,37 @@ export async function handleObjectRequest(
     const open = () => editorSourceTarget(guard.session, connection, engine);
     return await editRun(EDIT_REQUEST_READS[options.request], open, run as EditSessionRun, body, resolved, state);
   } catch (error) {
-    if (error instanceof ObjectRouteError) {
-      // `{ error }`, the shape this handler's own body-shape refusals above already use, plus
-      // `code` when the refusal carries one. The key is OMITTED rather than sent as `undefined`,
-      // because `JSON.stringify` drops an undefined value and a reader of this line should not
-      // have to know that to predict the wire shape.
-      return NextResponse.json(objectRouteErrorBody(error), { status: error.status });
-    }
-    const { failing, scrub } = state;
-    const call = failing === undefined ? undefined : raisedCall(failing, error);
-    if (failing === undefined || call === undefined) return createErrorResponse(error, { route, scrub });
-    // A provider package's failure is logged once where it is answered (`PackageAnswers.logged`), so it gets no second
-    // line.
-    const answer = failing.answers.answer(call, error);
-    return createErrorResponse(answer, { route, scrub, logged: failing.answers.logged(answer) });
+    return failureResponse(error, route, state);
   }
+}
+
+/**
+ * What a request reached, which its failure is answered by: core's scrub of the resolved connection, and the record's
+ * call a failure is answered as.
+ */
+interface RequestState {
+  scrub?: ProviderTextScrub;
+  failing?: FailingCall;
+}
+
+/**
+ * The response of `error`, a failure of a request that reached `state`: Studio's own refusal by its status, a failure of
+ * the record's call as the record answers it (`raisedCall`), and any other as Studio's own; the last two are logged.
+ */
+function failureResponse(error: unknown, route: string, { failing, scrub }: RequestState): NextResponse {
+  if (error instanceof ObjectRouteError) {
+    // `{ error }`, the shape this handler's own body-shape refusals above already use, plus
+    // `code` when the refusal carries one. The key is OMITTED rather than sent as `undefined`,
+    // because `JSON.stringify` drops an undefined value and a reader of this line should not
+    // have to know that to predict the wire shape.
+    return NextResponse.json(objectRouteErrorBody(error), { status: error.status });
+  }
+  const call = failing === undefined ? undefined : raisedCall(failing, error);
+  if (failing === undefined || call === undefined) return createErrorResponse(error, { route, scrub });
+  // A provider package's failure is logged once where it is answered (`PackageAnswers.logged`), so it gets no second
+  // line.
+  const answer = failing.answers.answer(call, error);
+  return createErrorResponse(answer, { route, scrub, logged: failing.answers.logged(answer) });
 }
 
 /** The request route's `run`, on the resolved record alone. */
@@ -258,6 +289,26 @@ export type EditSessionRun = (
 ) => Promise<unknown>;
 
 /**
+ * The content route's `run`, on a provider package's engine: `open` opens the source target of the record's editor
+ * session when the route calls it, so the route decides each refusal it can make from the body and its own bounds before
+ * any open. It answers the response itself, since a file is no JSON.
+ */
+export type ContentRun = (
+  open: () => Promise<SourceTarget>,
+  body: Record<string, unknown>,
+  context: ContentRequestContext,
+) => Promise<Response>;
+
+/** What the content route gets beside its target and the body: a tree route's context, and where a late failure goes. */
+export interface ContentRequestContext extends TreeRequestContext {
+  /**
+   * Logs `error`, which broke off a response already answered, as the same failure would have been logged before it was:
+   * no status is left to answer it with.
+   */
+  readonly brokeOff: (error: unknown) => void;
+}
+
+/**
  * The call of a read arm a failure is answered by: the record's open, then the arm's read, with every value the
  * session's own functions raised during the run, each by the read of the member that raised it (`recordingRaised` in
  * ./session-target), and the request's record of the answers of the engine's failures (`packageAnswers` in
@@ -282,6 +333,15 @@ function raisedCall(failing: FailingCall, error: unknown): RaisedBy | undefined 
   return error instanceof HostDefectError ? failing.call : undefined;
 }
 
+/** A request as its body resolved it, which every arm's context is made of. */
+interface ResolvedRequest {
+  readonly connection: EngineConnection;
+  readonly engine: EngineRecord;
+  readonly scrub: ProviderTextScrub;
+  readonly session: ObjectRequestContext["session"] & { readonly role: string };
+  readonly route: string;
+}
+
 /**
  * A read arm: the target `open` opens for the resolved record, the tree target of its metadata session or the source
  * target of its editor session, which the source read and a package's key scan read, and `run`'s answer on it,
@@ -295,14 +355,8 @@ async function readRun<Target extends SourceTarget>(
   open: () => Promise<Target>,
   run: (target: Target, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
   body: Record<string, unknown>,
-  resolved: {
-    readonly connection: EngineConnection;
-    readonly engine: EngineRecord;
-    readonly scrub: ProviderTextScrub;
-    readonly session: ObjectRequestContext["session"] & { readonly role: string };
-    readonly route: string;
-  },
-  state: { failing?: FailingCall },
+  resolved: ResolvedRequest,
+  state: RequestState,
 ): Promise<NextResponse> {
   const { connection, engine, scrub, session, route } = resolved;
   const answers = packageAnswers(engine, scrub, route);
@@ -325,15 +379,47 @@ async function editRun(
   open: () => Promise<SourceTarget>,
   run: EditSessionRun,
   body: Record<string, unknown>,
-  resolved: {
-    readonly connection: EngineConnection;
-    readonly engine: EngineRecord;
-    readonly scrub: ProviderTextScrub;
-    readonly session: ObjectRequestContext["session"] & { readonly role: string };
-    readonly route: string;
-  },
-  state: { failing?: FailingCall },
+  resolved: ResolvedRequest,
+  state: RequestState,
 ): Promise<NextResponse> {
+  const { opening, context } = openedWhenAsked(read, open, resolved, state);
+  return NextResponse.json(await run(opening, body, context));
+}
+
+/**
+ * The content arm, on a provider package's engine: `run`'s own response, handed a function that opens the target as the
+ * edit arm's is, its failures answered as a content read. A failure after the response was answered can change nothing
+ * the browser was told, so `run` hands it to the context's `brokeOff`, which logs it.
+ */
+async function contentRun(
+  open: () => Promise<SourceTarget>,
+  run: ContentRun,
+  body: Record<string, unknown>,
+  resolved: ResolvedRequest,
+  state: RequestState,
+): Promise<NextResponse> {
+  const { opening, context } = openedWhenAsked("content read", open, resolved, state);
+  const brokeOff = (error: unknown): void => {
+    // Studio's own refusal is logged nowhere else: its sentence is Studio's, and no page shows it any more.
+    if (error instanceof ObjectRouteError)
+      logger.warn("A response broke off", { route: resolved.route, reason: error.message });
+    else failureResponse(error, resolved.route, state);
+  };
+  const response = await run(opening, body, { ...context, brokeOff });
+  return new NextResponse(response.body, response);
+}
+
+/**
+ * What an arm that opens when its `run` asks hands it: a function that opens the target `open` opens and notes in
+ * `state.failing` what a failure is answered as, the open's while it opens and `read`'s once it did, each value the
+ * session's own functions raise by the member that raised it (`recordingRaised`); and the request's context.
+ */
+function openedWhenAsked(
+  read: ObjectRead,
+  open: () => Promise<SourceTarget>,
+  resolved: ResolvedRequest,
+  state: RequestState,
+): { readonly opening: () => Promise<SourceTarget>; readonly context: TreeRequestContext } {
   const { connection, engine, scrub, session, route } = resolved;
   const answers = packageAnswers(engine, scrub, route);
   const opening = async (): Promise<SourceTarget> => {
@@ -344,24 +430,24 @@ async function editRun(
     return target;
   };
   const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
-  return NextResponse.json(await run(opening, body, { connection, engine, session, route, scrub, words }));
+  return { opening, context: { connection, engine, session, route, scrub, words } };
 }
 
 /**
- * Refuses the source read for `engine` when its record is a provider package's whose declared calls do not offer
- * `objects.source`, before any open: `FacetNotOfferedError` of the object facet naming it, outcome not-sent.
- * A package session's whose open withdrew the facet is read after the open
- * by the route (`requireSourceReader`).
+ * Refuses the source read or the content read for `engine` when its record is a provider package's whose declared calls
+ * do not offer it, `objects.source` or `objects.content`, before any open: `FacetNotOfferedError` of the object facet
+ * naming it, outcome not-sent. A package session's whose open withdrew the facet is read after the open by the route
+ * (`requireSourceReader`, `requireContentReader`).
  *
- * @throws {FacetNotOfferedError} Not-sent, when the package does not offer `objects.source`.
+ * @throws {FacetNotOfferedError} Not-sent, when the package does not offer the read.
  */
-function assertSourceOffered(engine: EngineRecord): void {
-  if (checkObjectsFacet(servedPackage(engine).session.calls, "source").length === 0) return;
+function assertReadOffered(engine: EngineRecord, facet: "source" | "content"): void {
+  if (checkObjectsFacet(servedPackage(engine).session.calls, facet).length === 0) return;
   const error = new FacetNotOfferedError(
-    "This connection's provider package does not offer objects.source, so Studio opened nothing.",
+    `This connection's provider package does not offer objects.${facet}, so Studio opened nothing.`,
     undefined,
     "objects",
-    "source",
+    facet,
   );
   markNotSent(error);
   throw error;
@@ -886,6 +972,17 @@ export function requireSourceReader(session: ObjectsSession, engine: string, kin
   if (checkObjectsFacet(session.calls, "source").length > 0 || !kindHasSource(sourceModel(session), kind)) {
     throw new ObjectRouteError(`${engine} declares no readable source for kind "${kind}"`, 400, undefined, NOT_SENT);
   }
+}
+
+/**
+ * A 400, outcome not-sent, for a content read the connection's session cannot serve for one kind, as
+ * `requireSourceReader` refuses a source read: a session whose open withdrew `objects.content`, or a kind its object
+ * model states no content for, or does not state.
+ */
+export function requireContentReader(session: ObjectsSession, engine: string, kind: string): void {
+  const offered = checkObjectsFacet(session.calls, "content").length === 0;
+  if (offered && session.objectModel?.objectKinds.find(({ id }) => id === kind)?.hasContent === true) return;
+  throw new ObjectRouteError(`${engine} hands over no content for kind "${kind}"`, 400, undefined, NOT_SENT);
 }
 
 /**

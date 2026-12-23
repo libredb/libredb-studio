@@ -1,5 +1,5 @@
 /**
- * The host's tree, source, key scan and edit calls,
+ * The host's tree, source, key scan, edit and content calls,
  * part of the provider host core.
  *
  * `treeCall` makes one `objects.tree` call on a session and answers a record of how it ended. It is checked before it
@@ -55,7 +55,18 @@
  * package does with its answer afterwards. A stop, a late failure and a provider's error are answered as the tree's;
  * whether the caller's leaving stops a call is the caller's, by the signal it puts in the context.
  *
- * The four calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
+ * `contentCall` makes one `objects.content` call, a stat or the read of one range, the same way: `checkCallStart`, then
+ * `checkObjectsFacet` a session that does not offer `objects.content`, a calls object that leaves the facet out
+ * included, then `checkContentRequest` a request naming a kind the session's object model does not state has content, a
+ * version of a kind that states none, an empty path, a path deeper than the model admits, or a value its action does not
+ * take, each refused as a record before the call. Its answer is read once with `checkContentAnswer`: a stat's closed
+ * forms, or a range of exactly the bytes its request makes it, so a range the package cut short is refused by name and
+ * never handed on as a shorter file; one that is neither is refused as a record, `called` true, each refusal naming
+ * `content-answer-unreadable` and its pointer. As an edit's, a well-formed answer is the check's own copy, the bytes of a
+ * range among it, so nothing the package does to its memory afterwards reaches a file Studio hands over. A stop, a late
+ * failure and a provider's error are answered as the tree's.
+ *
+ * The five calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
  * `refusedBefore`, `stoppedBy`, `lateFailure`, `settledOf` and `startCall`, one definition for every call the core
  * makes. Like them they construct no class and keep no module state.
  */
@@ -64,6 +75,8 @@ import {
   boundSourceAnswer,
   type CallContext,
   checkCallStart,
+  checkContentAnswer,
+  checkContentRequest,
   checkEditAnswer,
   checkEditRequest,
   checkKeyScanAnswer,
@@ -73,6 +86,9 @@ import {
   checkSourceRequest,
   checkTreeAnswer,
   checkTreeRequest,
+  type ContentAnswer,
+  type ContentAnswerOf,
+  type ContentRequest,
   type EditAnswerOf,
   type EditRequest,
   freezeContext,
@@ -100,13 +116,13 @@ import {
 
 /**
  * One session as the host core calls its object facets: its calls, the object model its engine is read through, and its
- * tree, source, key scan and edit functions with the handle already bound.
+ * tree, source, key scan, edit and content functions with the handle already bound.
  */
 export interface ObjectsSession {
   readonly calls: ComposedCalls;
   /**
-   * The engine's object model the session's tree, source, key scan and edit are read through; present where the session
-   * offers `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`.
+   * The engine's object model the session's tree, source, key scan, edit and content are read through; present where the
+   * session offers `objects.tree`, `objects.source`, `objects.keyScan`, `objects.edit` or `objects.content`.
    */
   readonly objectModel?: ComposedObjectModel;
   /**
@@ -122,6 +138,8 @@ export interface ObjectsSession {
   keyScan?(request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
   /** The engine's object edit, of its three actions; present exactly when the session offers `objects.edit`. */
   edit?(request: EditRequest, ctx: CallContext): Promise<EditAnswer>;
+  /** An object's stored bytes, a stat or one range; present exactly when the session offers `objects.content`. */
+  content?(request: ContentRequest, ctx: CallContext): Promise<ContentAnswer>;
 }
 
 /** A tree call that answered: the session's own answer, by reference, in the form its request's action answers. */
@@ -162,7 +180,7 @@ function sessionSource(
  */
 function sessionObjectModel(
   session: ObjectsSession,
-  facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit",
+  facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit" | "objects.content",
 ): ComposedObjectModel {
   if (session.objectModel === undefined) {
     throw new Error(`The session offers ${facet} and states no object model, a defect of the host's session.`);
@@ -398,10 +416,67 @@ export async function editCall<R extends EditRequest>(
   }
 }
 
+/** A content call that answered: the frozen copy `checkContentAnswer` built, in the form its request's action answers. */
+export interface AnsweredContent<Answer extends ContentAnswer = ContentAnswer> {
+  readonly kind: "answered";
+  readonly answer: Answer;
+}
+
+/**
+ * How a content call ended: answered, refused before the call or for what it answered, or stopped. `Answer` is the form
+ * its request's action answers.
+ */
+export type ContentRecord<Answer extends ContentAnswer = ContentAnswer> =
+  RefusedRecord | StoppedRecord | AnsweredContent<Answer>;
+
+/** The content function of `session`, a host defect when the session offers it and holds no function for it. */
+function sessionContent(session: ObjectsSession, request: ContentRequest, ctx: CallContext): Promise<ContentAnswer> {
+  if (session.content === undefined) {
+    throw new Error("The session offers objects.content and has no content function, a defect of the host's session.");
+  }
+  return session.content(request, ctx);
+}
+
+/**
+ * One `objects.content` call on `session`, a stat or one range: checked, the facet and the session's object model
+ * included, frozen, waited for until `ctx.signal`, its answer read with `checkContentAnswer` and answered as a record
+ * holding the copy that check built, or refused, `called` true, when it is not the form `request`'s action answers. A
+ * failure after the wait ended reaches `ports.late` once, and a later answer is dropped.
+ *
+ * @throws The provider's error by reference, or a host defect when the session offers the facet and states no object
+ * model or holds no function.
+ */
+export async function contentCall<R extends ContentRequest>(
+  session: ObjectsSession,
+  request: R,
+  ctx: CallContext,
+  ports: Pick<HostCallPorts, "late">,
+): Promise<ContentRecord<ContentAnswerOf<R["action"]>>> {
+  const start = checkCallStart(ctx);
+  if (start.length > 0) return refusedBefore(start, ctx);
+  const facet = checkObjectsFacet(session.calls, "content");
+  if (facet.length > 0) return refusedBefore(facet, ctx);
+  const unstated = checkContentRequest(sessionObjectModel(session, "objects.content"), request);
+  if (unstated.length > 0) return refusedBefore(unstated, ctx);
+  freezeContext(ctx);
+  freezeData(request);
+  const call = startCall(() => sessionContent(session, request, ctx));
+  try {
+    const answer = await awaitWithin(call, ctx.signal, lateFailure(ctx, ports.late));
+    const check = checkContentAnswer(request, answer);
+    if (check.kind === "refused") return { kind: "refused", called: true, refusals: check.refusals };
+    return { kind: "answered", answer: check.answer };
+  } catch (error) {
+    if (!stoppedBy(ctx, error)) throw error;
+    return { kind: "stopped", reason: error, settled: settledOf(call) };
+  }
+}
+
 /** The object calls one host core holds. */
 export interface ObjectsCalls {
   readonly treeCall: typeof treeCall;
   readonly sourceCall: typeof sourceCall;
   readonly keyScanCall: typeof keyScanCall;
   readonly editCall: typeof editCall;
+  readonly contentCall: typeof contentCall;
 }
