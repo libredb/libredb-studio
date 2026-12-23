@@ -203,6 +203,30 @@ describe("what a curated reading's run is told from its declared words", () => {
     expect(run.events.some((event) => event.kind === "report-composed")).toBe(true);
   });
 
+  test("a question that may read data takes the reading too, and is told nothing of the workflow it belongs to", async () => {
+    answersEverything(HELD_ENGINE);
+    const run = await driveDeclaredReading(HELD_ENGINE, {
+      workflowType: "investigation",
+      permission: "read-data",
+      turns: [callsTool("sample_widgets", { space: "w1" }, "call_sample"), reportOn("last")],
+    });
+
+    const offered = ((run.turns[0]?.body.tools ?? []) as { function?: { name?: string; description?: string } }[]).map(
+      ({ function: tool }) => tool,
+    );
+    expect(offered.find((tool) => tool?.name === "sample_widgets")?.description).toBe(
+      HELD_DATA.agent?.readings?.[0]?.tool.description as string,
+    );
+    expect(run.events.some((event) => event.kind === "declared-evidence" && event.artifact !== undefined)).toBe(true);
+    // The notice says what the reading's own workflow is judged on, and names tools this run does not hold.
+    expect(run.turns.flatMap((turn) => userMessagesOf(turn)).join("\n")).not.toContain(HELD_NOTICE);
+    expect(guidance(run.events)).not.toContain("usage-bar");
+    expect(run.events.find((event) => event.kind === "run-finished")).toMatchObject({
+      status: "succeeded",
+      goalVerdict: { outcome: "answered", verifier: "agent-investigation.1" },
+    });
+  });
+
   test("a held notice is told once however many readings the run holds", async () => {
     answersEverything(HELD_ENGINE);
     const run = await driveDeclaredReading(HELD_ENGINE, {

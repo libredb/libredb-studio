@@ -4,6 +4,7 @@ import path from "node:path";
 import type { LocalWorld } from "@workflow/world-local";
 import { type AgentDeclaredLanguageId, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, AGENT_WORLD_TARGET_ENV, AgentConfigError } from "@/lib/agent/config";
+import { historyStreamName } from "@/lib/agent/history";
 import type { AgentLedgerEntry, AgentLedgerWorld } from "@/lib/agent/run-store";
 import {
   AGENT_RUN_INDEX_STREAM,
@@ -1094,11 +1095,14 @@ describe("AgentRunStore — the world seam", () => {
     const record = await store.openRun({ ...OPEN_INPUT, runId: "arun_seam" });
     await store.close(record.runId);
 
-    // The run index first, holding the run id alone, then the header: a crash between the two leaves an id with no
-    // ledger, which a read answers as null, never a ledger no index names.
+    // The run index first, holding the run id alone, then the actor's history index, then the header: a crash between
+    // them leaves an id with no ledger, which a read answers as null, never a ledger no index names.
     expect(calls).toEqual([
       "write:agent-runs:arun_seam:arun_seam",
+      `write:${historyStreamName(OPEN_INPUT.actor.sessionId)}:arun_seam:{"kind":"his`,
       `write:agent-ledger-arun_seam:arun_seam:{"kind":"run`,
+      // The answer's text ends before the ledger does: whoever is told that the run is over finds all of it.
+      "close:agent-text-arun_seam",
       "close:agent-ledger-arun_seam",
     ]);
   });

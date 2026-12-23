@@ -55,12 +55,13 @@ import {
   scrubProviderText,
   scrubProviderWarnings,
   scrubSourceDocument,
+  secretFreeLength,
   withheldErrorMessage,
   withheldProviderError,
   withholdProviderError,
   withScrubbedWarnings,
 } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
+import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
@@ -1715,5 +1716,87 @@ describe("control 3.43: the error record", () => {
     const record = errorRecord(scrub, holding);
     expect(record).toEqual({ kind: "query", code: "QUERY_ERROR", outcome: "unknown" });
     expect(JSON.stringify(record)).not.toContain(password);
+  });
+});
+
+describe("how much of a text that is still being written can be shown", () => {
+  const scrubOf = (secret: string): ProviderTextScrub => ({ type: undefined, forms: secretForms([secret]) });
+  const longestOf = ({ forms }: ProviderTextScrub) => Math.max(...forms.map(({ length }) => length));
+  const segment = (claims: object) => Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const password = `S${crypto.randomUUID()}"é`;
+  const token = `${segment({ alg: "none" })}.${segment({ sub: crypto.randomUUID() })}.${crypto.randomUUID()}`;
+
+  test("a text whose end begins no form is free to its last character", () => {
+    for (const secret of [
+      password,
+      token,
+      Buffer.from(crypto.getRandomValues(new Uint8Array(2_250))).toString("base64"),
+    ]) {
+      const scrub = scrubOf(secret);
+      for (const text of ["", "12.", "There are 12 orders.", "There are 12 orders. ".repeat(600)]) {
+        expect(secretFreeLength(scrub, text)).toBe(text.length);
+      }
+    }
+    expect(secretFreeLength({ type: undefined, forms: [] }, "C:\\new")).toBe(6);
+  });
+
+  test("a text that ends inside a form is held from the form's first character, whatever the length of the part", () => {
+    const before = "The value is ";
+    for (const secret of [password, token]) {
+      const scrub = scrubOf(secret);
+      // As written, base64 at three offsets, URL encoded, and the three segments of the token.
+      expect(scrub.forms.length).toBeGreaterThanOrEqual(5);
+      for (const form of scrub.forms) {
+        for (let part = 1; part < form.length; part += 1) {
+          expect(secretFreeLength(scrub, before + form.slice(0, part)), `${part} of ${form.length}`).toBe(
+            before.length,
+          );
+        }
+      }
+    }
+  });
+
+  test("a tail with an escape or a control character is held for as many characters as the longest form has", () => {
+    const scrub = scrubOf(password);
+    const longest = longestOf(scrub);
+    const before = "-".repeat(400);
+    for (const less of ["\\dir", "\\u0041", "\u0001"]) {
+      expect(secretFreeLength(scrub, before + less), JSON.stringify(less)).toBe(400 - longest);
+      expect(secretFreeLength(scrub, `${before}${less}--`)).toBe(402 - longest);
+      // Behind it stands as much as the longest form has, so no form can begin in it any more.
+      const past = before + less + "-".repeat(longest);
+      expect(secretFreeLength(scrub, past)).toBe(past.length);
+    }
+  });
+
+  test("no form in a random text is free before it is whole, however the text is cut", () => {
+    // Seeded, so a failure comes again. The few letters make parts of a form stand everywhere in the text.
+    let state = 3_890;
+    const next = (below: number) => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return Math.floor((state / 2 ** 32) * below);
+    };
+    const letters = (count: number, of: string) => Array.from({ length: count }, () => of[next(of.length)]).join("");
+    let looked = 0;
+    for (let round = 0; round < 400; round += 1) {
+      const scrub = scrubOf(letters(3 + next(10), "ab-é"));
+      const form = scrub.forms[next(scrub.forms.length)] ?? "";
+      const spelled =
+        next(3) === 0
+          ? [...form].map((c) => (next(2) ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)).join("")
+          : form;
+      const before = letters(next(60), "ab-é \n");
+      const text = before + spelled + letters(next(30), "ab-é \n");
+      for (let end = 0; end <= text.length; end += 1 + next(4)) {
+        const part = text.slice(0, end);
+        if (holdsSecretForm(part, scrub.forms)) break;
+        // Every form that begins in this part and goes on after it, and the one that was put there in its spelling.
+        const begins = scrub.forms.map((one) => text.indexOf(one)).filter((at) => at >= 0);
+        const first = Math.min(before.length, ...begins);
+        if (end > first) looked += 1;
+        expect(secretFreeLength(scrub, part), `round ${round}, ${end} characters`).toBeLessThanOrEqual(first);
+      }
+    }
+    expect(looked).toBeGreaterThan(400);
   });
 });

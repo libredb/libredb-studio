@@ -193,7 +193,7 @@ import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
 import { inventoryNoun } from "./inventory-noun";
 import { contextBudget } from "./context/budget";
-import { describeTables, searchSchema } from "./context/context-tools";
+import { describeTables, searchSchema, type SchemaToolAnswer } from "./context/context-tools";
 import {
   columnCalled,
   type Digest,
@@ -1297,6 +1297,25 @@ export function selectAgentTools(
 }
 
 /**
+ * What a `read-data` question is offered beside the list of the workflow it is recorded as (#3890): the table profile
+ * and the curated readings the run's language has in any workflow, with the definition they have there, and the readings
+ * of what the engine reports about itself, where it offers agent mode any. Nobody opens those workflows for such a
+ * question, so without this it would have none of them.
+ */
+function readDataTools(run: Pick<AgentRunRecord, "statementLanguage" | "engine">): readonly AgentToolDefinition[] {
+  const { workflowTools: byWorkflow } = languageServerPack(statementFamilyOf(run.statementLanguage));
+  const tools = new Map<AgentToolName, AgentToolDefinition>();
+  for (const tool of Object.values(byWorkflow).flat()) {
+    if (typeof tool === "object") tools.set(tool.definition.name, tool.definition);
+    else if (tool === "profile_table") {
+      tools.set(tool, agentToolDefinition(run.statementLanguage, "investigation", tool));
+    }
+  }
+  const readings = agentReadingsOf(run.engine);
+  return [...tools.values(), ...(readings.length === 0 ? [] : [inspectOperationsDefinition(readings)])];
+}
+
+/**
  * The tools this run is offered: those of its workflow variant and what Studio offers beside them.
  *
  * A variant's own list is not where Studio's additions go, because for a declared language it equals the SDK's list of
@@ -1306,16 +1325,22 @@ export function selectAgentTools(
  *   to the agent, and there both could only answer that there is nothing. An operations run does not get them, because
  *   it reads only what the server reports about itself.
  * - `read_result` goes to every run in agent mode, because every one of them can store a result larger than its part.
+ * - A run opened with the permission `read-data` also gets `readDataTools`.
  * - `inspect_schema` is not offered to any run. Its definition stays, because the SDK's list and older ledgers name it.
  */
 export function offeredTools(
-  run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
+  run: Pick<AgentRunRecord, "mode" | "permission" | "workflowType" | "statementLanguage" | "engine">,
   inventory: AgentInventory | null,
 ): readonly AgentToolDefinition[] {
   const own = selectAgentTools(run).filter((definition) => definition.name !== "inspect_schema");
   const searches = run.workflowType !== "operations" && inventory !== null && inventory.objects.length > 0;
   if (run.mode !== "agent") return own;
-  return [...own, ...(searches ? Object.values(SCHEMA_TOOL_DEFINITIONS) : []), READ_RESULT_DEFINITION];
+  return [
+    ...own,
+    ...(run.permission === "read-data" ? readDataTools(run) : []),
+    ...(searches ? Object.values(SCHEMA_TOOL_DEFINITIONS) : []),
+    READ_RESULT_DEFINITION,
+  ];
 }
 
 // ============================================================================
@@ -4850,18 +4875,18 @@ export function schemaToolAnswer(
   name: AgentSchemaToolName,
   input: unknown,
   share: number,
-): { readonly kind: "answered"; readonly modelText: string } | AgentToolUnavailable {
+): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
   const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
   if (name === "search_schema") {
     const parsed = parseToolInput(searchSchemaInput, input);
     if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-    return { kind: "answered", modelText: searchSchema(inventory, parsed.value, options) };
+    return { kind: "answered", ...searchSchema(inventory, parsed.value, options) };
   }
   const parsed = parseToolInput(describeTablesInput, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-  return { kind: "answered", modelText: describeTables(inventory, parsed.value, options) };
+  return { kind: "answered", ...describeTables(inventory, parsed.value, options) };
 }
 
 /**

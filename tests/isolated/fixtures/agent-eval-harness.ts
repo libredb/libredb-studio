@@ -48,6 +48,7 @@ import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { deriveThreadContext } from "@/lib/agent/thread-context";
 import type {
+  AgentPermission,
   AgentRunActor,
   AgentRunEvent,
   AgentRunMode,
@@ -512,6 +513,8 @@ export interface EvalDrive {
 export interface EvalRunOptions {
   readonly engine?: EvalEngine;
   readonly mode?: AgentRunMode;
+  /** The permission the question was asked with, beside the mode and the workflow it opens. */
+  readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to an investigation, as the store does. */
   readonly workflowType?: AgentRunWorkflowType;
   readonly objective?: string;
@@ -614,6 +617,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   const opened = boot();
   const record = await opened.service.start({
     mode,
+    ...(options.permission === undefined ? {} : { permission: options.permission }),
     ...(options.workflowType === undefined ? {} : { workflowType: options.workflowType }),
     ...(options.autoExecute === undefined ? {} : { autoExecute: options.autoExecute }),
     ...(thread === undefined ? {} : { thread }),

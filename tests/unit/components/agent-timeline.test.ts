@@ -341,6 +341,11 @@ describe("foldLedgerEntries", () => {
     ["schema", "What the agent is told of the schema is 31,000 tokens.", "Ask for fewer rows or columns"],
     ["conversation", "The earlier questions are 31,000 tokens.", "Ask for fewer rows or columns"],
     ["notes", "The notes about the database are 31,000 tokens.", "Ask for fewer rows or columns"],
+    [
+      "attachments",
+      "The text attached to the question is 31,000 tokens.",
+      "Remove the attached text or attach less of it",
+    ],
     ["steps", "What this question has read is 31,000 tokens.", "Ask for fewer rows or columns"],
   ])("a request that could not be made smaller names its largest part: %s", (part, sentence, repair) => {
     const view = overflowed({ limitTokens: 32_768, requestedTokens: 35_000, largest: { part, tokens: 31_000 } });
@@ -398,7 +403,7 @@ describe("foldLedgerEntries", () => {
         }),
       ]).earlierShortened;
     const use = { usedTokens: 5, windowTokens: 32_768, measured: true };
-    expect(shortened({ ...use, earlierShortened: true })).toBe(true);
+    expect(shortened({ ...use, earlierShortened: 2 })).toBe(true);
     expect(shortened(use)).toBe(false);
     expect(shortened()).toBe(false);
   });
@@ -2172,9 +2177,7 @@ describe("foldLedgerEntries", () => {
     // checkpoint" was read as a promise the run ends, and twice the run then composed
     // a report and answered — composing one reaches no database, and the checkpoint
     // is in the step that does.
-    expect(view.items.at(-1)?.detail).toBe(
-      "the run takes no further database step; work already in hand, such as a report, still finishes",
-    );
+    expect(view.items.at(-1)?.detail).toBe("the run takes no further step and ends as stopped; what it had read stays");
   });
 
   test("items are keyed uniquely even when two entries share a timestamp", () => {

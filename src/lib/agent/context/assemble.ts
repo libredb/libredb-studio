@@ -5,8 +5,8 @@
  * sent, so the same input gives the same bytes, and a test reads what the model reads.
  *
  * What changes least stands first, because a model server reuses what it computed for an equal beginning: the
- * instructions and tools, the names of the tables, the earlier questions, then what was chosen for this question, the
- * question, and its steps. Within one question a request grows at its end only, until it has to be shortened.
+ * instructions and tools, the names of the tables, the earlier questions, then what was chosen for this question, what
+ * the person attached to it, the question, and its steps. Within one question a request grows at its end only, until it has to be shortened.
  *
  * Shortening starts at the budget's `shortenAt` and goes down to half of what this question may use, so that it is rare:
  * each time it changes the beginning, and the server computes the rest again. No model writes a summary. A result
@@ -109,6 +109,8 @@ export interface RequestInput {
   readonly preface: readonly ContextNote[];
   /** The earlier questions, oldest first. They are held to their share here. */
   readonly conversation: readonly ClosedTurn[];
+  /** What the person attached to the question, one message each (`attachmentBlock`). Never shortened. */
+  readonly attachments: readonly string[];
   readonly question: string;
   readonly openSteps: readonly OpenStep[];
   readonly notices: readonly StepNotice[];
@@ -426,6 +428,7 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
   );
   const tables = schema === null || schema.tables === null ? [] : [user(schema.tables)];
   const notes = input.preface.map(({ text }) => user(text));
+  const attachments = input.attachments.map(user);
   const question = [user(input.question)];
 
   const outside = [input.instructions, ...Object.entries(input.tools).map(toolText)];
@@ -434,8 +437,9 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
     schema: estimateMessages([...names, ...tables]),
     conversation: estimateMessages(conversation),
     notes: estimateMessages(notes),
+    attachments: estimateMessages(attachments),
   };
-  const beside = fixed.instructions + fixed.schema + fixed.conversation + fixed.notes;
+  const beside = Object.values(fixed).reduce((sum, tokens) => sum + tokens, 0);
   const asked = estimateMessages(question);
   const estimateOf = (steps: Steps): number => beside + asked + estimateMessages(questionSteps(steps, input));
 
@@ -481,6 +485,7 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
       ...conversation,
       ...tables,
       ...notes,
+      ...attachments,
       ...question,
       ...questionSteps(steps, input),
     ],

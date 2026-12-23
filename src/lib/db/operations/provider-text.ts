@@ -145,6 +145,31 @@ export function scrubProviderText(scrub: ProviderTextScrub, text: string): strin
   return holdsSecretForm(text, scrub.forms) ? PROVIDER_TEXT_WITHHELD : text;
 }
 
+/** An escape and what may belong to it at any level, or a control character the logger drops: what may read as less. */
+const MAY_READ_SHORTER = /\\[\\"/0-9A-Za-z\x00-\x1f]*|[\x00-\x08\x0b\x0c\x0e-\x1f]+/g;
+
+/**
+ * How many characters of a text that is still being written can be shown: no form of the connection's credential that
+ * a later character completes begins before that length.
+ *
+ * Such a form can only begin in the tail, the last characters, as many as the longest form has. The count leaves out
+ * what a reading of `holdsSecretForm` may drop or shorten, because a form written with escapes or control characters
+ * takes more of them. Where the tail holds none of those it reads as it is written, so the text ends at the first place
+ * from which all the rest is the beginning of a form, or is free to its end. Where it holds one, the whole tail is held.
+ */
+export function secretFreeLength(scrub: ProviderTextScrub, text: string): number {
+  const longest = scrub.forms.reduce((length, form) => Math.max(length, form.length), 0);
+  const kept = text.replace(MAY_READ_SHORTER, (match) => "\0".repeat(match.length));
+  let tail = text.length;
+  for (let counted = 0; counted < longest && tail > 0; tail -= 1) if (kept[tail - 1] !== "\0") counted += 1;
+  if (kept.includes("\0", tail)) return tail;
+  for (let from = tail; from < text.length; from += 1) {
+    const rest = text.slice(from);
+    if (scrub.forms.some((form) => form.startsWith(rest))) return from;
+  }
+  return text.length;
+}
+
 /** Each warning with its message, a string code and its severity scrubbed; a numeric code is kept. */
 export function scrubProviderWarnings(scrub: ProviderTextScrub, warnings: readonly QueryWarning[]): QueryWarning[] {
   return warnings.map((warning) => {

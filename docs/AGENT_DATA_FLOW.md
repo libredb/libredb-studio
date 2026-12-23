@@ -71,8 +71,10 @@ Each request of a run holds these parts, in either mode and on any engine; [How 
 
 1. The system instructions, which are server text only.
 2. The objective, verbatim, at most 4,000 characters.
+   What the person attached to it goes with it, fenced: at most four texts, errors, table names or statements, of at most 16,000 characters each and 16,000 more for the tab around a selection ([What a person attaches to a question](./AGENT.md#what-a-person-attaches-to-a-question)).
+   The rows of a result are never attached.
 3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([The conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to)).
-   Each is the question, the queries its answer rests on, a fenced digest of each result and the answer.
+   Each is the question, what the person attached to it, the queries its answer rests on, a fenced digest of each result and the answer.
    A digest holds the row count and the column names and, while the rows are held, the smallest and largest value of each column of numbers or dates.
    It never holds the rows, but an answer can quote them.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
@@ -110,6 +112,7 @@ The frozen execution policies bound one run's egress (`AGENT_WORKFLOW_BUDGETS` i
 | `contextBudget` | 20% and 5% of the window, at most 24,000 and 8,000 tokens | The schema inventory, and one answer from it or one result. |
 | `OPERATIONS_INVENTORY_MAX_CHARS` | 6000 | The names an `operations` run is sent. |
 | `AGENT_MAX_OBJECTIVE_LENGTH` | 4000 | The objective. |
+| `AGENT_MAX_ATTACHMENTS` and `AGENT_MAX_ATTACHED_CHARACTERS` | 4 and 16000 | What a person attaches to it. |
 | `maxModelTurns` | 20-60, by workflow | Model calls per drive. |
 
 The server's own catalog reads may answer up to 50,000 rows and 16 MiB each; their rows stay on the server, and what the model gets of them is the schema inventory above.
@@ -133,6 +136,11 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
 - Not into the audit trail: an agent audit event carries the operation id, an `agent:<role>` actor, the outcome, a reason code, the elapsed time and a correlation id, and never the statement.
 - Not into the browser as provider text: a drive failure reaches the rail as a label, and the provider's message stays in the server log after the credential scrub above.
   The one exception is a provider package's own sentence for a read-only profile it refused: the rail quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
+
+What the model writes is stored on the server beside the run's ledger while it comes, and sent to the browser of the person who asked, after the same scrub (`src/lib/agent/answer-text.ts`).
+The same place keeps short notes on the work: what the model wrote before a tool call, the tables it looked up in the schema, and that older messages are sent short.
+The closing text of a run and the words the model gives a tool, such as a report's claims, a reason and a chart's caption, pass that scrub before the run's ledger takes them.
+A statement the model wrote for the database is stored as it was sent.
 
 ## The other AI surfaces
 

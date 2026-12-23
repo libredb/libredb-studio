@@ -535,8 +535,15 @@ const LARGEST_PART = {
   schema: "What the agent is told of the schema is",
   conversation: "The earlier questions are",
   notes: "The notes about the database are",
+  attachments: "The text attached to the question is",
   steps: "What this question has read is",
 } as const satisfies Record<RequestPart, string>;
+
+/** What a person can do about a part that is theirs. */
+const OVERFLOW_REPAIR_OF: Readonly<Partial<Record<RequestPart, string>>> = {
+  question: `Ask a shorter question, ${LARGER_WINDOW}`,
+  attachments: `Remove the attached text or attach less of it, ${LARGER_WINDOW}`,
+};
 
 /**
  * The app's own words for each reason the server may record.
@@ -664,7 +671,7 @@ function windowEndingOf(
   const part: unknown = event.modelWindow?.largest?.part;
   const tokens: unknown = event.modelWindow?.largest?.tokens;
   if (typeof part === "string" && Object.hasOwn(LARGEST_PART, part) && isTokenCount(tokens)) {
-    const repair = part === "question" ? `Ask a shorter question, ${LARGER_WINDOW}` : OVERFLOW_REPAIR;
+    const repair = OVERFLOW_REPAIR_OF[part as RequestPart] ?? OVERFLOW_REPAIR;
     // The window is named only where the server or the setting stated it.
     const window = isTokenCount(limit) ? ` of ${tokenFigure(limit)} tokens` : "";
     return `${OVERFLOW_FACT}${window}, which also holds the reply. ${LARGEST_PART[part as RequestPart]} ${tokenFigure(tokens)} tokens. ${repair}`;
@@ -1102,17 +1109,9 @@ function endingSentence(
 /**
  * What a run that was asked to stop and ended anyway owes the reader (#356).
  *
- * Twice on 2026-08-12 a Stop was pressed, the request was recorded, and 2.4 seconds
- * later the run composed its report and ended `succeeded / answered`. That is
- * correct by contract — cancellation is enforced at the run's own checkpoint, and
- * the checkpoint is in the step that reaches a database, so a report already being
- * composed is not abandoned — but the rail said "Run answered" and the ending said
- * nothing about the stop. The user pressed a button that promises the run stops,
- * and read a screen that never mentioned it again.
- *
- * So the ending accounts for it. Not by calling an answered run cancelled: it
- * answered, and the verdict is about the run's output rather than about who asked
- * for what. What was missing is the fact, and the fact is on the ledger.
+ * A run that is asked to stop ends as stopped now, whatever arrives after it (#3890). Until then a report that was
+ * being composed ended the run as answered, and such runs stay on their ledgers: the ending says that a stop had been
+ * asked for, and does not call an answered run cancelled.
  */
 const STOP_ARRIVED_LATE =
   "A stop was requested before this ending: the run took no further database step, and finished what it already had in hand.";
@@ -1824,7 +1823,7 @@ function describeEntry(
         // ends at its next checkpoint" was read as a promise the run ends, and twice
         // it then composed a report and answered — because the checkpoint sits in
         // the step that reaches a database, and composing a report reaches none.
-        detail: "the run takes no further database step; work already in hand, such as a report, still finishes",
+        detail: "the run takes no further step and ends as stopped; what it had read stays",
       };
   }
 }
@@ -2140,7 +2139,7 @@ export function foldLedgerEntries(
         packageRefusal = packageSentenceOf(event);
         windowEnding = windowEndingOf(event, driverWindow);
         contextUse = contextUseOf(event);
-        earlierShortened = event.contextUse?.earlierShortened === true;
+        earlierShortened = (event.contextUse?.earlierShortened ?? 0) > 0;
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;

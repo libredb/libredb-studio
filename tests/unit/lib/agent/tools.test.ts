@@ -3007,33 +3007,33 @@ describe("control 3.4: runReadQueryTool, a policy denial is not a syntax error",
 
   /**
    * The budget the layer enforces is the RUN'S, chosen by its persisted workflow.
-   * Spending exactly an investigation's ceiling denies an investigation and leaves a
+   * Spending exactly an optimization's ceiling denies an optimization and leaves a
    * database-assessment run — whose ceiling is higher — free to read: one tracker,
    * one usage, two answers, so the deciding number can only have come from the
    * workflow.
    */
   test("the statement ceiling enforced is the run's own workflow's, not one constant", async () => {
-    const investigationCeiling = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxStatementsPerRun;
+    const optimizationCeiling = AGENT_WORKFLOW_BUDGETS["query-optimization"].policy.budgets.maxStatementsPerRun;
     expect(AGENT_WORKFLOW_BUDGETS["database-assessment"].policy.budgets.maxStatementsPerRun).toBeGreaterThan(
-      investigationCeiling,
+      optimizationCeiling,
     );
 
     const spend = (h: Harness) => {
-      for (let i = 0; i < investigationCeiling; i++) {
+      for (let i = 0; i < optimizationCeiling; i++) {
         h.tracker.beginExecution("run-1");
         h.tracker.endExecution("run-1", { statements: 1, elapsedMs: 1 });
       }
     };
 
-    const investigation = harness();
-    spend(investigation);
-    const denied = await runReadQueryTool(investigation.context, { sql: "SELECT 1" });
+    const optimization = harness({ workflowType: "query-optimization" });
+    spend(optimization);
+    const denied = await runReadQueryTool(optimization.context, { sql: "SELECT 1" });
 
     const assessment = harness({ workflowType: "database-assessment" });
     spend(assessment);
     const allowed = await runReadQueryTool(assessment.context, { sql: "SELECT 1" });
 
-    if (denied.kind !== "refused") throw new Error("expected the investigation to be refused");
+    if (denied.kind !== "refused") throw new Error("expected the optimization to be refused");
     expect(denied.refusal).toEqual({ class: "policy-denied", reasonCode: "STATEMENT_BUDGET_EXCEEDED" });
     expect(allowed.kind).toBe("completed");
   });

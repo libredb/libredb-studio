@@ -26,9 +26,7 @@
  *    drive of that run sees.
  */
 
-import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
-import { catalogServerLevel, catalogSessionConnection, runCatalogUnresolvedSentence } from "@/lib/db/catalog-scope";
 import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -41,22 +39,12 @@ import {
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import { LLMAuthError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
-import {
-  type ExecutionProfileDenyCode,
-  ExecutionProfileError,
-  StudioProfileRefusal,
-  UnknownProviderError,
-} from "@/lib/db/errors";
+import { type ExecutionProfileDenyCode, ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
-import {
-  OwnConnectionsUnreadableError,
-  resolveServedConnection,
-  SeedConnectionError,
-} from "@/lib/seed/resolve-connection";
+import { OwnConnectionsUnreadableError, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import type { QueryResult } from "@/lib/types";
-import { languageNoLongerGrantedSentence, workflowAvailability } from "./agent-manifest";
 import { AgentRunDeadline } from "./deadline";
 import { agentEngineDeclarations } from "./engine-view";
 import { deriveDriveCeilings } from "./drive-budget";
@@ -64,16 +52,14 @@ import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import { type AgentInvestigationResult, runInvestigation } from "./investigation";
 import { createAgentModel } from "./model-adapter";
 import { windowForQuestion } from "./model-window";
-import { statementFamilyOf } from "./languages/client";
-import { servedAvailabilityTables } from "./languages/server";
-import { startRefusalSentence } from "./posture";
-import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { AgentRepairLedger } from "./repair-ledger";
 import { runActorIdentity } from "./run-actor";
+import { assertRunStatementsServed, connectionOfRun } from "./run-connection";
 import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-connection-identity";
 import { AgentRunService, AgentRunServiceError } from "./run-service";
+import { runSessions } from "./run-sessions";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
-import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentModelWindow, type AgentRunFailureReason } from "./types";
+import type { AgentModelWindow, AgentRunFailureReason } from "./types";
 import { ModelWindowTooSmallError, RequestTooLargeError } from "./window-errors";
 
 /**
@@ -95,7 +81,7 @@ const AGENT_ARTIFACT_TTL_MS =
 /**
  * The entry cap of the process-wide artifact store, computed rather than picked:
  * `45 statements × 4 runs = 180`. 45 is the largest per-workflow statement
- * ceiling the frozen decision table admits (`database-assessment`); 4 is the
+ * ceiling the frozen decision table admits (`investigation` and `database-assessment`); 4 is the
  * number of runs this single agent process is assumed to carry at once.
  *
  * What that product bounds is FOUR DRIVES, not four runs, and the distinction was
@@ -233,7 +219,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     throw new AgentRunServiceError("RUN_NOT_FOUND", `agent run "${runId}" does not exist`);
   }
 
-  const { actor, connectionId, catalog } = report.record;
+  const { actor, connectionId } = report.record;
   let connection: EngineConnection;
   let engine: EngineRecord;
   try {
@@ -247,24 +233,9 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
       );
     }
     // The persisted actor is the sole authority: the role that decides which managed
-    // connections are visible is the one recorded when the run was opened. The served resolve answers the record of
-    // the connection's engine too.
-    const resolved = await resolveServedConnection({ connectionId }, identity);
-    engine = resolved.engine;
-    // On a server-level connection the run reads the one database it opened on (#1530). A session in that database IS
-    // the connection naming it (`catalogSessionConnection`), so from here on this is a single-database run. A run
-    // recorded with a database on a connection that no longer serves catalog sessions (its record no longer grants the
-    // server level, or the connection now names a database) has no such session, so its connection no longer
-    // resolves, recorded as a removed one is.
-    if (catalog === undefined) {
-      connection = resolved.connection;
-    } else {
-      const level = catalogServerLevel(engine, resolved.connection);
-      if (level === null) {
-        throw new SeedConnectionError(runCatalogUnresolvedSentence(catalog, connectionId, engine), 409);
-      }
-      connection = catalogSessionConnection(level, resolved.connection, catalog);
-    }
+    // connections are visible is the one recorded when the run was opened. From here on a run on a server-level
+    // connection is a single-database run, on the connection that names its database.
+    ({ connection, engine } = await connectionOfRun(report.record, identity));
     // A user's own connection is held to the address and login the run started on, before any session opens.
     assertRunConnectionUnchanged(report.record, connection, engine);
   } catch (error) {
@@ -279,36 +250,10 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   // a provider package's read-only sessions open as the agent's credential where the seed states one.
   const scrub = connectionTextScrub(connection, undefined, "any");
   try {
-    // An agent-mode run whose workflow sends statements is decided by the start route's availability again, over the
-    // record as the installed catalog serves it now, so one decision answers at both ends: a package's grants and offers
-    // can change between the start and the drive (its package removed, its row changed). A closed answer is refused by name, in the
-    // start route's sentence, before its first model turn and before anything opens; only a run recorded before the
-    // change reaches it. An open answer in a language other than the one the run was recorded in (absent reads as sql)
-    // is refused by name the same way, since the run's statements are written in the language it was recorded in and
-    // the package now speaks another. Recorded `engine-unsupported` (`PROFILE_REFUSAL_REASON`).
-    if (report.record.mode === "agent" && AGENT_WORKFLOW_SENDS_STATEMENTS[report.record.workflowType]) {
-      const availability = workflowAvailability(
-        "agent",
-        report.record.workflowType,
-        engine,
-        servedAvailabilityTables(),
-      );
-      if (!availability.open) {
-        throw new StudioProfileRefusal(
-          startRefusalSentence(availability, engine, servedClientCatalog().catalog),
-          availability.cause === "not-reviewed" ? "PROFILE_ENGINE_NOT_REVIEWED" : "PROFILE_UNSUPPORTED_BY_PROVIDER",
-        );
-      }
-      const recorded = statementFamilyOf(report.record.statementLanguage);
-      if (availability.statementLanguage !== recorded) {
-        throw new StudioProfileRefusal(
-          // Non-null: an open answer holds a null language only in plan mode and the operations workflow, neither of
-          // which reaches this arm (`AgentWorkflowAvailability`).
-          languageNoLongerGrantedSentence(engine.displayName, recorded, availability.statementLanguage!),
-          "PROFILE_UNSUPPORTED_BY_PROVIDER",
-        );
-      }
-    }
+    // One decision answers at both ends: what the start route opened is asked again before the first model turn and
+    // before anything opens. Only a run recorded before a change reaches the refusal, recorded `engine-unsupported`
+    // (`PROFILE_REFUSAL_REASON`).
+    assertRunStatementsServed(report.record, engine);
 
     // The engine's capabilities and labels are read from its record without connecting
     // (`agentEngineDeclarations`): its package's admitted declaration. The read-only session a statement actually runs
@@ -343,18 +288,8 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
         // returned, so a resumed drive is bounded by what the run was opened as.
         deadline: new AgentRunDeadline(ceilings.deadlineMs),
         repairs: new AgentRepairLedger(),
-        // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
-        // that does not send the model's statements, one entry for its three targets: the grounding walk of a run that
-        // sends no statement, the curated readings and the composed statistics statements. The package's read-only
-        // statement session under the same actor: the grounding walk of a statement-sending run and its statements.
-        // Each opens for the run's connection, which names the run's database where the run was recorded with one.
-        sessions: {
-          metadataTree: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).tree,
-          monitoring: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).monitoring,
-          readOnlyStatements: () => readOnlyStatementSession({ role: actor.role }, connection, engine),
-          composedStatements: async () =>
-            (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).composed,
-        },
+        // Under the run's persisted actor.
+        sessions: runSessions(actor.role, connection, engine),
       },
     });
     return { kind: "finished", result };

@@ -52,10 +52,12 @@ import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from
 import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
+import type { AgentAttachment } from "./attachments";
 import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
+import type { AgentSchemaToolName } from "./schema-tools";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
 import type { PlanDraftRequestCheck, PlanStatementIdentifiers } from "./plan-statement";
@@ -130,6 +132,12 @@ export type AgentRunTuningProvenance =
  * statement it drafts to the user to run themselves.
  */
 export type AgentRunMode = "planning" | "agent";
+
+/**
+ * What a person lets a question do: read data, suggest a query and run none, or read what the server reports about
+ * itself (#3890). It decides the mode and the workflow (`AGENT_PERMISSIONS` in `permission.ts`).
+ */
+export type AgentPermission = "read-data" | "suggest-only" | "server-activity";
 
 /**
  * WHAT a run is for, which is a different axis from HOW it executes (#325, #330 T2).
@@ -380,7 +388,7 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
 );
 
 /** The parts of a request to the model, as `context/assemble.ts` counts them (#3887). */
-export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "question" | "steps";
+export type RequestPart = "instructions" | "schema" | "conversation" | "notes" | "attachments" | "question" | "steps";
 
 /**
  * What is known of the model's context window at the end of a run, in tokens. Each member is present only where it was
@@ -402,8 +410,8 @@ export interface AgentContextUse {
   readonly windowTokens?: number;
   /** Whether the model server counted `usedTokens`. Otherwise it is Studio's estimate. */
   readonly measured: boolean;
-  /** An earlier question of the conversation was not sent in full (#3888). */
-  readonly earlierShortened?: true;
+  /** How many earlier questions of the conversation were not sent in full (#3888). Absent where all were. */
+  readonly earlierShortened?: number;
 }
 
 /**
@@ -1250,6 +1258,35 @@ export type AgentGuidanceNotice =
 export type AgentRunReadsSpent = number;
 
 /**
+ * What a person who waits is told beside the calls (#3890): a line of the run's text stream (`answer-text.ts`), not of
+ * its ledger, because an older release refuses a ledger with a kind it does not know. None of them goes into a request
+ * to the model or counts as evidence.
+ *
+ * Its place among the ledger's entries is its time: a note stands before an entry of the same time or a later one.
+ */
+export type AgentRunNote = AgentRunEventBase &
+  (
+    | {
+        /** A look into the inventory the run holds. It reaches no database, so it settles no step. */
+        readonly kind: "schema-looked-up";
+        readonly tool: AgentSchemaToolName;
+        /** The tables that were described, spelled as the inventory has them. */
+        readonly tables: readonly string[];
+        /** How many tables were found, the described ones included. */
+        readonly found: number;
+      }
+    /** What the model wrote before the tools it called in the same turn, scrubbed as the answer's text is. */
+    | { readonly kind: "text-before-call"; readonly text: string }
+    | {
+        /** Older messages are sent short. Written before the request that is the first to send more of them so. */
+        readonly kind: "request-shortened";
+        /** How many results are one line now, and how many steps are lines of the work so far. */
+        readonly results: number;
+        readonly steps: number;
+      }
+  );
+
+/**
  * The semantic events one run emits, in the vocabulary a user reads in the rail
  * and a resumed run replays. Deliberately coarse: one entry per thing that
  * HAPPENED, not per token or per SDK stream chunk.
@@ -2071,6 +2108,8 @@ export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonl
 export interface AgentRunRecord {
   readonly runId: string;
   readonly mode: AgentRunMode;
+  /** The permission the run was opened with; absent on a run that was opened by mode and workflow. */
+  readonly permission?: AgentPermission;
   /**
    * Required HERE and optional on the ledger header, which is the whole
    * compatibility story in one sentence: the fold always produces a workflow type,
@@ -2217,6 +2256,8 @@ export interface AgentRunRecord {
   readonly catalog?: string;
   /** The user's own question, in their words. */
   readonly objective: string;
+  /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
+  readonly attachments?: readonly AgentAttachment[];
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   /** The run's ledger, in order. The only history there is. */

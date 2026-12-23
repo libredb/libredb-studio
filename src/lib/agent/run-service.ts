@@ -26,7 +26,8 @@
  *     construction, and that case this does cover.
  *  3. **Cancellation is enforced here, not by a driver.** `cancel` records a
  *     request; the run's own loop honours it at its next step checkpoint and ends
- *     the run, releasing its budget. Nothing relies on
+ *     the run, releasing its budget. Where this process drives the run, the model
+ *     call under way is aborted too (`run-stops.ts`). Nothing relies on
  *     a cancel propagating out of a database driver — after the tool layer's own
  *     commit it does not.
  *
@@ -47,23 +48,31 @@ import { releaseExecutionRun } from "@/lib/db/operations/execution";
 import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
+import type { AgentAttachment } from "./attachments";
 import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
 import { servedClientPacks } from "./languages/server";
 import type { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
+import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { QueryResult } from "@/lib/types";
 import { holdsUnnumbered, lastResultNumber, numberedEvents, resultId } from "./result-ids";
+import { oneAtATime } from "./one-at-a-time";
+import { registerDrive, stopDrive, unregisterDrive } from "./run-stops";
 import { AgentRunStoreError } from "./run-store";
-import type {
-  AgentLedgerEntry,
-  AgentRunLedgerView,
-  AgentRunStore,
-  AgentRunStoreReason,
-  AgentSettledStepEvent,
-} from "./run-store";
+import type { AgentRunLedgerView, AgentRunStore, AgentRunStoreReason, AgentSettledStepEvent } from "./run-store";
 import { isSameDatabase } from "./thread-context";
+import { AnswerTextWriter, isAnswerText } from "./answer-text";
+import {
+  type AgentConversationPage,
+  type AgentConversationHead,
+  type AgentConversationView,
+  listConversationStates,
+  readConversation,
+  readConversationHead,
+} from "./conversations";
+import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
@@ -73,7 +82,9 @@ import type {
   AgentThreadHeader,
   AgentRunActor,
   AgentRunEvent,
+  AgentPermission,
   AgentRunMode,
+  AgentRunNote,
   AgentRunRecord,
   AgentRunFailureReason,
   AgentRunStopReason,
@@ -200,6 +211,8 @@ export interface AgentRunResources {
 
 export interface AgentRunStartInput {
   readonly mode: AgentRunMode;
+  /** The permission `mode` and `workflowType` come from; see `AgentRunRecord.permission`. */
+  readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to `DEFAULT_AGENT_WORKFLOW_TYPE`. */
   readonly workflowType?: AgentRunWorkflowType;
   /** Whether the run may hand its answer to the editor to run. Defaults to `false`. */
@@ -228,6 +241,8 @@ export interface AgentRunStartInput {
   /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
   readonly objective: string;
+  /** What the person attached to it; see `AgentRunRecord.attachments`. */
+  readonly attachments?: readonly AgentAttachment[];
   readonly runId?: string;
 }
 
@@ -344,11 +359,11 @@ const DRIVE_CLAIM_GRACE_MS = 60_000;
 const UNREADABLE_LEDGER: ReadonlySet<AgentRunStoreReason> = new Set(["MALFORMED_LEDGER", "RUN_UNAVAILABLE"]);
 
 /**
- * The runs this process is currently driving, and the drive id each one holds.
+ * The runs this process is currently driving, with the drive id each one holds and what stops it.
  * Process memory plus the durable claim in the ledger: the set refuses fast and
  * the ledger refuses across processes (backlog B5).
  */
-const activeDrives = new Map<string, string>();
+const activeDrives = new Map<string, { readonly driveId: string; readonly stop: AbortController }>();
 
 export class AgentRunService {
   private readonly store: AgentRunStore;
@@ -382,7 +397,7 @@ export class AgentRunService {
    * still be inside its claim. A process death therefore releases the claim when
    * it lapses, which is the seam the B9 sweep producer will read.
    */
-  async claimDrive(runId: string): Promise<void> {
+  async claimDrive(runId: string): Promise<AbortSignal> {
     if (activeDrives.has(runId)) {
       throw new AgentRunServiceError(
         "RUN_ALREADY_DRIVEN",
@@ -397,7 +412,9 @@ export class AgentRunService {
     if (!result.claimed) {
       throw new AgentRunServiceError("RUN_ALREADY_DRIVEN", `agent run "${runId}" is already being driven`);
     }
-    activeDrives.set(runId, driveId);
+    const stop = registerDrive(runId);
+    activeDrives.set(runId, { driveId, stop });
+    return stop.signal;
   }
 
   /**
@@ -406,13 +423,14 @@ export class AgentRunService {
    * terminal — a finished run's claim is moot, and its ledger is closed.
    */
   async releaseDrive(runId: string): Promise<void> {
-    const driveId = activeDrives.get(runId);
+    const drive = activeDrives.get(runId);
     activeDrives.delete(runId);
-    if (driveId === undefined) return;
+    if (drive === undefined) return;
+    unregisterDrive(runId, drive.stop);
     try {
       const view = await this.store.read(runId);
       if (view !== null && !view.terminal) {
-        await this.store.releaseDrive(runId, driveId);
+        await this.store.releaseDrive(runId, drive.driveId);
       }
     } catch (error) {
       logger.error(`agent run ${runId}: failed to record the drive release; the claim lapses at its expiry`, error, {
@@ -499,6 +517,11 @@ export class AgentRunService {
     await this.store.appendEvent(runId, { ...narrative, atMs: this.clock() } as AgentRunNarrativeEvent);
   }
 
+  /** Tells the person who waits how the work goes. Stamped by the clock of the entries it stands among. */
+  async recordNote(runId: string, note: WithoutTimestamp<AgentRunNote>): Promise<void> {
+    await this.store.appendAnswerText(runId, { ...note, atMs: this.clock() });
+  }
+
   /** The run as it stands, or `null` when there is no such run. */
   async status(runId: string): Promise<AgentRunStatusReport | null> {
     const view = await this.store.read(runId);
@@ -513,7 +536,9 @@ export class AgentRunService {
    * there is no checkpoint to wait for, and leaving it with a pending request
    * would be a cancel that never lands. A running run gets the request recorded —
    * its own loop is what ends it, at the next step, which is the only place where
-   * the run's resources can be released with nothing in flight.
+   * the run's resources can be released with nothing in flight. The model call of a
+   * drive in this process is aborted, so that step comes at once; a drive in another
+   * process reads the request between two turns.
    *
    * The gap that leaves, stated rather than implied: a run whose loop DIED while
    * running keeps a pending request and is not ended by anything this service
@@ -530,9 +555,14 @@ export class AgentRunService {
       const view = await this.readOrThrow(runId);
       if (view.terminal) return report(view);
       if (view.record.status === "queued" || view.record.status === "paused") {
-        return report(await this.finalize(runId, "cancelled", { stopReason: "cancelled" }));
+        const ended = report(await this.finalize(runId, "cancelled", { stopReason: "cancelled" }));
+        // A drive whose run was paused can still be waiting for its model.
+        stopDrive(runId);
+        return ended;
       }
       await this.store.requestCancellation(runId, by);
+      // After the write, so the drive that wakes up finds the request on the ledger.
+      stopDrive(runId);
       return report(await this.readOrThrow(runId));
     } catch (error) {
       /*
@@ -558,10 +588,9 @@ export class AgentRunService {
   /**
    * Ends a run and releases its budget. Its results stay readable for a while.
    *
-   * A pending cancellation does not override the status the caller reports: if the
-   * loop reached the end before it reached a checkpoint, the work did succeed, and
-   * the ledger records what happened rather than what was asked for. The request
-   * stays visible in the status report instead of being rewritten into the outcome.
+   * A run that was asked to stop ends as `cancelled`, whatever the caller reports (#3890): an answer, a report or a
+   * failure that arrives after Stop is not what the person was told would happen. What the run did stays on its
+   * ledger.
    */
   async finish(runId: string, status: AgentRunTerminalStatus, ending: AgentRunEnding = {}): Promise<AgentRunRecord> {
     const view = await this.readOrThrow(runId);
@@ -744,10 +773,26 @@ export class AgentRunService {
     return 0;
   }
 
-  /** The run's timeline, replayed and then followed live. */
-  async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
+  /** The run's timeline and the text of its answers, replayed and then followed live. */
+  async follow(runId: string): Promise<ReadableStream<AgentFollowedEntry>> {
     await this.readOrThrow(runId);
-    return this.store.stream(runId, options);
+    return this.store.follow(runId);
+  }
+
+  /**
+   * What writes the text of a drive's turns. A text an earlier drive left open is ended first: that drive is gone, and
+   * this one asks the model again.
+   */
+  async openAnswerText(runId: string, scrub: ProviderTextScrub): Promise<AnswerTextWriter> {
+    const last = (await this.store.readAnswerText(runId)).findLast(isAnswerText);
+    if (last?.kind === "answer-text") {
+      await this.store.appendAnswerText(runId, { kind: "answer-text-end", turn: last.turn, final: false });
+    }
+    return new AnswerTextWriter({
+      write: (entry) => this.store.appendAnswerText(runId, entry),
+      scrub,
+      lastTurn: last?.turn ?? 0,
+    });
   }
 
   /**
@@ -763,6 +808,24 @@ export class AgentRunService {
     options?: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
   ): Promise<AgentHistoryPage> {
     return this.store.listConversations(sessionId, options);
+  }
+
+  /** The actor's conversations with the state of each, those being answered included; see `conversations.ts`. */
+  async conversations(
+    sessionId: string,
+    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  ): Promise<AgentConversationPage> {
+    return listConversationStates(this.store, sessionId, options, this.clock());
+  }
+
+  /** One conversation of the actor's with its turns, null where the actor has none of that id. */
+  async conversation(sessionId: string, conversationId: string): Promise<AgentConversationView | null> {
+    return readConversation(this.store, sessionId, conversationId, this.clock());
+  }
+
+  /** Where the next question of a conversation of the actor's stands, null where the actor has none of that id. */
+  async conversationHead(sessionId: string, conversationId: string): Promise<AgentConversationHead | null> {
+    return readConversationHead(this.store, sessionId, conversationId, this.clock());
   }
 
   /**
@@ -883,10 +946,18 @@ export class AgentRunService {
    */
   private async finalize(
     runId: string,
-    status: AgentRunTerminalStatus,
-    ending: AgentRunEnding,
+    reported: AgentRunTerminalStatus,
+    reportedEnding: AgentRunEnding,
   ): Promise<AgentRunLedgerView> {
-    const { reason, stopReason, packageSentence, modelWindow, contextUse } = ending;
+    // One ending at a time, so the second of two finds the first (#3890): two stops at the same moment are two calls.
+    return oneAtATime(["ending", runId], () => this.end(runId, reported, reportedEnding));
+  }
+
+  private async end(
+    runId: string,
+    reported: AgentRunTerminalStatus,
+    reportedEnding: AgentRunEnding,
+  ): Promise<AgentRunLedgerView> {
     await this.resources.tracker.whenIdle(runId);
     const live = this.resources.tracker.usage(runId).activeExecutions;
     if (live > 0) {
@@ -913,7 +984,15 @@ export class AgentRunService {
       chance to, so the field is omitted and the failure reason speaks alone. Found by
       review on #347.
     */
-    const record = (await this.readOrThrow(runId)).record;
+    const before = await this.readOrThrow(runId);
+    if (before.terminal) return before;
+    const { record, cancellationRequestedAtMs } = before;
+    const stopped = cancellationRequestedAtMs !== null;
+    const status = stopped ? "cancelled" : reported;
+    const ending: AgentRunEnding = stopped
+      ? { stopReason: "cancelled", contextUse: reportedEnding.contextUse }
+      : reportedEnding;
+    const { reason, stopReason, packageSentence, modelWindow, contextUse } = ending;
     // A run whose goal rule its provider package no longer states is judged by no rule: it is written with no verdict
     // and the rule's id, which the timeline names in Studio's sentence.
     const withheld = record.status === "queued" ? null : withheldGoalRule(record);

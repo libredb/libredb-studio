@@ -52,6 +52,7 @@ const input = (more: Partial<RequestInput> = {}): RequestInput => ({
   schema: null,
   preface: [],
   conversation: [],
+  attachments: [],
   question: "Which issues are open?",
   openSteps: [],
   notices: [],
@@ -400,6 +401,35 @@ describe("shortening", () => {
     expect(largest.part).toBe("question");
     expect(largest.tokens).toBeGreaterThan(40_000);
     expect(requestedTokens).toBeGreaterThan(largest.tokens);
+  });
+});
+
+describe("what the person attached", () => {
+  const attached = ["Attached by the person: Query 1.", "Attached by the person: the table public.orders."];
+
+  test("stands before the question, each in its place, and is counted", () => {
+    const request = assembleRequest(input({ schema: schemaOf(firstTables(20)), attachments: attached }));
+    const texts = textsOf(request);
+    expect(texts.slice(-3)).toEqual([...attached, "Which issues are open?"]);
+    expect(texts[0]).toContain("untrusted");
+    expect(request.account.parts.attachments).toBe(
+      estimateMessages(attached.map((content) => ({ role: "user", content }))),
+    );
+  });
+
+  test("is never shortened, and is named where it is what does not fit", () => {
+    const long = `Attached by the person: Query 1.\n${"select one, ".repeat(2_000)}`;
+    const request = assembleRequest(input({ attachments: [long], openSteps: steps(20, 1_100) }));
+    expect(request.account.shortened).toBe(true);
+    expect(textsOf(request)[0]).toBe(long);
+
+    let failure: unknown;
+    try {
+      assembleRequest(input({ attachments: Array(6).fill(long) }));
+    } catch (error) {
+      failure = error;
+    }
+    expect((failure as RequestTooLargeError).largest.part).toBe("attachments");
   });
 });
 

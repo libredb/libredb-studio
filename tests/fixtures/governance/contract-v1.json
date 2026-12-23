@@ -1658,7 +1658,7 @@
       "max": null,
       "default": true,
       "environment": null,
-      "consumer": "guardRoute for the routes of the ai bucket, which answer 403 AI_DISABLED while the value is false",
+      "consumer": "guardRoute for the routes of the ai bucket and of the agent's runs and conversations, which answer 403 AI_DISABLED while the value is false",
       "sinceContract": 1,
       "description": "AI assistance routes are available"
     },

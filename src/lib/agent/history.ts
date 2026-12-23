@@ -3,10 +3,10 @@
  * conversation list the history surface reads (#830).
  *
  * The run ledger itself has no enumeration — every stream method is addressed by
- * a run id, and nothing lists ids. The history index is the enumeration: when a
- * run finishes, the service appends ONE self-contained entry to a stream named
- * after its actor, and the listing folds that stream into conversations. It is a
- * second write next to the run ledger, deliberately — the run ledger stays the
+ * a run id, and nothing lists ids. The history index is the enumeration: a run
+ * appends one self-contained entry when it opens and one when it finishes to a
+ * stream named after its actor, and the listing folds that stream into
+ * conversations. It is a second write next to the run ledger, deliberately: the run ledger stays the
  * authority on what a run DID, and the index is only how a user finds runs to
  * open. A listing built from the index can therefore be stale or incomplete
  * without ever contradicting the ledger: the ledger is what a reopened run reads.
@@ -17,12 +17,13 @@
  *    characters for every input, so a session id of any shape (an email, an
  *    OIDC subject at its issuer) reaches a stream name of one charset and one length without
  *    a charset audit, and two sessions never share a name.
- *  - **Entries are inert and self-contained.** Everything the listing needs is in
- *    the entry: opening one run's ledger is not required to list it, which is
- *    what keeps the listing one stream read instead of N.
- *  - **Reading is forward-tolerant.** A line that is not a `history-finished`
- *    entry — unparseable, a future kind, or a field this build does not know how
- *    to validate — is skipped rather than fatal. The run ledger must refuse
+ *  - **Entries are inert and self-contained.** Everything the listing needs of a
+ *    finished run is in its entry, so the listing opens no ledger for it. Only a run
+ *    that has an opened entry and no finished one is looked up in its own ledger,
+ *    because an index cannot say whether a process is still alive (`run-state.ts`).
+ *  - **Reading is forward-tolerant.** A line that is not one of the entries this
+ *    build knows (unparseable, a future kind, or a field this build does not know how
+ *    to validate) is skipped rather than fatal. The run ledger must refuse
  *    malformed lines because it is the record a resumed drive acts on; the index
  *    is a pointer list, and a pointer list that refuses to read over one bad line
  *    would take down the whole history, which the ledger's own record does not.
@@ -43,7 +44,7 @@ import type {
 const AGENT_HISTORY_STREAM_PREFIX = "agent-history-";
 
 /**
- * The stream one actor's finished runs are indexed under.
+ * The stream one actor's runs are indexed under.
  *
  * Fixed-width hex on purpose; see the module docblock. A session id is the
  * session's principal (src/lib/session-principal.ts), the same value
@@ -54,16 +55,8 @@ export function historyStreamName(sessionId: string): string {
   return `${AGENT_HISTORY_STREAM_PREFIX}${createHash("sha256").update(sessionId).digest("hex")}`;
 }
 
-/**
- * One finished run, as the index records it.
- *
- * Written once, by `run-service.ts`'s `finalize`, which is the single path every
- * terminal run goes through. There is deliberately no `history-opened` kind: a run
- * that is still queued or running is not history, it is the rail's live timeline,
- * and listing it in both places would be two answers to "where is my run".
- */
-export interface AgentHistoryEntry {
-  readonly kind: "history-finished";
+/** What both entries of a run say. */
+interface AgentHistoryLineBase {
   readonly atMs: number;
   readonly runId: string;
   readonly sessionId: string;
@@ -73,6 +66,27 @@ export interface AgentHistoryEntry {
   readonly workflowType: AgentRunWorkflowType;
   readonly mode: AgentRunMode;
   readonly connectionId: string;
+}
+
+/**
+ * A run that was opened, `atMs` being the moment.
+ *
+ * Written by the store's `openRun` before the run's own header, so a conversation that is being answered is found from
+ * another browser (#3890). An opened entry whose run has no ledger is what a crash between the two writes leaves, and
+ * the reader leaves such a run out.
+ */
+export interface AgentHistoryOpening extends AgentHistoryLineBase {
+  readonly kind: "history-opened";
+}
+
+/**
+ * One finished run, as the index records it.
+ *
+ * Written once, by `run-service.ts`'s `finalize`, which is the single path every
+ * terminal run goes through.
+ */
+export interface AgentHistoryEntry extends AgentHistoryLineBase {
+  readonly kind: "history-finished";
   readonly createdAtMs: number;
   readonly status: AgentRunTerminalStatus;
   /**
@@ -81,6 +95,19 @@ export interface AgentHistoryEntry {
    * before it entered the loop.
    */
   readonly answered: boolean | null;
+}
+
+export type AgentHistoryLine = AgentHistoryOpening | AgentHistoryEntry;
+
+/** One question of a conversation as the index knows it: `status` is null while no finished entry was written. */
+export type AgentIndexedQuestion = Omit<AgentConversationStep, "status"> & {
+  readonly status: AgentRunTerminalStatus | null;
+};
+
+/** A conversation as the index knows it, its questions in the order they were first recorded. */
+export interface AgentIndexedConversation {
+  readonly threadId: string;
+  readonly steps: readonly AgentIndexedQuestion[];
 }
 
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled"]);
@@ -104,14 +131,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * narrow: an index survives an upgrade, so a line written by a later build must
  * read as absent rather than as a half-read entry behind a sentence about it.
  */
-export function parseHistoryEntry(line: string): AgentHistoryEntry | null {
+export function parseHistoryEntry(line: string): AgentHistoryLine | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || parsed.kind !== "history-finished") return null;
+  if (!isRecord(parsed) || (parsed.kind !== "history-finished" && parsed.kind !== "history-opened")) return null;
   const candidate = parsed as Record<string, unknown>;
 
   if (
@@ -122,16 +149,12 @@ export function parseHistoryEntry(line: string): AgentHistoryEntry | null {
     typeof candidate.objective !== "string" ||
     !isWorkflowType(candidate.workflowType) ||
     !isMode(candidate.mode) ||
-    typeof candidate.connectionId !== "string" ||
-    typeof candidate.createdAtMs !== "number" ||
-    !isTerminalStatus(candidate.status) ||
-    !isAnswered(candidate.answered)
+    typeof candidate.connectionId !== "string"
   ) {
     return null;
   }
 
-  return {
-    kind: "history-finished",
+  const shared: AgentHistoryLineBase = {
     atMs: candidate.atMs,
     runId: candidate.runId,
     sessionId: candidate.sessionId,
@@ -140,10 +163,12 @@ export function parseHistoryEntry(line: string): AgentHistoryEntry | null {
     workflowType: candidate.workflowType,
     mode: candidate.mode,
     connectionId: candidate.connectionId,
-    createdAtMs: candidate.createdAtMs,
-    status: candidate.status,
-    answered: candidate.answered,
   };
+  if (parsed.kind === "history-opened") return { kind: "history-opened", ...shared };
+
+  const { createdAtMs, status, answered } = candidate;
+  if (typeof createdAtMs !== "number" || !isTerminalStatus(status) || !isAnswered(answered)) return null;
+  return { kind: "history-finished", ...shared, createdAtMs, status, answered };
 }
 
 function isTerminalStatus(value: unknown): value is AgentRunTerminalStatus {
@@ -162,52 +187,65 @@ function isAnswered(value: unknown): value is boolean | null {
   return value === true || value === false || value === null;
 }
 
-/** The finish timestamp of a conversation, which is the timestamp of its newest step. */
-function latestAtMs(summary: AgentConversationSummary): number {
-  return summary.steps[summary.steps.length - 1]?.updatedAtMs ?? 0;
+/**
+ * When a conversation last changed: the latest time any of its questions ended, or was asked where it has no end.
+ * The list is sorted by it and its cursors carry it.
+ */
+export function latestAtMs(conversation: AgentIndexedConversation): number {
+  return conversation.steps.reduce((latest, { updatedAtMs }) => Math.max(latest, updatedAtMs), 0);
+}
+
+/** What a run's entry says about it; an opened one has no ending to tell. */
+function questionOf(entry: AgentHistoryLine): AgentIndexedQuestion {
+  const { runId, objective, workflowType, mode, connectionId, atMs } = entry;
+  const ending =
+    entry.kind === "history-finished"
+      ? { status: entry.status, answered: entry.answered, createdAtMs: entry.createdAtMs }
+      : { status: null, answered: null, createdAtMs: atMs };
+  return { runId, objective, workflowType, mode, connectionId, ...ending, updatedAtMs: atMs };
 }
 
 /**
  * Folds index entries into conversations, newest first.
  *
  * Entries are already in append order, so a thread's steps end up oldest first
- * with no second sort. The retention cap is a READ bound — the index stream is
- * never trimmed — so this is the only place the cap applies.
+ * with no second sort: a run keeps the place of its first entry. The retention cap is a READ bound: the index stream is
+ * never trimmed, so this is the only place the cap applies.
  */
 export function foldHistoryEntries(
   entries: readonly AgentHistoryEntry[],
+  maxConversations?: number,
+): readonly AgentConversationSummary[];
+export function foldHistoryEntries(
+  entries: readonly AgentHistoryLine[],
+  maxConversations?: number,
+): readonly AgentIndexedConversation[];
+export function foldHistoryEntries(
+  entries: readonly AgentHistoryLine[],
   maxConversations: number = AGENT_HISTORY_MAX_CONVERSATIONS,
-): readonly AgentConversationSummary[] {
-  const byThread = new Map<string, AgentConversationStep[]>();
+): readonly AgentIndexedConversation[] {
+  const byThread = new Map<string, Map<string, AgentIndexedQuestion>>();
   // One step per run, however many times the index saw that run: `finalize` is
   // the single writer, but a retried or double-driven finish could append the
   // same run twice, and the fold must collapse that into one step rather than
   // let a duplicate rewrite the conversation. A run id is the identity, so the
-  // first entry wins and any later copy of the same run is ignored.
-  const seenRunIds = new Set<string>();
+  // first finished entry wins over every other entry of the run, the opened one included.
+  const threadOfRun = new Map<string, string>();
   for (const entry of entries) {
-    if (seenRunIds.has(entry.runId)) continue;
-    seenRunIds.add(entry.runId);
-    const step: AgentConversationStep = {
-      runId: entry.runId,
-      objective: entry.objective,
-      workflowType: entry.workflowType,
-      mode: entry.mode,
-      status: entry.status,
-      answered: entry.answered,
-      connectionId: entry.connectionId,
-      createdAtMs: entry.createdAtMs,
-      updatedAtMs: entry.atMs,
-    };
-    const existing = byThread.get(entry.threadId);
-    if (existing === undefined) byThread.set(entry.threadId, [step]);
-    else existing.push(step);
+    const threadId = threadOfRun.get(entry.runId) ?? entry.threadId;
+    threadOfRun.set(entry.runId, threadId);
+    let steps = byThread.get(threadId);
+    if (steps === undefined) byThread.set(threadId, (steps = new Map()));
+    const known = steps.get(entry.runId);
+    if (known !== undefined && (known.status !== null || entry.kind === "history-opened")) continue;
+    // A Map keeps the place of a key that is set again, which is what keeps the order the questions were asked in.
+    steps.set(entry.runId, questionOf(entry));
   }
 
-  const summaries: AgentConversationSummary[] = [];
-  for (const [threadId, steps] of byThread) summaries.push({ threadId, steps });
+  const summaries: AgentIndexedConversation[] = [];
+  for (const [threadId, steps] of byThread) summaries.push({ threadId, steps: [...steps.values()] });
 
-  // Newest conversation first; a tie on the finish timestamp is broken by the
+  // Newest conversation first; a tie on the timestamp is broken by the
   // thread id so the order is total and therefore stable across pages.
   summaries.sort((a, b) => {
     const aAt = latestAtMs(a);
@@ -251,8 +289,8 @@ export function decodeHistoryCursor(raw: string): AgentHistoryCursor | null {
   return { updatedAtMs, threadId };
 }
 
-export interface AgentHistoryPage {
-  readonly conversations: readonly AgentConversationSummary[];
+export interface AgentHistoryPage<Conversation extends AgentIndexedConversation = AgentConversationSummary> {
+  readonly conversations: readonly Conversation[];
   /** The cursor for the page after this one, or `null` when there is no more. */
   readonly nextCursor: string | null;
 }
@@ -264,10 +302,10 @@ export interface AgentHistoryPage {
  * older than the cursor's position, so a caller that replays the cursor it was
  * handed gets the rest and nothing twice.
  */
-export function paginateHistory(
-  summaries: readonly AgentConversationSummary[],
+export function paginateHistory<Conversation extends AgentIndexedConversation>(
+  summaries: readonly Conversation[],
   options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
-): AgentHistoryPage {
+): AgentHistoryPage<Conversation> {
   const limit = options.limit ?? AGENT_HISTORY_PAGE_DEFAULT;
 
   let start = 0;
@@ -289,13 +327,12 @@ export function paginateHistory(
   const page = summaries.slice(start, start + limit);
   const last = page[page.length - 1];
   const hasMore = start + limit < summaries.length;
-  const lastStep = last?.steps[last.steps.length - 1];
 
   return {
     conversations: page,
     nextCursor:
-      hasMore && last !== undefined && lastStep !== undefined
-        ? encodeHistoryCursor({ updatedAtMs: lastStep.updatedAtMs, threadId: last.threadId })
+      hasMore && last !== undefined
+        ? encodeHistoryCursor({ updatedAtMs: latestAtMs(last), threadId: last.threadId })
         : null,
   };
 }

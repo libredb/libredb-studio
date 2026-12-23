@@ -36,6 +36,11 @@ export async function guardRoute(opts: {
   /** "POST /api/ai/explain" - recorded verbatim in the audit trail. */
   route: string;
   bucket: "ai" | "query" | "import" | "paste";
+  /**
+   * The route belongs to AI assistance although it starts no model work, so it is counted in another bucket than `ai`:
+   * the control plane's switch refuses it as it refuses that bucket.
+   */
+  aiAssistance?: true;
   request: Request;
 }): Promise<GuardResult> {
   const ip = clientAddress(opts.request);
@@ -73,12 +78,12 @@ export async function guardRoute(opts: {
 
   const session = reading.session;
 
-  // Under governance the control plane's ai.enabled switches the whole AI bucket off
+  // Under governance the control plane's ai.enabled switches the whole AI bucket off, and the agent's reads with it
   // (docs/GOVERNANCE.md#runtime-settings). It is read after the session, so an anonymous caller learns nothing about
   // it, and before the rate limit, so a refusal spends no budget. Without governance runtimeSetting answers undefined
   // and nothing changes; true adds nothing either, because the LLM configuration stays in the environment and the route
   // answers as it does without governance.
-  if (opts.bucket === "ai" && runtimeSetting("ai.enabled") === false) {
+  if ((opts.bucket === "ai" || opts.aiAssistance) && runtimeSetting("ai.enabled") === false) {
     return {
       response: NextResponse.json(
         { error: AI_DISABLED_MESSAGE, code: ApiErrorCode.AI_DISABLED, statusCode: 403 },

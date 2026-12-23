@@ -14,6 +14,7 @@ import { createAgentModel } from "@/lib/agent/model-adapter";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
+import type { AgentAttachment } from "@/lib/agent/attachments";
 import { deriveThreadContext } from "@/lib/agent/thread-context";
 import type { AgentRunActor, AgentRunMode, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
@@ -75,6 +76,7 @@ interface Asked {
   readonly columns?: readonly string[];
   /** The note a release before #3888 wrote on the header. */
   readonly olderNote?: string;
+  readonly attachments?: readonly AgentAttachment[];
 }
 
 /** One conversation: a data folder, and what lives in the memory of the process that serves it. */
@@ -109,6 +111,7 @@ function conversation(window = 32_768) {
       actor: more.actor ?? { sessionId: "sess_1", role: "user" },
       connectionId: CONNECTION.id,
       objective: question,
+      ...(more.attachments === undefined ? {} : { attachments: more.attachments }),
       ...(last === null ? {} : { thread: { ...deriveThreadContext(last), text: more.olderNote ?? "" } }),
     });
     return runId;
@@ -407,8 +410,35 @@ describe("a long conversation", () => {
     if (count === 30) expect(hidden).toBeGreaterThan(0);
     const ending = record.events.find((event) => event.kind === "run-finished");
     expect(ending?.kind === "run-finished" && ending.contextUse?.earlierShortened).toBe(
-      full === count ? undefined : true,
+      full === count ? undefined : count - full,
     );
+  });
+});
+
+describe("what was attached to an earlier question", () => {
+  const LINE = "Attached by the person: the result of Query 1.";
+  const attached = (statement: string): readonly AgentAttachment[] => [
+    { kind: "result", tab: { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) }, statement },
+  ];
+
+  test.each([
+    ["in full while the question is", "SELECT 'attached before'", undefined],
+    ["by its line where the question is sent short", "SELECT 'attached before' ".repeat(600), 1],
+  ])("is sent %s, also after a restart", async (_, statement, shortened) => {
+    const talk = conversation(16_384);
+    await talk.ask("What does this read?", [{ text: "It reads." }, { text: "It reads." }], {
+      mode: "planning",
+      attachments: attached(statement),
+    });
+    talk.restart();
+    const { first, record } = await talk.ask("And now?", done, { mode: "planning" });
+    const at = placeOf(first, "What does this read?");
+    const before = first.messages[at - 1]!;
+    expect(before).toMatchObject({ role: "user", text: expect.stringMatching(/^Attached by the person: /) });
+    if (shortened === undefined) expect(before.text).toContain(statement);
+    else expect(before.text).toBe(LINE);
+    const ending = record.events.find((event) => event.kind === "run-finished");
+    expect(ending?.kind === "run-finished" && ending.contextUse?.earlierShortened).toBe(shortened);
   });
 });
 

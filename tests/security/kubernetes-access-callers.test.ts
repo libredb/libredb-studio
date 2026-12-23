@@ -110,8 +110,8 @@ const MAINTENANCE_ROUTE =
   "hands its request to handleMaintenanceRequest after its guard and admin check, which resolves the connection through resolveServedConnection before it opens anything";
 
 /** The agent runtime: it resolves a run's connection through the dispatcher, and is held while the review is on. */
-const AGENT_RUNTIME =
-  "drives a run on the connection its recorded connectionId resolves to through resolveServedConnection under the run's actor, and agent mode is held while the review is on";
+const AGENT_SESSIONS =
+  "opens the sessions of a drive and of a result read again on the connection connectionOfRun resolved from the run's recorded connectionId, and agent mode is held while the review is on";
 
 /** The published library's admission: each entry point the providers entry exports delegates to the factory's own. */
 const LIBRARY_ENTRY_POINT =
@@ -161,7 +161,6 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   resolveServedConnection: {
     "src/app/api/admin/fleet-health/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/agent/classify/route.ts": RESOLVED_BY_THE_AGENT_ROUTE,
-    "src/app/api/agent/runs/[runId]/handover/route.ts": RESOLVED_BY_THE_AGENT_ROUTE,
     "src/app/api/agent/runs/route.ts": RESOLVED_BY_THE_AGENT_ROUTE,
     "src/app/api/db/cancel/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/disconnect/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
@@ -176,7 +175,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/statement/analyze/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/test-connection/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/transaction/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
+    "src/lib/agent/run-connection.ts":
+      "connectionOfRun, the one lookup of a recorded run's connection for a drive, the hand-over's replay and the reading of a result again: it resolves the run's connectionId under the run's actor or, for a reading again, the signed-in session, and agent mode is held while the review is on",
     "src/lib/api/object-route.ts":
       "handleObjectRequest, the shared body of every db/objects route and db/keys/scan, resolves the tree, source, edit and key scan requests' connection here before it builds",
     "src/lib/api/maintenance-route.ts":
@@ -361,14 +361,14 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "handleObjectRequest opens the tree routes' metadata session only after resolving the request's connection through resolveServedConnection",
   },
   readOnlyMetadataSession: {
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
+    "src/lib/agent/run-sessions.ts": AGENT_SESSIONS,
     "src/lib/mcp/context.ts":
       "metadataTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",
   },
   readOnlyStatementSession: {
     "src/app/api/agent/runs/[runId]/handover/route.ts":
       "opens the run's recorded connectionId only after resolving it through resolveServedConnection under the run's actor, and agent mode is held while the review is on",
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
+    "src/lib/agent/run-sessions.ts": AGENT_SESSIONS,
     "src/lib/mcp/context.ts":
       "statementTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",
   },

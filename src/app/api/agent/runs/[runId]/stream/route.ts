@@ -1,4 +1,4 @@
-import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import type { AgentFollowedEntry } from "@/lib/agent/run-follow";
 import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 
@@ -13,6 +13,10 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
  * (a reconnect must resume at an index, which is what the ledger's own cursor is
  * for).
  *
+ * Between the ledger's lines go those of the answer's text while it is written, `answer-text` and `answer-text-end`,
+ * and the notes on the work (`AgentRunNote`), from the beginning on every request (`followRun`). They are no ledger
+ * entries, and a reader skips a kind it does not know.
+ *
  * One entry is not sent as recorded: a capture's inventory goes with its objects counted and not listed
  * (`streamedLedgerEntry`), because no reader of the timeline reads one and they are over a megabyte on a large schema.
  */
@@ -21,13 +25,18 @@ type RunParams = { params: Promise<{ runId: string }> };
 
 export async function GET(req: Request, { params }: RunParams) {
   const { runId } = await params;
-  const access = await accessAgentRun({ route: "GET /api/agent/runs/[runId]/stream", request: req, runId });
+  const access = await accessAgentRun({
+    route: "GET /api/agent/runs/[runId]/stream",
+    bucket: "query",
+    request: req,
+    runId,
+  });
   if ("response" in access) return access.response;
 
-  const entries = await access.service.stream(runId);
+  const entries = await access.service.follow(runId);
   const encoder = new TextEncoder();
   const body = entries.pipeThrough(
-    new TransformStream<AgentLedgerEntry, Uint8Array>({
+    new TransformStream<AgentFollowedEntry, Uint8Array>({
       transform(entry, controller) {
         controller.enqueue(encoder.encode(`${JSON.stringify(streamedLedgerEntry(entry))}\n`));
       },

@@ -116,8 +116,9 @@ The parts stand in this order, what changes least first, so a model server can r
 5. What Studio read beside the schema, such as row estimates, or why the schema could not be read.
    A later question of a run that files a report is also told here to file it.
    It is paid from the schema's share.
-6. The question.
-7. The steps of this question, and what Studio said to the model between them.
+6. What the person attached to the question, one message for each.
+7. The question.
+8. The steps of this question, and what Studio said to the model between them.
 
 Within one question the messages of a request grow at their end only, until its size passes the start of shortening.
 The list of tools changes when the run is left with only the tools that finish it: that request is read from its beginning again, and it still holds `read_result`.
@@ -130,6 +131,7 @@ Then it is made smaller, down to half of what this question may use where that c
 2. Where the size is still past the start of shortening, the oldest steps become one message, "Work so far in this question", with a line for each step from the run's own record.
    A resumed run starts with the same message for everything its earlier drives did.
 3. Where the rest is still larger than the input's share, the run ends with `context-overflow` and names the largest part, such as "The question itself is 31,000 tokens."
+   The question and its attachments are never shortened.
 
 No model writes a summary, and a call is never separated from its answer.
 What such a line says is written again for each request: it names only a tool the run holds at that moment, and a result whose rows are no longer held is told as that.
@@ -264,13 +266,54 @@ Every run belongs to one workflow, and the workflow decides the tools, the instr
 | `operations` | The live state of the server, from the curated readings its engine declares. |
 | `data-analysis` | A question whose answer is a result set, which may be handed to the editor. |
 
+### A permission in place of mode and workflow
+
+A request can name a `permission` instead, and the server decides the rest from it (`src/lib/agent/permission.ts`):
+
+| Permission | Recorded as | Tools |
+| --- | --- | --- |
+| `read-data` | Agent mode, `investigation` | That workflow's tools, and the ones below. |
+| `suggest-only` | Plan mode, `investigation` | None. |
+| `server-activity` | Agent mode, `operations` | That workflow's tools. |
+
+A `read-data` question also gets what other workflows hold: `profile_table` and the curated readings of the connection's language, and `inspect_operations` where the engine offers agent mode a reading (`offeredTools` in `src/lib/agent/tools.ts`).
+A curated reading keeps the description its package gives it, and the rule and the notice of its own workflow are not applied.
+
+A `suggest-only` question may need no statement: "What is in this database?" is answered from the schema.
+So it is judged by a rule of its own, `agent-planning.2`, which asks only that the run ended in words.
+A plan opened by mode and workflow keeps `agent-planning.1`, which asks for a statement or an explicit refusal.
+
+The permission is written on the run, and a run opened by mode and workflow has none.
+A request that names it together with `mode`, `workflowType`, `workflowSource`, `workflowReading` or `autoExecute` is refused, and so is a permission the engine cannot give, in the sentence a mode and workflow are refused with.
+
+### What a person attaches to a question
+
+A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was sent:
+
+| Kind | What it holds |
+| --- | --- |
+| `editor-text` | Text of an editor tab with its lines, and in `surrounding` the whole text of the tab where only a part was selected. |
+| `query-error` | A statement that failed and the message it was answered with. |
+| `object` | The address of a table, a view or a collection, and which of them it is. |
+| `result` | The statement behind a result, and never its rows. |
+
+The text of one attachment is at most 16,000 characters, a statement and its message together, and `surrounding` has 16,000 of its own.
+The count is that of a JavaScript string, so an emoji is two characters.
+Longer text is refused with its number and never cut.
+Where `surrounding` is left out of a selection, the model is told that the rest of the tab is not attached because it is too long.
+A tab is named with the SHA-256 of its text, so a reader of the conversation can tell whether it has changed since.
+
+Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
+A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
+The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
+
 ## What bounds a run
 
 Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/execution-policy.ts`):
 
 | Workflow | Model turns | Statements | Database time | Wall clock |
 | --- | --- | --- | --- | --- |
-| `investigation` | 36 | 30 | 90 s | 450 s |
+| `investigation` | 60 | 45 | 180 s | 900 s |
 | `query-optimization` | 36 | 30 | 90 s | 450 s |
 | `database-assessment` | 48 | 45 | 135 s | 630 s |
 | `operations` | 20 | 18 | 80 s | 360 s |
@@ -312,7 +355,8 @@ A refused read of the foreign keys or of the indexes costs that part only: the t
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
 
-Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes.
+Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes, and so does pausing or resuming one.
+Reading a conversation or a run, following its stream, its rows and Stop are counted in the limit of the queries (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`).
 That limit bounds how often runs start, not what one run costs; the rows above bound a run.
 
 ## Handing the answer to the editor (auto-execute)
@@ -341,7 +385,7 @@ It takes no statement from the request: it reads the one the run recorded, and r
 A follow-up asked on the same connection continues the previous run's conversation.
 When a question starts, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
-1. The question.
+1. The question, after what the person attached to it.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
@@ -355,8 +399,9 @@ A run that has no `run_read_query`, such as one that only suggests queries, gets
 
 The newest questions are sent in full while they fit their share of the window.
 The ones before them become the question, the first 300 characters of the answer and, for a run that reads, the names of the results.
+Of an attachment such a question keeps its line, "Attached by the person: Query 1, lines 4 to 9."
 Older ones are counted in one line, "3 earlier questions are not shown", with their first words as far as they fit.
-The run records that something was shortened (`run-finished.contextUse.earlierShortened`), and the panel says "Earlier messages were shortened for the model. You still see all."
+The run records how many questions were not sent in full (`run-finished.contextUse.earlierShortened`), a turn of the conversation route says it, and the panel says "Earlier messages were shortened for the model. You still see all."
 
 The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
 A run whose ledger this Studio cannot read is left out.
@@ -382,6 +427,8 @@ The routes and the rail read the ledger, not process memory, so a run started by
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
+A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
+The state of a question without an end comes from its own ledger: `working` while a drive holds an unexpired claim on it, or for 60 seconds after it was opened or resumed when none has claimed it yet, `stopped` when Stop was asked for or it is paused, and otherwise `failed`, because Studio stopped while the answer was being written.
 
 Runs stored by the `local` backend of workflow 4 are not read after the upgrade to workflow 5.
 When the 5.x backend creates `world.db` in a directory that still holds them, it logs once that runs recorded by an earlier version are no longer read and that their files can be deleted.
@@ -404,7 +451,7 @@ Mount a volume on `/app/data` in Docker, or keep `persistence.enabled` in the He
 The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, mounts `/app/data` in every render, and refuses to render more than one replica while the agent can run; its README section "Agent Runtime" has the values (`agent.enabled`, `agent.threadContext`, `agent.modelTuning`).
 
 A reverse proxy in front of Studio must let the run stream stay open: `GET /api/agent/runs/<runId>/stream` is newline-delimited JSON that stays open until the run ends.
-A `data-analysis` run may last 900 seconds, far past a common proxy read timeout such as nginx's default of 60 seconds, so raise the proxy's timeout on that path.
+An `investigation` or `data-analysis` run may last 900 seconds, far past a common proxy read timeout such as nginx's default of 60 seconds, so raise the proxy's timeout on that path.
 
 ## HTTP surface
 
@@ -415,14 +462,80 @@ Every route needs a signed-in session.
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
 | `/api/agent/classify` | POST | The workflow an objective would open as. |
+| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first. |
+| `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |
 | `/api/agent/runs/<runId>` | GET | The run's status and events, from the ledger, without the objects of a schema capture. |
 | `/api/agent/runs/<runId>` | PATCH | Pauses a running run or resumes a paused one. |
 | `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
-| `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends. |
+| `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
 | `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
+| `/api/agent/runs/<runId>/results/<resultId>/read` | POST | Reads the rows of one result again, as below. |
+
+### One question at a time in a conversation
+
+`POST /api/agent/runs` with a `conversationId` asks a further question of that conversation, and without one starts a conversation.
+The model gets the earlier questions as [The conversation a run belongs to](#the-conversation-a-run-belongs-to) describes, also where the last run was stopped or its process died.
+Where they cannot be handed over, because the connection now reads another database or an operator switched the context off, the question is asked in the same conversation without them and `thread.declined` says why.
+
+While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.
+The same holds for a question that names an earlier run in `previousRunId`, as the panel asks.
+A paused question that a later one continued cannot be resumed, because the later one's results were named without it: 409, and it is asked again.
+A run works while it has not ended and a drive holds a claim on it that has not expired, or for 60 seconds after it was opened or resumed where no drive has claimed it yet.
+A paused run and a run that was asked to stop do not work, so Stop always frees a conversation, also when the run's process is gone.
+Resuming a paused question is asking it again, so it is answered 409 too while another question of the conversation works.
+Checking and opening are one step within a Studio process.
+Two replicas can let two questions pass, and both are then kept and shown in their order.
+
+A conversation stays on its connection and database, so a question on another one is refused.
+Another person's conversation is answered with the same 404 as one that does not exist.
+
+### Stopping a run
+
+`DELETE /api/agent/runs/<runId>` writes the wish to stop on the run's ledger, and from then on the run ends as `cancelled`, also when an answer, a report or a failure arrives after it.
+What it had read and said until then stays.
+
+Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
+A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.
+A statement the database is already running is waited for, for at most the 10 seconds a statement has, and so is a model that is being loaded into its server's memory before the first turn.
+
+### Reading the rows of an answer again
+
+A result's rows are held in memory for up to an hour, and its statement stays on the ledger.
+`POST /api/agent/runs/<runId>/results/<resultId>/read` runs that statement again and answers its rows, the time of the reading and what a grid needs to mask them.
+It takes nothing from the request's body.
+
+The statement runs as a run's own does: through the statement guard, on a read-only session, for at most 10 seconds, 200 rows and 256 KiB, with audit entries of its own.
+The run's budget is not asked, and its ledger does not change.
+
+The connection is opened as the person is signed in now, so one who may not open it any more gets the answer of a connection that was never theirs.
+Every other refusal says why, in `reason`:
+
+| `reason` | Status | When |
+| --- | --- | --- |
+| `no-statement` | 409 | The result is a plan, a table profile or a curated reading, so no statement of the answer read it. |
+| `connection-changed` | 409 | The connection no longer points at the database the run read, an operator's connection included. |
+| `not-allowed` | 409 | Agent mode may not read the engine any more, or the statement guard refuses the statement now. |
+| `statement-failed` | 400 | The database refused the statement now, or it answered more than one reading may. |
+
+### The text of an answer while it is written
+
+The text of every model turn is stored while it comes, on a stream of the run beside its ledger (`agent-text-<runId>`, `src/lib/agent/answer-text.ts`), in batches of 400 characters or what came within 250 milliseconds.
+It is no ledger event and no run reasons from it: when the run has ended, its ledger says what the answer is.
+A turn that turns out not to be the answer, because it called a tool or because the run went on, is ended with a line that says so.
+
+The text is scrubbed of the connection's secrets as provider text is, and the ledger records the text of a turn as the stream shows it.
+The words the model gives a tool, such as a report's claims, are scrubbed when they are recorded (`src/lib/agent/model-words.ts`); a statement is stored as it was written, because it is run again by it.
+A secret can fall on the border of two batches, so an end of the text that can be the beginning of one is held back until more of the text says that it is not, or the turn ends.
+Where the end holds an escape or a control character, which can hide a part of a secret, as many characters as the longest form of a secret has are held back.
+A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
+When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
+
+The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`) and that older messages are sent short from here on (`request-shortened`).
+They are no ledger events, because an older release refuses a ledger with a kind it does not know, and none of them reaches the model or counts as evidence.
+A note stands before a ledger entry of the same time or a later one.
 
 ## Operations and the audit stream
 

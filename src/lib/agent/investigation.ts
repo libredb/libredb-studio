@@ -90,6 +90,7 @@ import {
   type StepNotice,
   storedResults,
 } from "./context/assemble";
+import { attachedNames, attachmentBlock } from "./context/attachment-blocks";
 import { contextBudget } from "./context/budget";
 import { cutAtCharacter } from "./context/estimate";
 import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
@@ -154,11 +155,14 @@ import {
   untakenEffortError,
 } from "./model-adapter";
 import { modelToolSchema } from "./model-tool-schema";
+import { scrubModelWords } from "./model-words";
 import {
   type AgentRunInvocation,
+  type AgentRunNarrative,
   type AgentRunService,
   AgentRunServiceError,
   type AgentRunStepSettlement,
+  type AgentRunStatusReport,
 } from "./run-service";
 import type { AgentSettledStepEvent } from "./run-store";
 import {
@@ -1256,6 +1260,22 @@ const PLANNING_NO_STATEMENT_RULE = [
 ].join(" ");
 
 /**
+ * What a plan is asked to produce. `optional` on a question asked with the permission `suggest-only` (#3890): it is a
+ * question like any other, so it is answered in words where it needs no statement, and a person reads the answer, so
+ * it carries no marker for a reader of ours.
+ */
+interface PlanningDeliverable {
+  readonly noun: string;
+  readonly optional?: boolean;
+}
+
+const SUGGESTION_RULE =
+  "You run nothing here: what you write is a suggestion the user may run. If the question needs no statement, answer it in words from what this conversation shows you and write none.";
+
+const SUGGESTION_MISSING_RULE =
+  "If what you were given does not support an answer, say exactly what is missing and ask the ONE question that would let you give it.";
+
+/**
  * The deliverable, said to a run that HAS an inventory.
  *
  * The fence tag is the connection's canonical type-id and not the word `sql`, because
@@ -1290,14 +1310,15 @@ const PLANNING_NO_STATEMENT_RULE = [
  * relational schema it can join.
  */
 const planningStatementContract = (
-  deliverable: { readonly noun: string },
+  deliverable: PlanningDeliverable,
   engine: PlanningEngine,
   inventory: boolean = true,
 ): string =>
   [
+    ...(deliverable.optional === true ? [SUGGESTION_RULE] : []),
     engine.language === "sql"
-      ? `Produce ONE runnable statement: ${deliverable.noun}.`
-      : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
+      ? `${deliverable.optional === true ? "Otherwise produce" : "Produce"} ONE runnable statement: ${deliverable.noun}.`
+      : `${deliverable.optional === true ? "Otherwise produce" : "Produce"} ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
     // Only where the engine states one (`PlanningEngine.statementLanguage`): its SQL
     // statement facts' words, or a granted declared language's writtenIn. For the search
     // engines `queryLanguage: "sql"` is true and settles nothing for a
@@ -1321,7 +1342,7 @@ const planningStatementContract = (
           "A statement built only from names in the inventory is still not a statement that is certain to run: the inventory records what EXISTS in this database, not what the user's role is permitted to read.",
         ]
       : []),
-    PLANNING_NO_STATEMENT_RULE,
+    deliverable.optional === true ? SUGGESTION_MISSING_RULE : PLANNING_NO_STATEMENT_RULE,
   ].join(" ");
 
 /**
@@ -1492,7 +1513,7 @@ const planningDerivedGroupingsRule = (noun: AgentInventoryNoun): string =>
 
 function planningSchemaRules(
   grounding: PlanningGrounding,
-  deliverable: { readonly noun: string },
+  deliverable: PlanningDeliverable,
   engine: PlanningEngine,
 ): string {
   return [
@@ -1505,7 +1526,7 @@ function planningSchemaRules(
     // "Write the plan against it" until 2026-08-15, which asked for the lecture the
     // whole design exists to remove. What survives is the half that was right: the
     // real names, rather than tables in general.
-    `Write the statement against it. Name the real ${engine.noun.plural}, columns and relations it reads instead of writing about ${engine.noun.plural} in general.`,
+    `${deliverable.optional === true ? "Answer from it, and write a statement against it." : "Write the statement against it."} Name the real ${engine.noun.plural}, columns and relations it reads instead of writing about ${engine.noun.plural} in general.`,
     planningStatementContract(deliverable, engine),
   ].join(" ");
 }
@@ -1531,6 +1552,14 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
     `You were asked for ${deliverable.noun}, and you cannot write one from this: invent no ${noun.singular} or column names, and do not guess a schema from the wording of the objective.`,
     `So answer with the refusal instead — begin a line with \`${PLAN_NO_STATEMENT_MARKER}\`, say that this run was given no inventory of this database, and ask the ONE question that would let you write the statement.`,
     "A general inspection plan is not an answer here: a plan that would read identically against any database in the world says nothing about this one.",
+  ].join(" ");
+
+/** The same for a question that may only suggest (#3890): it owes no statement, so it owes no refusal of one. */
+const suggestionNoSchemaRules = (noun: AgentInventoryNoun): string =>
+  [
+    `No schema inventory is available to this run, so you have not seen this database at all: not one ${noun.singular} name, not one column, not one relation.`,
+    `You run nothing here. Invent no ${noun.singular} or column names, and do not guess a schema from the wording of the question.`,
+    "Answer in words what can be answered without the schema, and otherwise say that this run was given none and ask the ONE question that would let you answer.",
   ].join(" ");
 
 /**
@@ -1762,7 +1791,9 @@ function systemPrompt(
   // where the others are — the engine decides it and nothing else — so a prose run
   // that was told the grounded sentence on an engine that could not be read would be
   // pointed at an inventory it does not have.
-  const deliverable = planDeliverableOf(record.statementLanguage, record.workflowType, servedClientPacks());
+  const planned = planDeliverableOf(record.statementLanguage, record.workflowType, servedClientPacks());
+  const deliverable: typeof planned & { readonly optional?: boolean } =
+    planned.kind === "statement" && record.permission === "suggest-only" ? { ...planned, optional: true } : planned;
   const planningDeliverableRules =
     deliverable.kind === "prose"
       ? grounding.schemaKnown
@@ -1771,7 +1802,9 @@ function systemPrompt(
       : grounding.schemaKnown
         ? planningSchemaRules(grounding, deliverable, engine)
         : engine.ungroundedPlanning === undefined
-          ? planningNoSchemaRules(deliverable, engine.noun)
+          ? deliverable.optional === true
+            ? suggestionNoSchemaRules(engine.noun)
+            : planningNoSchemaRules(deliverable, engine.noun)
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
   // The language sentence is said only where the engine states the words its statements are
@@ -1832,7 +1865,11 @@ const snapshotHandoverText = (fingerprint: string): string =>
  */
 function questionOf(record: AgentRunRecord): RankedQuestion {
   const previous = record.thread.steps.at(-1)?.objective;
-  return { text: record.objective, ...(previous === undefined ? {} : { previous }) };
+  return {
+    text: record.objective,
+    ...(previous === undefined ? {} : { previous }),
+    ...(record.attachments === undefined ? {} : { attached: attachedNames(record.attachments) }),
+  };
 }
 
 /**
@@ -2471,6 +2508,9 @@ const unknownToolText = (name: string): string =>
 // ============================================================================
 
 /** What one model turn produced. */
+/** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
+type SaidTurn = ModelTurn & { readonly said: string };
+
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
@@ -2681,7 +2721,12 @@ async function takeTurn(
   agentModel: AgentModel,
   { instructions, tools }: Pick<RequestInput, "instructions" | "tools">,
   request: Pick<AssembledRequest, "messages" | "maxOutputTokens">,
-  remainingMs: number,
+  /*
+    Ends this ONE call: the wish to stop, and a real-time backstop sized by what the run has
+    left. The deadline object remains the authority on time, because it is what the loop reads
+    between turns, but a model that never answers would otherwise outlive it.
+  */
+  abortSignal: AbortSignal,
   /*
     A schema the reply must CONFORM to, for the prompted path only.
 
@@ -2716,6 +2761,8 @@ async function takeTurn(
     likely to be running locally, and a single-protocol test would pass anyway.
   */
   mode: AgentRunMode,
+  /** Told each piece of the model's text as it comes. */
+  onText: (delta: string) => void,
 ): Promise<ModelTurn> {
   /*
     Sampling is per MODEL now, not one number for all 25 of them.
@@ -2775,10 +2822,7 @@ async function takeTurn(
     ...(Object.keys(tools).length === 0 ? {} : { tools }),
     providerOptions,
     maxRetries: 0,
-    // Real-time backstop for ONE call, sized by what the run has left. The
-    // deadline object remains the authority — it is what the loop reads between
-    // turns — but a model that never answers would otherwise outlive it.
-    abortSignal: AbortSignal.timeout(Math.max(1, Math.floor(remainingMs))),
+    abortSignal,
     onError: () => {
       // Silenced deliberately, as in the probe: the error part is read below, and
       // the SDK's own logging would carry the prompt with it.
@@ -2801,8 +2845,10 @@ async function takeTurn(
 
   try {
     for await (const part of stream.fullStream) {
-      if (part.type === "text-delta") text += part.text;
-      else if (part.type === "tool-call") {
+      if (part.type === "text-delta") {
+        text += part.text;
+        onText(part.text);
+      } else if (part.type === "tool-call") {
         toolCalls.push({ toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
       } else if (part.type === "finish-step" || part.type === "finish") {
         // Required by the type, guarded anyway: an adapter that left the field out would otherwise
@@ -2984,7 +3030,7 @@ export async function runInvestigation(
   // read-then-append check and execute the same step twice (backlog B5).
   // Released in the `finally` at the foot of this function, so a drive that throws
   // still leaves the run claimable by the next one.
-  await service.claimDrive(runId);
+  const stop = await service.claimDrive(runId);
   try {
     // WHERE a run acts is as much the record's to decide as WHO it acts as. Driving a
     // run with another connection's resources would execute against that connection
@@ -3010,13 +3056,8 @@ export async function runInvestigation(
     const window = await options.readWindow?.(turnTimeoutMs);
     // Loading a model can take a turn's time. A run that was paused or ended meanwhile takes no further entry and no
     // turn. A stop asked for while it runs is read by the loop's own checkpoint below.
-    const meanwhile = window === undefined ? undefined : (await service.status(runId))?.record;
-    if (meanwhile !== undefined && meanwhile.status !== "running") {
-      const ending = meanwhile.events.findLast((event) => event.kind === "run-finished");
-      return ending === undefined
-        ? { runId, status: "paused", stopReason: null, turns: 0, text: "" }
-        : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns: 0, text: "" };
-    }
+    const meanwhile = window === undefined ? null : leftMeanwhile(await service.status(runId), 0, "");
+    if (meanwhile !== null) return meanwhile;
 
     /*
       What this stretch is about to be driven with, before it is driven with it.
@@ -3174,6 +3215,8 @@ export async function runInvestigation(
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
+    /** How many results and steps the last request that was made smaller sent short, for the panel. */
+    let short = { results: 0, steps: 0 };
     /** How many events of the ledger the steps' progress was read from. */
     let recorded = record.events.length;
     /** Gives the last step the lines the ledger has for it, from the events that were recorded since the step before. */
@@ -3649,6 +3692,8 @@ export async function runInvestigation(
 
     let turns = 0;
     let text = "";
+    /** The same turn's text before the scrub. Only a plan's statement is read from it. */
+    let written = "";
     /*
     The notice bounds below are per RUN and not per drive, and that is what B51 changed.
 
@@ -3878,18 +3923,20 @@ export async function runInvestigation(
      * keep exactly one ask and see byte-identical drives, and a profile may still RAISE the bound.
      * It may no longer silence a sentence the server is holding for a run it has already failed.
      */
-    const askForPlanStatement = async (assistant: readonly ModelMessage[]): Promise<boolean> => {
+    const askForPlanStatement = async (turn: ModelTurn): Promise<boolean> => {
       if (record.mode === "agent" || record.workflowType === "operations") return false;
+      // Its question may need none ("What is in this database?"), and its rule asks for none.
+      if (record.permission === "suggest-only") return false;
       if (planStatementAsks >= planStatementAsksFor(model.modelId)) return false;
       // Grounded runs only. A run shown no inventory has nothing to write a statement FROM,
       // and asking it for one is the impossible ask this file records having paid for before.
       if (planningInventory === null || planningInventory.objects.length === 0) return false;
       if (turns >= maxTurns || resources.deadline.remainingMs() <= 0) return false;
-      if (text.length === 0 || readServedPlanStatement(text, runEngine(context)).kind !== "absent") {
+      if (turn.text.length === 0 || readServedPlanStatement(turn.text, runEngine(context)).kind !== "absent") {
         return false;
       }
       planStatementAsks += 1;
-      keepStep(assistant, [], []);
+      keepStep(turn.assistantMessages, [], []);
       say(notice(BASELINE_NOTICES.planStatement));
       await issueGuidance("plan-statement");
       return true;
@@ -3988,31 +4035,46 @@ export async function runInvestigation(
     ): Promise<AgentInvestigationResult> => {
       // A pause that landed while the model was composing its closing work wins: the
       // drive stops and leaves the run paused, and whatever the model already wrote
-      // stays on the ledger instead of being finished over.
-      const live = await service.status(runId);
-      if (live?.record.status === "paused") {
-        return { runId, status: "paused", stopReason: null, turns, text };
-      }
+      // stays on the ledger instead of being finished over. So does the ending of a
+      // paused run that was stopped.
+      const left = leftMeanwhile(await service.status(runId), turns, text);
+      if (left !== null) return left;
       if (text.length > 0) {
         await service.recordEvent(runId, { kind: "closing-statement", text });
         // After the prose, in the order a reader folds them: the statement is a fact
         // ABOUT that prose, and an entry claiming a draft the ledger has no output for
         // would read as a statement arriving from nowhere.
-        if (plan) await recordPlanStatement(text);
+        // Read from what the model wrote: a statement is kept as it is, also where the prose around it is withheld.
+        if (plan) await recordPlanStatement(written);
       }
-      await service.finish(runId, status, { stopReason, ...(contextUse === undefined ? {} : { contextUse }) });
-      return { runId, status, stopReason, turns, text };
+      const ended = await service.finish(runId, status, {
+        stopReason,
+        ...(contextUse === undefined ? {} : { contextUse }),
+      });
+      // A run that was asked to stop ends as stopped, whatever arrived after that.
+      return ended.status === "cancelled"
+        ? { runId, status: "cancelled", stopReason: "cancelled", turns, text }
+        : { runId, status, stopReason, turns, text };
     };
 
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
-    const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<ModelTurn> => {
+    const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
         ...account,
       });
       ({ openSteps, notices } = request);
-      const turn = await takeTurn(model, input, request, budgetMs, undefined, record.workflowType, record.mode);
+      const { results, steps } = account.leftOut;
+      if (account.shortened) {
+        const grew = results > short.results || steps > short.steps;
+        short = { results, steps };
+        if (grew) await service.recordNote(runId, { kind: "request-shortened", ...short });
+      }
+      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
+      const turn = await answerText.during((onText) =>
+        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
+      );
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4029,7 +4091,7 @@ export async function runInvestigation(
         usedTokens: reported > 0 ? reported : account.tokens,
         ...(input.window.basis === "assumed" ? {} : { windowTokens: input.window.total }),
         measured: reported > 0,
-        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: true }),
+        ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
       return turn;
     };
@@ -4039,7 +4101,7 @@ export async function runInvestigation(
      * window it was built for is the run's from then on. If that is refused too, or nothing smaller can be sent, the
      * run ends with the refusal.
      */
-    const ask = async (input: RequestInput, budgetMs: number): Promise<ModelTurn> => {
+    const ask = async (input: RequestInput, budgetMs: number): Promise<SaidTurn> => {
       const request = assembleRequest(input, blockOf);
       try {
         return await send(input, request, budgetMs);
@@ -4122,14 +4184,17 @@ export async function runInvestigation(
         schema,
         preface,
         conversation,
+        attachments: (record.attachments ?? []).map((attachment, at) => attachmentBlock(attachment, at + 1)),
         question: record.objective,
         openSteps,
         notices,
       };
-      let turn: ModelTurn;
+      let turn: SaidTurn;
       try {
         turn = await ask(input, turnBudgetMs);
       } catch (error) {
+        // Whatever broke after Stop is no reason to ask again, nor the ending of the run.
+        if (stop.aborted) return conclude("cancelled", "cancelled");
         /*
           A turn that broke in TRANSPORT is not a turn the model failed, and this loop's other
           re-asks all cover the model.
@@ -4186,7 +4251,10 @@ export async function runInvestigation(
         });
         return null;
       }
-      text = turn.text;
+      text = turn.said;
+      written = turn.text;
+      // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
+      if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
         /*
           See the note above `turnCutOffRetried`. `turnBudgetMs < remainingMs` is not only the word
@@ -4319,6 +4387,8 @@ export async function runInvestigation(
       const writtenPayload =
         promptedAction === null && turn.toolCalls.length === 0 ? readPromptedPayload(turn.text, offer) : null;
       const recovered = promptedAction ?? writtenPayload;
+      // Said here, because a report ends the run and the loop then says nothing of this turn.
+      if (recovered !== null) await answerText.notTheAnswer();
       const calls =
         recovered === null
           ? turn.toolCalls
@@ -4359,7 +4429,7 @@ export async function runInvestigation(
         // A plan that answered the question and skipped the deliverable, where this model was
         // measured needing the reminder. Before `conclude`, because conclude is where the prose
         // becomes the run's closing statement and there is no second reading of it.
-        if (await askForPlanStatement(turn.assistantMessages)) return null;
+        if (await askForPlanStatement(turn)) return null;
         /*
           What it said as it stopped, recorded before the ending that discards it.
 
@@ -4399,12 +4469,12 @@ export async function runInvestigation(
           keepStep(turn.assistantMessages, [], []);
           return null;
         }
-        if (record.mode === "agent" && turn.text.trim().length > 0) {
+        if (record.mode === "agent" && turn.said.trim().length > 0) {
           await service.recordEvent(runId, {
             kind: "model-stopped-saying",
             // Bounded, because a stopping turn can carry an essay and this is a diagnostic
             // rather than a transcript.
-            text: turn.text.trim().slice(0, 2_000),
+            text: turn.said.trim().slice(0, 2_000),
           });
         }
         /*
@@ -4480,6 +4550,10 @@ export async function runInvestigation(
         }
       }
 
+      // Beside a native call only: the text of a call that was read out of a reply is the call itself.
+      if (recovered === null && turn.said.trim().length > 0) {
+        await service.recordNote(runId, { kind: "text-before-call", text: turn.said.trim() });
+      }
       const answers: StepAnswer[] = [];
       const progress: string[] = [];
       const answer = (call: (typeof calls)[number], given: Omit<StepAnswer, "callId" | "tool">): void => {
@@ -4787,7 +4861,13 @@ export async function runInvestigation(
           else if (++planlessCalls >= 2) planBarDue = true;
         }
         const reading = declaredReadingTool(record.statementLanguage, call.toolName);
-        if (reading?.declared.heldNotice !== undefined && !heldNoticeAnnounced && heldNoticeDue === null) {
+        // The notice says what the reading's own workflow is judged on, which holds for no other run that takes it.
+        if (
+          reading?.declared.heldNotice !== undefined &&
+          reading.declared.reading.workflow.type === record.workflowType &&
+          !heldNoticeAnnounced &&
+          heldNoticeDue === null
+        ) {
           const { record: sofar } = await service.resume(context.runId);
           const spelling = reading.declared.evidence;
           const holds = sofar.events.some(
@@ -4804,15 +4884,16 @@ export async function runInvestigation(
       return null;
     };
 
+    const answerText = await service.openAnswerText(runId, runTextScrub(context));
     // The ways the loop itself can stop are together, and a turn that decides nothing
     // simply leaves `result` null. Written as a condition rather than as `for (;;)`
     // with returns so the loop has an end a reader — and a coverage report — can see.
     //
     // The cancellation check belongs here and not only inside `runStep`: a planning
     // run reaches no tool, so `runStep`'s checkpoint is never called and a planning
-    // run would otherwise have no way to be stopped at all. A stop that arrives while
-    // the LAST turn is in flight still does not rewrite success — T7a pinned that, and
-    // the run genuinely finished its work — so this is read between turns.
+    // run would otherwise have no way to be stopped at all. A stop asked for in this
+    // process ends the model call too (`stop`); one asked for in another is read here,
+    // between two turns, or by `finish` where the turn was the last one.
     let result: AgentInvestigationResult | null = null;
     while (result === null) {
       const remainingMs = resources.deadline.remainingMs();
@@ -4828,7 +4909,11 @@ export async function runInvestigation(
         result = { runId, status: "paused", stopReason: null, turns, text };
       } else if (remainingMs <= 0) result = await conclude("failed", "deadline-exceeded");
       else if (turns >= maxTurns) result = await conclude("failed", "turn-limit");
-      else result = await driveTurn(remainingMs);
+      else {
+        result = await driveTurn(remainingMs);
+        // The loop goes on, so what the turn said was not the answer.
+        if (result === null) await answerText.notTheAnswer();
+      }
     }
     return result;
   } finally {
@@ -4842,6 +4927,24 @@ const FOLDED_CALL_CHARS = 200;
 function callForPrompt(input: unknown): string {
   return cutAtCharacter(oneLineForPrompt(JSON.stringify(input)), FOLDED_CALL_CHARS);
 }
+
+/** How a run that was paused, or ended outside its loop, leaves its drive; null for a run that is still running. */
+function leftMeanwhile(
+  report: AgentRunStatusReport | null,
+  turns: number,
+  text: string,
+): AgentInvestigationResult | null {
+  if (report === null || report.record.status === "running") return null;
+  const { runId, events } = report.record;
+  const ending = events.findLast((event) => event.kind === "run-finished");
+  return ending === undefined
+    ? { runId, status: "paused", stopReason: null, turns, text }
+    : { runId, status: ending.status, stopReason: ending.stopReason ?? null, turns, text };
+}
+
+/** Records an event that holds words of the model's. Every tool that takes such words records through here. */
+const recordWords = (service: AgentRunService, context: AgentToolContext, event: AgentRunNarrative): Promise<void> =>
+  service.recordEvent(context.runId, scrubModelWords(runTextScrub(context), event));
 
 async function handleCall(input: {
   readonly service: AgentRunService;
@@ -4891,10 +4994,12 @@ async function handleCall(input: {
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
     const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
-    if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
+    if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
+    const { tables, found } = outcome;
+    await service.recordNote(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
     return {
       kind: "answered",
-      text: outcome.modelText,
+      text: outcome.text,
       short: "tables",
       progress: `You looked tables up in the schema: ${callForPrompt(call.input)}`,
     };
@@ -4926,7 +5031,7 @@ async function handleCall(input: {
     // worth the read: a pause means "take no new step", and narrating a draft the
     // user will never see run would record a step the drive then refuses to perform.
     if (live?.record.status === "paused") return { kind: "paused" };
-    await service.recordEvent(record.runId, { kind: "statement-drafted", stepId, ...draft });
+    await recordWords(service, context, { kind: "statement-drafted", stepId, ...draft });
   }
   known.add(stepId);
   // A run that vanished has no snapshot, and `runStep` below refuses it by name.
@@ -5099,7 +5204,7 @@ async function readDeclaredReading(
             : outcome.kind === "refused"
               ? tool.refused(outcome.refusal, covered)
               : null;
-      if (event !== null) await service.recordEvent(context.runId, event);
+      if (event !== null) await recordWords(service, context, event);
       if (outcome.kind === "completed") short = stored(resultId, outcome.artifact, tool.name);
       return settlementOf(outcome);
     },
@@ -5150,11 +5255,11 @@ async function readDeclaredReading(
  */
 async function declined(
   service: AgentRunService,
-  runId: string,
+  context: AgentToolContext,
   tool: AgentToolName,
   outcome: { readonly reasonCode: string; readonly modelText: string; readonly detail?: string },
 ): Promise<CallResult> {
-  await service.recordEvent(runId, {
+  await recordWords(service, context, {
     kind: "call-declined",
     tool,
     reasonCode: outcome.reasonCode,
@@ -5166,7 +5271,7 @@ async function declined(
 async function comparePlans(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = comparePlansTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "compare_plans", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "compare_plans", outcome);
 
   await service.recordEvent(context.runId, {
     kind: "plan-comparison",
@@ -5182,7 +5287,7 @@ async function comparePlans(service: AgentRunService, context: AgentToolContext,
  */
 async function readResult(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const asked = readResultRequest(context, input);
-  if (asked.kind === "unavailable") return await declined(service, context.runId, "read_result", asked);
+  if (asked.kind === "unavailable") return await declined(service, context, "read_result", asked);
   const { record } = await service.resume(context.runId);
   const found = await service.findResult(record, asked.request.result);
   const text = readResultTool(context, found, asked.request);
@@ -5204,9 +5309,9 @@ async function recommendChange(
 ): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = recommendChangeTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "recommend_change", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "recommend_change", outcome);
 
-  await service.recordEvent(context.runId, { kind: "recommendation", ...outcome.recommendation });
+  await recordWords(service, context, { kind: "recommendation", ...outcome.recommendation });
   return { kind: "answered", text: outcome.modelText };
 }
 
@@ -5225,9 +5330,9 @@ async function recommendChange(
 async function presentAnswer(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const outcome = presentAnswerTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "present_answer", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "present_answer", outcome);
 
-  await service.recordEvent(context.runId, { kind: "answer-composed", ...outcome.answer });
+  await recordWords(service, context, { kind: "answer-composed", ...outcome.answer });
   return { kind: "answered", text: outcome.modelText };
 }
 
@@ -5254,8 +5359,8 @@ async function composeReport(service: AgentRunService, context: AgentToolContext
   const { record } = await service.resume(context.runId);
 
   const outcome = composeReportTool(context, record, input);
-  if (outcome.kind === "unavailable") return await declined(service, context.runId, "compose_report", outcome);
+  if (outcome.kind === "unavailable") return await declined(service, context, "compose_report", outcome);
 
-  await service.recordEvent(context.runId, { kind: "report-composed", claims: outcome.claims });
+  await recordWords(service, context, { kind: "report-composed", claims: outcome.claims });
   return { kind: "reported" };
 }

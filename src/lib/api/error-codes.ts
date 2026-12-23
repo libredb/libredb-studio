@@ -240,7 +240,7 @@ export const ApiErrorCode = {
 
   /**
    * Under governance, the control plane set the runtime setting `ai.enabled` to false, and a route of the AI bucket
-   * refused the request before any LLM provider was built (403). Distinct from LLM_UNCONFIGURED, which is the
+   * or of the agent refused the request before any LLM provider was built (403). Distinct from LLM_UNCONFIGURED, which is the
    * environment naming no model: this refusal is the control plane's switch, and no LLM_* variable changes it.
    */
   AI_DISABLED: "AI_DISABLED",

@@ -19,7 +19,7 @@ import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
-import type { AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
+import type { AgentPermission, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -58,9 +58,10 @@ export async function driveDeclaredReading(
     readonly workflowType: AgentRunWorkflowType;
     readonly turns: readonly ScriptedTurn[];
     readonly prior?: readonly AgentRunEvent[];
+    readonly permission?: AgentPermission;
   },
 ): Promise<DeclaredReadingDrive> {
-  const { workflowType, turns, prior = [] } = options;
+  const { workflowType, turns, prior = [], permission } = options;
   forgetHeldSnapshots();
   const dataDir = ledgerFolder("declared-reading-drive-");
   const record = servedEngineRecord(engine);
@@ -82,6 +83,7 @@ export async function driveDeclaredReading(
     throw new Error(`${workflowType} does not open on ${engine}: ${JSON.stringify(availability)}`);
   const run = await service.start({
     mode: "agent",
+    ...(permission === undefined ? {} : { permission }),
     workflowType,
     ...persistedRunFacts("agent", workflowType, engine, availability),
     actor: { sessionId: "sess_1", role: "user" },

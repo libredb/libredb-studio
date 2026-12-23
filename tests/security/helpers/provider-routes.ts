@@ -69,6 +69,10 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "answers whether the agent runtime is enabled, from process.env alone; no database or LLM provider (GET, no POST export). It still requires a session — a bare getSession() like connections/managed, because metering a visibility probe out of the ai bucket would spend a run's budget on rendering a panel — and tests/api/agent/config.test.ts proves an unauthenticated caller learns nothing about the flag",
   "agent/window":
     "asks the configured model server how many tokens it serves the model with, a read of its model list that sends no prompt and never loads a model, and its answer is kept for five seconds per process; no database and no model call (GET, no POST export). It still requires a session, with a bare getSession() like agent/config, because the ai bucket would spend a person's questions on rendering a panel, and tests/api/agent/window.test.ts proves an unauthenticated caller gets 401 and no server is asked",
+  "agent/conversations":
+    "lists the caller's own conversations from their history index and the ledgers of the runs without an end; no database or LLM provider (GET, no POST export). It calls guardRoute with the query bucket and answers 401 without a session (tests/api/agent/conversations.test.ts)",
+  "agent/conversations/[conversationId]":
+    "reads the ledgers of one of the caller's own conversations; no database or LLM provider (GET, no POST export). It calls guardRoute with the query bucket, and another person's conversation and one that does not exist are one 404 byte for byte (tests/api/agent/conversations.test.ts)",
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":
@@ -163,6 +167,8 @@ export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, 
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/handover":
     "resolves only the connectionId the run recorded, under the run's own actor, and reads no connection from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
+  "agent/runs/[runId]/results/[resultId]/read":
+    "resolves only the connectionId the run recorded, as the person who is signed in, and reads neither a connection nor a statement from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "connections/import":
     "runs a provider package's connection importer on a pasted text and takes no connection: it opens no provider and resolves no connection, only the engine its body names, and with custom connections off, governance mode among them, it answers 403 before it reads the body (tests/api/connection-import.test.ts)",
   "connections/paste":

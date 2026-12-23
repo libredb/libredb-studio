@@ -485,6 +485,9 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
+  // What the model wrote, which can repeat a secret a provider text held: a turn's text, and its words to a tool.
+  [agent("answer-text.ts"), "release", "scrubProviderText"],
+  [agent("model-words.ts"), "words", "scrubProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
   // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
@@ -493,6 +496,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
+  [api("runs", "[runId]", "results", "[resultId]", "read", "route.ts"), "POST", "connectionTextScrub"],
   [mcp("context.ts"), "mcpTextScrub", "connectionTextScrub"],
   [mcp("output.ts"), "engineMessage", "scrubProviderText"],
   [mcp("tools", "run-statement.ts"), "execute", "textScrub"],
@@ -672,7 +676,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("provider-registry.ts")}: openAIResponsesRequestWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("provider-registry.ts")}: openAIResponsesReasoningWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("run-service.ts")}: releaseDrive: logger.error(error)`]: "the run ledger's own failure",
-  [`${agent("run-service.ts")}: finalize: logger.error(error)`]: "the run ledger's own failure",
+  [`${agent("run-service.ts")}: end: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("investigation.ts")}: describeSettled: refusal.detail`]: "Studio's own not-sent and unavailable sentences",
   [`${agent("investigation.ts")}: takeTurn: error.message`]: "an LLM stream error",
   [`${agent("capability-gate.ts")}: admitAgentModel: error.name`]: "an LLM probe error's class",
@@ -707,6 +711,9 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("bearer.ts")}: auditMcpDenial: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("account-check.ts")}: mcpTokenOwnerAllowed: logger.error(error)`]: "the account store's own failure",
   [`${api("classify", "route.ts")}: POST: createErrorResponse(error)`]: "an LLM classification error",
+  [`${api("conversations", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
+  [`${api("conversations", "[conversationId]", "route.ts")}: GET: createErrorResponse(error)`]:
+    "the run ledger's own failure",
   [`${api("runs", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
   [`${api("runs", "route.ts")}: POST: gate.refusal.message`]: "the capability gate's own refusal, Studio's",
   [`${api("runs", "route.ts")}: POST: logger.error(error)`]:

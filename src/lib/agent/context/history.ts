@@ -1,6 +1,6 @@
 /**
  * The earlier questions of a conversation as what happened (#3888): the question, the reads its answer rests on as real
- * tool calls with their answers, and the answer.
+ * tool calls with their answers, and the answer. What the person attached stands before the question, as it first did.
  *
  * They are built from the runs' own ledgers when a question starts, so they are the same after a restart. Of a result
  * the model gets a short digest and never the rows. Nothing Studio says stands inside a text of the assistant's role: a
@@ -14,6 +14,7 @@ import { columnNames, COLUMNS_NAMED, rowsAgain } from "../result-ids";
 import { answerTextOf, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
 import type { AgentArtifactReference, AgentRunRecord } from "../types";
 import { type OpenStep, stepMessages } from "./assemble";
+import { attachmentBlock, attachmentLine } from "./attachment-blocks";
 import { beginningOf, type ClosedTurn } from "./conversation";
 import { NO_ROWS_SENTENCE, rangesLine, type StoredRows } from "./digest";
 
@@ -106,7 +107,8 @@ const blockOf = ({ statement }: CompletedRead, tag: string): string =>
   `\`\`\`${tag}\n${neutraliseUntrustedMarkers(statement)}\n\`\`\``;
 
 /** An ended run as an earlier question of the conversation. Its events carry the name of every result. */
-export function closedTurn({ objective, status, events }: AgentRunRecord, form: ReadForm): ClosedTurn {
+export function closedTurn(run: AgentRunRecord, form: ReadForm): ClosedTurn {
+  const { objective, status, events, attachments = [] } = run;
   const question = neutraliseUntrustedMarkers(objective);
   const written = answerTextOf(events);
   const answer = written === null ? null : neutraliseUntrustedMarkers(written);
@@ -135,8 +137,15 @@ export function closedTurn({ objective, status, events }: AgentRunRecord, form: 
   ];
   return {
     question,
-    messages: [user(question), ...calls, ...(said === "" ? [] : [assistant(said)]), ...unanswered],
+    messages: [
+      ...attachments.map((attachment, at) => user(attachmentBlock(attachment, at + 1))),
+      user(question),
+      ...calls,
+      ...(said === "" ? [] : [assistant(said)]),
+      ...unanswered,
+    ],
     short: [
+      ...(attachments.length === 0 ? [] : [user(attachments.map(attachmentLine).join("\n"))]),
       user(question),
       ...(notes.length === 0 ? [] : [user(notes.join(" "))]),
       ...(beginning === null ? [] : [assistant(beginning)]),

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { runActorIdentity } from "@/lib/agent/run-actor";
+import { connectionOfRun } from "@/lib/agent/run-connection";
 import { assertRunConnectionUnchanged } from "@/lib/agent/run-connection-identity";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
@@ -10,14 +11,12 @@ import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { createErrorResponse } from "@/lib/api/errors";
-import { catalogServerLevel, catalogSessionConnection, runCatalogUnresolvedSentence } from "@/lib/db/catalog-scope";
 import { connectionTextScrub, type ProviderTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 
 /**
  * Replays the statement a run handed to the editor, under the engine's own read-only
@@ -91,7 +90,7 @@ export async function POST(req: Request, context?: HandoverParams) {
   // enumerates every provider-reaching route for, and this is the first dynamic POST
   // route to be in it.
   const runId = (await context?.params)?.runId ?? "";
-  const access = await accessAgentRun({ route: ROUTE, request: req, runId });
+  const access = await accessAgentRun({ route: ROUTE, bucket: "query", request: req, runId });
   if ("response" in access) return access.response;
 
   const { record } = access.report;
@@ -118,23 +117,7 @@ export async function POST(req: Request, context?: HandoverParams) {
   let engine: EngineRecord;
   let connection: EngineConnection;
   try {
-    const resolved = await resolveServedConnection(
-      { connectionId: record.connectionId },
-      runActorIdentity(record.actor),
-    );
-    engine = resolved.engine;
-    // A run recorded with a database (#1530) replays in that database, on the connection naming it. One whose
-    // connection no longer serves catalog sessions has no such session, so its connection no longer resolves: refused
-    // by name before anything opens, in the sentence the drive refuses it with.
-    if (record.catalog === undefined) {
-      connection = resolved.connection;
-    } else {
-      const level = catalogServerLevel(engine, resolved.connection);
-      if (level === null) {
-        throw new SeedConnectionError(runCatalogUnresolvedSentence(record.catalog, record.connectionId, engine), 409);
-      }
-      connection = catalogSessionConnection(level, resolved.connection, record.catalog);
-    }
+    ({ connection, engine } = await connectionOfRun(record, runActorIdentity(record.actor)));
     // The statement was proved on the database the run started on, so a user's own connection changed since is refused
     // before anything opens, as the drive refuses it (409).
     assertRunConnectionUnchanged(record, connection, engine);
