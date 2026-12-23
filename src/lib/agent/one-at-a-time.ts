@@ -6,8 +6,9 @@
  */
 const chains = new Map<string, Promise<unknown>>();
 
-/** Runs `step` after every step given earlier for `key` has settled, and answers what it answers. */
-export async function oneAtATime<Answer>(key: string, step: () => Promise<Answer>): Promise<Answer> {
+/** Runs `step` after every step given earlier for `about` has settled, and answers what it answers. */
+export async function oneAtATime<Answer>(about: readonly string[], step: () => Promise<Answer>): Promise<Answer> {
+  const key = JSON.stringify(about);
   const earlier = chains.get(key) ?? Promise.resolve();
   const mine = earlier.then(step, step);
   chains.set(key, mine);

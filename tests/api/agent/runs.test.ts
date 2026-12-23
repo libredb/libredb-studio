@@ -235,6 +235,7 @@ function installMocks(): void {
       start: mockStart,
       status: mockStatus,
       cancel: mockCancel,
+      conversationHead: async () => null,
       follow: mockStream,
       pause: mockPause,
       unpause: mockUnpause,

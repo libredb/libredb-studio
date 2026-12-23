@@ -445,7 +445,7 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
         .sort(),
     ).toEqual(
       [
-        `${join("src", "lib", "agent", "runtime.ts")} in readOnlyStatements`,
+        `${join("src", "lib", "agent", "run-sessions.ts")} in readOnlyStatements`,
         `${HANDOVER_ROUTE} in packageReplayStatements`,
         `${join("src", "lib", "mcp", "context.ts")} in statementTarget`,
       ].sort(),

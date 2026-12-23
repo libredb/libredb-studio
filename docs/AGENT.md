@@ -447,6 +447,7 @@ Every route needs a signed-in session.
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
 | `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
+| `/api/agent/runs/<runId>/results/<resultId>/read` | POST | Reads the rows of one result again, as below. |
 
 ### One question at a time in a conversation
 
@@ -457,11 +458,31 @@ Where they cannot be handed over, because the connection now reads another datab
 While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.
 A run works while it has not ended and a drive holds a claim on it that has not expired, or for 60 seconds after it was opened or resumed where no drive has claimed it yet.
 A paused run and a run that was asked to stop do not work, so Stop always frees a conversation, also when the run's process is gone.
+Resuming a paused question is asking it again, so it is answered 409 too while another question of the conversation works.
 Checking and opening are one step within a Studio process.
 Two replicas can let two questions pass, and both are then kept and shown in their order.
 
 A conversation stays on its connection and database, so a question on another one is refused.
 Another person's conversation is answered with the same 404 as one that does not exist.
+
+### Reading the rows of an answer again
+
+A result's rows are held in memory for up to an hour, and its statement stays on the ledger.
+`POST /api/agent/runs/<runId>/results/<resultId>/read` runs that statement again and answers its rows, the time of the reading and what a grid needs to mask them.
+It takes nothing from the request's body.
+
+The statement runs as a run's own does: through the statement guard, on a read-only session, for at most 10 seconds, 200 rows and 256 KiB, with audit entries of its own.
+The run's budget is not asked, and its ledger does not change.
+
+The connection is opened as the person is signed in now, so one who may not open it any more gets the answer of a connection that was never theirs.
+Every other refusal says why, in `reason`:
+
+| `reason` | Status | When |
+| --- | --- | --- |
+| `no-statement` | 409 | The result is a plan, a table profile or a curated reading, so no statement of the answer read it. |
+| `connection-changed` | 409 | The connection no longer points at the database the run read, an operator's connection included. |
+| `not-allowed` | 409 | Agent mode may not read the engine any more, or the statement guard refuses the statement now. |
+| `statement-failed` | 400 | The database refused the statement now, or it answered more than one reading may. |
 
 ### The text of an answer while it is written
 

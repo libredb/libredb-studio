@@ -7,3 +7,11 @@ import { NextResponse } from "next/server";
 export function noSuchConversation(): NextResponse {
   return NextResponse.json({ error: "No such conversation" }, { status: 404 });
 }
+
+/** The answer to a question that is asked, or resumed, while another one of its conversation is being answered. */
+export function questionAtWork(workingRunId: string): NextResponse {
+  return NextResponse.json(
+    { error: "A question of this conversation is still being answered", workingRunId },
+    { status: 409 },
+  );
+}

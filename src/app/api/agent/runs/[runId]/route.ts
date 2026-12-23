@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
+import { questionAtWork } from "@/lib/api/conversation-answers";
 import { createErrorResponse } from "@/lib/api/errors";
+import { oneAtATime } from "@/lib/agent/one-at-a-time";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { driveAgentRun } from "@/lib/agent/runtime";
 import { streamedEvent } from "@/lib/agent/streamed-entry";
@@ -70,7 +72,15 @@ export async function PATCH(req: Request, { params }: RunParams) {
   try {
     if (action === "pause") return NextResponse.json(await access.service.pause(runId));
     if (action === "resume") {
-      const record = await access.service.unpause(runId);
+      // One question works at a time in a conversation, and a resumed one is asked again: the same step and the same
+      // answer as asking has (`POST /api/agent/runs`).
+      const { actor, thread } = access.report.record;
+      const resumed = await oneAtATime([actor.sessionId, thread.threadId], async () => {
+        const working = (await access.service.conversationHead(actor.sessionId, thread.threadId))?.workingRunId ?? null;
+        return working === null || working === runId ? access.service.unpause(runId) : questionAtWork(working);
+      });
+      if (resumed instanceof NextResponse) return resumed;
+      const record = resumed;
       // Driven in this process, the way the start route drives a fresh run — but only
       // when unpause actually answered `running`. A lost race to the run's end answers
       // a terminal record, and driving an ended run would resolve a connection, build a

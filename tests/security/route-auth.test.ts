@@ -399,7 +399,10 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/api/account-store-error":
       "error payload and message for account store read failures; data only, pure, opens no provider (#1942)",
     "@/lib/api/agent-history-page": "reads a history page's limit and cursor from the request; opens nothing",
-    "@/lib/api/no-such-conversation": "builds the fixed 404 body; touches nothing",
+    "@/lib/api/conversation-answers": "builds the fixed bodies of a conversation's 404 and 409; touches nothing",
+    "@/lib/api/agent-result-rows":
+      "writes a result's rows for a grid, with the columns the served catalog exempts from masking; opens nothing",
+    "@/lib/agent/one-at-a-time": "queues steps in memory; imports nothing",
     "@/lib/api/agent-run-access": "resolves a run id to its ledger behind guardRoute; reads no provider",
     "@/lib/api/bounded-json": "reads a request body up to a byte limit; opens nothing",
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",
@@ -490,7 +493,6 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "reads the switches and settings that decide whether Agent, Plan and MCP may use a user's own connections from process.env; opens nothing",
     "@/lib/password-hash": "scrypt for stored account passwords; no provider",
     "@/lib/logger": "structured logging",
-    "@/lib/non-finite": "writes NaN and the infinities in held rows as words; pure, imports nothing",
     "@/lib/plan/server-plan": `draws a plan from rows Studio already holds, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/client-capabilities, @/lib/db/server-catalog) for an engine's record and its declared plan format alone - the artifacts route calls only storedPlanOf, which reads the run's engine record and draws the plan of the rows the run stored, opening no session or provider and sending nothing; where the run's engine declares a renderer, the plan is drawn by the function its package declares (@/lib/provider-host/package-functions), package code that is handed the stored rows and reaches no connection`,
     "@/lib/oidc": "the OIDC discovery and PKCE exchange",
     "@/lib/oidc-identity":

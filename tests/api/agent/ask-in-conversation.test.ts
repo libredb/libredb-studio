@@ -61,6 +61,7 @@ mock.module("@/lib/agent/runtime", () => ({
 }));
 
 const { POST } = await import("@/app/api/agent/runs/route");
+const { PATCH } = await import("@/app/api/agent/runs/[runId]/route");
 const conversationRoute = await import("@/app/api/agent/conversations/[conversationId]/route");
 
 const MINUTE = 60_000;
@@ -397,6 +398,32 @@ describe("a question in a conversation", () => {
     await index("arun_crashed_later", first);
     const second = await asked({ conversationId: first });
     expect((await recordOf(second)).thread.steps.map((step) => step.runId)).toEqual([first]);
+  });
+
+  test("a paused question is not resumed while another one is being answered, and is resumed afterwards", async () => {
+    const resume = (runId: string) =>
+      PATCH(createMockRequest(`/api/agent/runs/${runId}`, { method: "PATCH", body: { action: "resume" } }), {
+        params: Promise.resolve({ runId }),
+      });
+    const paused = await asked();
+    await at().service.markRunning(paused);
+    await at().service.pause(paused);
+    const working = await asked({ conversationId: paused });
+    driven.length = 0;
+
+    const refused = await resume(paused);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      error: "A question of this conversation is still being answered",
+      workingRunId: working,
+    });
+    expect((await recordOf(paused)).status).toBe("paused");
+    expect(driven).toEqual([]);
+
+    await answered(working);
+    expect((await resume(paused)).status).toBe(200);
+    expect((await recordOf(paused)).status).toBe("running");
+    expect(driven).toEqual([paused]);
   });
 
   test("a conversation and a previous run are not named together, and an id is a string", async () => {

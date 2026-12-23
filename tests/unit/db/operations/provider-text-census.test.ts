@@ -493,6 +493,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
+  [api("runs", "[runId]", "results", "[resultId]", "read", "route.ts"), "POST", "connectionTextScrub"],
   [mcp("context.ts"), "mcpTextScrub", "connectionTextScrub"],
   [mcp("output.ts"), "engineMessage", "scrubProviderText"],
   [mcp("tools", "run-statement.ts"), "execute", "textScrub"],

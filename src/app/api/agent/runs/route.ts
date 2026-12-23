@@ -31,7 +31,7 @@ import {
 } from "@/lib/agent/types";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
 import { createErrorResponse } from "@/lib/api/errors";
-import { noSuchConversation } from "@/lib/api/no-such-conversation";
+import { noSuchConversation, questionAtWork } from "@/lib/api/conversation-answers";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-scope";
@@ -633,21 +633,13 @@ export async function POST(req: Request) {
     const opened =
       conversationId === undefined
         ? await service.start(input)
-        : await oneAtATime(JSON.stringify([input.actor.sessionId, conversationId]), async () => {
+        : await oneAtATime([input.actor.sessionId, conversationId], async () => {
             const head = await service.conversationHead(input.actor.sessionId, conversationId);
             if (head === null) return noSuchConversation();
             if (head.connectionId !== connection.id || head.catalog !== catalog) {
               return badRequest("This conversation is about another connection or database: start a new one");
             }
-            if (head.workingRunId !== null) {
-              return NextResponse.json(
-                {
-                  error: "A question of this conversation is still being answered",
-                  workingRunId: head.workingRunId,
-                },
-                { status: 409 },
-              );
-            }
+            if (head.workingRunId !== null) return questionAtWork(head.workingRunId);
             return service.start({
               ...input,
               thread: continuedThread(conversationId, head.last, connectionIdentityOfRun),
