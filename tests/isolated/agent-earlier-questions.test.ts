@@ -478,7 +478,7 @@ describe("what an earlier question was", () => {
     ["before it has read anything", []],
     [
       "after it has read the rows of that result again",
-      [{ toolCalls: [{ name: "read_result", arguments: { artifact: "r1" } }] }],
+      [{ toolCalls: [{ name: "read_result", arguments: { result: "r1" } }] }],
     ],
   ] as const)("a report that cites its result %s is told the same", async (_when, before) => {
     const talk = conversation();
