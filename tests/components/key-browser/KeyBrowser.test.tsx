@@ -822,8 +822,10 @@ describe("KeyBrowser", () => {
       await waitFor(() => {
         expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
       });
-      // The row went with the focus on it, so the row that took its place has it.
-      expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      // The row went with the focus on it, so the row that took its place has it, once the effect of that commit has run.
+      await waitFor(() => {
+        expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      });
       expect(document.activeElement?.textContent).toContain("app:last");
     });
 
@@ -853,6 +855,9 @@ describe("KeyBrowser", () => {
       fireEvent.click(more);
       await waitFor(() => {
         expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      await waitFor(() => {
+        expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
       });
       expect(document.activeElement?.textContent).toContain("app:d");
     });
@@ -887,9 +892,12 @@ describe("KeyBrowser", () => {
         expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
       });
       // Its parent's slot in the sticky strip is one row tall, so the row is scrolled to just below it.
-      expect(tree.scrollTop).toBe(KEY_ROW_HEIGHT * 120);
+      await waitFor(() => {
+        expect(tree.scrollTop).toBe(KEY_ROW_HEIGHT * 120);
+      });
       expect(document.activeElement).toBe(document.body);
       fireEvent.scroll(tree);
+      expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
       expect(document.activeElement?.textContent).toContain("app:k300");
     });
 
