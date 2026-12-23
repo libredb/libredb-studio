@@ -113,7 +113,7 @@ async function startRun(connectionId: string): Promise<readonly unknown[][]> {
   const response = await POST(
     createMockRequest("/api/agent/runs", {
       method: "POST",
-      body: { mode: "agent", objective: "why is checkout slow", connectionId },
+      body: { permission: "read-data", objective: "why is checkout slow", connectionId },
     }),
   );
   expect(response.status).toBe(202);

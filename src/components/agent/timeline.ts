@@ -78,7 +78,7 @@ import {
  * splitter, the packs' client facets and their leaves), so "types only" is not what
  * keeps server code out of the browser bundle. What does is measured, not described:
  * the walk in `client-import-boundary.test.ts` follows every value import from
- * `AgentRail.tsx`, this file included, and fails on any server module it reaches;
+ * `AgentPanel.tsx`, this file included, and fails on any server module it reaches;
  * `plan-draft-boundary.test.ts` pins `plan-draft.ts` on its own; and the client tier
  * of `language-boundary.test.ts` keeps every pack's client facet from reaching a
  * server module.
@@ -140,7 +140,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
  * something the run never established.
  *
  * It carries the SQL and the findings and no rendering decision at all. How a write is
- * marked, and in what words, is the card's question (`AgentRail`), because that is
+ * marked, and in what words, is the card's question (`QueryCard`), because that is
  * where the marking has to survive a screen reader as well as a colour.
  *
  * `guardApplicable` is the one field that is NOT picked, and is required here where the
@@ -220,7 +220,7 @@ export interface AgentTimelineItem {
    * Set on the ONE entry that is the run's own answer, and on nothing else.
    *
    * A read the run took along the way and the answer it composed both carry an
-   * `artifactId`, and the surface that shows the answer as it arrives (`AgentRail`)
+   * `artifactId`, and the surface that shows the answer
    * must not tell them apart by which optional fields happen to sit beside it: an
    * answer with a table presentation and no hand-over carries exactly what a
    * `statement-drafted` plus `tool-completed` pair carries between them. So the fold
@@ -235,8 +235,7 @@ export interface AgentTimelineItem {
   readonly artifactRunId?: string;
   /**
    * What the RUN already did with this entry's statement, when the entry is an
-   * answer the run handed to the editor (see the "Handing the answer to the editor
-   * (auto-execute)" section of `docs/AGENT.md`).
+   * answer a run of an earlier Studio handed to the editor. No run does so any more.
    *
    * Present only for a handover that happened: `none` is the setting being off, and
    * carrying it here would ask the rail to act on a decision to do nothing. The
@@ -671,7 +670,7 @@ const PACKAGE_REFUSAL_HEADINGS = {
 } as const satisfies Record<PackageRefusalReason, string>;
 
 /** Studio's label over the package's quoted sentence, so the reader sees where Studio stopped speaking. */
-export const PACKAGE_REFUSAL_LABEL = "The provider package's reason, in its own words:";
+const PACKAGE_REFUSAL_LABEL = "The provider package's reason, in its own words:";
 
 const isPackageRefusalReason = (reason: string): reason is PackageRefusalReason =>
   Object.hasOwn(PACKAGE_REFUSAL_HEADINGS, reason);

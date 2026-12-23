@@ -157,7 +157,7 @@
  * answers null, logged once by engine, slot and kind, nothing the package wrote or the rows held among them.
  *
  * An agent overlay's plan summary is called through `readPackagePlanSummary`, never `callPackageFunction`: its failure
- * ends no call but answers the access unknown, which the agent's auto-execute gate refuses. It is handed the rows the
+ * ends no call but answers the access unknown. It is handed the rows the
  * engine's estimating plan answered, frozen, and answers the summary held to the SDK's `plan-summary` form, Studio's
  * own frozen copy; any failure, a throw of any value, a composed SQL reason code among them, or an answer the check
  * refuses, answers `{ access: "unknown" }`, logged once by engine, slot and kind, nothing the package wrote or the rows
@@ -1320,7 +1320,7 @@ const UNKNOWN_PLAN_SUMMARY: AgentPlanSummary = Object.freeze({ access: "unknown"
  * entry as `callPackageFunction`: the summary is called synchronously in Studio's process, with `this` undefined and a
  * frozen copy of the rows, and its answer is held to the SDK's `plan-summary` form. A summary is answered as Studio's
  * own frozen copy; every failure, a throw of any value, a composed SQL reason code among them, or an answer the check
- * refuses, answers `{ access: "unknown" }`, which the agent's auto-execute gate refuses, logged once by engine, slot and
+ * refuses, answers `{ access: "unknown" }`, logged once by engine, slot and
  * kind and nothing the summary wrote or the rows held.
  *
  * No worker runs it and no timeout bounds it: a summary that never returns blocks the process, as any in-process

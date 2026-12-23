@@ -426,13 +426,8 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
   });
 
   test("present_answer is offered exactly where AGENT_WORKFLOW_PRESENTS_ANSWER says it is", () => {
-    // The binding that keeps four layers agreeing. The rail offers the auto-execute
-    // checkbox from this record, the route accepts the field from it, and
-    // `investigation.ts` states AUTO_EXECUTE_RULE from it — all three describing a
-    // hand-over that only `present_answer` can perform. A workflow that gained the
-    // tool without the flag would take the setting silently and never offer it;
-    // one that gained the flag without the tool would promise a hand-over it cannot
-    // make. Asserted over EVERY workflow, so neither direction can drift.
+    // The browser reads the record and the server's tool sets decide what a run is offered.
+    // Asserted over EVERY workflow, so neither direction can drift.
     for (const workflowType of WORKFLOW_TYPES) {
       const names = selectAgentTools(persisted("agent", workflowType)).map((tool) => tool.name);
       expect(names.includes("present_answer"), workflowType).toBe(AGENT_WORKFLOW_PRESENTS_ANSWER[workflowType]);
@@ -934,7 +929,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId, presentation: JSON.stringify({ kind: "table" }) },
       );
 
@@ -1078,7 +1073,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact_id: artifact.correlationId },
       );
 
@@ -1112,7 +1107,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
       const h = analysis();
       const { artifact, events } = await readWithLedger(h.context);
 
-      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events, autoExecute: false }, {
+      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events }, {
         artifact: artifact.correlationId,
         presentation: { kind: "table", spec: { x: "total_rows", y: 9488, caption: "Total rows" } },
       } as never);
@@ -1140,7 +1135,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
       const h = analysis();
       const { artifact, events } = await readWithLedger(h.context);
 
-      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events, autoExecute: false }, {
+      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events }, {
         artifact: artifact.correlationId,
         presentation: { kind: "table", rows: [{ dept_name: "Development", total_salary: 155098748 }] },
       } as never);
@@ -1173,7 +1168,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId },
       );
 
@@ -1209,7 +1204,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId, presentation: JSON.stringify({ kind: "spreadsheet" }) },
       );
 
@@ -1242,7 +1237,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId, presentation: { kind: "spreadsheet" } },
       );
 
@@ -1287,7 +1282,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
       const h = analysis();
       const { artifact, events } = await readWithLedger(h.context);
 
-      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events, autoExecute: false }, {
+      const answer = presentAnswerTool(h.context, { runId: h.context.runId, events }, {
         artifact_id: artifact.correlationId,
         presentation: { kind: "table" },
       } as never);
@@ -1323,7 +1318,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         // `presentation` declared as an object and sent as a number: expected against arrived.
         { artifact: artifact.correlationId, presentation: 7 },
       );
@@ -1341,7 +1336,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId, presentation: "a table please" },
       );
 
@@ -1362,7 +1357,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events, autoExecute: false },
+        { runId: h.context.runId, events },
         { artifact: artifact.correlationId, presentation: JSON.stringify(JSON.stringify({ kind: "table" })) },
       );
 
@@ -1403,7 +1398,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
       test(`hands input that ${described} to the schema untouched`, () => {
         const h = analysis();
 
-        const answer = presentAnswerTool(h.context, { runId: h.context.runId, events: [], autoExecute: false }, input);
+        const answer = presentAnswerTool(h.context, { runId: h.context.runId, events: [] }, input);
 
         expect(answer.kind).toBe("unavailable");
         if (answer.kind !== "unavailable") return;
@@ -1431,7 +1426,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const answer = presentAnswerTool(
         h.context,
-        { runId: h.context.runId, events: [], autoExecute: false },
+        { runId: h.context.runId, events: [] },
         { artifact: "corr-real", presentation: 7 },
       );
 
@@ -1594,7 +1589,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
         const outcome = presentAnswerTool(
           h.context,
-          { runId: h.context.runId, autoExecute: false, events: [artifactEvent2] },
+          { runId: h.context.runId, events: [artifactEvent2] },
           { artifact: { id: "corr-real" }, presentation: { kind: "table" } },
         );
 
@@ -1614,7 +1609,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
         const outcome = presentAnswerTool(
           h.context,
-          { runId: h.context.runId, autoExecute: false, events: [artifactEvent2] },
+          { runId: h.context.runId, events: [artifactEvent2] },
           { artifact: ["corr-real"], presentation: { kind: "table" } },
         );
 
@@ -1631,7 +1626,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
         const outcome = presentAnswerTool(
           h.context,
-          { runId: h.context.runId, autoExecute: false, events: [artifactEvent2] },
+          { runId: h.context.runId, events: [artifactEvent2] },
           {
             artifact: "corr-real",
             presentation: { kind: "chart", spec: { type: "sunburst", x: "dept", y: ["total"] } },
@@ -2309,7 +2304,7 @@ describe("a tool that demands a citation says what a citation IS (#350)", () => 
 
       const outcome = presentAnswerTool(
         { ...h.context, modelId: "granite4.1:8b" },
-        { runId: h.context.runId, autoExecute: false, events },
+        { runId: h.context.runId, events },
         { artifact: "corr-real", presentation: { kind: "spreadsheet" } },
       );
 
@@ -6899,8 +6894,8 @@ describe("control 3.43: present_answer records which result IS the answer, and h
     spec: { type: "bar", x: "region", y: ["net_total"], caption: "Net total by region." },
   } as const;
 
-  const present = (h: Harness, events: AgentRunEvent[], input: unknown, autoExecute = false) =>
-    presentAnswerTool(h.context, { runId: "run-1", events, autoExecute }, input);
+  const present = (h: Harness, events: AgentRunEvent[], input: unknown) =>
+    presentAnswerTool(h.context, { runId: "run-1", events }, input);
 
   test("the tool is registered, reaches no database, and exactly one workflow is offered it", () => {
     // The record stays the one place a tool set is decided. `data-analysis` is the
@@ -6994,9 +6989,8 @@ describe("control 3.43: present_answer records which result IS the answer, and h
    *
    * The tool is NON-terminal on purpose — the run goes on to cite the same artifact in
    * its report — so nothing in the loop stopped a model calling it twice. Two calls
-   * wrote two `answer-composed` entries, and on an auto-execute run the rail then
-   * delivered BOTH statements to the editor and ran both, without a timeout, under a
-   * checkbox that promised the final answer. The run's own ledger is what settles it,
+   * wrote two `answer-composed` entries, and two results that each claim to be the
+   * answer. The run's own ledger is what settles it,
    * the way every other "did this run already do that" question here is settled.
    */
   describe("an answer already on the ledger is not composed a second time", () => {
@@ -7086,147 +7080,6 @@ describe("control 3.43: present_answer records which result IS the answer, and h
     // than merely silent.
     expect(AGENT_ANSWER_CONTRACT).not.toContain('"series"');
     expect(AGENT_ANSWER_CONTRACT).toContain("there is no separate series field");
-  });
-
-  describe("the plan the gate weighs is joined to the answer by what the statement IS", () => {
-    /**
-     * The same statement as `ANSWER_SQL`, formatted the way a model formats an
-     * aggregate it is about to show someone: several lines, and a terminator.
-     *
-     * The two statements this join compares are drafted INDEPENDENTLY — one as
-     * `run_read_query`'s argument, one as `inspect_plan`'s — so this is not a
-     * contrived difference. The join used to be exact string equality and missed it,
-     * resolving to `plan-risky`: fail-closed and safe, but it made the gate inert far
-     * more often than §2.4.0 implies, and a user reads a working gate as broken.
-     */
-    const PLAN_SQL = "select region,\n       sum(net_total) as net_total\nfrom orders\ngroup by region;";
-
-    /** A cheap plan: an index scan under the cost ceiling, so the gate can say yes. */
-    const withCheapPlan = (h: Harness) =>
-      h.artifacts.put(
-        {
-          correlationId: "corr-plan",
-          runId: "run-1",
-          operationId: "sql.explain.estimate",
-          createdAtMs: 1_000,
-          value: queryResult({
-            rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Index Scan", "Total Cost": 8, "Plan Rows": 3 } }] }],
-          }),
-        },
-        1_000,
-      );
-
-    const planEvents = (sql: string): AgentRunEvent[] => [
-      { kind: "statement-drafted", atMs: 3, stepId: "step-plan", sql, rationale: "what will this cost" },
-      {
-        kind: "tool-completed",
-        atMs: 4,
-        stepId: "step-plan",
-        artifact: {
-          correlationId: "corr-plan",
-          runId: "run-1",
-          operationId: "sql.explain.estimate",
-          summary: { rowCount: 1, columnNames: ["QUERY PLAN"], elapsedMs: 2 },
-        },
-      },
-    ];
-
-    test("a plan of the same statement typed differently is FOUND, and the gate hands over", () => {
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h), ...planEvents(PLAN_SQL)];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("auto-executed");
-      expect(outcome.answer.handoverWarning).toBeUndefined();
-    });
-
-    test("a plan of a DIFFERENT statement is still not found, so the canonical form is not a blur", () => {
-      // The other direction, and the one that matters for safety: literals keep their
-      // exact spelling in the repair ledger's canonical form, so a cheap plan of one
-      // statement cannot license the hand-over of another.
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h), ...planEvents("SELECT region FROM customers WHERE id = 1")];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("applied");
-      expect(outcome.answer.handoverWarning).toContain("holds no plan for that exact statement");
-    });
-
-    /**
-     * The one comment that is not trivia (#373 review).
-     *
-     * `fingerprintStatement` normalises comments away, which is right for the repair
-     * ledger it belongs to and wrong here: under `pg_hint_plan` a hint block is
-     * an optimizer DIRECTIVE, so the cheap indexed plan taken for the unhinted text
-     * says nothing about a statement whose hint forces a sequential scan. A statement
-     * carrying one therefore takes no part in this join, on either side.
-     */
-    const HINTED_SQL = `/*+ SeqScan(orders) */ ${ANSWER_SQL}`;
-
-    test("a plan whose statement carries an optimizer hint does not license an unhinted answer", () => {
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h), ...planEvents(HINTED_SQL)];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("applied");
-      expect(outcome.answer.handoverWarning).toContain("holds no plan for that exact statement");
-    });
-
-    test("an answer that carries an optimizer hint is not licensed by the unhinted plan", () => {
-      // The direction that was the defect: the run inspects the plain statement, gets
-      // a cheap indexed plan, and then answers with a hinted one that forces a
-      // sequential scan. Both fingerprint alike.
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h, { sql: HINTED_SQL }), ...planEvents(ANSWER_SQL)];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("applied");
-      expect(outcome.answer.handoverWarning).toContain("holds no plan for that exact statement");
-    });
-
-    test("a hinted answer is not licensed by the plan of the identically hinted statement either", () => {
-      // Fail closed rather than join on the hint text. Joining would assert that the
-      // plan the run holds IS the hinted plan, and the run obtains that plan by
-      // sending the statement under an `EXPLAIN` prefix — whether `pg_hint_plan`
-      // still reads a hint there is a property of an extension this repository does
-      // not ship, does not test against, and cannot verify from here. A gate whose
-      // failure mode is a stalled production database does not rest on that.
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h, { sql: HINTED_SQL }), ...planEvents(HINTED_SQL)];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("applied");
-      expect(outcome.answer.handoverWarning).toContain("holds no plan for that exact statement");
-    });
-
-    test("an ordinary comment is still trivia, so the join still absorbs one", () => {
-      // The narrowness of the fix, pinned: what changed is that a DIRECTIVE stops the
-      // join, not that comments do. A model that annotates its aggregate has still
-      // written the same statement.
-      const h = harness();
-      withCheapPlan(h);
-      const events = [...answered(h), ...planEvents(`/* the monthly rollup */ ${PLAN_SQL}`)];
-
-      const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-      if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.handover).toBe("auto-executed");
-    });
   });
 
   test("a table answer needs no chart validation: one row and no numeric column is an answer", () => {
@@ -7622,18 +7475,14 @@ describe("control 3.43: present_answer records which result IS the answer, and h
     expect(() =>
       presentAnswerTool(
         h.context,
-        { runId: "run-2", events: [], autoExecute: false },
+        { runId: "run-2", events: [] },
         { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } },
       ),
     ).toThrow(/does not belong to this run/);
   });
 
-  // ─── the auto-execute gate, as the tool layer reads it ────────────────────
-
   /**
-   * A plan this run inspected for `sql`, as the ledger and the artifact store hold
-   * it: the drafted statement is the INNER one the model asked about, which is what
-   * lets the gate know this plan is about the answer's statement.
+   * A plan this run inspected for `sql`, as the ledger and the artifact store hold it.
    */
   function planned(h: Harness, sql: string, plan: Record<string, unknown>): AgentRunEvent[] {
     h.artifacts.put(
@@ -7663,111 +7512,28 @@ describe("control 3.43: present_answer records which result IS the answer, and h
   }
 
   const CHEAP_PLAN = { "Node Type": "Index Scan", "Plan Rows": 2, "Total Cost": 8.2 };
-  const SCAN_PLAN = { "Node Type": "Seq Scan", "Plan Rows": 900_000, "Total Cost": 400_000 };
 
-  test("a run opened without auto-execute hands nothing over, whatever its plan says", () => {
+  test("an answer sends its statement nowhere, and says so to the model", () => {
     const h = harness();
     const events = [...answered(h), ...planned(h, ANSWER_SQL, CHEAP_PLAN)];
 
     const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: CHART });
 
     if (outcome.kind !== "answered") throw new Error("expected an answer");
+    // The ledger's field for it stays, because older entries hold its other values.
     expect(outcome.answer.handover).toBe("none");
     expect(outcome.answer.handoverWarning).toBeUndefined();
-  });
-
-  test("all three conditions holding hands the statement over, verbatim", () => {
-    const h = harness();
-    const events = [...answered(h), ...planned(h, ANSWER_SQL, CHEAP_PLAN)];
-
-    const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: CHART }, true);
-
-    if (outcome.kind !== "answered") throw new Error("expected an answer");
-    expect(outcome.answer.handover).toBe("auto-executed");
-    expect(outcome.answer.handoverWarning).toBeUndefined();
-    // §2.5: the text is the run's own statement and nothing is added to it. An
-    // injected LIMIT would make a chart of 200 of 4000 regions look like a complete
-    // one, and no number on it would be wrong.
     expect(outcome.answer.sql).toBe(ANSWER_SQL);
-    expect(outcome.answer.sql.toUpperCase()).not.toContain("LIMIT");
+    expect(outcome.modelText).toContain("Nothing was executed and nothing was sent to the editor.");
   });
 
-  test("the plan the gate reads is one this run holds for THIS statement", () => {
-    // A plan of some other statement says nothing about this one, and reading it as
-    // though it did is the mislabelling `compare_plans` refuses for the same reason.
-    const h = harness();
-    const events = [...answered(h), ...planned(h, "SELECT 1", CHEAP_PLAN)];
-
-    const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: CHART }, true);
-
-    if (outcome.kind !== "answered") throw new Error("expected an answer");
-    expect(outcome.answer.handover).toBe("applied");
-    expect(outcome.answer.handoverWarning).toContain("Not run for you");
-  });
-
-  test("a risky plan is handed to the editor unrun, and the run says which condition refused", () => {
-    const h = harness();
-    const events = [...answered(h), ...planned(h, ANSWER_SQL, SCAN_PLAN)];
-
-    const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: CHART }, true);
-
-    if (outcome.kind !== "answered") throw new Error("expected an answer");
-    expect(outcome.answer.handover).toBe("applied");
-    // The reading that refused, not a list of the readings that might have (#387
-    // review): this plan scans, and that is what the sentence says.
-    expect(outcome.answer.handoverWarning).toContain("reads the whole table");
-    // Never a silent skip: the model is told too, because it is what writes the
-    // report the user reads next to the statement sitting there unrun.
-    expect(outcome.modelText).toContain("Not run for you");
-  });
-
-  test("a plan whose rows the store has released is risky, not a pass", () => {
-    const h = harness();
-    const events = [...answered(h), ...planned(h, ANSWER_SQL, CHEAP_PLAN)];
-    h.artifacts.releaseRun("run-1");
-
-    const outcome = present(h, events, { artifact: ANSWER_CORRELATION, presentation: { kind: "table" } }, true);
-
-    if (outcome.kind !== "answered") throw new Error("expected an answer");
-    expect(outcome.answer.handover).toBe("applied");
-  });
-
-  test("a statement the run only EXPLAINED never reaches the gate at all", () => {
-    // This case used to reach condition 1: a plan artifact is this run's and carries a
-    // drafted statement, nothing ever ran that text, and the answer was handed over
-    // unrun with "never executed this exact statement". It is refused earlier now, and
-    // the consequence is worth recording — condition 1 can no longer FAIL from this
-    // layer, because the only artifact that may be presented is a read whose own
-    // statement is by construction among the statements the run executed. The
-    // condition stays in `auto-execute.ts`, which is pure and enumerated over every
-    // combination in its own suite: a gate that guards an unbounded execution path
-    // must not depend on which artifacts some other layer happens to admit.
+  test("a statement the run only EXPLAINED is no answer", () => {
     const h = harness();
     const events = [...answered(h), ...planned(h, "SELECT * FROM orders", CHEAP_PLAN)];
 
-    const outcome = present(h, events, { artifact: "corr-plan", presentation: { kind: "table" } }, true);
+    const outcome = present(h, events, { artifact: "corr-plan", presentation: { kind: "table" } });
 
     expect(outcome).toMatchObject({ kind: "unavailable", reasonCode: "ANSWER_NOT_A_DATA_READ" });
-  });
-
-  test("the measurement the gate weighs is the one the ledger recorded for this result", () => {
-    const h = harness();
-    const slow = answered(h).map((event) =>
-      event.kind === "tool-completed"
-        ? { ...event, artifact: { ...event.artifact, summary: { ...event.artifact.summary, elapsedMs: 9_000 } } }
-        : event,
-    );
-
-    const outcome = present(
-      h,
-      [...slow, ...planned(h, ANSWER_SQL, CHEAP_PLAN)],
-      { artifact: ANSWER_CORRELATION, presentation: CHART },
-      true,
-    );
-
-    if (outcome.kind !== "answered") throw new Error("expected an answer");
-    expect(outcome.answer.handover).toBe("applied");
-    expect(outcome.answer.handoverWarning).toContain("9000 ms");
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * The one row and byte hold of the reads Studio holds to a read budget.
  *
- * Every statement the agent, the editor's hand-over replay and MCP's statement tools send reaches a provider's
+ * Every statement the agent and MCP's statement tools send reaches a provider's
  * `queryReadOnly` through the host core's read-only execute (`runReadOnlyPage` in src/lib/api/read-only-execute.ts),
  * and no other module reads it, which `tests/unit/db/operations/read-only-statement-callers.test.ts` holds. That
  * execute, the agent reading facade of a provider package's curated reading (`runAgentReading` in
@@ -49,7 +49,7 @@ export interface ReadOnlyRowsHold {
  * Holds `rows`, the rows a read serves, to `hold`: more rows than `maxRows` are refused in the row sentence, and the
  * UTF-8 JSON bytes of each row are summed (`measureRowBytes`), stopping at the row that carries the sum past
  * `maxBytes`, which is refused in the byte sentence; a row after that one is never serialised. The one hold of the
- * agent's, the hand-over's and MCP's read-only execute (`runReadOnlyPage` in src/lib/api/read-only-execute.ts), of a
+ * agent's and MCP's read-only execute (`runReadOnlyPage` in src/lib/api/read-only-execute.ts), of a
  * provider package's curated reading (`runAgentReading`) and of the agent's statistics read, so the measure, the order
  * and the sentences are one.
  *

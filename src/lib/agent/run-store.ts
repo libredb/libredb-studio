@@ -193,13 +193,6 @@ export type AgentLedgerEntry =
        */
       readonly workflowReading?: AgentRunWorkflowReading;
       /**
-       * Optional on the READ side for the same reason `workflowType` is: `openRun`
-       * always writes one, and a header written before this field existed folds to
-       * `false` — which is what was true of it, since nothing then handed a
-       * statement anywhere.
-       */
-      readonly autoExecute?: boolean;
-      /**
        * Optional for the same reason, and absent folds to `native`: every run written
        * before the prose path existed asked for tools natively, because there was no
        * other way to ask.
@@ -367,8 +360,6 @@ export interface AgentRunOpenInput {
   readonly workflowSource?: AgentRunWorkflowSource;
   /** Defaults to `DEFAULT_AGENT_WORKFLOW_READING`; see `AgentRunWorkflowReading`. */
   readonly workflowReading?: AgentRunWorkflowReading;
-  /** Defaults to `false`. Decided at start and never afterwards; see `AgentRunRecord`. */
-  readonly autoExecute?: boolean;
   /** Defaults to `native`. Decided by the capability gate at start; see `AgentRunRecord`. */
   readonly toolProtocol?: AgentToolProtocol;
   /** Defaults to `sql`. Decided from the manifest at start; see `AgentRunRecord`. */
@@ -577,7 +568,6 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
       workflowType: header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE,
       workflowSource: header.workflowSource ?? DEFAULT_AGENT_WORKFLOW_SOURCE,
       workflowReading: header.workflowReading ?? DEFAULT_AGENT_WORKFLOW_READING,
-      autoExecute: header.autoExecute ?? false,
       // Spread rather than defaulted: `native` is the absence, so writing it would put
       // a field on every record to say what its absence already says.
       ...(header.toolProtocol === undefined ? {} : { toolProtocol: header.toolProtocol }),
@@ -684,10 +674,6 @@ export class AgentRunStore {
       // writer whose runs a reader can say nothing certain about, and there is no
       // reason to produce another.
       workflowReading: input.workflowReading ?? DEFAULT_AGENT_WORKFLOW_READING,
-      // Written unconditionally too, and for the stronger reason: an omitted setting
-      // and a setting recorded as `false` must be the same run, so that no ledger
-      // generation can be read as having permitted something it did not.
-      autoExecute: input.autoExecute ?? false,
       ...(input.toolProtocol === undefined ? {} : { toolProtocol: input.toolProtocol }),
       ...(input.statementLanguage === undefined ? {} : { statementLanguage: input.statementLanguage }),
       ...(input.verifier === undefined ? {} : { verifier: input.verifier }),

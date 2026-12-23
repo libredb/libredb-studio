@@ -232,7 +232,7 @@ Grants decide what each person sees and which credential Studio uses for them:
   Users who share a read principal would otherwise see each other's statements in `pg_stat_activity`.
   The `/monitoring` page shows the refusal as its connection error, and without governance every session keeps its monitoring access.
 - The editor uses the credential of the grant's level: a `read` grant uses the read credential, and a `write` grant uses the write credential.
-  The agent, MCP, classification and handover paths always use the read credential, whatever the grant.
+  The agent and MCP paths always use the read credential, whatever the grant.
 - A connection that does not exist and one that is not granted to the caller answer the same 404 `CONNECTION_NOT_FOUND`, so a caller cannot learn which ids exist.
 
 What a person sees in the connection list:
@@ -700,7 +700,7 @@ Studio records one query event per executed unit:
 | `profile` | One per data profile run (`POST /api/db/profile`), which reads aggregates of user data. Its statement is the profiled object's path as the route quotes it into its reads, such as `"public"."orders"`, or, where the engine's package writes the read, the request it writes; its `statement_type` is `SELECT` on every engine, and `row_count` is NULL. A profile whose request left while a read ran records `cancelled` with `QUERY_CANCELLED`, and one whose read passed its deadline, its statement timeout plus 10 s, records `error` with `TIMEOUT_ERROR`. |
 | `key-scan` | One per page of a key scan (`POST /api/db/keys/scan`), which reads key names. Its statement is the page request, `SCAN <cursor> [MATCH <pattern>] COUNT <count>` on every engine that walks a key space, its `statement_type` is `OTHER`, and `row_count` is the number of keys the page returned. |
 
-A later version adds `agent`, `agent-handover` and `mcp` once the agent and MCP run under governance, and a control plane shows any source it does not know as it is.
+A later version adds `agent` and `mcp` once the agent and MCP run under governance, and a control plane shows any source it does not know as it is.
 
 The rows of one interactive transaction share `transaction_id`, a UUID Studio generates when `BEGIN` succeeds.
 `BEGIN` and the transaction status record nothing, and each statement request records one `open` row with the text submitted, with `status` `error` when it failed.

@@ -1,7 +1,7 @@
 /**
  * The behaviour-neutral oracle of the agent's SQL surface: per (mode, workflow, SQL engine), the first request the
  * model is sent (its system prompt, every message after it, and the tool list with each tool's JSON schema as the SDK
- * sends it), the prompted-protocol contract, the classifier prompt, and the verifier's verdict over a fixed set of runs.
+ * sends it), the prompted-protocol contract, and the verifier's verdict over a fixed set of runs.
  *
  * `golden-sql-agent-surface.json` beside this file is this module's output on the commit before the statement-language
  * layer existed, and `tests/isolated/agent-sql-surface-golden.test.ts` holds today's output to it byte for byte. A
@@ -17,7 +17,6 @@ import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { promptedToolContract } from "@/lib/agent/prompted-tools";
 import { offeredTools } from "@/lib/agent/tools";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
-import { classifyAgentWorkflow } from "@/lib/agent/workflow-classifier";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 import { smallSchema } from "../../../helpers/schema-ranking";
 
@@ -31,53 +30,6 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
 ];
 
 const INVENTORY = smallSchema("orders; id bigint pk");
-
-/**
- * A chat-wire endpoint, because the request this records is read as Chat Completions `messages`; the `openai` kind
- * sends the Responses API's `input` instead. Only the system prompt is recorded, so which kind carries it does not
- * reach the golden.
- */
-const CLASSIFIER_ENV = {
-  LLM_PROVIDER: "custom",
-  LLM_API_KEY: "sk-test",
-  LLM_MODEL: "gpt-4o-mini",
-  LLM_API_URL: "https://llm.internal/v1",
-} as const;
-
-/** Model keys cleared for the call rather than set: only the openai provider may carry an effort. */
-const CLASSIFIER_ENV_CLEARED = ["LLM_MODEL_EFFORT"] as const;
-
-/**
- * The system prompt the workflow classifier sends, read off a transport that records the request and then fails.
- *
- * The classification itself comes back `unclassified`, which is not what is recorded: only the prompt is. The model
- * keys are saved and put back exactly as `tests/helpers/agent-model-env.ts` does, because bun loads a
- * checkout's `.env` and a developer's real key must neither leak into this nor be lost by it.
- */
-async function classifierPrompt(): Promise<string> {
-  const saved = new Map(
-    [...Object.keys(CLASSIFIER_ENV), ...CLASSIFIER_ENV_CLEARED].map((key) => [key, process.env[key]]),
-  );
-  Object.assign(process.env, CLASSIFIER_ENV);
-  for (const key of CLASSIFIER_ENV_CLEARED) delete process.env[key];
-  let sent: { role?: unknown; content?: unknown }[] | undefined;
-  try {
-    await classifyAgentWorkflow("Which customers ordered most?", {
-      fetch: async (_input, init) => {
-        sent = JSON.parse(String(init?.body)).messages;
-        throw new TypeError("the golden classifier transport records and refuses");
-      },
-    });
-  } finally {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-  const system = sent?.find((message) => message.role === "system")?.content;
-  if (typeof system !== "string") throw new Error("the classifier sent no system message");
-  return system;
-}
 
 // ─── verdicts ───────────────────────────────────────────────────────────────
 
@@ -236,7 +188,6 @@ export async function goldenSqlAgentSurface(): Promise<string> {
     const result = {
       surfaces,
       prompted,
-      classifier: await classifierPrompt(),
       verdicts: { agent: verdicts("agent", AGENT_RUNS), planning: verdicts("planning", PLANNING_RUNS) },
     };
     return `${JSON.stringify(result, null, 2)}\n`;

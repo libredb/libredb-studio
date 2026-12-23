@@ -118,7 +118,7 @@ export const PROVIDER_ROUTES = ALL_ROUTES.filter(([key]) => !(key in ROUTES_WITH
  * The provider routes that pass the request body to `resolveServedConnection` (the one resolve, which Test Connection,
  * the query route, the transaction route, the multi-query route, the cancel and disconnect routes, the monitoring,
  * health and pool statistics routes, the maintenance and preview routes, fleet health, the provider metadata, column
- * profile and statement analysis routes, the agent classify, runs and hand-over routes, an agent run's drive and
+ * profile and statement analysis routes, the agent runs route, an agent run's drive and
  * `handleObjectRequest` call), directly or through `handleObjectRequest` in
  * src/lib/api/object-route.ts, each with a minimal well-formed body: the fields the route reads beside the connection.
  * A test adds a `connectionId` or an inline `connection` to it, so every route that turns a request into a connection
@@ -161,12 +161,8 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
 export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, string>> = {
   "admin/fleet-health":
     "resolves each item of its `connections` list through resolveServedConnection on its own and reports a refusal as that item's error, so it never answers one connection's refusal for the whole request (tests/api/admin/fleet-health.test.ts)",
-  "agent/classify":
-    "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs":
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
-  "agent/runs/[runId]/handover":
-    "resolves only the connectionId the run recorded, under the run's own actor, and reads no connection from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/results/[resultId]/read":
     "resolves only the connectionId the run recorded, as the person who is signed in, and reads neither a connection nor a statement from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "connections/import":

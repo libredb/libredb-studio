@@ -406,7 +406,7 @@ describe("the data-analysis rules", () => {
 
 describe("the statement reads", () => {
   test("are exactly the read operation each language's model-written statements are evaluated under", () => {
-    // `present_answer` and the auto-execute gate count a result as the model's own read by this one predicate, so a
+    // `present_answer` counts a result as the model's own read by this one predicate, so a
     // plan or a profile that answered true here would be presentable as an answer (#373).
     const registered = createCanonicalOperationRegistry().registeredIds().filter(isStatementReadOperation);
     const languages = LANGUAGES.map((language) => languageServer(language).readOperation);

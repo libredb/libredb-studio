@@ -1,16 +1,16 @@
 /**
  * The editor's facts read from the served engine's catalog entry (src/lib/catalog/editor-facts.ts): a package engine's
- * tab type, Monaco id, accent and execution UI are its entry's. A tab restored with a type no served engine states is
+ * tab type, Monaco id and execution UI are its entry's. A tab restored with a type no served engine states is
  * held in tests/unit/lib/catalog/editor-facts.test.ts, and the server's reading of the same entry in
  * tests/unit/lib/catalog/served-editor-language.test.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
+import { editorLanguageOfTabType, executionUiOf, tabTypeOf } from "@/lib/catalog/editor-facts";
 import type { QueryTab } from "@/lib/types";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 describe("the editor's facts from the served engine's catalog entry", () => {
-  test("a package engine's tab type, Monaco id and accent come from its catalog entry", () => {
+  test("a package engine's tab type and Monaco id come from its catalog entry", () => {
     const planted = plantedEditorEngine();
     const { catalog, engine } = planted;
     // The planted engine states a dialect of its own, which no generated record holds, rendered in the json language:
@@ -20,7 +20,6 @@ describe("the editor's facts from the served engine's catalog entry", () => {
       engine.client.editor.tabEditor.monacoId as ReturnType<typeof editorLanguageOfTabType>,
     );
     expect(engine.client.editor.tabEditor.monacoId).toBe("json");
-    expect(languageAccent(catalog, "json")).toBe(engine.client.editor.language.accent);
     expect(executionUiOf(engine)).toStrictEqual({
       commitKeyword: planted.commitKeyword,
       consentDeadline: planted.consentDeadline,

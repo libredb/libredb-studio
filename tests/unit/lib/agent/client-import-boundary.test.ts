@@ -21,7 +21,6 @@ const ENTRIES = [
   "src/lib/agent/posture.ts",
   "src/lib/agent/engine-support.ts",
   "src/lib/agent/statement-tables.ts",
-  "src/components/agent/AgentRail.tsx",
   "src/components/agent/AgentPanel.tsx",
   "src/components/agent/use-agent-shell.ts",
   "src/components/agent/fold-turn.ts",
@@ -30,8 +29,6 @@ const ENTRIES = [
   "src/components/agent/QueryCard.tsx",
   "src/components/agent/StepsLine.tsx",
   "src/components/agent/Notice.tsx",
-  "src/components/agent/SafetyStrip.tsx",
-  "src/components/agent/ConsentCard.tsx",
 ];
 /** The database driver packages a provider opens a connection with. */
 const DRIVERS = [

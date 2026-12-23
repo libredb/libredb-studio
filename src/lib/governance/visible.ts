@@ -18,7 +18,7 @@
  * - The role decides nothing: an admin sees only its own grants, because the admin role toggles the admin pages and
  *   maintenance only. A session without a subject holds no grant.
  * - A record carries one credential: the one of the grant's level by default, or always the read credential with
- *   `credential: "read"`, which the agent, MCP, classification and handover paths ask for. It carries the statement
+ *   `credential: "read"`, which the agent and MCP paths ask for. It carries the statement
  *   timeout of governed connections, the runtime setting `query.timeoutMs`, and the server-only markers `literal`, so
  *   no `${NAME}` or Vault reference in a value the control plane set is ever resolved, and `grantLevel`, the level of
  *   the credential it carries. The managed route removes both before anything reaches the browser.

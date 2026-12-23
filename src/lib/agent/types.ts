@@ -206,7 +206,7 @@ export const DEFAULT_AGENT_WORKFLOW_SOURCE: AgentRunWorkflowSource = "chosen";
  *  - `"classified"` — a classifier read the objective and named this workflow.
  *  - `"unclassified"` — a classifier was asked and reached its documented fallback: a
  *    model failure, a timeout, an empty reply, or a reply naming no workflow this
- *    build serves (`workflow-classifier.ts`).
+ *    build served. Only runs of an earlier Studio carry it: a question names its permission.
  *  - `"unrecorded"` — no classifier outcome is recorded for this run. That is the
  *    truth for every run somebody CHOSE the workflow of, since nothing classified
  *    anything, and it is also the only honest answer for a header written before this
@@ -231,7 +231,7 @@ export type AgentRunWorkflowReading = "classified" | "unclassified" | "unrecorde
  *
  * So the absent case is folded to the one answer that is true of it: nothing here
  * records how the workflow was read. A surface owes such a run a third sentence rather
- * than one of the two it has, and `AgentRail` writes one.
+ * than one of the two it has.
  *
  * Note what this does NOT cost. A ledger written before the classifier existed folds
  * its SOURCE to `"chosen"` (`DEFAULT_AGENT_WORKFLOW_SOURCE`), and a chosen run is owed
@@ -241,28 +241,10 @@ export type AgentRunWorkflowReading = "classified" | "unclassified" | "unrecorde
 export const DEFAULT_AGENT_WORKFLOW_READING: AgentRunWorkflowReading = "unrecorded";
 
 /**
- * Which workflows can hand a user an answer — and therefore which ones auto-execute
- * is a meaningful setting for.
+ * Which workflows present an answer: `tools.ts` offers `present_answer` to a run of one of these and to no other.
  *
- * ONE fact, read by four layers that would otherwise each decide for themselves: the
- * rail decides whether to offer the checkbox, `POST /api/agent/runs` decides whether
- * to accept the field, `investigation.ts` decides whether to state
- * `AUTO_EXECUTE_RULE` to the model, and `tools.ts` decides whether to offer
- * `present_answer` at all. It lives HERE rather than in `tools.ts` because the rail
- * is a client component and `tools.ts` is the server's database seam; a total record
- * of booleans is the part both sides can hold.
- *
- * The binding to the tool set is not left to prose. `tools.test.ts` asserts, over
- * every workflow, that `selectAgentTools` offers `present_answer` exactly when this
- * record says true — so a workflow that gains the tool without gaining the flag, or
- * the reverse, fails rather than shipping the mismatch.
- *
- * The mismatch is worth naming because it shipped once: the checkbox rendered for
- * every workflow while `present_answer` was offered to one, so ticking it on an
- * Investigate run promised the user a hand-over that could not happen and told the
- * model to `inspect_plan` before a presentation it had no tool to make. That is the
- * #350/#356 shape — a rule stated to a model whose tool set cannot satisfy it — and
- * a total record is what stops it recurring silently.
+ * A total record of booleans, because the browser reads it too and `tools.ts` is the server's database seam. The
+ * binding to the tool set is held by `tools.test.ts`, over every workflow.
  */
 export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowType, boolean>> = Object.freeze({
   investigation: false,
@@ -1919,7 +1901,7 @@ export type AgentRunEvent =
        */
       readonly kind: "answer-composed";
       /**
-       * The statement the answer rests on — what "Open in new tab" hands over.
+       * The statement the answer rests on, which the surface offers to open in the editor.
        *
        * Read from this run's own ledger, never supplied by the model: a statement the
        * model described about its own work could name a read that produced something
@@ -1935,24 +1917,12 @@ export type AgentRunEvent =
        */
       readonly presentation: { readonly kind: "table" } | { readonly kind: "chart"; readonly spec: AgentChartSpec };
       /**
-       * Whether the run also sent the statement to the editor, and how far.
-       *
-       * The OUTCOME of the setting, not the setting: a run opened with auto-execute
-       * whose gate declined records `applied`, so a reader can see both that the
-       * setting was on and that the gate said no — which is exactly what someone
-       * asking "why didn't it run" needs. `none` is a run that was never opened with
-       * it at all.
-       *
-       * `auto-executed` records that the run HANDED THE STATEMENT OVER. What the
-       * editor then did with it is the editor's own business, against a route this
-       * runtime does not own, and it produces no ledger event because it cannot.
+       * Whether the run also sent the statement to the editor, and how far. A run sends nothing since #3891 and
+       * records `none`; a run opened before with the setting ticked recorded `applied` where the statement was only put
+       * in the editor and `auto-executed` where it was run there, and those entries still read.
        */
       readonly handover: "none" | "applied" | "auto-executed";
-      /**
-       * Why the gate declined, in the run's own words. Present exactly when
-       * `handover` is `applied`: a refusal that says nothing is indistinguishable
-       * from the feature being broken.
-       */
+      /** Why an earlier run only put its statement in the editor. Present exactly when `handover` is `applied`. */
       readonly handoverWarning?: string;
     })
   | (AgentRunEventBase & {
@@ -2131,9 +2101,8 @@ export interface AgentThreadContext {
    * remedy. It was written as one — the decline was said to persist until the connection
    * is pointed back — and that was false: the route writes the CURRENT identity onto the
    * run this question opens (`route.ts`, the `connectionIdentity` field of its `start`
-   * call), and an ordinary follow-up continues THAT run (`AgentRail.tsx`,
-   * `continueTarget`), so the next question matches and carries. The decline is exactly
-   * one question long, and pointing the connection back afterwards does not restore the
+   * call), and the next question of the conversation continues THAT run, so it matches and
+   * carries. The decline is exactly one question long, and pointing the connection back afterwards does not restore the
    * old conversation either — it declines once more, in the other direction.
    *
    * What earns the split is that this is the only code here that does not report a
@@ -2145,18 +2114,16 @@ export interface AgentThreadContext {
    * user must not go hunting for a fault that does not exist, and they must learn that
    * their own saved connection has moved, which nothing else tells them. That last is
    * mechanical, not a guess: no client module computes `connectionIdentity` at all, and
-   * the rail's own connection sentence (`AgentRail.tsx`, `connectionDropped`) compares
-   * the connection's ID, which re-pointing a saved record does not change. This code is
-   * the only channel the operator has for learning it moved.
+   * the panel compares the connection's ID, which re-pointing a saved record does not change.
+   * This code is the only channel the operator has for learning it moved.
    *
    * The five left under `"unavailable"` are failures and are alike as failures — the
    * predecessor does not exist, is not this session's, is on another connection, has not
    * ended, or is named by an id the ledger refuses. Two are the caller's own bug (no such
    * run, malformed id), one is transient and resolves by itself (not ended yet), one is
    * session-scoped and cannot be fixed from this session at all (another session's run),
-   * and the last is a case the rail never reaches, because it withholds `previousRunId`
-   * itself when the editor has moved and owns a specific sentence for it (`AgentRail.tsx`,
-   * `connectionDropped`). Splitting them would also start telling a caller guessing ids
+   * and the last is a case the panel never reaches, because it sends no question to a
+   * conversation of another connection. Splitting them would also start telling a caller guessing ids
    * which of its guesses were wrong, which is the leak `"repointed"` does not have
    * (#512).
    */
@@ -2218,24 +2185,10 @@ export interface AgentRunRecord {
    */
   readonly workflowReading: AgentRunWorkflowReading;
   /**
-   * Whether this run may hand its answer's statement to the editor to be RUN there,
-   * subject to the gate in `auto-execute.ts`.
-   *
-   * On the RECORD, beside `mode` and `workflowType`, for the two reasons those are:
-   * a resumed drive must behave the same as the drive that died, and no later
-   * request may widen a run after it has opened. The route is the only place it is
-   * decided, and there is no route that changes it.
-   *
-   * Required here and optional on the ledger header, the same compatibility story
-   * `workflowType` has: a header written before the field existed folds to `false`,
-   * which is what was true of every run written then.
-   */
-  readonly autoExecute: boolean;
-  /**
    * How this run asks its model for a tool call.
    *
    * Decided once, by the capability gate on the start path, and carried here for the
-   * reason `autoExecute` is: a resumed drive must ask the same way the drive that died
+   * reason `mode` is: a resumed drive must ask the same way the drive that died
    * asked, and a model's answer to "can you call tools" is not something a later turn
    * should re-decide mid-run.
    *

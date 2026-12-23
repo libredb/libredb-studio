@@ -25,13 +25,13 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
 import type { JsonCellText, QueryResult } from "@/lib/types";
 
 /*
- * THE AGENT'S, THE HAND-OVER'S AND MCP'S STATEMENTS ON THE PROVIDER HOST CORE.
+ * THE AGENT'S AND MCP'S STATEMENTS ON THE PROVIDER HOST CORE.
  *
  * `runReadOnlyPage` is the caller facade of a read-only statement and the page it asks for: every MCP statement
  * tool's statement (`statementOnHost` in src/lib/mcp/tools/run-statement.ts), whose deadline is the MCP
  * call's, and whose page run_read_query bounds. `runReadOnlyExecute` is the same facade with every row as its page:
  * every statement the agent's run sends, the model's and every composed grounding statement (`runStatement` in
- * src/lib/agent/tools.ts), and the editor's hand-over replay (src/app/api/agent/runs/[runId]/handover/route.ts). Each
+ * src/lib/agent/tools.ts). Each
  * runs on a target (`ReadOnlyStatementTarget` in ./session-target): a provider package's read-only statement
  * session's, which the last paragraph describes.
  *

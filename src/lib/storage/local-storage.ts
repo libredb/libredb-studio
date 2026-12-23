@@ -190,12 +190,11 @@ export function holdsServerRows(): boolean {
 /** Unsaved object-source edits (`components/object-source/source-drafts.ts`). */
 export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 
-/** The last run of the agent conversation this browser was in (`components/agent/use-agent-run.ts`). */
+/** The last run of the agent conversation an earlier Studio left in this browser. Nothing writes it now; it is cleared. */
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
 
 /**
- * The last run this tab itself asked, in `sessionStorage`, which a tab keeps across its reload and shares with no other
- * one. It is written and removed with `AGENT_THREAD_KEY`.
+ * The last run this tab itself asked, in `sessionStorage`. It belongs to `AGENT_THREAD_KEY` and is cleared with it.
  */
 export const AGENT_ASKED_KEY = `${KEY_PREFIX}agent_asked`;
 

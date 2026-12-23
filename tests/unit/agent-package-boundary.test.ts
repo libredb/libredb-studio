@@ -219,7 +219,7 @@ const declared = walkFrom("values-and-types");
  * Path-shaped rather than a hand-listed inventory, so a file added later is
  * covered without anyone remembering to list it: any path segment that STARTS
  * with `agent` or `use-agent`, case-insensitively, so `src/lib/agent.ts` and an
- * `AgentRail.tsx` filed outside an `agent/` directory both match. Deliberately
+ * `AgentPanel.tsx` filed outside an `agent/` directory both match. Deliberately
  * over-broad — a false positive here is a conversation, a false negative is the
  * hole this file exists to close — and it costs nothing today: no module under
  * `src/` matches it except the agent modules themselves.
@@ -305,13 +305,13 @@ describe("the scanner reads what it claims to read", () => {
   test("an agent module is recognised wherever it lives", () => {
     for (const agentFile of [
       "src/lib/agent/runtime.ts",
-      "src/components/agent/AgentRail.tsx",
+      "src/components/agent/AgentPanel.tsx",
       "src/app/api/agent/runs/route.ts",
       "src/lib/api/agent-run-access.ts",
       "src/hooks/use-agent-capability.ts",
       // Filed beside its neighbours instead of under `agent/`, and capitalized:
       // the shape the directory-based half of this predicate would miss.
-      "src/components/studio/AgentRail.tsx",
+      "src/components/studio/AgentPanel.tsx",
       "src/lib/agent.ts",
     ]) {
       expect(isAgentModule(path.join(ROOT, agentFile))).toBe(true);

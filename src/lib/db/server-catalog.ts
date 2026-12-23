@@ -125,7 +125,7 @@
  * grammar, and answers a package's engine from its record, as provider-meta does, without any open; a package's engine
  * whose record offers `keyScan` is walked on its editor session through the host core, and one whose record offers
  * `objectEdit` is planned and applied on its editor session through the host core.
- * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
+ * Agent mode's runs route and an agent run's drive resolve through `resolveServedConnection`
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
  * statement session where it offers `readOnlyStatements`, and refused by availability otherwise.

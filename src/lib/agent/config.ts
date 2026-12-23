@@ -132,7 +132,7 @@ export function agentModelTuningPath(): string | undefined {
  *
  * What it IS bounded against is the workflow deadlines, which live in `execution-policy.ts`.
  * The import goes THIS way for a reason the build caught: `execution-policy.ts` is reachable
- * from the browser (`Studio.tsx` -> `use-agent-prefill.ts`) and this module imports
+ * from the browser (`AgentPanel.tsx` -> `ConversationList.tsx`) and this module imports
  * `fs/promises`, so a read placed there would have pulled Node's filesystem into the client
  * bundle. The dependency has to point from the server-only module to the client-safe one.
  *

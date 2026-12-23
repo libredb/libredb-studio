@@ -78,8 +78,8 @@ export interface EditorLanguageContribution {
    */
   readonly format?: (text: string, grammar?: SqlGrammar) => string;
   /**
-   * The border class an agent answer's statement block takes in this language. Identity, never status: no accent is
-   * one of the rail's status hues (amber, rose, emerald), and each stands apart from every other language's.
+   * The border class the engine declarations state for this language. Identity, never status: no accent is a status hue
+   * (amber, rose, emerald), and each stands apart from every other language's. Studio draws nothing in it.
    */
   readonly accent: string;
 }

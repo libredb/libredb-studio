@@ -29,13 +29,13 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 - With no model configured there is no agent and no AI feature; every agent route that reaches a run answers 404.
   A model is configured when the configuration validates, not when a key is set: `ollama`, and `custom` with an `LLM_API_URL`, need no key.
 - `GET /api/agent/config` makes no model call.
-- Opening the rail calls no model; the first model call happens when the user presses Start.
+- Opening the panel calls no model; the first model call happens when the user sends a question.
   It does ask the model server for the model's context window, as the next section says.
 - Every other AI feature fires only on a control the user presses.
 
 ## The context window request
 
-When the rail opens, when a run in it changes its state, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
+When the panel opens, when an answer in it begins or ends, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
 These are `GET` requests to the configured host with the credential of a model call, and they carry nothing of the user's and nothing from a database.
 A redirect is not followed.
 
@@ -54,16 +54,6 @@ Before an Agent-mode run opens, the model is asked once to call a trivial tool (
 The prompt is a fixed server string and carries nothing of the user's.
 A positive answer is kept for the life of the process.
 Plan mode is never probed.
-
-## The classification, before any run
-
-When the user presses Start with the workflow left on Automatic, the objective leaves before a run exists.
-`POST /api/agent/classify` asks the model to name one of the workflows that open on the connection (`classifyAgentWorkflow` in `src/lib/agent/workflow-classifier.ts`).
-
-It sends a fixed system text listing those workflows, and the objective verbatim as the user message.
-No database content is in it: no catalog is read and no connection is opened.
-It is one call with no tools and no retries, at most 16 output tokens (1024 for `openai`, whose reasoning counts against the cap), and 8 seconds; on any failure the run opens as an unclassified investigation.
-Naming the workflow under Advanced skips the call.
 
 ## What a run sends
 
@@ -134,8 +124,8 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
 
 - Not into the server log: the SDK's default error handler, which would print the whole prompt, is replaced where Studio calls the SDK.
 - Not into the audit trail: an agent audit event carries the operation id, an `agent:<role>` actor, the outcome, a reason code, the elapsed time and a correlation id, and never the statement.
-- Not into the browser as provider text: a drive failure reaches the rail as a label, and the provider's message stays in the server log after the credential scrub above.
-  The one exception is a provider package's own sentence for a read-only profile it refused: the rail quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
+- Not into the browser as provider text: a drive failure reaches the panel as a label, and the provider's message stays in the server log after the credential scrub above.
+  The one exception is a provider package's own sentence for a read-only profile it refused: the panel quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
 
 What the model writes is stored on the server beside the run's ledger while it comes, and sent to the browser of the person who asked, after the same scrub (`src/lib/agent/answer-text.ts`).
 The same place keeps short notes on the work: what the model wrote before a tool call, the tables it looked up in the schema, and that older messages are sent short.

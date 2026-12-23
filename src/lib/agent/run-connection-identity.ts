@@ -3,8 +3,8 @@ import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { connectionIdentity } from "./context-snapshot";
 
-/** The answer to a drive or a hand-over whose own: connection no longer addresses what its run started on. */
-export const CONNECTION_CHANGED_MESSAGE =
+/** The answer to a drive whose own: connection no longer addresses what its run started on. */
+const CONNECTION_CHANGED_MESSAGE =
   "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.";
 
 /**
@@ -22,7 +22,7 @@ export class RunConnectionChangedError extends SeedConnectionError {
  * For an own: run, refuses a connection whose identity differs from the one recorded at start; a seed run is not
  * compared.
  *
- * A user's own connection is a store row its owner edits while the run is open, so a drive and a hand-over hold it to
+ * A user's own connection is a store row its owner edits while the run is open, so a drive holds it to
  * the identity the start route recorded (`connectionIdentity`, over the connection the run reads: the catalog session's
  * connection when the run reads a database of a server-level connection). That identity frames the address, the
  * login and the connection string, and no secret field, no name and no colour, so a new password, a rename or a

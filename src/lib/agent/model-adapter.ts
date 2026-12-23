@@ -252,7 +252,7 @@ type UnsupportedWarning = Extract<CallWarning, { type: "unsupported" }>;
 /**
  * Refuses a configured `LLM_MODEL_EFFORT` the model does not take, before anything is sent.
  *
- * Every caller of `createAgentModel` (the start gate in every mode, the classifier, a drive) is
+ * Every caller of `createAgentModel` (the start gate in every mode, a drive) is
  * refused here with the sentence a turn would raise, so no run starts on an effort it would only
  * learn of from OpenAI's 400 or from a turn spent at another effort.
  */

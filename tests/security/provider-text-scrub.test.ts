@@ -5,8 +5,7 @@
  * values and every form `secretForms` derives from them (src/lib/db/operations/provider-text.ts), and withholds a text
  * that holds one whole. This is the cross-path absence matrix: a provider whose engine error, pre-send refusal, profile
  * refusal and warnings each carry one form of the password, and no form anywhere a reader or a model could see it.
- * Each site's own shape (fence, notice, author, status) is held beside its code; the hand-over's is in
- * tests/api/agent/handover.test.ts, and MCP's, on a provider package's engine, in
+ * Each site's own shape (fence, notice, author, status) is held beside its code; MCP's, on a provider package's engine, is in
  * tests/integration/mcp/run-statement-package-engine.test.ts.
  *
  * The password is generated at run time, so no source line holds one.

@@ -128,8 +128,7 @@ const DARK_CONDITION = ":where(.dark, .dark *)";
  * as `:hover` or `[data-state="active"]`). A rule applies when each attribute and pseudo-class its selector adds to its
  * class is in `state` and each at-rule around or inside it is `@supports` or `@media (hover: hover)`; the winner has the highest
  * specificity, then comes last. The colour-scheme media query never applies, so a `dark:` rule counts only through the
- * class. The rules globals.css compiles for no class ({@link OWN_SELECTORS}) are passed over: the element carries none of
- * their classes.
+ * class.
  */
 function paint(css: string, property: string, dark: boolean, state: string[] = []): string | undefined {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -151,7 +150,6 @@ function paint(css: string, property: string, dark: boolean, state: string[] = [
       const atRules = open.slice(1).filter((header) => header.startsWith("@"));
       if (!atRules.every((header) => header.startsWith("@supports") || header === "@media (hover: hover)")) continue;
       const selector = open.findLast((header) => !header.startsWith("@")) ?? "";
-      if (OWN_SELECTORS.has(selector)) continue;
       if (selector.includes(DARK_CONDITION) && !dark) continue;
       const parts = classSelectorParts(selector.replace(DARK_CONDITION, ""));
       if (!parts.every((part) => state.includes(part))) continue;
@@ -179,35 +177,6 @@ async function buildGlobals(classes: string[]): Promise<string> {
   const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
   return compiler.build(classes);
 }
-
-/** The selector of each rule in the utilities layer of `css`. */
-function utilitySelectors(css: string): string[] {
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const found: string[] = [];
-  const open: string[] = [];
-  let start = 0;
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index];
-    if (char === "{") {
-      const header = source.slice(start, index).trim();
-      if (open[0] === "@layer utilities" && !header.startsWith("@")) found.push(header);
-      open.push(header);
-      start = index + 1;
-    } else if (char === "}") {
-      open.pop();
-      start = index + 1;
-    } else if (char === ";") {
-      start = index + 1;
-    }
-  }
-  return found;
-}
-
-/**
- * The selectors of the utility rules globals.css compiles for no class at all: its own `@source inline` set, the
- * statement accents a provider manifest may state. Every stylesheet {@link buildGlobals} builds holds them.
- */
-const OWN_SELECTORS = new Set(utilitySelectors(await buildGlobals([])));
 
 /**
  * Standalone Studio switches themes with a `dark` class that next-themes writes on `<html>`, and Tailwind CSS 4's

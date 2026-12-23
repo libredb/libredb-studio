@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import type { DialectRequestColumn, DialectRequestScope } from "@libredb/provider-sdk/calls";
 import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
@@ -243,9 +243,6 @@ interface PersistedWorkspaceState {
   tabs: PersistedTabState[];
 }
 
-/** A tab that was just opened, for a caller that addresses it before the next render holds it. */
-export type OpenedTab = Pick<QueryTab, "id" | "name">;
-
 interface UseTabManagerParams {
   activeConnection: DatabaseConnection | null;
   metadata: ProviderMetadata | null;
@@ -484,31 +481,27 @@ export function useTabManager({
     [activeTabId, updateTabById],
   );
 
-  // How many tabs are open, for the name of the next one. `openQueryTab` counts its own tab at once, so two tabs opened
-  // in one tick get two names. A layout effect, because the agent's panel opens tabs from a passive effect.
-  const openTabCount = useRef(tabs.length);
-  useLayoutEffect(() => {
-    openTabCount.current = tabs.length;
-  }, [tabs]);
-
-  /** Open a new active tab that holds `query`, and answer which tab it is. Nothing is run. */
+  /** Open a new active tab that holds `query`. Nothing is run. */
   const openQueryTab = useCallback(
-    (query: string): OpenedTab => {
-      openTabCount.current += 1;
-      const opened = { id: newLocalId(), name: `Query ${openTabCount.current}` };
+    (query: string) => {
+      const newId = newLocalId();
       setTabs((prev) => [
         ...prev,
-        { ...opened, query, result: null, isExecuting: false, type: tabTypeOf(activeEngine) },
+        {
+          id: newId,
+          name: `Query ${prev.length + 1}`,
+          query,
+          result: null,
+          isExecuting: false,
+          type: tabTypeOf(activeEngine),
+        },
       ]);
-      setActiveTabId(opened.id);
-      return opened;
+      setActiveTabId(newId);
     },
     [activeEngine],
   );
 
-  const addTab = useCallback(() => {
-    openQueryTab("");
-  }, [openQueryTab]);
+  const addTab = useCallback(() => openQueryTab(""), [openQueryTab]);
 
   /*
    * The Undo toasts still on screen, and the workspace the hook is showing (#747).

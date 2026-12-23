@@ -13,8 +13,6 @@ import {
 } from "@/lib/agent/model-adapter";
 import type { AgentFetch } from "@/lib/agent/provider-registry";
 import * as providerRegistry from "@/lib/agent/provider-registry";
-import { classifyAgentWorkflow } from "@/lib/agent/workflow-classifier";
-import { logger } from "@/lib/logger";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -905,50 +903,6 @@ describe("the openai kind calls the Responses API with store: false", () => {
     expect(second?.input).toContainEqual(
       expect.objectContaining({ type: "reasoning", id: "rs_1", encrypted_content: "ENCRYPTED-REASONING-1" }),
     );
-  });
-});
-
-describe("the workflow classifier sends a run's options too", () => {
-  test("its one call is a stateless Responses request at the configured effort", async () => {
-    process.env.LLM_PROVIDER = "openai";
-    process.env.LLM_API_KEY = "sk-configured";
-    process.env.LLM_MODEL = "gpt-6-luna";
-    process.env.LLM_MODEL_EFFORT = "low";
-    const recording = recordingFetch(responsesCompletion("operations"));
-
-    const classification = await classifyAgentWorkflow("vacuum the orders table", { fetch: recording.fetch });
-
-    expect(classification).toEqual({ workflowType: "operations", outcome: "classified" });
-    expect(recording.requests[0]?.url).toBe("https://api.openai.com/v1/responses");
-    expect(recording.requests[0]?.body.store).toBe(false);
-    expect(recording.requests[0]?.body.reasoning).toEqual({ effort: "low" });
-    // The Responses API counts reasoning against this cap, so the field on the wire is the fix.
-    expect(recording.requests[0]?.body.max_output_tokens).toBe(1024);
-  });
-
-  test("an effort the model refuses leaves the run unclassified, and no request goes out", async () => {
-    process.env.LLM_PROVIDER = "openai";
-    process.env.LLM_API_KEY = "sk-configured";
-    process.env.LLM_MODEL = "gpt-6.1-sol";
-    process.env.LLM_MODEL_EFFORT = "none";
-    const recording = recordingFetch(responsesCompletion("operations"));
-    const warn = spyOn(logger, "warn");
-
-    try {
-      const classification = await classifyAgentWorkflow("vacuum the orders table", { fetch: recording.fetch });
-
-      expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-      // Why it fell back: the model was refused when it was built, so there was nothing to ask.
-      // The start that follows answers the same configuration error with its sentence, and the
-      // log says the effort was refused rather than that no model is configured.
-      expect(recording.requests).toHaveLength(0);
-      expect(warn).toHaveBeenCalledWith(
-        "The configured LLM_MODEL_EFFORT was refused for the model, so the objective was not classified; the run opens as an unclassified investigation",
-        { route: "agent/workflow-classifier", error: "LLMConfigError" },
-      );
-    } finally {
-      warn.mockRestore();
-    }
   });
 });
 

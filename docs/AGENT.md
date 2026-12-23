@@ -1,8 +1,8 @@
 # The agent
 
-The agent is the rail beside the editor that answers a question about a connected database.
+The agent is the panel beside the editor that answers questions about a connected database.
 This page is for the operator who runs Studio: when the agent is there, what it may do, what bounds it, and where its runs are kept.
-How the rail looks and reads is in [AGENT_GUIDE.md](./AGENT_GUIDE.md), and what leaves the server for a model provider is in [AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW.md).
+How the panel looks and reads is in [AGENT_GUIDE.md](./AGENT_GUIDE.md), and what leaves the server for a model provider is in [AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW.md).
 
 ## Turning it on
 
@@ -23,9 +23,9 @@ Three settings hold the agent off whatever else is set, because a run cannot yet
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the rail and asks only `GET /api/agent/config` and `GET /api/agent/window` until the user starts a run.
+In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question.
 A browser that has stored a last run also reads that run's report and stream when the page loads.
-The ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
+The ledger, the run service, the tools and the model adapter are server-only, and the panel imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
 It answers `{"enabled": true}` or `{"enabled": false, "reason": ...}` to every signed-in session, and an admin session also gets the detail sentence, the state of the model tuning file and the thread context setting.
@@ -45,7 +45,7 @@ The reasons, one per operator action:
 ## The context window
 
 A model server accepts a fixed number of tokens in one request: its context window.
-Studio reads that number before each question, records it with the run and shows it in the rail with who stated it.
+Studio reads that number before each question, records it with the run and shows it in the panel with who stated it.
 A number from a catalogue does not change, so that one is read once and kept until Studio restarts.
 
 | Basis | Who stated it |
@@ -65,8 +65,8 @@ The size of the window decides what Studio does (`src/lib/agent/context/window/r
 | Window | What Studio does |
 | --- | --- |
 | 32,768 or more | Works. The agent is tested from here. |
-| 16,384 to 32,767 | Works, and the rail says that this size is not tested. |
-| Under 16,384 | Does not start, and says what to change. |
+| 16,384 to 32,767 | Works, with a standing line in the panel and how to raise the window. |
+| Under 16,384 | Does not start. The panel sends nothing, says what to change and offers to read the window again. |
 
 No setting moves these two numbers.
 
@@ -75,7 +75,7 @@ A run loads the model first, for at most the time of one turn, and reads the win
 If it is too small, the run fails with `context-window-too-small` before the first turn, and `run-finished.modelWindow.limitTokens` holds the size.
 A llama.cpp router states no window before the model is loaded, so the first question counts on the assumed one.
 
-`GET /api/agent/window` answers what the rail shows, and never loads a model.
+`GET /api/agent/window` answers what the panel shows, and never loads a model.
 Under 32,768 tokens its field `fix` says how to raise the window.
 An administrator's answer also names the address and the paths that were asked.
 What each model server states, and how to set it, is in [llms/setup.md](./llms/setup.md#the-context-window).
@@ -213,7 +213,7 @@ Each read goes through the audited operation pipeline (`executeAuditedOperation`
 A statement runs under the engine's read-only execution profile, which the engine's provider package implements.
 Agent mode requires an engine whose record grants agent execution and whose provider implements the read-only execution profile; on any other engine a run that sends statements ends `engine-unsupported`.
 The `operations` workflow is the exception: it composes no statement, so it opens in both modes on every engine whose record grants at least one curated reading.
-The rail's posture strip says which mode applies on the connection in front of the user.
+The panel's permission menu says what the agent may do on the connection in front of the user.
 
 Agent mode also needs a model that can ask for a tool.
 Before a run opens, the model is asked once to call one (`src/lib/agent/capability-gate.ts`).
@@ -222,16 +222,15 @@ A model the probe shows cannot be driven that way either is refused with that re
 Plan mode is never probed, so such a model still serves Plan mode.
 
 A run reads a connection the server opens itself: a seed connection, or a connection the user keeps in Studio's server storage where the operator allows it.
-A connection kept only in the browser cannot be rebuilt on the server, and the rail disables Start on it.
+A connection kept only in the browser cannot be rebuilt on the server, and the panel sends no question to it.
 Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
-It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the rail names each condition that is not met under Start.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
-Before it starts a run on such a connection, the rail pushes the browser's pending changes and starts only once the server took them.
-It starts nothing while the browser copy is on hold or while the page never read the server's storage mode, and says why under Start, as it does for a push that failed.
-Stop pressed while a run that replaces the open one waits for its push drops that replacement.
+Before a question on such a connection is sent, the browser's pending changes are pushed, and the question goes only once the server took them.
+Nothing is sent while the browser copy is on hold or while the page never read the server's storage mode, and the panel says why, as it does for a push that failed.
 Each drive reads the connection from the store again: in `local` sign-in it first checks that the run's account still exists and is not disabled, and it stops the run as `connection-changed` when the connection's address, login or connection string is no longer the one the run started on.
 A new password, name or colour does not stop it, except a new password inside a connection string: Studio compares a connection string whole, so that stops the run too.
 A store that cannot be read at a drive ends the run as `internal`, and the server log names the cause.
@@ -239,7 +238,8 @@ A store that cannot be read at a drive ends the run as `internal`, and the serve
 ## Workflows
 
 Every run belongs to one workflow, and the workflow decides the tools, the instructions and the budget.
-`POST /api/agent/classify` names the workflow an objective would open as, so the rail can ask what that workflow needs before the run exists.
+The [permission](#the-permission-of-a-question) of a question names it, so no model is asked for it: a question opens as `investigation` or `operations`.
+The other three stay for the runs an earlier Studio opened, which are resumed under their own rules.
 
 | Workflow | What it answers |
 | --- | --- |
@@ -247,11 +247,11 @@ Every run belongs to one workflow, and the workflow decides the tools, the instr
 | `query-optimization` | Why a statement is slow, with plan evidence and a recommended change that is never run. |
 | `database-assessment` | What is wrong with a schema, from the inventory and profile counts. |
 | `operations` | The live state of the server, from the curated readings its engine declares. |
-| `data-analysis` | A question whose answer is a result set, which may be handed to the editor. |
+| `data-analysis` | A question whose answer is a result set, shown as a table or a chart. |
 
-### A permission in place of mode and workflow
+### The permission of a question
 
-A request can name a `permission` instead, and the server decides the rest from it (`src/lib/agent/permission.ts`):
+A question names a `permission`, and the server decides the mode and the workflow from it (`src/lib/agent/permission.ts`):
 
 | Permission | Recorded as | Tools |
 | --- | --- | --- |
@@ -259,15 +259,15 @@ A request can name a `permission` instead, and the server decides the rest from 
 | `suggest-only` | Plan mode, `investigation` | None. |
 | `server-activity` | Agent mode, `operations` | That workflow's tools. |
 
-A `read-data` question also gets what other workflows hold: `profile_table` and the curated readings of the connection's language, and `inspect_operations` where the engine offers agent mode a reading (`offeredTools` in `src/lib/agent/tools.ts`).
+A `read-data` question also gets what the other workflows hold: `profile_table` and the curated readings of the connection's language, and `inspect_operations` where the engine offers agent mode a reading (`offeredTools` in `src/lib/agent/tools.ts`).
 A curated reading keeps the description its package gives it, and the rule and the notice of its own workflow are not applied.
 
 A `suggest-only` question may need no statement: "What is in this database?" is answered from the schema.
 So it is judged by a rule of its own, `agent-planning.2`, which asks only that the run ended in words.
-A plan opened by mode and workflow keeps `agent-planning.1`, which asks for a statement or an explicit refusal.
+A plan an earlier Studio opened keeps `agent-planning.1`, which asks for a statement or an explicit refusal.
 
-The permission is written on the run, and a run opened by mode and workflow has none.
-A request that names it together with `mode`, `workflowType`, `workflowSource`, `workflowReading` or `autoExecute` is refused, and so is a permission the engine cannot give, in the sentence a mode and workflow are refused with.
+The permission is written on the run, and a run of an earlier Studio has none.
+A request without a permission is refused, and so is one the engine cannot give.
 
 ### What a person attaches to a question
 
@@ -369,27 +369,6 @@ Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX
 Reading a conversation or a run, following its stream, its rows and Stop are counted in the limit of the queries (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`).
 That limit bounds how often runs start, not what one run costs; the rows above bound a run.
 
-## Handing the answer to the editor (auto-execute)
-
-A `data-analysis` run in Agent mode may hand its answer's statement to the editor.
-The user consents before the run opens, and only where the workflow's variant on that engine can auto-execute.
-The start request carries that consent as `autoExecute`, off when absent, and `POST /api/agent/runs` answers 400 to `true` in Plan mode, on another workflow, or where the engine's variant cannot auto-execute.
-
-The statement gets a new tab, and no tab that is open changes; its rows arrive in the new tab, also when the user has gone to another one by then.
-It is run there only when all three conditions of `src/lib/agent/auto-execute.ts` hold:
-
-1. The run executed this exact statement itself.
-2. The statement's plan reads as safe by the engine's verified plan reading; an unknown or partly read plan is risky.
-3. The run measured that execution as taking at most 2 seconds.
-
-Otherwise the new tab holds the statement unrun, with a warning naming the condition that failed.
-No `LIMIT` is ever added to the statement: a read over a bound is refused, because a truncated result would be a different answer than the one the run cited.
-An engine with no verified plan reading never meets condition 2, so its statement is always opened unrun.
-While an object apply waits for its answer, no tab is opened and nothing is run, and the timeline entry says so.
-
-`POST /api/agent/runs/<runId>/handover` replays the statement.
-It takes no statement from the request: it reads the one the run recorded, and runs it under the engine's read-only profile with the editor's row limit, a 64 MiB result bound and no practical time limit.
-
 ## The conversation a run belongs to
 
 A conversation is a row of runs on one connection and database, one run for each question, and its id is the id of the first.
@@ -422,7 +401,7 @@ A run is told to count or filter an earlier result with a new query.
 The earlier answers are text whatever tool recorded them, so a run that files a report is told right before the question to file this one too.
 Its report cites only what this question read: a citation of an earlier result is refused, and the refusal says to leave the repeated claims out or to run that query again.
 
-`LIBREDB_AGENT_THREAD_CONTEXT=false` makes every run open on its own, and the rail says so when a follow-up is not read as one.
+`LIBREDB_AGENT_THREAD_CONTEXT=false` sends no earlier question to the model, and the panel says so.
 
 ## The run ledger
 
@@ -430,7 +409,7 @@ Every run is a durable record: its events, its statements' results and its answe
 The header of every Agent run names the goal rule it is judged by, and the rule decides its tools and its ending, so a run opened by an earlier release ends as that release ended it.
 A header without a rule is one written before every run named it, and is read under the rule its workflow had then (`src/lib/agent/goal-rule-of-run.ts`).
 A release that does not have the rule a header names keeps the run and does not open, drive or stop it, which is what an older Studio does with these runs after a downgrade.
-The routes and the rail read the ledger, not process memory, so a run started by a process that has since died reports the same state.
+The routes and the panel read the ledger, not process memory, so a run started by a process that has since died reports the same state.
 
 `WORKFLOW_TARGET_WORLD` picks the backend, and only two values are accepted:
 
@@ -477,7 +456,6 @@ Every route needs a signed-in session.
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
-| `/api/agent/classify` | POST | The workflow an objective would open as. |
 | `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first. |
 | `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
@@ -487,7 +465,6 @@ Every route needs a signed-in session.
 | `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
-| `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
 | `/api/agent/runs/<runId>/results/<resultId>/read` | POST | Reads the rows of one result again, as below. |
 
 ### One question at a time in a conversation
@@ -497,7 +474,6 @@ The model gets the earlier questions as [The conversation a run belongs to](#the
 Where they cannot be handed over, because the connection now reads another database or an operator switched the context off, the question is asked in the same conversation without them and `thread.declined` says why.
 
 While a run of the conversation works, a second question is answered 409 with its id in `workingRunId`, and nothing is stored.
-The same holds for a question that names an earlier run in `previousRunId`, as the panel asks.
 A paused question that a later one continued cannot be resumed, because the later one's results were named without it: 409, and it is asked again.
 A run works while it has not ended and a drive holds a claim on it that has not expired, or for 60 seconds after it was opened or resumed where no drive has claimed it yet.
 A paused run and a run that was asked to stop do not work, so Stop always frees a conversation, also when the run's process is gone.
@@ -585,7 +561,7 @@ What a user lost:
 
 - An embedded user has no AI at all, because the agent is standalone-only (`tests/unit/agent-package-boundary.test.ts`).
 - A model that cannot call tools drove both panels; Agent mode asks such a model for its tools in prose and refuses one it cannot drive that way (`src/lib/agent/capability-gate.ts`), and Plan mode still serves it.
-- One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only under the auto-execute conditions above.
+- One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only when the user runs it.
 - The Autopilot report carried a score and maintenance advice; a run answers in text beside the reads the server attaches, or with claims that each cite a result or the context it captured, and the server does not check the text of either against the rows.
 
 ## Variables

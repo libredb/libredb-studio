@@ -175,6 +175,7 @@ export class AgentConversationServer {
     const turns = conversation.questions.map(({ lines, readers: _, ...kept }) => ({
       ...kept,
       events: lines.flatMap((line) => (line.kind === "event" ? [line.event] : [])),
+      notes: [],
       answerText: null,
     }));
     const { connectionId, catalog } = conversation;

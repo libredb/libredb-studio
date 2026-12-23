@@ -30,74 +30,15 @@
  *   matters is the one that keeps a result affordable in tokens; the editor's
  *   own paging limits are irrelevant here. The caps refuse rather than truncate
  *   (the providers throw on an over-budget result, and on the read-only statement
- *   path, the model's statements, the composed catalog, plan and profile reads and
- *   the hand-over, `runReadOnlyPage` refuses one again in core, as `runAgentReading` does for a
+ *   path, the model's statements and the composed catalog, plan and profile reads,
+ *   `runReadOnlyPage` refuses one again in core, as `runAgentReading` does for a
  *   provider package's curated reading), which is what lets a caller trust that a delivered result is complete.
  */
 
 import type { ExecutionBudget } from "@/lib/db/operations/budgets";
 import type { ExecutionPolicy } from "@/lib/db/operations/policy";
-import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { CATALOG_READ_MAX_BYTES, CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import type { AgentRunWorkflowType } from "./types";
-
-/**
- * The largest `statementTimeoutMs` the read-only path admits, which is how "no time
- * limit" is spelled.
- *
- * The checkbox promises a replay with no statement timeout, and the plumbing cannot
- * express an absent one: `assertReadOnlyBudget` requires every field to be a positive
- * integer, and it must, because an engine's read-only session interpolates this value into
- * `SET LOCAL statement_timeout = N` (SET takes no bind parameters), so anything that
- * is not an integer would be text reaching a statement. Weakening that check to admit
- * `undefined` or `0` would trade a real guard for a cosmetic one.
- *
- * So the timeout is an explicit ceiling instead: 2 147 483 647 ms - that engine's own
- * 32-bit limit for the setting, and the same figure the check tops out at - which is
- * a little over 24 days. Nothing a user waits for reaches it, so the promise holds in
- * practice; what does not hold is the word "no", and that is stated here rather than
- * implied. On an embedded engine's in-process sessions the field is a post-execution reading rather than a
- * preemption (the driver has no interrupt to call), so at this value it never refuses either.
- */
-const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
-
-/**
- * What ONE replayed statement may spend.
- *
- * - **Rows: the editor's own default**, imported rather than restated, because the
- *   number the checkbox names and the number the server enforces have to be one
- *   value. It refuses rather than truncates, like every other read on this path
- *   (the "Handing the answer to the editor (auto-execute)" section of `docs/AGENT.md`
- *   says why no `LIMIT` is injected, and a server-side truncation would
- *   be the same lie with a different author). Condition 1 of the gate has already
- *   established that this statement
- *   returned 200 rows or fewer on the agent's own path, so the headroom to 500 is
- *   real rather than nominal.
- * - **Time: no limit, spelled as the ceiling above.**
- * - **Bytes: 64 MiB.** The editor answers a page of at most the host's page bound,
- *   32 MiB (`PAGE_MAX_BYTES` of the provider SDK), and cuts a larger page short. A cap
- *   at or below that bound would make the replay refuse where the editor answers, a
- *   bound the checkbox never mentioned. This one is twice that bound, far above what
- *   500 rows of a rendered result weigh, and still finite, so a single pathological
- *   value cannot be serialized into a JSON response unbounded.
- */
-export const AGENT_HANDOVER_BUDGET: ReadOnlyStatementBudget = Object.freeze({
-  statementTimeoutMs: HANDOVER_STATEMENT_TIMEOUT_MS,
-  maxResultRows: DEFAULT_QUERY_LIMIT,
-  maxResultBytes: 67_108_864,
-});
-
-/**
- * The billed reads ONE replay may spend, on an engine that bills every read (`RunReadAllowance` in
- * `src/lib/db/read-allowance.ts`).
- *
- * The replay is the editor's action after the run, not a step of it, so it does not draw on the run's allowance: each
- * request is handed one of its own beside the frozen caps above, which never carry one, so no two replays share it.
- * Twice the row cap, as an MCP call's is: one statement, a full result and the row past it that shows there is more,
- * with room for what the engine bills beyond the rows it returns.
- */
-export const AGENT_HANDOVER_READ_ALLOWANCE = 2 * DEFAULT_QUERY_LIMIT;
 
 /**
  * Everything one workflow's run is bounded by, in one reviewable row.

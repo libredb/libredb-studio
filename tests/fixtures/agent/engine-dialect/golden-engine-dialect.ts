@@ -210,7 +210,6 @@ export function goldenEngineDialect(): string {
       mode: "planning",
       engine: null,
       engineLabel: "",
-      handover: false,
     }).body,
   };
   return jsonText(result);

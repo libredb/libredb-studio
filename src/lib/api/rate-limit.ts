@@ -110,8 +110,7 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     windowDefault: 300,
   },
   // Shared by every route that starts model work, so that rotating between them cannot multiply
-  // the budget: the /api/ai/* routes, POST /api/agent/classify, POST /api/agent/runs and the PATCH
-  // of a run, which resumes it.
+  // the budget: the /api/ai/* routes, POST /api/agent/runs and the PATCH of a run, which resumes it.
   //
   // The agent's other routes are in the query bucket (#3890): they read what is stored, stop a run,
   // or run a recorded statement again. One question takes a page several of those requests, and
@@ -179,10 +178,10 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // runs no query: its POST is metered here because the credential it mints reaches this workload,
   // and its GET reads the channel status with getSession and is charged nothing, as
   // GET /api/agent/config is in the ai bucket.
-  // Through accessAgentRun, which takes the bucket from the route, the five files under
-  // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts,
-  // results/[resultId]/read and handover. So grep -rl 'bucket: "query"' src/app/api/ answers
-  // forty-two files. The last two reach the person's database; the others read the ledger.
+  // Through accessAgentRun, which takes the bucket from the route, the four files under
+  // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts and
+  // results/[resultId]/read. So grep -rl 'bucket: "query"' src/app/api/ answers
+  // forty-one files. The last one reaches the person's database; the others read the ledger.
   // Indirectly, the TEN object routes under db/objects (containers, counts, list, describe,
   // search, inventory, source, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted

@@ -490,10 +490,8 @@ describe("a provider package's own declared language", () => {
       expect(variant).toEqual({
         tools: ["run_read_query", "present_answer", "compose_report"],
         narrowedExtras: ["present_answer"],
-        classifierDescription: group.classifierDescription as string,
         objective: group.objective as string,
         planDeliverable: { kind: "statement", noun: group.planStatement as string },
-        canAutoExecute: false,
         requires: [],
         verifier: "agent-data-analysis.1",
       });
@@ -536,7 +534,7 @@ describe("a provider package's own declared language", () => {
         noun: group.planStatement as string,
       });
       expect(planObjectiveOf(language, "data-analysis", packs)).toBe(group.objective as string);
-      // The rail composes the declared entry: the variant offers no hand-over.
+      // The rail composes the declared entry.
       expect(agentRailOf(record, packs)).not.toBeNull();
 
       // A read run under the language's read operation is the answer present_answer accepts, and the verdict is
@@ -553,7 +551,7 @@ describe("a provider package's own declared language", () => {
       ] as const;
       const answer = presentAnswerTool(
         run.context,
-        { runId: run.context.runId, events: read, autoExecute: false },
+        { runId: run.context.runId, events: read },
         { artifact: outcome.artifact.correlationId, presentation: { kind: "table" } },
       );
       if (answer.kind !== "answered") throw new Error(`expected an answer, got ${answer.kind}`);

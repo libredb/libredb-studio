@@ -1774,26 +1774,6 @@ function workflowToolRules(record: AgentRunRecord, engine: PlanningEngine): stri
  * which TOOLS a run is offered, not on what the run is about.
  */
 /**
- * The auto-execute gate, stated to the model that has to satisfy it.
- *
- * #350's lesson at the moment the rule is written: the gate's second condition is a
- * plan of the answer's own statement, and no tool obtains one on the model's behalf.
- * A run that never calls `inspect_plan` therefore cannot pass a gate it was never
- * told about — the setting would look broken while every gate stayed green.
- *
- * The plan costs one statement out of the workflow's budget, which is the price
- * §2.4.0 names for the condition. It is asked of the model rather than taken by the
- * server because a statement the server ran here would have no `tool-invoked` and no
- * `tool-completed` behind it, and the ledger invariant is that everything a run did
- * is in its ledger.
- */
-const AUTO_EXECUTE_RULE = [
-  "AUTO-EXECUTE IS ON for this run: the answer's statement is also placed in the user's editor and run there, on their connection and without the time limit your own reads have.",
-  "It is only run when three things hold: this run executed that exact statement itself, this run holds an inspect_plan of that same statement and the plan reads as cheap, and the run measured that execution as quick.",
-  "So call inspect_plan on the statement that IS the answer before you present it. Without one, the statement is placed in the editor unrun and the run says why.",
-].join(" ");
-
-/**
  * The rules, given what this drive was able to give the run.
  *
  * `schemaKnown` bears on planning alone: agent mode already tells the model about a
@@ -1847,27 +1827,13 @@ function systemPrompt(
     return `${agentRules(copy, inText ? TEXT_ANSWER_RULES : REPORT_RULES)}${languageSentence}${toolRules}${schemaToolsRule}${queryRule}`;
   };
   const rules = record.mode === "agent" ? agentModeRules() : planningRules;
-  // Said only where it can happen, on all THREE counts. A planning run has no tools;
-  // a run opened without the setting hands nothing anywhere; and a workflow that is
-  // not offered `present_answer` has no way to make the presentation this rule is
-  // about — it would be told to call `inspect_plan` "on the statement that IS the
-  // answer before you present it" and then have no tool with which to present one.
-  // The third check is the #350/#356 rule: never state a rule to a model whose tool
-  // set cannot satisfy it. The variant's `canAutoExecute` is what the rail and the
-  // route read too, so the setting cannot be offered where it is unsaid; on SQL it
-  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and a declared language's variant hands over only where it says so.
-  const canHandOver =
-    record.mode === "agent" &&
-    record.autoExecute &&
-    requiredVariant(record.statementLanguage, record.workflowType, servedClientPacks()).canAutoExecute;
-  const handover = canHandOver ? ` ${AUTO_EXECUTE_RULE}` : "";
   // An agent-mode run without its variant is an error; a plan reads `planObjectiveOf`,
   // which never is, because planning is never gated by a language.
   const objective =
     record.mode === "agent"
       ? requiredVariant(record.statementLanguage, record.workflowType, servedClientPacks()).objective
       : planObjectiveOf(record.statementLanguage, record.workflowType, servedClientPacks());
-  return `You are the LibreDB Studio database investigator. ${rules}${handover} ${objective} ${sharedRules(inText ? "conversation" : "run")}`;
+  return `You are the LibreDB Studio database investigator. ${rules} ${objective} ${sharedRules(inText ? "conversation" : "run")}`;
 }
 
 // ============================================================================
@@ -2811,7 +2777,7 @@ async function takeTurn(
   const sampling = samplingFor(agentModel.modelId, workflow);
   /*
     The options every call to a model sends come from one place, `agentProviderOptions`, so
-    the capability probe and the classifier send what a turn sends: `store: false` and the
+    the capability probe sends what a turn sends: `store: false` and the
     configured effort on the `openai` kind, and on the three OpenAI-compatible kinds the quiet
     switch below, which yields to `LLM_MODEL_EFFORT` on `openai`. Keyed `openai` whatever the
     provider is called, for the reason that function records.
@@ -4011,9 +3977,8 @@ export async function runInvestigation(
      *    (`planningProseStatementRule`), and that changes nothing here: what is welcome is
      *    not what was asked for, so recording it as this run's drafted statement would file
      *    a deliverable the contract never named and put it in front of the plan verdict,
-     *    which is prose-judged on purpose. The user still gets the block — #389's fence
-     *    reading in the browser is what offers "Open in new tab", and it is withheld only
-     *    on a closing entry this layer read a statement out of.
+     *    which is prose-judged on purpose. The user still gets the block, in the
+     *    text of the answer, with a Copy control of its own.
      *  - a run that refused, or that fenced nothing. A refusal is an outcome the verdict
      *    reads for itself; it is not a statement, and recording one would be this layer
      *    inventing a deliverable the model declined to write.

@@ -441,7 +441,7 @@ function verifyDatabaseAssessmentGoal(run: VerifiableAgentRun): readonly AgentGo
  * repeated.** Every valid answer this workflow can give produces the event: a chart
  * of an aggregate, a table for a one-row or non-numeric result, a single number as a
  * one-row table, and a two-window comparison are all one artifact presented one way.
- * An earlier draft of the design made the editor hand-over what PRODUCED the answer,
+ * An earlier draft of the design made a hand-over to the editor what PRODUCED the answer,
  * which would have scored a run `unanswered` for having that control switched off —
  * the exact shape of #356, and the reason the design changed before any of this was
  * written.
@@ -471,7 +471,7 @@ function verifyDatabaseAssessmentGoal(run: VerifiableAgentRun): readonly AgentGo
  *    `tool-completed` result of this run, so `composeReportTool` accepts a citation of
  *    it — the tools are called in the one order that makes this satisfiable, and the
  *    workflow's rules ask for exactly that order. No valid answer is excluded: whatever
- *    the presentation, whatever the hand-over, and whether the answer is a chart, a
+ *    the presentation, and whether the answer is a chart, a
  *    table, one row or one number, the claim about it can cite it.
  *  - **Told (#350).** Stated in every language's `data-analysis` rules (`workflowToolRules()`
  *    in `languages/server.ts`), in

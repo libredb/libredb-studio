@@ -22,9 +22,9 @@ import type { GenericFenceTag } from "@libredb/provider-sdk/manifest";
  * Every engine a catalog serves is a fence tag naming it, by its id, and its other tags are the aliases its declaration
  * states, `editor.fenceAliases`. The readers below read the map a caller
  * composes from its engine catalog (`clientFenceTags`, src/lib/catalog/client-fence-tags.ts), never a module constant:
- * the browser composes it from the page's engine catalog and plan mode from the catalog the server serves the browser,
- * so an engine admitted to the catalog is a tag the moment it is served, on both sides. Why an engine has the aliases
- * it has, or none, is said in its provider document's `Execution UI` subsection, beside the fence tags that name it.
+ * plan mode composes it from the catalog the server serves the browser, so an engine admitted to the catalog is a tag
+ * the moment it is served. Why an engine has the aliases it has, or none, is said in its provider document's
+ * `Execution UI` subsection, beside the fence tags that name it.
  */
 
 /**
@@ -69,8 +69,7 @@ export const fenceTagEngine = (tag: string | undefined, tags: FenceTags): string
 /**
  * Whether a fence holds something the editor should be offered, read against `tags`.
  *
- * Fail-closed on an unrecognised tag, the same posture the auto-execute gate takes about
- * a dialect it has no rule for: the tag is the model saying what the block is, and
+ * Fail-closed on an unrecognised tag: the tag is the model saying what the block is, and
  * offering to put a shell command into a SQL editor would be this surface claiming
  * something the model contradicted.
  *

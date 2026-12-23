@@ -98,8 +98,8 @@ export function assertCatalogServed(engine: EngineRecord, connection: EngineConn
 
 /**
  * The sentence a run recorded with the database `catalog` on the connection `connectionId` of `engine` is refused in,
- * by its drive (`driveAgentRunOutcome` in src/lib/agent/runtime.ts) and its hand-over
- * (src/app/api/agent/runs/[runId]/handover/route.ts), where that connection no longer serves catalog sessions
+ * by its drive (`driveAgentRunOutcome` in src/lib/agent/runtime.ts) and by the
+ * reading of a result again (`src/lib/agent/run-connection.ts`), where that connection no longer serves catalog sessions
  * (`servesCatalogSessions`): its record no longer grants the server level, or the connection now names a database.
  */
 export function runCatalogUnresolvedSentence(catalog: string, connectionId: string, engine: EngineRecord): string {

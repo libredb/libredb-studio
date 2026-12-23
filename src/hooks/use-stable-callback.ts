@@ -11,7 +11,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
  * would see the previous render's `fn`.
  *
  * The ref is written in a LAYOUT effect on purpose. A child's passive effect runs before
- * its parent's, and the agent rail calls the shell's hand-over handlers from one, so a
+ * its parent's, and a child may call its parent's handler from one, so a
  * passive effect here would hand it the previous render's handler.
  */
 export function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {

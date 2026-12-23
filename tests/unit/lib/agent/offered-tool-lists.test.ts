@@ -1,6 +1,6 @@
 /**
  * The tools a workflow offers are stated twice, by design: by the client facet's variant (`AgentWorkflowVariant.tools`,
- * names the browser and the classifier read) and by the server facet's list (`AgentLanguageServerPack.workflowTools`,
+ * names the browser reads) and by the server facet's list (`AgentLanguageServerPack.workflowTools`,
  * which the run loop's offer reads, a declared reading's tool carried there as its definition). Both are built from one
  * rule per language (`languages/sql/client.ts` for SQL, `languages/declared-client.ts` for a declared language), and this
  * census holds each server list equal to its client variant's tools, workflow for workflow and in order, over every

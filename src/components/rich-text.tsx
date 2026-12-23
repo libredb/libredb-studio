@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
-import { PencilLine } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
 import { PipeTableView, readPipeTable } from "@/components/rich-text-table";
-import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
-import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { cn } from "@/lib/utils";
 
 /**
@@ -76,21 +72,9 @@ const NUMBERED_LINE = /^\s*(\d{1,9})[.)]\s+(\S.*?)\r?$/;
  * plan is swallowed into it. One malformed line would take the whole output with it, so
  * such a line is left as the ordinary prose it renders as today.
  */
-const FENCE_LINE = /^\s*```([^`]*)$/;
+const FENCE_LINE = /^\s*```[^`]*$/;
 
 export interface ProseOptions {
-  /**
-   * Puts a fenced statement into the host's editor. Absent where the host has no
-   * editor to put one in, and the control is then not rendered — the rule every
-   * affordance in the agent rail follows.
-   *
-   * The control is offered for a block whose tag the page's engine catalog reads as a
-   * query tag (`clientFenceTags` of `useEngineCatalog()`), so a provider package's id and
-   * its declared aliases offer it the moment the catalog serves the package. A host that
-   * passes this renders inside the engine catalog value every Studio page and the
-   * library render; a host that passes none reads no catalog.
-   */
-  readonly onApplySql?: (sql: string) => void;
   /**
    * A statement the surface AROUND this prose is already displaying verbatim, whose
    * fenced block is therefore not printed here a second time.
@@ -151,17 +135,7 @@ const statementText = (code: string): string => code.trim().replace(/;$/, "").tr
  * it would sit on top of the text a user is reading, and one pinned outside the scroll
  * would drift away from it.
  */
-function CodeBlock({
-  code,
-  tag,
-  size,
-  onApplySql,
-}: {
-  readonly code: string;
-  readonly tag: string | undefined;
-  readonly size: ProseSize;
-  readonly onApplySql: ((sql: string) => void) | undefined;
-}) {
+function CodeBlock({ code, size }: { readonly code: string; readonly size: ProseSize }) {
   const classes = PROSE_CLASSES[size];
   return (
     <div className="mt-1">
@@ -179,40 +153,9 @@ function CodeBlock({
         {code}
       </pre>
       <div className="mt-0.5 flex items-center gap-1">
-        {onApplySql !== undefined && <ApplyControl code={code} tag={tag} onApplySql={onApplySql} />}
         <CopyButton text={code} testId="prose-code-copy" className={classes.control} />
       </div>
     </div>
-  );
-}
-
-/**
- * A block's "Open in new tab" control, rendered only where the host offers an editor: offered when the page's engine
- * catalog reads the block's tag as a query tag, and nothing otherwise.
- *
- * @throws {EngineCatalogOutsideProviderError} Rendered outside an engine catalog value.
- */
-function ApplyControl({
-  code,
-  tag,
-  onApplySql,
-}: {
-  readonly code: string;
-  readonly tag: string | undefined;
-  readonly onApplySql: (sql: string) => void;
-}) {
-  const catalog = useEngineCatalog();
-  if (!isQueryFenceTag(tag, clientFenceTags(catalog))) return null;
-  return (
-    <button
-      type="button"
-      data-testid="prose-code-apply"
-      onClick={() => onApplySql(code)}
-      className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
-    >
-      <PencilLine strokeWidth={1.5} className="w-3 h-3" />
-      Open in new tab
-    </button>
   );
 }
 
@@ -255,8 +198,8 @@ export function renderProse(text: string, options: ProseOptions = {}): ReactNode
   /** The list being collected: its items, and the number of its first one where it is numbered. */
   let list: { readonly start: number | null; readonly items: string[] } | null = null;
   let key = 0;
-  /** The fence being collected, or null outside one. */
-  let fence: { readonly tag: string | undefined; readonly lines: string[] } | null = null;
+  /** The lines of the fence being collected, or null outside one. */
+  let fence: string[] | null = null;
 
   const classes = PROSE_CLASSES[options.size ?? "note"];
 
@@ -300,21 +243,13 @@ export function renderProse(text: string, options: ProseOptions = {}): ReactNode
 
   const closeFence = (): void => {
     if (fence === null) return;
-    const code = fence.lines.join("\n");
+    const code = fence.join("\n");
     // A fence with nothing in it is not a code block, for the same reason a heading
     // with nothing after it is not a heading: it would render an empty box offering a
     // copy of nothing. And the one block the caller is already showing verbatim is not
     // printed either — see `cardedStatement`.
     if (code.trim().length > 0 && !carded.has(statementText(code))) {
-      blocks.push(
-        <CodeBlock
-          key={key}
-          code={code}
-          tag={fence.tag}
-          size={options.size ?? "note"}
-          onApplySql={options.onApplySql}
-        />,
-      );
+      blocks.push(<CodeBlock key={key} code={code} size={options.size ?? "note"} />);
       key += 1;
     }
     fence = null;
@@ -323,18 +258,17 @@ export function renderProse(text: string, options: ProseOptions = {}): ReactNode
   const lines = text.split("\n");
   for (let at = 0; at < lines.length; at += 1) {
     const line = lines[at];
-    const marker = FENCE_LINE.exec(line);
+    const marks = FENCE_LINE.test(line);
     if (fence !== null) {
       // Inside a fence NOTHING is prose — including a line that looks like a bullet or
       // a heading — so this branch comes before every other reading of the line.
-      if (marker === null) fence.lines.push(line);
+      if (!marks) fence.push(line);
       else closeFence();
       continue;
     }
-    if (marker !== null) {
+    if (marks) {
       closeList();
-      const tag = marker[1].trim().toLowerCase();
-      fence = { tag: tag.length === 0 ? undefined : tag, lines: [] };
+      fence = [];
       continue;
     }
 

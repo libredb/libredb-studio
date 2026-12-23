@@ -453,24 +453,9 @@ export interface AgentLanguageClientPack {
   readonly posture: {
     /**
      * Agent mode, executing on its own path and nowhere else, under the boundary its language declares. Keyed by
-     * language rather than compared, like the hand-over terms.
+     * language rather than compared.
      */
     readonly reads: (bounds: StatementBudgets) => AgentPostureCopy;
-    /**
-     * Agent mode with the editor hand-over consented: still read-only, and one statement wider.
-     *
-     * Present exactly where one of the language's workflow variants hands a statement to the editor
-     * (`canAutoExecute`), which `tests/unit/lib/agent/posture.test.ts` holds. Whether the arm is widened is core's
-     * reading of those variants, not this member's: on a language none of whose variants offers the hand-over, a tick
-     * consents to nothing and the posture stays the reads one, since a "widened" pill would claim an editor run the
-     * engine never performs. Only SQL has one.
-     */
-    readonly widened?: (bounds: StatementBudgets) => AgentPostureCopy;
-    /**
-     * One consent sentence per statement language, keyed rather than compared, so a language
-     * registered in the manifest does not compile until it says what its hand-over is.
-     */
-    readonly handoverTerms: (budgets: StatementBudgets) => string;
     /**
      * What plan mode says in this language, where the shared plan posture is not true of it. Absent on every language
      * whose grounding is a schema read of the engine; an engine grounded on configuration the connection keeps sends the
@@ -498,14 +483,12 @@ export interface AgentLanguagePack {
 export type Unsupported = "unsupported";
 
 /**
- * The reading of an engine's estimating plan the agent weighs: the structural summary its comparison and its
- * auto-execute gate read (`summarisePlan` in ../plan-summary.ts, `evaluateAutoExecute` in ../auto-execute.ts), and which
- * of the gate's two rules applies.
+ * The reading of an engine's estimating plan: the structural summary a plan comparison reads (`summarisePlan` in
+ * ../plan-summary.ts), and whether that summary carries a cost.
  */
 export interface AgentPlanReading {
   /**
-   * Whether the summary carries a numeric cost for the whole plan that the gate weighs against its ceiling. `false`
-   * weighs the plan by its access alone, the stricter of the gate's two rules.
+   * Whether the summary carries a numeric cost for the whole plan.
    */
   readonly costed: boolean;
   /** Reads the rows the estimating plan answered into the summary. */
@@ -538,8 +521,7 @@ export interface SqlServerDialect {
   readonly catalogCapture: AgentCatalogCapture | Unsupported;
   /**
    * The reading of the engine's plan (`agentPlanReading` in `plan-summary.ts`), read only on a connection that states
-   * the engine's declared explain format; `"unverified"` reads every such plan as `unknown`, which the auto-execute gate
-   * refuses.
+   * the engine's declared explain format; `"unverified"` reads every such plan as `unknown`.
    */
   readonly planReading: AgentPlanReading | "unverified";
 }

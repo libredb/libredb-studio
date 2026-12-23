@@ -1,5 +1,5 @@
 /**
- * The read-only execute facade (src/lib/api/read-only-execute.ts): one agent or hand-over statement runs through the
+ * The read-only execute facade (src/lib/api/read-only-execute.ts): one agent statement runs through the
  * host core's execute on a provider package's read-only statement session the provider factory opened through its
  * package, under a deadline of the statement timeout from its own start and the caller's signal, and keeps today's
  * answers: the review gate and the budget check first, the row and byte refusals in the providers' sentences, the time

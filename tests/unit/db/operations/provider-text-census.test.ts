@@ -7,7 +7,7 @@ import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 /**
  * The one scrub of provider text, and who wrote a refusal, held by the syntax tree.
  *
- * On the paths the census covers (`PROVIDER_TEXT_PATHS`: the agent, hand-over and MCP paths, every database route, the
+ * On the paths the census covers (`PROVIDER_TEXT_PATHS`: the agent and MCP paths, every database route, the
  * object routes, the fleet health check, the query events those routes record, the provider factory's log lines, a
  * provider package's paste reading and the VS Code extension's backend child) every text a provider hands core (an error's message, name, stack, detail or fix
  * statement, a result's warnings, an object read's sentences, the sentences a success answer carries in the provider's
@@ -416,7 +416,7 @@ describe("control 3.43: who wrote a refusal", () => {
 });
 
 /**
- * The paths the census covers: the agent, the hand-over and MCP, and the core read path they share; every database
+ * The paths the census covers: the agent and MCP, and the core read path they share; every database
  * route, the object routes' and the maintenance routes' shared handlers, the fleet health check and the shared steps behind them (the caller
  * facades among them), the query events those routes record, the provider factory's log lines, and the VS Code
  * extension's backend child.
@@ -494,8 +494,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   // words (`packageRefusalSentence`), through core's scrub of the run's connection.
   [agent("runtime.ts"), "packageRefusalSentence", "scrubProviderText"],
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
-  [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
-  [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
   [api("runs", "[runId]", "results", "[resultId]", "read", "route.ts"), "POST", "connectionTextScrub"],
   [mcp("context.ts"), "mcpTextScrub", "connectionTextScrub"],
   [mcp("output.ts"), "engineMessage", "scrubProviderText"],
@@ -688,7 +686,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("tools.ts")}: runReadQueryTool: refusal.message`]: "the language reader's own refusal, Studio's",
   [`${agent("plan-draft-request-check.ts")}: planDraftRequestReader: refusal.message`]:
     "the language reader's own refusal, handed to the scrub its caller passes (recordPlanStatement's scrubProviderText)",
-  [`${agent("workflow-classifier.ts")}: classifyAgentWorkflow: error.name`]: "an LLM error's class",
   [`${agent("resume-sweep.ts")}: runResumeSweepOnce: logger.error(error)`]:
     "a drive's failure, which driveAgentRun already withheld",
   [`${mcp("output.ts")}: recordOrRefuse: logger.error(redactError(error))`]: "the audit sink's own failure",
@@ -710,7 +707,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("bearer.ts")}: authenticateMcpRequest: logger.error(redactError(error))`]: "the token store's own failure",
   [`${mcp("bearer.ts")}: auditMcpDenial: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("account-check.ts")}: mcpTokenOwnerAllowed: logger.error(error)`]: "the account store's own failure",
-  [`${api("classify", "route.ts")}: POST: createErrorResponse(error)`]: "an LLM classification error",
   [`${api("conversations", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
   [`${api("conversations", "[conversationId]", "route.ts")}: GET: createErrorResponse(error)`]:
     "the run ledger's own failure",
@@ -724,8 +720,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${api("runs", "[runId]", "route.ts")}: PATCH: error.message`]:
     "an AgentRunServiceError, the run service's own sentence",
   [`${api("runs", "[runId]", "route.ts")}: PATCH: createErrorResponse(error)`]: "the run ledger's own failure",
-  [`${api("runs", "[runId]", "handover", "route.ts")}: POST: createErrorResponse(error)`]:
-    "the connection's resolution, before any provider is built",
   [`${join("src", "app", "api", "mcp", "token", "route.ts")}: POST: logger.error(auditError)`]:
     "the audit sink's own failure",
   [`${join("src", "app", "api", "mcp", "route.ts")}: admit: logger.error(undefined)`]: "a fixed log line with no error",

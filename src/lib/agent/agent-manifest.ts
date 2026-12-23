@@ -176,14 +176,10 @@ export interface AgentWorkflowVariant {
    * things it is judged on. A workflow whose bar is about the report itself keeps nothing extra.
    */
   readonly narrowedExtras: readonly AgentToolName[];
-  /** The line the workflow classifier is told about this workflow. */
-  readonly classifierDescription: string;
   /** What the run is FOR. Said in BOTH modes: a plan for an optimization is still about one. */
   readonly objective: string;
   /** What a plan of it hands back; "inherits" reads the SQL variant's. */
   readonly planDeliverable: AgentPlanDeliverable | "inherits";
-  /** Whether the auto-execute setting may be offered: only where the workflow presents an answer. */
-  readonly canAutoExecute: boolean;
   /** What the engine must hold beyond the language for the variant to be offered. */
   readonly requires: readonly AgentVariantRequirement[];
   /** The goal verifier a run of it is judged by. */
@@ -455,24 +451,6 @@ export function workflowAvailability(
     return { open: false, cause: "requirement-unmet", sentence };
   }
   return { open: true, statementLanguage: language, variant };
-}
-
-/**
- * The workflows `workflowAvailability` opens on `engine` in `mode`, in the SQL record's order, which is the union's and
- * the order the workflow classifier lists them in. Read by the classify route, so an objective is classified only into
- * a workflow Start then opens (F2): in agent mode on an engine with no operations reading, or on one whose language
- * lacks a variant or a requirement, the refused workflows are never offered. Plan mode opens every workflow. In agent
- * mode the set is empty on an engine that opens no workflow there: one with no statement workflow that offers agent
- * mode no curated reading, as a provider package's engine with no register row; the classify route refuses such a
- * connection before it asks the classifier. `tables` has no default, as `workflowAvailability`'s has none.
- */
-export function openWorkflows(
-  mode: AgentRunMode,
-  engine: AgentEngine,
-  tables: AgentAvailabilityTables,
-): readonly AgentRunWorkflowType[] {
-  const order = Object.keys(tables.packs[DEFAULT_STATEMENT_LANGUAGE].variants) as AgentRunWorkflowType[];
-  return Object.freeze(order.filter((workflow) => workflowAvailability(mode, workflow, engine, tables).open));
 }
 
 /**

@@ -225,8 +225,6 @@ export interface AgentRunStartInput {
   readonly permission?: AgentPermission;
   /** What the run is FOR. Defaults to `DEFAULT_AGENT_WORKFLOW_TYPE`. */
   readonly workflowType?: AgentRunWorkflowType;
-  /** Whether the run may hand its answer to the editor to run. Defaults to `false`. */
-  readonly autoExecute?: boolean;
   /** Defaults to `native`; see `AgentRunRecord.toolProtocol`. */
   readonly toolProtocol?: AgentToolProtocol;
   /** Defaults to `sql`; see `AgentRunRecord.statementLanguage`. */

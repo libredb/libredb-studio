@@ -26,14 +26,3 @@ const CAPABILITY_LABELS: Readonly<Record<AgentModelCapability, string>> = Object
 export function describeAgentCapability(capability: AgentModelCapability): string {
   return CAPABILITY_LABELS[capability];
 }
-
-/**
- * Whether a name that arrived over the wire is one this build has words for.
- *
- * A server newer than the page it is serving may probe a capability this bundle has
- * never heard of. Rendering that identifier raw is exactly the leak the labels exist to
- * prevent, so the browser drops what it cannot name rather than inventing a label for it.
- */
-export function isAgentModelCapability(value: unknown): value is AgentModelCapability {
-  return typeof value === "string" && Object.hasOwn(CAPABILITY_LABELS, value);
-}

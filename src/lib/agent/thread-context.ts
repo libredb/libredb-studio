@@ -77,8 +77,8 @@ export const isSameDatabase = (
  * specific about none (#512).
  *
  * What the split is NOT is a longer-lived remedy. The decline lasts one question: the
- * route writes the current identity onto the run that question opens, and the rail's next
- * follow-up continues that run, so it matches and carries. Pointing the connection back
+ * route writes the current identity onto the run that question opens, and the next
+ * question continues that run, so it matches and carries. Pointing the connection back
  * afterwards declines once more rather than restoring anything.
  *
  * It leaks nothing the route was withholding either, for the same reason the split is
