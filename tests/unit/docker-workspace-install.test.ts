@@ -74,7 +74,6 @@ describe("the image installs its dependencies as a checkout does", () => {
     expect(missingDirectoryCopies(`${text}\nCOPY src/lib/planted/ ./src/lib/planted/`, directories)).toHaveLength(1);
   });
 
-  // The root patches no dependency today, so the planted manifest below is what proves the check.
   test.each(DOCKERFILES)("%s copies every patch directory before its dependency install", (file) => {
     const manifest = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
       patchedDependencies?: Record<string, string>;

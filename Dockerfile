@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommend
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
 COPY package.json bun.lock ./
+COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers

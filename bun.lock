@@ -114,6 +114,9 @@
   "trustedDependencies": [
     "esbuild",
   ],
+  "patchedDependencies": {
+    "next@16.5.3": "patches/next@16.5.3.patch",
+  },
   "overrides": {
     "dompurify": "^3.5.0",
     "source-map-js": "^1.2.2",

@@ -1,0 +1,56 @@
+diff --git a/dist/esm/server/body-streams.js b/dist/esm/server/body-streams.js
+--- a/dist/esm/server/body-streams.js
++++ b/dist/esm/server/body-streams.js
+@@ -13,15 +13,24 @@ export function requestToBodyStream(context, KUint8Array, stream) {
+     });
+ }
+ function replaceRequestBody(base, stream) {
++    const errorListeners = base.rawListeners('error');
+     for(const key in stream){
++        if (key === '_destroy') continue;
+         // TODO(as-any): pre-existing cast, not yet reviewed
+         // eslint-disable-next-line @next/internal/no-as-any
+         let v = stream[key];
+         if (typeof v === 'function') {
+             v = v.bind(base);
+         }
+         base[key] = v;
+     }
++    for (const listener of errorListeners) {
++        if (typeof listener.listener === 'function') {
++            base.once('error', listener.listener);
++        } else {
++            base.on('error', listener);
++        }
++    }
+     return base;
+ }
+ export function getCloneableBody(readable, sizeLimit) {
+diff --git a/dist/server/body-streams.js b/dist/server/body-streams.js
+--- a/dist/server/body-streams.js
++++ b/dist/server/body-streams.js
+@@ -41,15 +41,24 @@ function requestToBodyStream(context, KUint8Array, stream) {
+     });
+ }
+ function replaceRequestBody(base, stream) {
++    const errorListeners = base.rawListeners('error');
+     for(const key in stream){
++        if (key === '_destroy') continue;
+         // TODO(as-any): pre-existing cast, not yet reviewed
+         // eslint-disable-next-line @next/internal/no-as-any
+         let v = stream[key];
+         if (typeof v === 'function') {
+             v = v.bind(base);
+         }
+         base[key] = v;
+     }
++    for (const listener of errorListeners) {
++        if (typeof listener.listener === 'function') {
++            base.once('error', listener.listener);
++        } else {
++            base.on('error', listener);
++        }
++    }
+     return base;
+ }
+ function getCloneableBody(readable, sizeLimit) {
