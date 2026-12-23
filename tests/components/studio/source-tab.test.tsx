@@ -1367,6 +1367,12 @@ describe("a key activated in the key browser opens its Source tab", () => {
       { action: "whole", path: undefined, kind: undefined },
     ]);
     await waitFor(() => expect(sourceReads).toHaveLength(2));
+    // The panel beside it is told which object it was, so its row says what stands there now.
+    expect(capturedSidebarProps.replacedObject).toEqual({
+      connectionId: connectionManagerAnswer.activeConnection?.id,
+      kind: "key",
+      path: ["/app/cfg"],
+    });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

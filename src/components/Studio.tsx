@@ -1286,14 +1286,20 @@ export default function Studio() {
    * every open Source tab is told that something changed, and the place that asked shows what is there now.
    */
   const [uploadRequest, setUploadRequest] = useState<ObjectUploadRequest | null>(null);
+  /** The object a file last took the place of, for the row of the Keys panel that shows it. */
+  const [replacedObject, setReplacedObject] = useState<React.ComponentProps<typeof Sidebar>["replacedObject"]>();
   const onUploadObject = useStableCallback(({ onWritten, ...upload }: Omit<ObjectUploadRequest, "connection">) => {
     if (conn.activeConnection === null) return;
     conn.markActiveUsed();
+    const connection = conn.activeConnection;
     setUploadRequest({
       ...upload,
-      connection: conn.activeConnection,
+      connection,
       onWritten: (name) => {
         objectsChanged();
+        if ("path" in upload.target) {
+          setReplacedObject({ connectionId: connection.id, kind: upload.kind, path: upload.target.path });
+        }
         onWritten(name);
       },
     });
@@ -1633,6 +1639,7 @@ export default function Studio() {
                 onOpenKey={onOpenKey}
                 onDownloadObject={onDownloadObject}
                 onUploadObject={onUploadObject}
+                replacedObject={replacedObject}
                 objectActions={objectActions}
                 onShowDiagram={handleShowDiagram}
                 metadata={metadata}

@@ -37,21 +37,24 @@ afterEach(() => {
 type Asked = [folder: string, written: (key: string) => void];
 let asked: Asked[];
 let patterns: unknown[];
+/** What the engine says of a key beside its name. */
+let types: Record<string, string>;
 
 /** The panel over `keys`, one level a page where `capability` lists levels. */
 function panel(capability: KeyScanCapability, keys: readonly string[]) {
   asked = [];
   patterns = [];
+  types = {};
   mockGlobalFetch({
     "/api/db/keys/scan": async (req: Request) => {
       const { pattern = "", level } = (await req.json()) as { pattern?: string; level?: boolean };
       patterns.push(pattern);
-      if (level !== true) return { json: { keys, cursor: "0", total: keys.length, types: {} } };
+      if (level !== true) return { json: { keys, cursor: "0", total: keys.length, types } };
       const next = (key: string) => key.indexOf("/", pattern.length);
       const under = keys.filter((key) => key.startsWith(pattern));
       const folders = new Set(under.filter((key) => next(key) >= 0).map((key) => key.slice(0, next(key) + 1)));
       const own = under.filter((key) => next(key) < 0);
-      return { json: { keys: own, prefixes: [...folders], cursor: "0", total: 0, types: {} } };
+      return { json: { keys: own, prefixes: [...folders], cursor: "0", total: 0, types } };
     },
   });
   const drawn = (props: Partial<KeyBrowserProps>) => (
@@ -148,5 +151,47 @@ describe("once the file is there", () => {
     await row(/^logs\//);
     act(() => (asked[0] as Asked)[1]("logs/new"));
     expect([box().value, rows().length]).toEqual(["", 1]);
+  });
+
+  test("a key a file took the place of elsewhere says what it is now, and nothing else moves", async () => {
+    const view = panel(LEVEL_SCAN, ["logs/2026/app.log", "logs/2026/app.log.1", "logs/readme", "top"]);
+    Object.assign(types, { "logs/2026/app.log": "1 KB", "logs/2026/app.log.1": "7 KB" });
+    fireEvent.click(await row(/^logs\//));
+    fireEvent.click(await row(/^logs\/2026\//));
+    expect((await row(/app\.log$/)).textContent).toContain("1 KB");
+    const drawn = rows();
+    const before = patterns.length;
+
+    types["logs/2026/app.log"] = "2 KB";
+    const rewritten = { connectionId: CONNECTION.id, key: "logs/2026/app.log" };
+    view.again({ rewritten });
+    await waitFor(async () => expect((await row(/app\.log$/)).textContent).toContain("2 KB"));
+    expect((await row(/app\.log\.1$/)).textContent).toContain("7 KB");
+    expect(rows()).toEqual(drawn);
+    expect(patterns.slice(before)).toEqual(["logs/2026/app.log"]);
+
+    // Told once, and nothing is asked for a key the panel does not hold, or for one of another connection.
+    view.again({ rewritten });
+    view.again({ rewritten: { ...rewritten, key: "elsewhere/x" } });
+    view.again({ rewritten: { ...rewritten, connectionId: "keys-2" } });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+    expect(patterns).toHaveLength(before + 1);
+  });
+
+  test("a key that could not be read again says why, and keeps its row", async () => {
+    const view = panel(LEVEL_SCAN, ["top"]);
+    await row(/^top$/);
+    mockGlobalFetch({ "/api/db/keys/scan": { ok: false, status: 500, json: { error: "The store is away." } } });
+    view.again({ rewritten: { connectionId: CONNECTION.id, key: "top" } });
+    await screen.findByText(/The store is away\./);
+    expect(rows()).toEqual(["top"]);
+  });
+
+  test("a walk by pattern has no page of one key, and asks for none", async () => {
+    const view = panel(SCAN, ["top"]);
+    await row(/^top$/);
+    view.again({ rewritten: { connectionId: CONNECTION.id, key: "top" } });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+    expect(patterns).toHaveLength(1);
   });
 });

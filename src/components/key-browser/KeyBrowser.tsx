@@ -126,6 +126,8 @@ export interface KeyBrowserProps {
    * and the panel then lists that key's folder. Absent where the engine's keys take no file or the shell sends none.
    */
   readonly onUpload?: (folder: string, written: (key: string) => void) => void;
+  /** The key whose value was last replaced outside this panel, a new value each time. Its row then says what it is now. */
+  readonly rewritten?: { readonly connectionId: string; readonly key: string };
 }
 
 /**
@@ -259,6 +261,7 @@ export function KeyBrowser({
   onRowAction,
   onDownload,
   onUpload,
+  rewritten,
 }: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
@@ -402,6 +405,7 @@ export function KeyBrowser({
     scanMore,
     scanAll,
     loadMoreUnder,
+    rereadKey,
     stop,
     reset,
   } = useKeyScan({ connection, capability, pattern: sent, database });
@@ -851,6 +855,13 @@ export function KeyBrowser({
     if (text === pattern) refresh();
     else setPattern(text);
   });
+
+  const reread = useStableCallback(({ connectionId, key }: NonNullable<typeof rewritten>) => {
+    if (connectionId === connection.id) void rereadKey(key);
+  });
+  useEffect(() => {
+    if (rewritten !== undefined) reread(rewritten);
+  }, [reread, rewritten]);
 
   const [menu, setMenu] = useState<KeyMenu | null>(null);
   /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */

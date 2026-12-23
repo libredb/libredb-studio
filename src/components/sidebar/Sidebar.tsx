@@ -198,6 +198,8 @@ interface SidebarProps {
   onDownloadObject?: (object: DatabaseObject) => void;
   /** Ask for a file to upload into a folder of the Keys panel. Absent in a shell that has no upload. */
   onUploadObject?: (upload: Omit<ObjectUploadRequest, "connection">) => void;
+  /** The object a file last took the place of, a new value each time, for the row of the Keys panel that shows it. */
+  replacedObject?: { readonly connectionId: string; readonly kind: string; readonly path: readonly string[] };
 }
 
 export const Sidebar = React.memo(function Sidebar({
@@ -239,6 +241,7 @@ export const Sidebar = React.memo(function Sidebar({
   onOpenKey,
   onDownloadObject,
   onUploadObject,
+  replacedObject,
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
@@ -465,6 +468,13 @@ export const Sidebar = React.memo(function Sidebar({
       ? undefined
       : (folder: string, written: (key: string) => void): void =>
           onUploadObject({ kind: keyKind.id, target: { folder }, onWritten: written });
+  const keyKindId = keyKind?.id;
+  const rewrittenKey = React.useMemo(() => {
+    const key = replacedObject?.kind === keyKindId ? replacedObject?.path[0] : undefined;
+    return key === undefined || replacedObject === undefined
+      ? undefined
+      : { connectionId: replacedObject.connectionId, key };
+  }, [keyKindId, replacedObject]);
 
   return (
     <div className="flex w-full h-full border-r border-border flex-col bg-background select-none">
@@ -632,6 +642,7 @@ export const Sidebar = React.memo(function Sidebar({
                     onRowAction={runKeyRowAction}
                     onDownload={downloadKey}
                     onUpload={uploadKey}
+                    rewritten={rewrittenKey}
                   />
                 </div>
               )}
