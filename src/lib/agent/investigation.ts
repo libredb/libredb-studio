@@ -4187,10 +4187,10 @@ export async function runInvestigation(
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
-     * A text that announces a call, one that writes out a read query in a run that read nothing, one that is only JSON
-     * and one that is only a pair of brackets may be meant as they stand. So each is asked about once. Where text of the
-     * editor was attached, a written query is the answer: it can take the place of that text (#3892). A run in its last
-     * turns or that was narrowed is to call nothing more, so it is told to answer.
+     * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
+     * JSON or a pair of brackets may be meant as they stand. So each is asked about once. Where text of the editor was
+     * attached, a written query is the answer: it can take the place of that text (#3892). A run in its last turns or
+     * that was narrowed is to call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
      */
@@ -4211,8 +4211,8 @@ export async function runInvestigation(
       if (form === "json") {
         return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
+      if (form === "brackets") return once("json-reply", now ?? TEXT_ANSWER_NOTICES.onlyBrackets);
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
-      if (form === "brackets") return once("answer-due", now ?? TEXT_ANSWER_NOTICES.onlyBrackets);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
       const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
       return wroteARead && !answersTheEditor && resultsIn(events) === 0
