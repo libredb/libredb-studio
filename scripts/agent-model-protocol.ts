@@ -39,6 +39,7 @@ import {
   type KeptRun,
   lineOf,
   nextQuestion,
+  type NextQuestion,
   type Outcome,
   outcomesOf,
   type ProtocolKey,
@@ -106,13 +107,17 @@ class Studio {
     return (await response.json()) as Fields;
   }
 
-  private send(method: string, route: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
-    return fetch(this.base + route, {
-      method,
-      headers: { "content-type": "application/json", origin: this.base, cookie: this.cookie },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+  private async send(method: string, route: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+    try {
+      return await fetch(this.base + route, {
+        method,
+        headers: { "content-type": "application/json", origin: this.base, cookie: this.cookie },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      throw new Error(`Studio at ${this.base} did not answer: ${(error as Error).message}`, { cause: error });
+    }
   }
 }
 
@@ -341,8 +346,33 @@ function addReadings({ folder, key }: Asking, served: Served, runs: readonly Kep
   folder.write("to-read.md", before + added.map((run) => readingOf(key, served, runs, run)).join(""));
 }
 
+/**
+ * Opens the run of `next` and answers its id. A further question that Studio opened without the one before it says
+ * nothing about the model, so it is stopped and thrown.
+ *
+ * The first time it is asked in the conversation, as the screen asks it. The conversation then ends with that run, so
+ * one that is asked again names the question it continues, and the model reads nothing of the run that was cut.
+ */
+async function openRun({ studio, key, connections }: Asking, next: NextQuestion): Promise<string> {
+  const { base, isAgain, database } = next;
+  const task = taskOf(key, next.task);
+  const opened = await studio.read("POST", "/api/agent/runs", {
+    objective: task.question,
+    connectionId: connections[database],
+    permission: task.permission,
+    ...(base === undefined ? {} : { [isAgain ? "previousRunId" : "conversationId"]: base.runId }),
+    ...(task.attachment === undefined ? {} : { attachments: [tabOf(task.attachment)] }),
+  });
+  const runId = String(opened.runId);
+  const thread = opened.thread as { readonly threadId: string; readonly declined?: string } | undefined;
+  if (base === undefined || (thread?.threadId === base.runId && thread.declined === undefined)) return runId;
+  await studio.read("DELETE", `/api/agent/runs/${runId}`);
+  const why = thread?.declined ?? "it began another conversation";
+  throw new Error(`Studio opened a further question without the question before it (${why}), so it was stopped.`);
+}
+
 async function askAll(asking: Asking, measurement: Measurement): Promise<number> {
-  const { studio, folder, key, connections, outside } = asking;
+  const { folder, key, outside } = asking;
   let uncounted = 0;
   for (;;) {
     const runs = folder.runs();
@@ -359,16 +389,9 @@ async function askAll(asking: Asking, measurement: Measurement): Promise<number>
         outside.log(`Every task is done. Read ${path.join(folder.at, "to-read.md")}, then call "table".`);
         return 0;
       }
-      const { base, ...asked } = next;
-      const task = taskOf(key, asked.task);
-      const { runId } = await studio.read("POST", "/api/agent/runs", {
-        objective: task.question,
-        connectionId: connections[asked.database],
-        permission: task.permission,
-        ...(base === undefined ? {} : { conversationId: base.runId }),
-        ...(task.attachment === undefined ? {} : { attachments: [tabOf(task.attachment)] }),
-      });
-      run = { ...asked, runId: String(runId), askedAt: new Date().toISOString() };
+      const runId = await openRun(asking, next);
+      const { number, task, database, round } = next;
+      run = { number, task, database, round, runId, askedAt: new Date().toISOString() };
       folder.keep(run);
     } else {
       outside.log(`Following run ${open.number} again, which was asked before.`);
@@ -401,6 +424,11 @@ async function servedModel(studio: Studio, contextWindow: number): Promise<strin
   };
   if (window === undefined) {
     throw new Error(`${model} is not in the memory of its server, so it has no window yet. Load it and call again.`);
+  }
+  if (window.basis === "assumed") {
+    throw new Error(
+      `The model server of ${model} states no window, so Studio assumes ${window.total} tokens. Check that the model server runs.`,
+    );
   }
   if (window.total !== contextWindow || window.basis !== "served") {
     throw new Error(

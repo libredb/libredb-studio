@@ -169,15 +169,33 @@ export const PROTOCOL_2_TASKS = [
 export const PROTOCOL_2_PASSES_IN_A_ROW = 5;
 export const PROTOCOL_2_MOST_RUNS = 10;
 
+type Protocol2Task = (typeof PROTOCOL_2_TASKS)[number];
+
+/** The question that each further question continues. It is asked once for each run of that one. */
+export const PROTOCOL_2_QUESTION_OF: Readonly<Partial<Record<Protocol2Task, Protocol2Task>>> = {
+  "large on sample": "cost on sample",
+  "large on app-500": "cost on app-500",
+};
+
+/** How the runs of one task ended, as far as it decides the task. */
+interface Protocol2Runs {
+  readonly runs: number;
+  readonly inARow: number;
+  readonly rowAtEnd: number;
+}
+
 /**
  * Whether a task passed: `yes`, `no` when the runs that are left cannot make the row any more, `open` until then.
- * `left` is how many runs can still be made.
+ * A further question has the runs left that its question has, and `waiting` when the newest of those was not continued.
  */
 export function protocol2Result(
-  { runs, inARow, rowAtEnd }: { readonly runs: number; readonly inARow: number; readonly rowAtEnd: number },
-  left = PROTOCOL_2_MOST_RUNS - runs,
+  task: Protocol2Task,
+  tasks: Readonly<Record<Protocol2Task, Protocol2Runs>>,
+  waiting = false,
 ): "yes" | "no" | "open" {
+  const { inARow, rowAtEnd } = tasks[task];
   if (inARow >= PROTOCOL_2_PASSES_IN_A_ROW) return "yes";
+  const left = PROTOCOL_2_MOST_RUNS - tasks[PROTOCOL_2_QUESTION_OF[task] ?? task].runs + (waiting ? 1 : 0);
   return rowAtEnd + left >= PROTOCOL_2_PASSES_IN_A_ROW ? "open" : "no";
 }
 
@@ -195,10 +213,14 @@ const taskResultSchema = z
   })
   .superRefine(({ runs, passed, inARow, rowAtEnd }, context) => {
     const refuse = (message: string) => context.addIssue({ code: "custom", message });
-    // The runs that failed cut the passes into at most one row more than there are of them.
-    const shortest = Math.ceil(passed / (runs - passed + 1));
-    const isWhole = passed === runs && rowAtEnd !== runs;
-    if (passed > runs || inARow > passed || inARow < shortest || rowAtEnd > inARow || isWhole) {
+    const failed = runs - passed;
+    // The passes before the last failure stand in as many rows as runs failed, some of them empty.
+    const before = passed - rowAtEnd;
+    const canBe =
+      failed === 0
+        ? inARow === runs && rowAtEnd === runs
+        : failed > 0 && rowAtEnd <= inARow && before >= (rowAtEnd === inARow ? 0 : inARow) && before <= failed * inARow;
+    if (!canBe) {
       refuse(`${passed} passes of ${runs} runs with ${inARow} in a row and ${rowAtEnd} at the end cannot be`);
     }
   });

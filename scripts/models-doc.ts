@@ -169,16 +169,17 @@ function differing(
 }
 
 /** Whether the task passed as the protocol asks, and how many of its runs did: four of five must not look like none. */
-function taskCell(result: TaskResult): string {
+function taskCell(task: ProtocolTask, tasks: ServedAt["tasks"]): string {
+  const result = tasks[task];
   // Only a further question has none: it counts where the question before it passed.
   if (result.runs === 0) return "not judged";
-  const decided = protocol2Result(result);
+  const decided = protocol2Result(task, tasks);
   return `${decided === "open" ? "not finished" : decided}, ${result.passed} of ${result.runs}`;
 }
 
 /** Whether every task passed. A model of which one did not is a known limit and not a supported model. */
 const passesAll = ({ tasks }: ServedAt): boolean =>
-  PROTOCOL_2_TASKS.every((task) => protocol2Result(tasks[task]) === "yes");
+  PROTOCOL_2_TASKS.every((task) => protocol2Result(task, tasks) === "yes");
 
 interface MeasuredRow extends ServedAt {
   readonly id: string;
@@ -220,7 +221,7 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
     `| ${["", "", ...PROTOCOL_2_TASKS].map(() => "---").join(" | ")} |`,
     ...measured.map(
       (row) =>
-        `| \`${row.id}\` | ${window(row)} | ${PROTOCOL_2_TASKS.map((task) => taskCell(row.tasks[task])).join(" | ")} |`,
+        `| \`${row.id}\` | ${window(row)} | ${PROTOCOL_2_TASKS.map((task) => taskCell(task, row.tasks)).join(" | ")} |`,
     ),
     ...(notes.length === 0 ? [] : ["", ...notes]),
   ];

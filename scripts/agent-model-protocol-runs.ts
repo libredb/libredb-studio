@@ -2,7 +2,7 @@
  * What the driver of measurement protocol 2 (#3893, `agent-model-protocol.ts`) knows without a Studio: which question
  * comes next, the file a person reads, the verdicts in it and the table. Nothing here reads or writes.
  */
-import { PROTOCOL_2_MOST_RUNS, PROTOCOL_2_TASKS, protocol2Result } from "../src/lib/agent/model-tuning/schema";
+import { PROTOCOL_2_QUESTION_OF, PROTOCOL_2_TASKS, protocol2Result } from "../src/lib/agent/model-tuning/schema";
 import { judge, type Judgement, type JudgedRun, type KeyTask, type Served } from "./agent-model-judge";
 
 /** A task of the key with what asking it needs. */
@@ -96,7 +96,10 @@ export function outcomeOf(judgement: Judgement, verdict: Verdict | undefined): O
   return failed.length === 0 ? "passed" : "failed";
 }
 
-/** The runs with their outcomes. A follow-up on a question that failed is not judged. */
+/**
+ * The runs with their outcomes. A follow-up on a question that failed is not judged. One that did not count is asked
+ * again, and when a person counts it after all, it is the one that counts: a question has one follow-up.
+ */
 export function outcomesOf(
   key: ProtocolKey,
   served: Served,
@@ -104,12 +107,14 @@ export function outcomesOf(
   verdicts: Verdicts,
 ): ReadonlyMap<number, Outcome> {
   const outcomes = new Map<number, Outcome>();
+  const continued = new Set<number>();
   for (const run of runs) {
     if (run.ended === undefined) continue;
     const base = baseOf(key, runs, run);
     const own = outcomeOf(judgementOf(key, served, runs, run), verdicts.get(run.number));
-    const follows = base === undefined || outcomes.get(base.number) === "passed";
-    outcomes.set(run.number, follows ? own : "not counted");
+    const isJudged = base === undefined || (outcomes.get(base.number) === "passed" && !continued.has(base.number));
+    outcomes.set(run.number, isJudged ? own : "not counted");
+    if (base !== undefined && isJudged && own !== "not counted") continued.add(base.number);
   }
   return outcomes;
 }
@@ -143,14 +148,45 @@ export interface NextQuestion {
   readonly round: number;
   /** The run this one continues. */
   readonly base?: KeptRun;
+  /** Another run continued `base` and did not count. The model must not read that one before this question. */
+  readonly isAgain?: true;
+}
+
+type Tallies = Readonly<Record<(typeof PROTOCOL_2_TASKS)[number], Tally>>;
+
+/** What was asked and counted so far, as the next question and the table both read it. */
+interface Standing {
+  readonly tallies: Tallies;
+  /** The run that its follow-up would continue now: the newest question, also where its follow-up did not count. */
+  readonly waiting?: { readonly base: KeptRun; readonly isAgain: boolean };
+}
+
+function standingOf(key: ProtocolKey, runs: readonly KeptRun[], outcomes: ReadonlyMap<number, Outcome>): Standing {
+  const tallies = Object.fromEntries(
+    PROTOCOL_2_TASKS.map((pair) => [pair, tallyOf(pair, runs, outcomes)]),
+  ) as unknown as Tallies;
+  const newest = runs.at(-1);
+  if (newest === undefined) return { tallies };
+  const isCounted = outcomes.get(newest.number) !== "not counted";
+  const base = baseOf(key, runs, newest);
+  if (base === undefined) return isCounted ? { tallies, waiting: { base: newest, isAgain: false } } : { tallies };
+  const isOwed = !isCounted && outcomes.get(base.number) === "passed";
+  return isOwed ? { tallies, waiting: { base, isAgain: true } } : { tallies };
+}
+
+/** Whether the task passed, did not, or is still open. */
+function resultOf(pair: (typeof PROTOCOL_2_TASKS)[number], { tallies, waiting }: Standing): "yes" | "no" | "open" {
+  const question = PROTOCOL_2_QUESTION_OF[pair];
+  return protocol2Result(pair, tallies, waiting !== undefined && question === pairOf(waiting.base));
 }
 
 /**
  * The next question of a measurement, or null when every task has five passes in a row or cannot reach them any more.
  *
  * A question with a follow-up is asked for both: while either of the two can still reach its five it is asked again, up
- * to its own ten runs. The follow-up is asked after each one that counts, also one the judge fails: a person may overrule that, and
- * by then it is too late to ask.
+ * to its own ten runs. The follow-up is asked after each one that counts, also one the judge fails: a person may
+ * overrule that, and by then it is too late to ask. A follow-up that did not count is asked again on the same question,
+ * which passed: those ten runs are all it has, and a fault of a server must not take one of them.
  */
 export function nextQuestion(
   key: ProtocolKey,
@@ -158,23 +194,27 @@ export function nextQuestion(
   outcomes: ReadonlyMap<number, Outcome>,
 ): NextQuestion | null {
   const number = runs.length + 1;
+  const standing = standingOf(key, runs, outcomes);
+  const { waiting } = standing;
   for (const pair of PROTOCOL_2_TASKS) {
-    const [id, database] = pair.split(" on ");
-    if (taskOf(key, id).follows !== undefined) continue;
-    const further = key.tasks.find((task) => task.follows === id && task.databases[database] !== undefined);
-    const own = tallyOf(pair, runs, outcomes);
+    if (PROTOCOL_2_QUESTION_OF[pair] !== undefined) continue;
+    const [task, database] = pair.split(" on ");
     const last = runs.findLast((run) => pairOf(run) === pair);
-    const isNewest = last !== undefined && runs.at(-1) === last && outcomes.get(last.number) !== "not counted";
-    // A follow-up has only the runs of its question that are still to come, and the newest one it has not continued.
-    const left = PROTOCOL_2_MOST_RUNS - own.runs + (isNewest ? 1 : 0);
-    const furtherOpen =
-      further !== undefined &&
-      protocol2Result(tallyOf(`${further.id} on ${database}`, runs, outcomes), left) === "open";
-    if (furtherOpen && isNewest) {
-      return { number, task: further.id, database, round: last.round, base: last };
+    const further = PROTOCOL_2_TASKS.find((each) => PROTOCOL_2_QUESTION_OF[each] === pair);
+    const furtherOpen = further !== undefined && resultOf(further, standing) === "open";
+    if (furtherOpen && waiting !== undefined && pairOf(waiting.base) === pair) {
+      const { base, isAgain } = waiting;
+      return {
+        number,
+        task: further.split(" on ")[0],
+        database,
+        round: base.round,
+        base,
+        ...(isAgain ? { isAgain } : {}),
+      };
     }
-    if (protocol2Result(own) !== "open" && !furtherOpen) continue;
-    return { number, task: id, database, round: (last?.round ?? 0) + 1 };
+    if (resultOf(pair, standing) !== "open" && !furtherOpen) continue;
+    return { number, task, database, round: (last?.round ?? 0) + 1 };
   }
   return null;
 }
@@ -293,7 +333,9 @@ export function lineOf(
     ...(verdict === undefined ? [] : [verdict.kind === "pass" ? "read" : `${verdict.kind}: ${verdict.why}`]),
   ];
   const base = baseOf(key, runs, run);
-  if (outcome === "not counted" && counts.ok) why.push(`run ${base?.number}, which it follows, did not pass`);
+  if (outcome === "not counted" && counts.ok) {
+    why.push(`run ${base?.number}, which it follows, did not pass or has another follow-up that counts`);
+  }
   const words = [
     `${run.number}. ${pairOf(run)}, round ${run.round}: ${outcome}`,
     `${seconds} s${turns === undefined ? "" : `, ${turns} turns`}`,
@@ -320,12 +362,13 @@ export function tableOf(
   const { model, contextWindow, server } = measured;
   const outcomes = outcomesOf(key, measured, runs, verdicts);
   const ended = runs.filter((run) => run.ended !== undefined);
-  const tallies = PROTOCOL_2_TASKS.map((pair) => [pair, tallyOf(pair, runs, outcomes)] as const);
+  const standing = standingOf(key, runs, outcomes);
   const counts = (run: KeptRun): boolean => outcomes.get(run.number) !== "not counted";
   const unread = ended.filter((run) => counts(run) && !verdicts.has(run.number)).length;
-  const row = ([pair, tally]: (typeof tallies)[number]): string => {
+  const row = (pair: (typeof PROTOCOL_2_TASKS)[number]): string => {
+    const tally = standing.tallies[pair];
     const own = ended.filter((run) => pairOf(run) === pair);
-    const result = tally.runs === 0 ? "not judged" : protocol2Result(tally);
+    const result = tally.runs === 0 ? "not judged" : resultOf(pair, standing);
     const seconds = median(own.filter(counts).flatMap((run) => (run.ended === undefined ? [] : [run.ended.seconds])));
     const { runs: made, passed, inARow } = tally;
     return `| ${pair} | ${result} | ${passed} of ${made} | ${inARow} | ${own.length - made} | ${seconds} |`;
@@ -339,7 +382,7 @@ export function tableOf(
     "",
     "| Task | Five in a row | Passed | Longest row | Not counted | Median seconds |",
     "| --- | --- | --- | --- | --- | --- |",
-    ...tallies.map(row),
+    ...PROTOCOL_2_TASKS.map(row),
     "",
     ...ended.map(
       (run) => `- ${lineOf(key, measured, runs, run, outcomes.get(run.number) as Outcome, verdicts.get(run.number))}`,
@@ -348,7 +391,7 @@ export function tableOf(
     "The `tasks` of its profile:",
     "",
     "```json",
-    JSON.stringify(Object.fromEntries(tallies), null, 2),
+    JSON.stringify(standing.tallies, null, 2),
     "```",
     "",
   ].join("\n");

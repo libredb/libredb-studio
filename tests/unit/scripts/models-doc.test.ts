@@ -244,6 +244,21 @@ describe("the generated model roster", () => {
     );
   });
 
+  test("says no for a further question that has too few runs of its question left", () => {
+    const tasks = {
+      ...TASKS,
+      "cost on app-500": { runs: 8, passed: 2, inARow: 2, rowAtEnd: 0 },
+      "large on app-500": { runs: 2, passed: 2, inARow: 2, rowAtEnd: 2 },
+    };
+    const text = generated({
+      [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks }]),
+      [MODELS_DOC]: README,
+    });
+    expect(rows(text)[1]).toContain("| no, 2 of 8 |");
+    expect(rows(text)[1]).toContain("| no, 2 of 2 |");
+    expect(text).not.toContain("not finished");
+  });
+
   test("puts a model of which a task did not pass under the known limits with the reason, and does not count it", () => {
     const cost = { runs: 6, passed: 0, inARow: 0, rowAtEnd: 0, note: "names no department." };
     const failed = { ...entry("gamma:1b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } };

@@ -20,6 +20,7 @@ interface Asked {
   readonly connectionId: string;
   readonly permission: string;
   readonly conversationId?: string;
+  readonly previousRunId?: string;
   readonly attachments?: readonly unknown[];
 }
 
@@ -37,6 +38,10 @@ class SmallStudio {
   /** What a question's run ends with, where that is not an answer. */
   ending: Record<string, unknown> = { status: "succeeded" };
   endingOf: (task: string) => Record<string, unknown> = () => this.ending;
+  /** Why Studio hands no earlier question over, where it does not. */
+  declined: string | undefined;
+  /** A Studio that does not know `previousRunId` begins a conversation of its own. */
+  knowsPreviousRun = true;
   /** Answers these before anything else, once each. */
   readonly first: { readonly call: string; readonly response: () => Response }[] = [];
   suggested = "SELECT 1";
@@ -74,9 +79,13 @@ class SmallStudio {
     if (route === "/api/connections/managed") return Response.json({ connections: this.connections });
     if (call === "POST /api/agent/runs") {
       this.asked.push(sent as unknown as Asked);
-      return Response.json({ runId: `run-${this.asked.length}` }, { status: 202 });
+      const runId = `run-${this.asked.length}`;
+      const continued = sent.conversationId ?? (this.knowsPreviousRun ? sent.previousRunId : undefined);
+      const declined = continued === undefined || this.declined === undefined ? {} : { declined: this.declined };
+      return Response.json({ runId, thread: { threadId: continued ?? runId, ...declined } }, { status: 202 });
     }
     if (route === "/api/db/query") return Response.json(rowsAsStudio(this.right("suggest", "sample")));
+    if (request.method === "DELETE") return Response.json({});
     return this.answerAboutRun(route, Number(/run-(\d+)/.exec(route)?.[1]));
   }
 
@@ -238,6 +247,41 @@ describe("a measurement", () => {
     expect(read("table.md")).toContain("| slow on sample | yes | 5 of 5 |");
   });
 
+  test("asks a follow-up that was cut again after the first question, and not in the conversation with the cut one", async () => {
+    let asked = 0;
+    studio.endingOf = (task) =>
+      task === "large" && (asked = studio.asked.length) === 2
+        ? { status: "failed", reason: "model-unavailable" }
+        : { status: "succeeded" };
+    expect(await ask()).toBe(0);
+    expect(asked).toBeGreaterThan(2);
+    expect(studio.asked[1]).toMatchObject({ conversationId: "run-1" });
+    expect(studio.asked[2]).toMatchObject({ previousRunId: "run-1", objective: studio.asked[1].objective });
+    expect(studio.asked[2].conversationId).toBeUndefined();
+    expect(studio.asked).toHaveLength(36);
+    expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 1 | 5 |");
+  });
+
+  test("stops a follow-up that Studio opened without the first question, and keeps nothing of it", async () => {
+    studio.declined = "disabled";
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain("without the question before it (disabled)");
+    expect(studio.calls.at(-1)).toBe("DELETE /api/agent/runs/[run]");
+    expect(readdirSync(path.join(folder(), "runs"))).toHaveLength(2);
+    studio.declined = undefined;
+    expect(await ask()).toBe(0);
+    expect(read("table.md")).toContain("| large on sample | yes | 5 of 5 | 5 | 0 | 5 |");
+  });
+
+  test("stops a follow-up that began a conversation of its own", async () => {
+    studio.knowsPreviousRun = false;
+    studio.endingOf = (task) =>
+      task === "large" ? { status: "failed", reason: "model-unavailable" } : { status: "succeeded" };
+    expect(await ask()).toBe(1);
+    expect(lines.at(-1)).toContain("without the question before it");
+    expect(studio.asked).toHaveLength(3);
+  });
+
   test.each([
     ["the rows of the answer", "POST /api/agent/runs/[run]/results/c1/read", 500, { error: "Studio restarts" }],
     ["a connection that changed", "POST /api/agent/runs/[run]/results/c1/read", 409, { reason: "connection-changed" }],
@@ -303,6 +347,7 @@ describe("a measurement", () => {
 describe("what the driver refuses", () => {
   test.each([
     ["another window", { total: 16_384, basis: "served" }, "16384 tokens (served)"],
+    ["a model server that states nothing", { total: 32_768, basis: "assumed" }, "states no window"],
     ["a window that a setting made", { total: 32_768, basis: "setting" }, "(setting)"],
     ["a model that is not loaded", undefined, "has no window yet"],
   ])("to begin with %s", async (_name, window, words) => {
@@ -311,6 +356,13 @@ describe("what the driver refuses", () => {
     expect(lines.join("\n")).toContain(words);
     expect(studio.asked).toHaveLength(0);
     expect(existsSync(folder())).toBe(false);
+  });
+
+  test("a Studio that is not there, and names its address", async () => {
+    const { url } = studio;
+    await studio.stop();
+    expect(await main(["ask", "--studio", url, "--server", "x", "--out", out], outside())).toBe(1);
+    expect(lines.at(-1)).toStartWith(`Studio at ${url} did not answer: `);
   });
 
   test("another connection for the database of the suggested queries, and one of another engine", async () => {

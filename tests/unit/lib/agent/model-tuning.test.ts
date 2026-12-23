@@ -18,6 +18,7 @@ import {
   TUNING_SETTING_KEYS,
   parseOperatorTuning,
   parseTuning,
+  PROTOCOL_2_MOST_RUNS,
   PROTOCOL_2_TASKS,
 } from "@/lib/agent/model-tuning/schema";
 import { ceilingFor, retriesEmptyTurn } from "@/lib/agent/models";
@@ -313,6 +314,36 @@ describe("which protocol an entry of Studio's own document was measured with", (
     expect(parsed({ ...SECOND, tasks: { ...TASKS, "cost on sample": cost } })).toThrow(
       /models\.0\.tasks\.cost on sample/,
     );
+  });
+
+  test("takes the numbers of a task that runs can give, and no others", () => {
+    const possible = new Set<string>();
+    for (let runs = 0; runs <= PROTOCOL_2_MOST_RUNS; runs += 1) {
+      for (let bits = 0; bits < 2 ** runs; bits += 1) {
+        // Each digit is a run, and 1 is one that passed.
+        const rows = (runs === 0 ? "" : bits.toString(2).padStart(runs, "0")).split("0").map((row) => row.length);
+        const passed = rows.reduce((sum, row) => sum + row, 0);
+        possible.add([runs, passed, Math.max(...rows), rows.at(-1)].join(" "));
+      }
+    }
+    const taken = new Set<string>();
+    const upTo = Array.from({ length: PROTOCOL_2_MOST_RUNS + 2 }, (_, number) => number);
+    for (const runs of upTo) {
+      for (const passed of upTo) {
+        for (const inARow of upTo) {
+          for (const rowAtEnd of upTo) {
+            const cost = { runs, passed, inARow, rowAtEnd };
+            try {
+              parsed({ ...SECOND, tasks: { ...TASKS, "cost on sample": cost } })();
+              taken.add([runs, passed, inARow, rowAtEnd].join(" "));
+            } catch {
+              // Refused, which the comparison below judges.
+            }
+          }
+        }
+      }
+    }
+    expect([...taken].toSorted()).toEqual([...possible].toSorted());
   });
 
   test("reads an entry that names no protocol as one of the first, which recorded no window", () => {

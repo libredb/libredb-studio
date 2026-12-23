@@ -167,6 +167,42 @@ describe("which question comes next", () => {
     expect(next([kept(1, "cost on sample", 1, "cut")])).toMatchObject({ task: "cost", round: 2 });
   });
 
+  test("a follow-up that did not count is asked again on the same question, so a fault takes no chance away", () => {
+    const first = kept(1, "cost on sample", 1, "pass");
+    const cut = kept(2, "large on sample", 1, "cut");
+    expect(next([first, cut])).toEqual({
+      number: 3,
+      task: "large",
+      database: "sample",
+      round: 1,
+      base: first,
+      isAgain: true,
+    });
+    // Not where its question failed, and not where a person says that the fault was the model's.
+    expect(next([kept(1, "cost on sample", 1, "fail"), cut])).toMatchObject({ task: "cost", round: 2 });
+    expect(next([first, cut], new Map([[2, { kind: "fail", why: "x" }]]))).toMatchObject({ task: "cost", round: 2 });
+
+    let isCut = false;
+    const runs = whole((pair, round) => {
+      if (pair !== "large on app-500") return "pass";
+      if (round === 5) return "fail";
+      if (round !== 8 || isCut) return "pass";
+      isCut = true;
+      return "cut";
+    });
+    expect(tallies(runs)).toMatchObject({ "cost on app-500": [10, 10, 10], "large on app-500": [10, 9, 5] });
+  });
+
+  test("one question has one follow-up that counts, also when a person fails the one that was cut", () => {
+    const runs = [
+      kept(1, "cost on sample", 1, "pass"),
+      kept(2, "large on sample", 1, "cut"),
+      kept(3, "large on sample", 1, "pass"),
+    ];
+    expect(tallies(runs)["large on sample"]).toEqual([1, 1, 1]);
+    expect(tallies(runs, new Map([[2, { kind: "fail", why: "x" }]]))["large on sample"]).toEqual([1, 0, 0]);
+  });
+
   test("overruled rows give their follow-ups a judgement, and nothing is asked again", () => {
     const runs = whole((pair) => (pair === "cost on app-500" ? "millions" : "pass"));
     expect(tallies(runs)).toMatchObject({ "cost on app-500": [6, 0, 0], "large on app-500": [0, 0, 0] });
@@ -268,6 +304,15 @@ describe("the outcome of a run", () => {
 });
 
 describe("the table", () => {
+  test("says no for a follow-up that has too few runs of its question left, when the driver ends", () => {
+    const runs = whole((pair, round) => (pair === "cost on app-500" && round > 2 ? "fail" : "pass"));
+    expect(next(runs)).toBeNull();
+    const text = tableOf({ ...SERVED, server: "llama.cpp b1" }, key, runs, NONE);
+    expect(text).toContain("| cost on app-500 | no | 2 of 8 | 2 |");
+    expect(text).toContain("| large on app-500 | no | 2 of 2 | 2 |");
+    expect(text).not.toContain("| open |");
+  });
+
   const model = { ...SERVED, server: "llama.cpp b1" };
 
   test("has a row for each task, a line for each run and the tasks of the profile", () => {
