@@ -1,0 +1,177 @@
+/**
+ * The answers the window readers are held to, one per server of #3883's table, as each server gives them.
+ *
+ * "Recorded" means that the answer was read from a running server. Where no such server ran here, the comment names the
+ * source or the document its shape is taken from. Some fields no reader looks at are kept, because a real answer has them.
+ */
+
+/**
+ * llama.cpp started with `-c 32768`, `GET /v1/models`: both lengths are the measured ones, the fields around them those
+ * of its `tools/server/server-context.cpp`. `n_ctx_train` is what the model was trained for.
+ */
+export const LLAMA_CPP_MODELS = {
+  object: "list",
+  data: [
+    {
+      id: "qwen3.6:35b",
+      aliases: ["qwen3.6:35b", "qwen36"],
+      tags: [],
+      object: "model",
+      created: 1797993000,
+      owned_by: "llamacpp",
+      meta: {
+        vocab_type: 2,
+        n_vocab: 151936,
+        n_ctx: 32768,
+        n_ctx_train: 262144,
+        n_embd: 2048,
+        n_params: 34660610688,
+        size: 20603871232,
+      },
+    },
+  ],
+};
+
+/** The same server before it states what it serves: only the trained length is there. */
+export const LLAMA_CPP_MODELS_TRAINED_ONLY = {
+  object: "list",
+  data: [{ id: "qwen3.6:35b", object: "model", owned_by: "llamacpp", meta: { n_ctx_train: 262144 } }],
+};
+
+/** vLLM 0.33.0, recorded and cut in `permission`: started with `--max-model-len 32768 --served-model-name tiny`, `GET /v1/models`. */
+export const VLLM_MODELS = {
+  object: "list",
+  data: [
+    {
+      id: "tiny",
+      object: "model",
+      created: 1797993761,
+      owned_by: "vllm",
+      root: "/model",
+      parent: null,
+      max_model_len: 32768,
+      permission: [{ id: "modelperm-1", object: "model_permission", allow_sampling: true, organization: "*" }],
+    },
+  ],
+};
+
+/** SGLang, from its source (`python/sglang/srt/entrypoints/http_server.py`, `available_models`), `GET /v1/models`. */
+export const SGLANG_MODELS = {
+  object: "list",
+  data: [
+    {
+      id: "tiny",
+      object: "model",
+      created: 1797993761,
+      owned_by: "sglang",
+      root: "tiny",
+      parent: null,
+      max_model_len: 32768,
+    },
+  ],
+};
+
+/** OpenRouter, both numbers recorded on 2026-12-23, cut to one model whose top provider serves less, `GET /api/v1/models`. */
+export const OPENROUTER_MODELS = {
+  data: [
+    {
+      id: "qwen/qwen4-35b-a3b",
+      context_length: 1048576,
+      top_provider: { context_length: 500000 },
+    },
+  ],
+};
+
+/** Groq and DeepSeek, from their API references, `GET /models`. */
+export const CONTEXT_WINDOW_MODELS = {
+  object: "list",
+  data: [{ id: "hosted", object: "model", owned_by: "hosted", active: true, context_window: 131072 }],
+};
+
+/** Mistral, from its API reference, `GET /v1/models`. */
+export const MAX_CONTEXT_LENGTH_MODELS = {
+  object: "list",
+  data: [{ id: "hosted", object: "model", owned_by: "mistralai", max_context_length: 262144 }],
+};
+
+/** Anthropic and a LiteLLM proxy that knows the model, from their references, `GET /v1/models`. */
+export const MAX_INPUT_TOKENS_MODELS = {
+  data: [{ id: "hosted", type: "model", max_input_tokens: 200000, max_tokens: 64000 }],
+};
+
+/** Ollama 0.40.25, `GET /v1/models`: ids and nothing about a window (`openai/openai.go`, `Model`). */
+export const OLLAMA_OPENAI_MODELS = {
+  object: "list",
+  data: [{ id: "qwen3:0.6b", object: "model", created: 1797993000, owned_by: "library" }],
+};
+
+/** Ollama 0.40.25, `GET /api/ps` before the first call, measured. */
+export const OLLAMA_NOTHING_LOADED = { models: [] };
+
+/** The same after it: one entry with its `context_length`, the fields around it those of `ProcessModelResponse`. */
+export function ollamaLoaded(name: string, contextLength?: number) {
+  return {
+    models: [
+      {
+        name,
+        model: name,
+        size: 1123872768,
+        digest: "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+        details: { format: "gguf", family: "qwen3", parameter_size: "751.63M", quantization_level: "Q4_K_M" },
+        expires_at: "2026-12-23T02:05:00.000000000Z",
+        size_vram: 1123872768,
+        ...(contextLength === undefined ? {} : { context_length: contextLength }),
+      },
+    ],
+  };
+}
+
+/** Ollama's answer to `POST /api/generate` with a model and no prompt (its API document, "Load a model"). */
+export const OLLAMA_LOAD_DONE = {
+  model: "qwen3:0.6b",
+  created_at: "2026-12-23T02:00:00.000Z",
+  response: "",
+  done: true,
+  done_reason: "load",
+};
+
+/**
+ * LM Studio, from its REST API v1 document (`GET /api/v1/models`): two instances of one model with different windows, and
+ * a second model that is on disk only.
+ */
+export const LM_STUDIO_MODELS = {
+  models: [
+    {
+      type: "llm",
+      publisher: "qwen",
+      key: "qwen/qwen3-8b",
+      display_name: "Qwen3 8B",
+      loaded_instances: [
+        { id: "qwen/qwen3-8b", config: { context_length: 16384, flash_attention: true } },
+        { id: "qwen/qwen3-8b:2", config: { context_length: 8192, flash_attention: true } },
+      ],
+      max_context_length: 40960,
+    },
+    {
+      type: "llm",
+      publisher: "openai",
+      key: "openai/gpt-oss-20b",
+      display_name: "GPT-OSS 20B",
+      loaded_instances: [],
+      max_context_length: 131072,
+    },
+  ],
+};
+
+/** LM Studio's answer to a path it does not have: 200 with an error in the body, which is why the shape is checked. */
+export const LM_STUDIO_UNKNOWN_PATH = { error: "Unexpected endpoint or method. (GET /api/ps)" };
+
+/** Gemini, from its API reference (`models.get`), `GET /v1beta/models/{model}`. */
+export const GEMINI_MODEL = {
+  name: "models/gemini-2.5-flash",
+  version: "001",
+  displayName: "Gemini 2.5 Flash",
+  inputTokenLimit: 1048576,
+  outputTokenLimit: 65536,
+  supportedGenerationMethods: ["generateContent", "countTokens"],
+};

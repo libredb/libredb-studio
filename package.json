@@ -174,6 +174,7 @@
     "bundled:review": "bun scripts/bundled-review.ts --write",
     "shortcuts:sync": "bun scripts/sync-shortcuts.mjs",
     "editor:languages": "bun scripts/generate-monaco-languages.ts --write",
+    "openai:windows": "bun scripts/generate-openai-windows.ts",
     "isolation:baseline": "bun scripts/isolation-ratchet.ts --write",
     "prose:baseline": "bun scripts/core-engine-prose.ts --write",
     "providers:lock": "bun scripts/providers-lock.ts",
