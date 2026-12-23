@@ -4304,6 +4304,7 @@ describe("scrubSnapshotSentences", () => {
           { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: `refused ${password}` },
         ],
         unreadPartsNotNamed: 1,
+        unreadCatalogParts: [{ part: "indexes", reason: `refused ${password}` }],
       },
       scrub,
     );
@@ -4322,6 +4323,7 @@ describe("scrubSnapshotSentences", () => {
       { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
     ]);
     expect(scrubbed.unreadPartsNotNamed).toBe(1);
+    expect(scrubbed.unreadCatalogParts).toEqual([{ part: "indexes", reason: PROVIDER_TEXT_WITHHELD }]);
     expect(JSON.stringify(scrubbed)).not.toContain(password);
   });
 

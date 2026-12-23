@@ -5517,11 +5517,11 @@ describe("the run reads its schema context through the catalog tool", () => {
   });
 
   test("a capture that was REFUSED records what it paid anyway", async () => {
-    // The engine refuses the third read, so two answered and one did not — and all three
-    // were admitted and charged before the refusal was known.
+    // The engine refuses the read of the tables, which was admitted and charged before the
+    // refusal was known, and the reads of what those tables carry are not sent.
     const b = boot(freshDataDir(), {
       answer: async (sql: string) => {
-        if (sql.includes("pg_index")) throw new QueryError("permission denied for relation pg_index");
+        if (sql.includes("information_schema.columns")) throw new QueryError("permission denied for schema public");
         return queryResult();
       },
     });
@@ -5536,7 +5536,7 @@ describe("the run reads its schema context through the catalog tool", () => {
 
     const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
     expect(refused?.reasonCode).toBe("CATALOG_READ_REFUSED");
-    expect(refused?.charged?.statements).toBe(CONTEXT_READS);
+    expect(refused?.charged?.statements).toBe(1);
   });
 
   test("the packed inventory reaches the model fenced, carrying the fingerprint a claim can cite", async () => {
@@ -5684,10 +5684,40 @@ describe("the run reads its schema context through the catalog tool", () => {
     expect(script.turns[0]?.body.tools).toBeUndefined();
   });
 
+  test.each(["agent", "planning"] as const)(
+    "an index read the engine refused costs the indexes alone, and a %s run's model is told which part and why",
+    async (mode) => {
+      const b = boot(freshDataDir(), {
+        answer: async (sql) => {
+          if (sql.includes("pg_index")) throw new QueryError("permission denied for relation pg_index", "postgres");
+          return queryResult();
+        },
+      });
+      const run = await startRun(b, mode);
+      const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+
+      await runInvestigation(run.runId, {
+        service: b.service,
+        model: await modelOver(script.fetch),
+        resources: b.resources,
+      });
+
+      const captured = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
+      expect(captured?.snapshot?.unreadCatalogParts?.map(({ part }) => part)).toEqual(["indexes"]);
+      expect(script.turns[0]?.transcript).toContain("The indexes of this database were not read: ");
+      // Only the plan's preface counts the gaps of its inventory.
+      const preface = expect(script.turns[0]?.transcript);
+      if (mode === "planning") preface.toContain("This inventory is partial: one part of this database");
+      else preface.not.toContain("This inventory is partial");
+    },
+  );
+
   test("a catalog the run cannot read leaves the run going, and says what to do instead", async () => {
     const b = boot(freshDataDir(), {
       answer: async (sql) => {
-        if (sql.includes("pg_index")) throw new QueryError("permission denied for relation pg_index", "postgres");
+        if (sql.includes("information_schema.columns")) {
+          throw new QueryError("permission denied for schema public", "postgres");
+        }
         return queryResult();
       },
     });
