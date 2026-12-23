@@ -3932,6 +3932,8 @@ describe("Studio", () => {
     const sending = { ...managedConn, agentColumnValues: true };
     connMgrOverride = { activeConnection: sending, connections: [sending] };
     await render(<Studio />).findByTestId("agent-panel");
+    // The panel's notice asks for the same as the question.
+    expect((capturedAgentPanelProps.columnValues as () => unknown)()).toEqual(columnValues ?? null);
     const conversation = capturedAgentPanelProps.conversation as ConversationStore;
     await act(() => conversation.send({ question: "Who?", permission: "read-data", attachments: [] }));
     const calls = fetchMock.mock.calls as unknown as [string, RequestInit?][];

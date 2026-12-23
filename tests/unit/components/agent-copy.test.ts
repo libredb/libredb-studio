@@ -75,26 +75,34 @@ describe("the box, the suggestions and the notices", () => {
   });
 
   test("the first notice says what is sent, for each permission and window", () => {
-    expect(copy.dataNotice("qwen3.6:35b", "read-data", served(32_768))).toBe(
+    expect(copy.dataNotice("qwen3.6:35b", "read-data", served(32_768), false)).toBe(
       "Sent to qwen3.6:35b: your questions, table and column names, and the rows it reads. Its window is 32,768 tokens, read from the model server.",
     );
-    expect(copy.dataNotice("m", "suggest-only", served(32_768))).toBe(
+    expect(copy.dataNotice("m", "suggest-only", served(32_768), false)).toBe(
       "Sent to m: your questions, table and column names.",
     );
-    expect(copy.dataNotice("m", "server-activity", served(32_768))).toBe(
+    expect(copy.dataNotice("m", "server-activity", served(32_768), false)).toBe(
       "Sent to m: your questions, and what the server reports about itself.",
     );
-    expect(copy.dataNotice("m", "read-data", null)).toBe(
+    expect(copy.dataNotice("m", "read-data", null, false)).toBe(
       "Sent to m: your questions, table and column names, and the rows it reads.",
     );
   });
 
+  test("the first notice names the values of columns only for a question that may read data", () => {
+    expect(copy.dataNotice("m", "read-data", null, true)).toBe(
+      "Sent to m: your questions, table and column names, the values of columns that hold few different ones, and the rows it reads.",
+    );
+    for (const permission of ["suggest-only", "server-activity"] as const)
+      expect(copy.dataNotice("m", permission, null, true)).toBe(copy.dataNotice("m", permission, null, false));
+  });
+
   test("a window says who stated it", () => {
     const lowered = { total: 40_000, basis: "setting", stated: 65_536, statedBasis: "served" } as ModelWindow;
-    expect(copy.dataNotice("m", "read-data", lowered)).toEndWith(
+    expect(copy.dataNotice("m", "read-data", lowered, false)).toEndWith(
       "Context window: 40,000 tokens, set by LLM_CONTEXT_WINDOW. The server serves 65,536.",
     );
-    expect(copy.dataNotice("m", "read-data", { total: 32_768, basis: "assumed" } as ModelWindow)).toEndWith(
+    expect(copy.dataNotice("m", "read-data", { total: 32_768, basis: "assumed" } as ModelWindow, false)).toEndWith(
       "The model server does not state its window. Studio works with 32,768 tokens.",
     );
   });

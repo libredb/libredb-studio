@@ -1600,6 +1600,7 @@ export default function Studio() {
         nameOf={agent.nameOf}
         ref={agentPanelRef}
         asks={agentEntries.asks}
+        columnValues={agent.columnValues}
         onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
 import type { AgentTarget } from "./agent-target";
 import { Composer } from "./Composer";
@@ -96,6 +97,7 @@ export const AgentPanel = memo(function AgentPanel({
   host,
   nameOf,
   asks,
+  columnValues,
   sheet,
   isPersonUnread,
   onSwitchTo,
@@ -115,6 +117,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly nameOf: (connectionId: string) => string | null;
   /** How often something outside the panel asked for the box, which then gets the focus. */
   readonly asks: number;
+  /** What a question on the open connection asks for of the values of columns, null for none. */
+  readonly columnValues: () => AgentColumnValuesRequest | null;
   readonly sheet?: AgentSheet;
   /** It could not be read who is signed in, so nothing can be sent on this page. */
   readonly isPersonUnread: boolean;
@@ -310,6 +314,7 @@ export const AgentPanel = memo(function AgentPanel({
             hasActivity={engine !== null && operationsWorkflowOpens(engine)}
             model={model}
             window={window}
+            sendsColumnValues={engine?.declaredColumnValues === true && columnValues() !== null}
             onAsk={
               canSend
                 ? (question) => {
