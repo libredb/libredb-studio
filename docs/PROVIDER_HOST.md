@@ -69,7 +69,7 @@ A lock refused as a whole, the bundled one or the operator's, a directory that i
 
 ## Claims and grants
 
-A manifest's policy, MCP, connection, agent mode and SQL text members are claims: requests, never facts Studio believes as stated.
+A manifest's policy, MCP, connection, agent and SQL text members are claims: requests, never facts Studio believes as stated.
 Each claim is granted as the more restrictive of the engine's request and Studio's grant row for it, and at its restrictive value where no row exists ([`claim-grants.ts`](../src/lib/db/claim-grants.ts)).
 Where a grant comes from depends on the directory a package was admitted from:
 

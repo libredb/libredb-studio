@@ -48,7 +48,7 @@ LibreDB Studio tercatat di proyek PostgreSQL serta di halaman dokumentasi atau e
 - Editor Monaco dengan autocomplete berbasis schema, tab, dan saved query, serta visual EXPLAIN plan jika engine mendukungnya.
 - Grid hasil tervirtualisasi dengan filter kolom, tabel pivot, chart, dan ekspor CSV, JSON, atau SQL, ditambah inline editing jika engine mendukungnya.
 - ER diagram, schema diff dengan DDL migrasi, dan snapshot timeline, jika engine mendukungnya.
-- Database agent read-only yang menyusun query, membaca hasilnya, dan menulis laporan yang setiap klaimnya menyitir hasil tersebut, dengan Gemini, OpenAI, Ollama, atau model OpenAI-compatible mana pun ([panduan agent](../AGENT_GUIDE.md)).
+- Database agent yang Anda tanyai dengan kata-kata Anda sendiri: ia menjalankan query read-only, menjawab dengan baris yang dibacanya di bawah teks, dan membuka query di tab baru untuk Anda jalankan, dengan Gemini, OpenAI, Ollama, atau model OpenAI-compatible mana pun ([panduan agent](../AGENT_GUIDE.md)).
 - Server MCP, nonaktif secara default, yang memungkinkan klien AI milik Anda sendiri membaca schema dan menjalankan query read-only pada koneksi yang Anda pilih untuk diikutsertakan ([MCP](../MCP.md)).
 - Akun lokal dengan kode dua faktor dan passkey, atau single sign-on melalui OpenID Connect atau OpenShift, dengan peran admin dan user serta audit log.
 - Monitoring dan pemeliharaan untuk admin jika engine mendukungnya, serta seed connection yang menyediakan database bagi tim saat login pertama ([seed connection](../SEED_CONNECTIONS.md)).

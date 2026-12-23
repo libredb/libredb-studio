@@ -132,8 +132,8 @@ connections:
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
 | `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
-| `agentUser`, `agentPassword` | No | The login agent mode and MCP use on this connection ([An agent credential](#an-agent-credential)) |
-| `agentReadRoots` | No | Where agent mode and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
+| `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |
+| `agentReadRoots` | No | Where the agent and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
 | Any other field | No | A connection field the engine's provider package declares, such as `host`, `port`, `database`, `user`, `password` or `connectionString`: the "Connection fields" row of its engine in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) |
 
 ### A field its engine does not declare
@@ -179,7 +179,7 @@ A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections)
 ### An agent credential
 
 `agentUser` and `agentPassword` give a seed a second login, beside its own `user` and `password`.
-Agent mode, in every execution profile, and every MCP call on the connection then sign in with it, while the editor, the tree and the monitoring panels keep the connection's own login.
+Every query and reading of the agent, in every execution profile, and every MCP call on the connection then sign in with it, while the editor, the tree and the monitoring panels keep the connection's own login.
 So the agent can run as a least-privileged principal while the connection keeps a wider one; the provider package's own document says what its engine's read-only proof needs.
 A connection without one runs its agent and MCP calls under its own login.
 
@@ -225,7 +225,7 @@ A connection a user keeps in server storage takes the same form in the AI access
 
 ### Read roots
 
-On an engine whose grant holds agent mode and MCP to read roots, `agentReadRoots` lists the node ids or paths beneath which they read.
+On an engine whose grant holds the agent and MCP to read roots, `agentReadRoots` lists the node ids or paths beneath which they read.
 
 ```yaml
 version: "1"
@@ -399,7 +399,7 @@ Switched off, every route that builds a provider refuses a connection the reques
 | An unmanaged seed and its copy | Listed and opened; as with the switch on, the server resolves the copy's id `seed:<id>` from the file and ignores the copy's own fields |
 | A built-in sample | An unmanaged seed, as above |
 | A connection the user created, or a duplicate | Hidden in the editor and refused by the server |
-| A connection the user keeps in server storage | Not opened for Agent, Plan or MCP ([MCP.md](./MCP.md#a-users-own-connections)) |
+| A connection the user keeps in server storage | Not opened for the agent or MCP ([MCP.md](./MCP.md#a-users-own-connections)) |
 
 The editor reads the switch from `GET /api/connections/policy` once per page load, and hides New connection, Add Connection, the command palette's New Connection, Edit and Duplicate; Delete stays.
 The admin pages, the monitoring page and the schema diff follow the same rule.

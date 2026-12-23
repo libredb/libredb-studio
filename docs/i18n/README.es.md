@@ -48,7 +48,7 @@ LibreDB Studio aparece en los listados del proyecto PostgreSQL y en las páginas
 - Un editor Monaco con autocompletado que conoce el esquema, pestañas y consultas guardadas, y planes EXPLAIN visuales donde el motor los admite.
 - Una cuadrícula de resultados virtualizada con filtros por columna, tabla dinámica, gráficos y exportación a CSV, JSON o SQL, además de edición en línea donde el motor lo admite.
 - Diagramas ER, comparación de esquemas con DDL de migración y una línea de tiempo de instantáneas, donde el motor los admite.
-- Un agente de base de datos de solo lectura que redacta consultas, lee los resultados y escribe un informe cuyas afirmaciones los citan, con Gemini, OpenAI, Ollama o cualquier modelo compatible con OpenAI ([guía del agente](../AGENT_GUIDE.md)).
+- Un agente de base de datos al que preguntas con tus propias palabras: ejecuta consultas de solo lectura, responde con las filas que leyó debajo del texto y abre una consulta en una pestaña nueva para que la ejecutes tú, con Gemini, OpenAI, Ollama o cualquier modelo compatible con OpenAI ([guía del agente](../AGENT_GUIDE.md)).
 - Un servidor MCP, desactivado por defecto, a través del cual tu propio cliente de IA lee esquemas y ejecuta consultas de solo lectura sobre las conexiones que tú decidas incluir ([MCP](../MCP.md)).
 - Cuentas locales con códigos de doble factor y passkeys, o inicio de sesión único mediante OpenID Connect u OpenShift, con roles de administrador y de usuario y un registro de auditoría.
 - Monitoreo y mantenimiento para administradores donde el motor los admite, y conexiones predefinidas que le dan a un equipo sus bases de datos desde el primer inicio de sesión ([conexiones predefinidas](../SEED_CONNECTIONS.md)).

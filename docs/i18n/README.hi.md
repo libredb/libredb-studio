@@ -48,7 +48,7 @@ LibreDB Studio PostgreSQL प्रोजेक्ट द्वारा सू�
 - Schema-aware autocomplete, tabs और saved queries वाला Monaco एडिटर, और जहाँ engine support करता है, वहाँ visual EXPLAIN plans।
 - Column filters, pivot table, charts और CSV, JSON या SQL export वाला virtualized results grid, साथ ही जहाँ engine support करता है, वहाँ inline editing।
 - जहाँ engine support करता है, वहाँ ER diagrams, migration DDL के साथ schema diff, और snapshot timeline।
-- एक read-only database agent, जो queries का draft बनाता है, results पढ़ता है और ऐसी report लिखता है जिसका हर दावा उन्हीं results का हवाला देता है, Gemini, OpenAI, Ollama या किसी भी OpenAI-compatible model के साथ ([agent guide](../AGENT_GUIDE.md))।
+- एक database agent, जिससे आप अपने शब्दों में पूछते हैं: वह read-only queries चलाता है, जवाब के text के नीचे पढ़ी गई rows दिखाता है, और query को नए tab में खोलता है ताकि आप उसे चलाएँ, Gemini, OpenAI, Ollama या किसी भी OpenAI-compatible model के साथ ([agent guide](../AGENT_GUIDE.md))।
 - एक MCP server, जो default रूप से बंद रहता है, और जिसके ज़रिए आपका अपना AI client उन connections पर schemas पढ़ता है और read-only queries चलाता है जिन्हें आप ख़ुद इसके लिए चुनते हैं ([MCP](../MCP.md))।
 - Two-factor codes और passkeys वाले local accounts, या OpenID Connect या OpenShift के ज़रिए single sign-on, admin और user roles तथा audit log के साथ।
 - जहाँ engine support करता है, वहाँ admins के लिए monitoring और maintenance, और seed connections, जो किसी team को पहली बार sign in करते ही उसके डेटाबेस दे देते हैं ([seed connections](../SEED_CONNECTIONS.md))।

@@ -396,7 +396,7 @@ describe("control 3.4, 3.5: reading the rows of an answer again", () => {
     const response = await read(await endedRun());
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: "Agent mode may not read this database any more, so the rows are not read again.",
+      error: "The agent may not read this database any more, so the rows are not read again.",
       reason: "not-allowed",
     });
     expect(seen.opens).toEqual([]);

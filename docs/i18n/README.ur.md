@@ -50,7 +50,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 - Monaco editor، جس میں schema سے واقف autocomplete، tabs اور محفوظ queries ہیں، اور جہاں engine سپورٹ کرے وہاں بصری EXPLAIN plans۔
 - Virtualized results grid، جس میں column filters، pivot table، charts اور CSV، JSON یا SQL export ہیں، اور جہاں engine سپورٹ کرے وہاں inline editing بھی۔
 - ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔
-- ایک read-only database agent جو queries کا مسودہ تیار کرتا ہے، results پڑھتا ہے اور ایک report لکھتا ہے جس کے دعوے انہی results کا حوالہ دیتے ہیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔
+- ایک database agent جس سے آپ اپنے الفاظ میں پوچھتے ہیں: وہ read-only queries چلاتا ہے، جواب کے text کے نیچے پڑھی ہوئی rows دکھاتا ہے، اور query کو نئے tab میں کھولتا ہے تاکہ آپ اسے خود چلائیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔
 - ایک MCP server، جو default طور پر بند ہے، جس کے ذریعے آپ کا اپنا AI client schemas پڑھتا ہے اور ان connections پر read-only queries چلاتا ہے جنہیں آپ خود اس کے لیے شامل کریں ([MCP](../MCP.md))۔
 - Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔
 - جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔
