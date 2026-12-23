@@ -140,7 +140,7 @@ describe("the first text without a call is the answer", () => {
     expect(none).not.toContain("below your answer");
     expect(ten?.split("The person sees its rows in a table below your answer.")).toHaveLength(4);
     expect(ten).not.toContain(LONG);
-    expect(eleven?.split(LONG)).toHaveLength(4);
+    expect(eleven?.split(`The person sees all 11 of its rows in a table below your answer: ${LONG}`)).toHaveLength(4);
   });
 
   test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {

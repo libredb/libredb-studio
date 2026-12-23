@@ -307,7 +307,7 @@ The ending is the `run-finished` event with the stop reason `answered-in-text`, 
 
 The evidence is the run's own `tool-completed` events, so the model does not list it.
 Each result of a statement that has rows tells the model that the person sees them in a table below the answer; a plan, a profile and a reading of the server give their name only.
-Only one of more than ten rows also tells it to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
+Only one of more than ten rows also tells it that the person sees all of them, to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
 The model hears of the marker from the second result of its run on, and at every result of an earlier question it looks at, and is asked to write it alone on the last line of the answer.
 With one result of its own there is nothing to choose, and that result opens anyway.
 What `read_result` showed is not on the ledger, so after a restart the number of rows the model was shown can be too low, and an earlier result opens only by its name.
