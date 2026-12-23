@@ -12,18 +12,10 @@ const REPEATED_CHARACTERS = 24;
 type Part = Exclude<ModelMessage["content"], string>[number];
 
 function textOf(part: Part): string {
-  switch (part.type) {
-    case "text":
-    case "reasoning":
-      return part.text;
-    case "tool-call":
-      return JSON.stringify(part.input);
-    case "tool-result":
-      if (!("value" in part.output)) return "";
-      return typeof part.output.value === "string" ? part.output.value : JSON.stringify(part.output.value);
-    default:
-      return "";
-  }
+  if ("text" in part) return part.text;
+  // A call holds what the model wrote and a result what the tool answered. No request of Studio's has another part.
+  const held = "input" in part ? part.input : "output" in part && "value" in part.output ? part.output.value : "";
+  return typeof held === "string" ? held : JSON.stringify(held);
 }
 
 const textsOf = ({ content }: ModelMessage): readonly string[] =>
