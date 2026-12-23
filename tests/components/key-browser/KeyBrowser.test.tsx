@@ -827,6 +827,36 @@ describe("KeyBrowser", () => {
       expect(document.activeElement?.textContent).toContain("app:last");
     });
 
+    test("hands the focus on from where the last press left the row, not from where the first one found it", async () => {
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          if (call === 1) return page(["app:a"], "9");
+          return call === 2 ? page(["app:b", "app:c"], "11") : page(["app:d", "app:e"], "0");
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      // The row keeps the focus as the first page pushes it down, so no focus event says where it stands now.
+      const more = screen.getByTestId("key-browser-load-more");
+      more.focus();
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(rows()).toContain("app:c@1");
+      });
+      expect(document.activeElement).toBe(more);
+
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      expect(document.activeElement?.textContent).toContain("app:d");
+    });
+
     test("leaves the focus where the reader put it when the row goes", async () => {
       let land!: () => void;
       let call = 0;

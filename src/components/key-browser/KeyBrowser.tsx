@@ -674,21 +674,23 @@ export function KeyBrowser({
    * drops it on the document and the next Tab starts at the top of the page. The row's own ref cleanup is what knows,
    * because React runs it while the element is still in the document: a reader who has gone on to the editor or to the
    * filter, whose first letter takes every such row away, keeps the focus where they put it. The effect is the same
-   * commit's, so nothing that lands later is taken for the row leaving. A row the window unmounted is still listed,
-   * and keeps no focus to hand over, as any row scrolled out of sight.
+   * commit's, so nothing that lands later is taken for the row leaving. The place is the one the row was last drawn at:
+   * each page pushes it down with the focus still on it, and `focused` keeps the place of the focus event. A row the
+   * window unmounted is still listed, and keeps no focus to hand over, as any row scrolled out of sight.
    */
-  const loadMoreLeftFocused = useRef(false);
+  const loadMoreLeftAt = useRef<number | null>(null);
   const watchLoadMore = useCallback(
     (element: HTMLButtonElement | null) => () => {
-      if (document.activeElement === element) loadMoreLeftFocused.current = true;
+      if (element !== null && document.activeElement === element) loadMoreLeftAt.current = Number(element.dataset.row);
     },
     [],
   );
   useEffect(() => {
-    if (!loadMoreLeftFocused.current) return;
-    loadMoreLeftFocused.current = false;
-    if (focused === null || focusedRow !== -1) return;
-    const place = Math.min(focused.index, panelRows.length - 1);
+    const leftAt = loadMoreLeftAt.current;
+    if (leftAt === null) return;
+    loadMoreLeftAt.current = null;
+    if (focusedRow !== -1) return;
+    const place = Math.min(leftAt, panelRows.length - 1);
     treeRef.current?.querySelector<HTMLElement>(`[data-row="${place}"]`)?.focus();
   });
   const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
