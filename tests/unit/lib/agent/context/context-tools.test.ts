@@ -32,6 +32,27 @@ const describeAll = (tables: readonly string[], share?: number, schema: AgentCon
   return inside(text);
 };
 
+/** Two readings that left tables out: a read that was refused, and one that stopped at its limit. */
+const INCOMPLETE: readonly AgentContextSnapshot[] = [
+  {
+    ...smallSchema("customers; id int"),
+    unreadParts: [
+      {
+        read: "list",
+        container: "billing",
+        containerLabel: "Schema",
+        kind: "table",
+        reason: "permission denied",
+      },
+    ],
+  },
+  { ...smallSchema("customers; id int"), truncated: { limit: 5_000, reason: "inventory limit reached" } },
+  {
+    ...smallSchema("customers; id int"),
+    unreadContainers: { count: 1, label: "Schema", labelPlural: "Schemas", read: ["public"] },
+  },
+];
+
 const wide = (columns: number): AgentInventoryObject => ({
   name: "public.readings",
   kind: "table",
@@ -97,6 +118,25 @@ describe("search_schema", () => {
     }
   });
 
+  test("where no table is referred to, the first names are said to be in order and nothing more", () => {
+    const loose = smallSchema("orders; id int", "customers; id int");
+    expect(search(["在庫"], undefined, undefined, loose)[1]).toBe("The first names in order: customers, orders.");
+  });
+
+  test("an inventory that is not complete is not called the database", () => {
+    for (const schema of INCOMPLETE) {
+      expect(search(["在庫"], undefined, undefined, schema)[0]).toBe(
+        "No table name and no column name matches these words. This inventory holds 1 table. It is not complete, so a table that is not in it may still exist.",
+      );
+    }
+  });
+
+  test("the columns of a very wide table that match come before its other columns", () => {
+    const [, line] = search(["application", "settings", "akismet"], 1, 1_638);
+    expect(line).toStartWith("application_settings(");
+    for (const column of ["akismet_enabled", "encrypted_akismet_api_key"]) expect(line).toContain(column);
+  });
+
   test("a schema of very long names still gets an answer inside its share", () => {
     const names = Array.from({ length: 400 }, (_, at) => `f${at % 40}_${"long_".repeat(24)}${at}; id int`);
     const lines = search(["zzz"], undefined, 819, smallSchema(...names));
@@ -135,14 +175,71 @@ describe("describe_tables", () => {
     ]);
   });
 
-  test("a name two tables have is answered with both", () => {
-    const schema: AgentContextSnapshot = {
-      ...shop,
-      objects: ["a.orders", "b.orders"].map((name) => ({ name, columns: [], indexes: [] })),
-    };
+  test("no name is called missing where the inventory is not complete", () => {
+    for (const schema of INCOMPLETE) {
+      expect(describeAll(["billing.invoices"], undefined, schema)).toEqual([
+        'No table called "billing.invoices" is in this inventory, which is not complete, so it may still exist. No name is like it. Find one with search_schema.',
+      ]);
+    }
+    // The indexes were refused, and every table was still listed.
+    const indexes = { ...shop, unreadCatalogParts: [{ part: "indexes" as const, reason: "refused" }] };
+    expect(describeAll(["在庫"], undefined, indexes)[0]).toStartWith('There is no table called "在庫".');
+  });
+
+  test("a name two tables have is answered with the lines of both", () => {
+    const schema = snapshotOf(
+      ["a.orders", "b.orders"].map((name, at) => ({ ...smallSchema(`x; c${at} int`).objects[0], name })),
+    );
     expect(describeAll(["orders"], undefined, schema)).toEqual([
-      '"orders" is the name of 2 tables: a.orders, b.orders.',
+      '"orders" is the name of 2 tables:',
+      "a.orders(c0 int); no indexes",
+      "b.orders(c1 int); no indexes",
     ]);
+  });
+
+  test("a table and a function of one name are told apart by their kinds", () => {
+    const users = { ...smallSchema("x; id int").objects[0], name: "app.users", path: ["app", "users"] };
+    const schema: AgentContextSnapshot = {
+      ...snapshotOf([users, { ...users, kind: "function", columns: [] }]),
+      kinds: [
+        { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+        { id: "function", role: "routine", label: "Function", labelPlural: "Functions" },
+      ],
+    };
+    for (const name of ["users", "app.users"]) {
+      expect(describeAll([name], undefined, schema)).toEqual([
+        `"${name}" is the name of 1 table and 1 function:`,
+        "table users(id int); no indexes",
+        "function users",
+      ]);
+    }
+  });
+
+  test("a name that very many tables have is answered with some, and the rest are counted", () => {
+    const base = smallSchema("x; id int; note text; state int").objects[0];
+    const schema = snapshotOf(Array.from({ length: 60 }, (_, at) => ({ ...base, name: `tenant_${at}.orders` })));
+    for (const share of [300, 819, 8_000]) {
+      const lines = describeAll(["orders"], share, schema);
+      expect(lines[0]).toBe('"orders" is the name of 60 tables:');
+      const described = lines.filter((line) => line.startsWith("tenant_")).length;
+      expect(described).toBeGreaterThan(0);
+      expect(described).toBeLessThanOrEqual(20);
+      expect(lines.at(-1)).toBe(
+        `${60 - described} more have this name. Ask for one with the container before its name.`,
+      );
+    }
+  });
+
+  test("a name of several tables that does not fit beside the others is left out as one", () => {
+    const schema = {
+      ...GITLAB,
+      objects: [
+        ...GITLAB.objects,
+        ...["north", "south"].map((container) => ({ ...wide(60), name: `${container}.readings` })),
+      ],
+    };
+    const lines = describeAll(["issues", "readings"], 1_200, schema);
+    expect(lines.at(-1)).toEndWith('Ask again for: "readings".');
   });
 
   test("of 25 tables at most 20 are described, and every other one is named", () => {
@@ -169,7 +266,58 @@ describe("describe_tables", () => {
     const lines = describeAll(["readings"], 819, snapshotOf([wide(1_000)]));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^readings\(value_0 real, value_1 real, /);
-    expect(lines[0]).toMatch(/, value_999 real pk, and \d+ more columns\); 1 index not shown$/);
+    expect(lines[0]).toMatch(
+      /, value_999 real pk, and \d+ more columns, which search_schema finds by words of their names\); 1 index not shown$/,
+    );
+  });
+
+  test("a shortened line keeps apart no index, an index that was not read, and what cannot have one", () => {
+    const large = wide(1_000);
+    const kinds = [
+      { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+      { id: "function", role: "routine", label: "Function", labelPlural: "Functions" },
+    ] as const;
+    const ending = (more: Partial<AgentInventoryObject>) =>
+      describeAll(["readings"], 819, { ...snapshotOf([{ ...large, ...more }]), kinds })[0]
+        .split(")")
+        .at(-1);
+    expect(ending({ indexes: [] })).toBe("; no indexes");
+    expect(ending({ indexes: { unavailable: "not read" } })).toBe("; indexes: unavailable");
+    expect(ending({ kind: "function", indexes: [] })).toBe("");
+  });
+
+  test("a table of 619 columns is cut, and the search the line names finds a column that was cut", () => {
+    const [line] = describeAll(["application_settings"]);
+    expect(line).toMatch(/, and \d+ more columns, which search_schema finds by words of their names\)/);
+    const { columns } = GITLAB.objects.find(({ name }) => name === "public.application_settings")!;
+    expect(columns).toHaveLength(619);
+    const cut = columns.filter(({ name }) => !new RegExp(`[(,] ?${name} `).test(line));
+    expect(cut.length).toBeGreaterThan(300);
+    for (const { name } of [cut[0], cut[Math.floor(cut.length / 2)], cut.at(-1)!]) {
+      const found = search([name]).find((entry) => entry.startsWith("application_settings("));
+      expect(found, name).toMatch(new RegExp(`[(,] ?${name}[,)]`));
+    }
+  });
+
+  test("the names past the most that one answer holds cost no search for near ones", () => {
+    let reads = 0;
+    const counted = snapshotOf(
+      Array.from({ length: 300 }, (_, at) => {
+        const table = { ...smallSchema(`t_${at}; id int`).objects[0] };
+        const { name } = table;
+        return Object.defineProperty(table, "name", { enumerable: true, get: () => ((reads += 1), name) });
+      }),
+    );
+    const cost = (count: number): number => {
+      reads = 0;
+      describeAll(
+        Array.from({ length: count }, (_, at) => `missing_${at}`),
+        8_000,
+        counted,
+      );
+      return reads;
+    };
+    expect(cost(500)).toBeLessThanOrEqual(cost(20));
   });
 
   test("names that are absurdly many or long are cut and counted", () => {

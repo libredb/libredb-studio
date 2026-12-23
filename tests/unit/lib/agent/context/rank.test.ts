@@ -36,6 +36,9 @@ describe("splitWords", () => {
     ["ORDER-ITEM", ["order", "item"]],
     ["HTTPServerLog", ["http", "server", "log"]],
     ["the URLs of x509 keys", ["the", "url", "of", "509", "key"]],
+    ["IDs", ["id"]],
+    ["tag_ids", ["tag", "id"]],
+    ["bus", ["bus"]],
     ["issue'su", ["issue", "su"]],
     ["Proje üyelerini", ["proje", "uyelerini"]],
     ["İŞLER ısı", ["isler", "isi"]],
@@ -54,6 +57,9 @@ describe("splitWords", () => {
     ["branches", "branch"],
     ["boxes", "box"],
     ["caches", "cache"],
+    ["movies", "movie"],
+    ["cookies", "cookie"],
+    ["ties", "tie"],
   ])("%s and %s are one word", (many, one) => {
     expect(splitWords(many)).toEqual(splitWords(one));
   });
@@ -175,6 +181,15 @@ describe("rankTables", () => {
     expect(order(schema, "x")[0]).toBe("b");
   });
 
+  test("a key of two columns that a reading pairs every way is one reference, and two such keys are two", () => {
+    const every = "> z.id > z.part";
+    const tables = ["z; id int; part int", "b; id int", "d; one int > b.id"];
+    const one = smallSchema(...tables, `c; p int ${every}; q int ${every}`);
+    expect(order(one, "x").slice(0, 2)).toEqual(["b", "z"]);
+    const two = smallSchema(...tables, `c; p int ${every}; q int ${every}; r int ${every}; s int ${every}`);
+    expect(order(two, "x").slice(0, 2)).toEqual(["z", "b"]);
+  });
+
   test("a table that refers to itself gains nothing by it", () => {
     const schema = smallSchema("b; id int; parent int > b.id; other int > b.id", "a; id int");
     expect(order(schema, "x")).toEqual(["a", "b"]);
@@ -184,6 +199,26 @@ describe("rankTables", () => {
     const schema = rankingSchema("ofbiz");
     const reversed = { ...schema, objects: schema.objects.toReversed() };
     expect(order(reversed, "Which invoices are overdue?")).toEqual(order(schema, "Which invoices are overdue?"));
+  });
+
+  test("two objects of one name have one order, by their kind and then by their address", () => {
+    const base = smallSchema("users; id int").objects[0];
+    const objects = [
+      { ...base, name: "a.b", path: ["a", "b"] },
+      { ...base, name: "a.b", path: ["a.b"] },
+      { ...base, name: "a.b", path: ["a", "b"], kind: "function" },
+    ];
+    const orderOf = (list: typeof objects) =>
+      rankTables({ objects: list }, { text: "x" }).tables.map((table) => objects.indexOf(table as (typeof objects)[0]));
+    expect(orderOf(objects)).toEqual(orderOf(objects.toReversed()));
+    expect(orderOf(objects)[0]).toBe(2);
+  });
+
+  test("whether any table is referred to is said", () => {
+    expect(rankTables(shop, { text: "x" }).anyReference).toBe(true);
+    expect(rankTables(smallSchema("a; id int; up int > a.id; gone int > z.id"), { text: "x" }).anyReference).toBe(
+      false,
+    );
   });
 
   test("names of a script without spaces are found by a question in it", () => {

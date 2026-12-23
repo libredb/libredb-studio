@@ -110,15 +110,16 @@ describe("the tools a run is offered", () => {
   });
 });
 
+const inventoryOf = (names: readonly string[]): AgentContextSnapshot => ({
+  connectionId: "conn_census",
+  capturedAtMs: 1,
+  fingerprint: "ctx_census",
+  objects: names.map((name) => ({ name, columns: [], indexes: [] })),
+});
+const namesOf = (tools: readonly { readonly name: string }[]): string[] => tools.map(({ name }) => name);
+
 describe("what Studio offers beside a workflow's own list", () => {
-  const inventoryOf = (names: readonly string[]): AgentContextSnapshot => ({
-    connectionId: "conn_census",
-    capturedAtMs: 1,
-    fingerprint: "ctx_census",
-    objects: names.map((name) => ({ name, columns: [], indexes: [] })),
-  });
   const schemaTools = ["search_schema", "describe_tables"];
-  const namesOf = (tools: readonly { readonly name: string }[]): string[] => tools.map(({ name }) => name);
 
   test("the schema tools go to every agent run that holds an inventory, and to no operations run", () => {
     for (const language of LANGUAGES) {
@@ -151,16 +152,22 @@ describe("what Studio offers beside a workflow's own list", () => {
 });
 
 describe("the tool rules a run is told", () => {
-  test("name only tools the run's own variant offers, on every language and workflow", () => {
+  test("name only tools the run is offered, on every language and workflow", () => {
     // A rule naming a tool the run does not hold is answered "there is no tool called ..." and costs the run a turn
     // (#350): measured on a MongoDB optimization run told to compare_plans, which its variant does not offer.
     for (const language of LANGUAGES) {
       const rules: Partial<Record<AgentRunWorkflowType, string>> = workflowToolRules()[language];
-      for (const { workflow, variant } of variantsOf(language)) {
+      for (const { workflow } of variantsOf(language)) {
         const text = rules[workflow];
         if (text === undefined) throw new Error(`${language} has a ${workflow} variant and no rules for it`);
-        for (const tool of toolsNamedIn(text)) {
-          expect<readonly string[]>(variant.tools, `${language} ${workflow} names ${tool}`).toContain(tool);
+        const run = { mode: "agent", workflowType: workflow, statementLanguage: language } as const;
+        // The offer and not the variant's list, which still holds the withdrawn inspect_schema. A rule is said with an
+        // inventory and without one, so it may name only what both runs hold.
+        for (const inventory of [inventoryOf(["orders"]), null]) {
+          const offered = namesOf(offeredTools(run, inventory));
+          for (const tool of toolsNamedIn(text)) {
+            expect(offered, `${language} ${workflow} names ${tool}`).toContain(tool);
+          }
         }
       }
     }

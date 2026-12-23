@@ -47,9 +47,9 @@ describe("what the lines of a schema cannot say about its foreign keys", () => {
 
   test("keys to a table the inventory does not hold are counted", () => {
     const one = smallSchema("orders; user_id bigint > people.id");
-    expect(notesOf(one)).toEqual(["1 foreign key below refers to a collection that is not in this inventory."]);
+    expect(notesOf(one)).toEqual(["1 foreign key in this inventory refers to a collection that it does not hold."]);
     const two = smallSchema("orders; user_id bigint > people.id; shop_id bigint > shops.id");
-    expect(notesOf(two)).toEqual(["2 foreign keys below refer to a collection that is not in this inventory."]);
+    expect(notesOf(two)).toEqual(["2 foreign keys in this inventory refer to a collection that it does not hold."]);
   });
 
   test("a key to a name that two tables have is counted, not guessed", () => {
@@ -60,7 +60,7 @@ describe("what the lines of a schema cannot say about its foreign keys", () => {
       lines({ columnName: "user_id", referencedTable: "users", referencedColumn: "id" }),
     ]);
     expect(notesOf(twice)).toEqual([
-      "1 foreign key below refers to a name that more than one collection has, and this run cannot say which one is meant.",
+      "1 foreign key in this inventory refers to a name that more than one collection has, and this run cannot say which one is meant.",
     ]);
   });
 
@@ -73,7 +73,7 @@ describe("what the lines of a schema cannot say about its foreign keys", () => {
     });
     const crossed = snapshotOf([orders, lines(key("a", "x"), key("a", "y"), key("b", "x"), key("b", "y"))]);
     expect(notesOf(crossed)).toEqual([
-      "Where one column below refers to several columns of the same collection, the key has several columns and this inventory cannot pair them: do not state which column joins which.",
+      "Where one column refers to several columns of the same collection, the key has several columns and this inventory cannot pair them: do not state which column joins which.",
     ]);
     expect(notesOf(snapshotOf([orders, lines(key("a", "x"), key("b", "y"))]))).toEqual([]);
     // Read twice, the same pair is still one pair.
