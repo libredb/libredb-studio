@@ -84,3 +84,21 @@ describe("the reads an answer rests on", () => {
     expect(namesOf([])).toEqual([]);
   });
 });
+
+describe("an answer in text", () => {
+  const ended = (id?: string): AgentRunEvent => ({
+    kind: "run-finished",
+    atMs: 4,
+    status: "succeeded",
+    answerText: "Sales leads with 74.",
+    ...(id === undefined ? {} : { answerResult: { resultId: `r${id}`, artifact: reference(id) } }),
+  });
+
+  test("is what the run answered, and rests on the result it opens with and on its last two reads", () => {
+    expect(answerTextOf([...call("1"), ended("1")])).toBe("Sales leads with 74.");
+    const reads = ["1", "2", "3", "4"].flatMap((id) => call(id));
+    expect(namesOf([...reads, ended("1")])).toEqual(["r1", "r3", "r4"]);
+    expect(namesOf([...reads, ended("4")])).toEqual(["r3", "r4"]);
+    expect(namesOf([...reads, ended()])).toEqual(["r3", "r4"]);
+  });
+});

@@ -130,6 +130,7 @@ Then it is made smaller, down to half of what this question may use where that c
    So does every error, and every answer the model has not read yet, unless the request would not fit the input with all of them: then only the last one is sure to stay.
 2. Where the size is still past the start of shortening, the oldest steps become one message, "Work so far in this question", with a line for each step from the run's own record.
    A resumed run starts with the same message for everything its earlier drives did.
+   The message says once how to point at these results: as evidence in a run that files a report, and with a marker such as `[r1]` in one that ends in text and holds two results or more.
 3. Where the rest is still larger than the input's share, the run ends with `context-overflow` and names the largest part, such as "The question itself is 31,000 tokens."
    The question and its attachments are never shortened.
 
@@ -210,6 +211,7 @@ Every run in Agent mode has one more tool:
 It sends nothing to the database, spends no statement and records no step.
 It finds results of this conversation only, so a result of another person or another conversation is answered as one that does not exist.
 A result of an earlier question can be read but not cited, because a report cites what its own run read.
+An [answer in text](#an-answer-in-text) can point at any result of its conversation.
 
 An identical statement in the same run sends nothing while its rows are held: the model gets the stored result again.
 Where the rows are gone, the statement runs once more as a new step with a new name, and is charged like any other.
@@ -260,7 +262,7 @@ Every run belongs to one workflow, and the workflow decides the tools, the instr
 
 | Workflow | What it answers |
 | --- | --- |
-| `investigation` | A question about the data, answered with cited reads. |
+| `investigation` | A question about the data, answered in text on a SQL engine and with a report of cited claims in another language. |
 | `query-optimization` | Why a statement is slow, with plan evidence and a recommended change that is never run. |
 | `database-assessment` | What is wrong with a schema, from the inventory and profile counts. |
 | `operations` | The live state of the server, from the curated readings its engine declares. |
@@ -307,6 +309,33 @@ Each attachment is its own message in the request: one line that says where it c
 A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
 The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
 
+### An answer in text
+
+An `investigation` on a SQL engine is judged by the rule `agent-investigation.2`: it ends with the first turn that holds text and no tool call, and it has no `compose_report`.
+The ending is the `run-finished` event with the stop reason `answered-in-text`, and it carries what the server adds (`src/lib/agent/text-answer.ts`):
+
+| Field | What it holds |
+| --- | --- |
+| `answerText` | The text a person is shown and the next question is given, without its result markers. |
+| `answerResult` | The result the answer opens with: the first one the text names with a marker such as `[r3]`, or else the last read that returned rows, or else the last read. |
+| `answerFacts` | What the text cannot show: no query was run (a plan is none), the row count equals the limit, how many of the rows the model was shown in all its looks at them, a named result does not exist, the reply was cut. Each is there only when it is true. |
+| `suggestedQueries` | Each query in a fenced block, as `read`, `change` or `unknown` by the engine's own classifier (`src/lib/agent/suggested-query.ts`). None is ever run. |
+
+The evidence is the run's own `tool-completed` events, so the model does not list it.
+Each result with rows tells the model that the person sees them in a table below the answer.
+Only one of more than ten rows also tells it to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
+The model hears of the marker from the second result of its run on, and is asked to write it alone on the last line of the answer.
+With one result there is nothing to choose, and that result opens anyway.
+A marker inside a fenced block or inline code, or straight after a letter as in `arr[r3]`, is a part of a query and stays.
+A number in the text is not checked against the rows.
+
+An empty turn is asked for the answer twice.
+A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
+The first two are the answer when they come again; JSON never is, and a run that ends without a text ends as not answered.
+A model at its tool-call ceiling is asked for the answer and keeps only `read_result`.
+The calls of the turn that reaches it still run: a turn's calls are judged by the tools its own request offered.
+A reply cut at the model server's length limit is kept, with the fact beside it.
+
 ## What bounds a run
 
 Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/execution-policy.ts`):
@@ -326,7 +355,7 @@ Where an engine's provider wires no interrupt, the time bound is checked when th
 A read that would pass a bound is refused, never truncated, so a cited result is always the whole result; [the model may be shown a part of it](#what-the-model-sees-of-a-result).
 The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
 The statement count covers the whole run across its drives, grounding reads and repairs included.
-A run keeps its last turns back for its report: when 2 turns or 20 seconds of the wall clock are left, the model is told to compose its report with what it has.
+A run keeps its last turns back for its report: when 2 turns or 20 seconds of the wall clock are left, the model is told to compose its report, or to give its answer in text, with what it has.
 A drive may try to repair 3 statements that failed at the database; a policy refusal spends none of them.
 The model turns and the repairs are counted per drive, so a resumed run counts both again; the statement count, the database time and the wall clock cover the whole run.
 An objective is at most 4,000 characters.
@@ -387,6 +416,7 @@ When a question starts, the server reads the earlier ones from the ledgers of th
 
 1. The question, after what the person attached to it.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
+   For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
    After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
    The ranges of numbers and dates are there while the rows are held, which is an hour from the end of the run.
@@ -413,7 +443,10 @@ Its report cites only what this question read: a citation of an earlier result i
 
 ## The run ledger
 
-Every run is a durable record: its events, its statements' results and its report.
+Every run is a durable record: its events, its statements' results and its answer or report.
+The header of every Agent run names the goal rule it is judged by, and the rule decides its tools and its ending, so a run opened by an earlier release ends as that release ended it.
+A header without a rule is one written before every run named it, and is read under the rule its workflow had then (`src/lib/agent/goal-rule-of-run.ts`).
+A release that does not have the rule a header names keeps the run and does not open, drive or stop it, which is what an older Studio does with these runs after a downgrade.
 The routes and the rail read the ledger, not process memory, so a run started by a process that has since died reports the same state.
 
 `WORKFLOW_TARGET_WORLD` picks the backend, and only two values are accepted:
@@ -570,7 +603,7 @@ What a user lost:
 - An embedded user has no AI at all, because the agent is standalone-only (`tests/unit/agent-package-boundary.test.ts`).
 - A model that cannot call tools drove both panels; Agent mode asks such a model for its tools in prose and refuses one it cannot drive that way (`src/lib/agent/capability-gate.ts`), and Plan mode still serves it.
 - One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only under the auto-execute conditions above.
-- The Autopilot report carried a score and maintenance advice; a run's report is claims, each citing a result the run produced or the context it captured, and the server checks the citation, not the claim's text.
+- The Autopilot report carried a score and maintenance advice; a run answers in text beside the reads the server attaches, or with claims that each cite a result or the context it captured, and the server does not check the text of either against the rows.
 
 ## Variables
 

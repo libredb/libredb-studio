@@ -204,8 +204,11 @@ import {
   textWithin,
 } from "./context/digest";
 import { weightWithin } from "./context/estimate";
+import { endsInText } from "./goal-rule-of-run";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
 import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
+import type { ShownRows } from "./text-answer";
+import { markerText, OUT_OF_TIME } from "./text-ending";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -518,6 +521,8 @@ export interface AgentToolContext {
   readonly mayQuery?: boolean;
   /** The highest number a result of the earlier questions has. Absent or 0 where the model was shown none. */
   readonly earlierResults?: number;
+  /** Whether the run ends in text: it points at a result with `[r7]`, and is never sent to a report (#3889). */
+  readonly answersInText?: boolean;
   /** Injected for the audited-execution elapsed measurement, as in `execution.ts`. */
   readonly clock?: () => number;
 }
@@ -530,7 +535,16 @@ export interface AgentResultHandover {
   readonly share: number;
   /** Whether the run holds `read_result` at this moment. */
   readonly readsMore: boolean;
+  /** How many results the run itself has stored, the one being written included. Only an answer in text asks. */
+  readonly results?: number;
 }
+
+/** What the model is told to do with the result it was just handed. */
+const resultNote = (
+  { answersInText }: AgentToolContext,
+  { resultId, results }: Required<AgentResultHandover>,
+  rowCount: number,
+): string => (answersInText === true ? markerText(resultId, results > 1, rowCount) : handoverText(resultId));
 
 /**
  * The record of the run's engine, read by its connection's type: the one reading of the run's engine every author,
@@ -1277,11 +1291,30 @@ function workflowTools(
   return tools;
 }
 
+/** The sets of the runs that file a report in a workflow whose variant no longer does, by the variant's own set. */
+const WITH_REPORT = new WeakMap<readonly AgentToolDefinition[], readonly AgentToolDefinition[]>();
+
+/** `own` with `compose_report` last, where it stood while the workflow offered it. */
+function withReport(run: AgentToolSelection, own: readonly AgentToolDefinition[]): readonly AgentToolDefinition[] {
+  let tools = WITH_REPORT.get(own);
+  if (tools === undefined) {
+    tools = Object.freeze([...own, agentToolDefinition(run.statementLanguage, run.workflowType, "compose_report")]);
+    WITH_REPORT.set(own, tools);
+  }
+  return tools;
+}
+
+/** What a run's tools are decided from. */
+type AgentToolSelection = Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine" | "verifier">;
+
 /**
  * The tools of this run's own workflow variant, decided from its persisted mode, workflow type,
- * statement language and engine and nothing else.
+ * statement language, engine and goal rule and nothing else.
  *
- * The parameter is the run record (narrowed to the four fields that matter) rather
+ * The rule decides one thing: a run whose rule asks for a report holds `compose_report`, also where its workflow has
+ * gone over to answers in text since the run was opened (#3889).
+ *
+ * The parameter is the run record (narrowed to the five fields that matter) rather
  * than bare strings, so the values can only have come from persisted state. There is
  * no parameter through which a request body could contribute a tool, which is what
  * "a client-supplied tool list is ignored, not merged" means here.
@@ -1290,10 +1323,10 @@ function workflowTools(
  * contract whatever it is for, so a workflow type is never a way to give a planning
  * run a tool.
  */
-export function selectAgentTools(
-  run: Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">,
-): readonly AgentToolDefinition[] {
-  return run.mode === "agent" ? workflowTools(run.statementLanguage, run.workflowType, run.engine) : NO_TOOLS;
+export function selectAgentTools(run: AgentToolSelection): readonly AgentToolDefinition[] {
+  if (run.mode !== "agent") return NO_TOOLS;
+  const own = workflowTools(run.statementLanguage, run.workflowType, run.engine);
+  return endsInText(run) || own.some(({ name }) => name === "compose_report") ? own : withReport(run, own);
 }
 
 /**
@@ -1329,7 +1362,7 @@ function readDataTools(run: Pick<AgentRunRecord, "statementLanguage" | "engine">
  * - `inspect_schema` is not offered to any run. Its definition stays, because the SDK's list and older ledgers name it.
  */
 export function offeredTools(
-  run: Pick<AgentRunRecord, "mode" | "permission" | "workflowType" | "statementLanguage" | "engine">,
+  run: AgentToolSelection & Pick<AgentRunRecord, "permission">,
   inventory: AgentInventory | null,
 ): readonly AgentToolDefinition[] {
   const own = selectAgentTools(run).filter((definition) => definition.name !== "inspect_schema");
@@ -1684,7 +1717,7 @@ export function heldResultText(
     handover,
     operationId: artifact.operationId,
     label: storedLabel(artifact.operationId),
-    note: handoverText(handover.resultId),
+    note: resultNote(context, handover, stored.value.rowCount),
   }).text;
 }
 
@@ -1692,14 +1725,15 @@ const handoverOf = (context: AgentToolContext, correlationId: string): Required<
   resultId: correlationId,
   share: ASSUMED_RESULT_SHARE,
   readsMore: false,
+  results: 0,
   ...context.handover,
 });
 
 /** The context of a step whose result, if it stores one, the model will call `resultId`. */
-export const stepContext = (context: AgentToolContext, resultId: string): AgentToolContext => ({
-  ...context,
-  handover: { ...handoverOf(context, resultId), resultId },
-});
+export const stepContext = (context: AgentToolContext, resultId: string): AgentToolContext => {
+  const handover = handoverOf(context, resultId);
+  return { ...context, handover: { ...handover, resultId, results: handover.results + 1 } };
+};
 
 /** What a `read_result` call asks for, or the refusal of arguments that say nothing. */
 export function readResultRequest(
@@ -1725,47 +1759,51 @@ export interface AgentReadableResult {
  *
  * @param found What `AgentRunService.findResult` answered: a result of this conversation, null for anything else, so a
  *   result of somebody else reads as one that does not exist.
+ * @returns The text for the model, and the rows it shows. An answer that shows none is a sentence about the call.
  */
 export function readResultTool(
   context: AgentToolContext,
   found: AgentReadableResult | null,
   request: ReadResultRequest,
-): string {
-  if (found === null) return `No result ${oneLineForPrompt(request.result).slice(0, 64)} in this conversation.`;
+): { readonly text: string; readonly shown?: ShownRows } {
+  if (found === null)
+    return { text: `No result ${oneLineForPrompt(request.result).slice(0, 64)} in this conversation.` };
   const { artifact, resultId, statement, tool } = found;
   const handover = { ...handoverOf(context, artifact.correlationId), resultId };
   const stored = context.artifacts.get(artifact.correlationId, (context.clock ?? Date.now)());
   if (stored === undefined) {
     const gone = `The rows of ${resultId} are no longer held.`;
-    if (statement === undefined) return `${gone} They came from ${tool}.`;
+    if (statement === undefined) return { text: `${gone} They came from ${tool}.` };
     // The model's own statement, but a literal in it can be a value the model copied out of a row.
     const again = textWithin(oneLineForPrompt(statement), weightWithin(handover.share) / 2).text;
-    return `${gone} Run its statement again: ${again}`;
+    return { text: `${gone} Run its statement again: ${again}` };
   }
   const { rows } = stored.value;
   const { from = 1 } = request;
   if (rows.length > 0 && from > rows.length) {
-    return `${resultId} has ${rows.length} row${rows.length === 1 ? "" : "s"}, so there is no row ${from}.`;
+    return { text: `${resultId} has ${rows.length} row${rows.length === 1 ? "" : "s"}, so there is no row ${from}.` };
   }
   const every = resultColumns(stored.value);
   const columns = request.columns?.map((asked) => ({ asked, column: columnCalled(every, asked) }));
   const unknown = columns?.filter(({ column }) => column === undefined).map(({ asked }) => nameForPrompt(asked));
   if (unknown !== undefined && unknown.length > 0) {
-    return textWithin(
-      `${resultId} has no column ${unknown.join(", ")}. Read it without columns to see their names.`,
-      weightWithin(handover.share),
-    ).text;
+    const refused = `${resultId} has no column ${unknown.join(", ")}. Read it without columns to see their names.`;
+    return { text: textWithin(refused, weightWithin(handover.share)).text };
   }
-  return resultText(context, stored.value, {
+  const { text, rowsShown } = resultText(context, stored.value, {
     handover,
     operationId: artifact.operationId,
     label: storedLabel(artifact.operationId),
     from,
-    // Evidence is verified against the run that reports, so only a result of its own can be cited.
-    ...(found.runId === context.runId ? { note: handoverText(resultId) } : {}),
+    // Evidence is verified against the run that reports, so only a result of its own can be cited. An answer in text
+    // may point at any result of the conversation.
+    ...(found.runId === context.runId || context.answersInText === true
+      ? { note: resultNote(context, handover, stored.value.rowCount) }
+      : {}),
     ...(request.rows === undefined ? {} : { rows: request.rows }),
     ...(columns === undefined ? {} : { columns: [...new Set(columns.flatMap(({ column }) => column ?? []))] }),
-  }).text;
+  });
+  return { text, shown: { from, rows: rowsShown } };
 }
 
 // ============================================================================
@@ -2330,7 +2368,8 @@ export async function runAuditedAgentCall(
   });
   if (!admission.admitted) {
     auditDeadlineRefusal(context, actor, call.operationId, admission.reasonCode);
-    return unavailable(admission.reasonCode);
+    const refusal = unavailable(admission.reasonCode);
+    return context.answersInText === true ? { ...refusal, modelText: OUT_OF_TIME[admission.reasonCode] } : refusal;
   }
 
   // The clamp: the pipeline's own `effectiveBudget` becomes the clamped one, so the
@@ -2615,7 +2654,7 @@ export async function runAuditedAgentCall(
   // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
   // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
   // server's own, so nothing untrusted is spliced into this sentence.
-  const note = handoverText(handover.resultId);
+  const note = resultNote(context, handover, result.rowCount);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
   const { text, rowsShown } = resultText(context, result, {

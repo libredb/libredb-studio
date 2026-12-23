@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, LoaderCircle, RotateCw } from "lucide-react";
+import { renderProse } from "@/components/rich-text";
 import { appFetch } from "@/lib/config/base-path";
 import { AGENT_HISTORY_PAGE_DEFAULT } from "@/lib/agent/execution-policy";
 import type { AgentConversationSummary, AgentRunRecord } from "@/lib/agent/types";
@@ -28,6 +29,8 @@ interface HistoryWire {
 }
 
 interface ReportView {
+  /** The answer of a run that ended in text. */
+  readonly answerText: string | null;
   readonly claims: readonly string[];
   readonly closing: readonly string[];
   readonly answerSql: readonly string[];
@@ -42,12 +45,13 @@ const STATUS_LABELS: Readonly<Record<AgentConversationSummary["steps"][number]["
   cancelled: "Cancelled",
 };
 
-/** The run's report, as the history panel shows it: what it claimed and what it concluded. */
+/** What the run produced, as the history panel shows it: its answer in text, or what it claimed and concluded. */
 export function reportOf(record: AgentRunRecord): ReportView {
   const claims: string[] = [];
   const closing: string[] = [];
   const answerSql: string[] = [];
   const planSql: string[] = [];
+  let answerText: string | null = null;
   for (const event of record.events) {
     if (event.kind === "report-composed") {
       for (const claim of event.claims) claims.push(claim.claim);
@@ -57,9 +61,11 @@ export function reportOf(record: AgentRunRecord): ReportView {
       answerSql.push(event.sql);
     } else if (event.kind === "plan-statement-drafted") {
       planSql.push(event.sql);
+    } else if (event.kind === "run-finished") {
+      answerText = event.answerText ?? null;
     }
   }
-  return { claims, closing, answerSql, planSql };
+  return { answerText, claims, closing, answerSql, planSql };
 }
 
 function isConversationStep(value: unknown): value is AgentConversationSummary["steps"][number] {
@@ -342,6 +348,7 @@ export function AgentHistory() {
 
                     {report !== null && loadingReport === null && (
                       <div data-testid="agent-history-report" className="space-y-1">
+                        {report.view.answerText !== null && renderProse(report.view.answerText)}
                         {report.view.claims.length > 0 && (
                           <ol className="space-y-0.5">
                             {report.view.claims.map((claim, index) => (
@@ -364,7 +371,8 @@ export function AgentHistory() {
                         {report.view.closing.length > 0 && (
                           <p className="text-[0.625rem] text-fg-muted">{report.view.closing.join(" ")}</p>
                         )}
-                        {report.view.claims.length === 0 &&
+                        {report.view.answerText === null &&
+                          report.view.claims.length === 0 &&
                           report.view.answerSql.length === 0 &&
                           report.view.planSql.length === 0 &&
                           report.view.closing.length === 0 && (

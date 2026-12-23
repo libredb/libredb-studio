@@ -9,10 +9,11 @@ import type { AgentInventory, AgentRunEvent } from "@/lib/agent/types";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { selectAgentTools } from "@/lib/agent/tools";
-import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentDeclaredLanguageId, requiredVariant } from "@/lib/agent/agent-manifest";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
@@ -301,6 +302,53 @@ describe("a run of a declared language resumed in a fresh process", () => {
       expect<string | undefined>(record.statementLanguage).toBe("acmeread");
       expect(selectAgentTools(record).map((tool) => tool.name)).toEqual(["run_read_query", "compose_report"]);
       expect(verifyRunGoal(record, servedClientPacks()).verifier).toBe("agent-investigation.1");
+    });
+  });
+});
+
+/**
+ * The two generations of an investigation (#3889). Both ledgers were written by the code of commit 7a1727395c, the last
+ * one whose investigation filed a report: its own store, loop and scripted model drove the runs, and the lines are what
+ * the store wrote. Neither header names a goal rule, because that code left out the rule the SQL variant named.
+ */
+describe("an investigation recorded before a question ended in text", () => {
+  const OF_THE_REPORT = path.resolve(import.meta.dir, "../../../fixtures/agent/pre-text-answer-finished-ledger.ndjson");
+
+  test("the ledger is the old writer's: its header names no rule, and its ending records the old rule's verdict", () => {
+    const lines = fs.readFileSync(OF_THE_REPORT, "utf8").trim().split("\n");
+    const header = JSON.parse(lines[0] as string) as Record<string, unknown>;
+    expect(header).toMatchObject({ kind: "run-opened", workflowType: "investigation", engine: "postgres" });
+    expect(header).not.toHaveProperty("verifier");
+    expect(JSON.parse(lines.at(-1) as string)).toMatchObject({
+      event: { kind: "run-finished", goalVerdict: { outcome: "answered", verifier: "agent-investigation.1" } },
+    });
+  });
+
+  test("it keeps its verdict and its tools, whatever rule the workflow names today", async () => {
+    // The header names its engine, so the catalog that serves it is the one every published package states.
+    await withCatalog(publishedServerCatalog(), async () => {
+      const record = (await foldFixture(OF_THE_REPORT))?.record;
+      if (record === undefined) throw new Error("no record");
+      expect(requiredVariant("sql", "investigation", BUNDLED_CLIENT_PACKS).verifier).toBe("agent-investigation.2");
+      expect(verifyRunGoal(record, servedClientPacks())).toEqual({
+        outcome: "answered",
+        verifier: "agent-investigation.1",
+        unmet: [],
+      });
+      expect(selectAgentTools(record).map((tool) => tool.name)).toContain("compose_report");
+    });
+  });
+
+  test("the same events under the new rule are no answer, so the header's rule is what decides", async () => {
+    const { store, runId } = await replayed(OF_THE_REPORT, (line) =>
+      line.replace('"engine":"postgres"', '"engine":"postgres","verifier":"agent-investigation.2"'),
+    );
+    const record = (await withCatalog(publishedServerCatalog(), () => store.read(runId)))?.record;
+    if (record === undefined) throw new Error("no record");
+    expect(verifyRunGoal(record, servedClientPacks())).toEqual({
+      outcome: "unanswered",
+      verifier: "agent-investigation.2",
+      unmet: ["no-answer"],
     });
   });
 });

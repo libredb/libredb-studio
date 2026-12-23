@@ -625,38 +625,45 @@ describe("control 3.42: workflowAvailability", () => {
     );
   });
 
-  test("an SQL run persists only its engine, since sql and the SQL verifier are what absence reads as", () => {
+  test("an SQL run persists its engine and its rule, since only sql is what absence reads as", () => {
     const open = workflowAvailability("agent", "query-optimization", servedPostgres(), servedTables());
     if (!open.open) throw new Error("refused");
-    expect(persistedRunFacts("agent", "query-optimization", "postgres", open)).toEqual({ engine: "postgres" });
+    expect(persistedRunFacts("agent", "postgres", open)).toEqual({
+      engine: "postgres",
+      verifier: "agent-query-optimization.3",
+    });
   });
 
-  test("a run on an engine with no language persists only its engine", () => {
+  test("a run on an engine with no language persists its engine, and its rule where it is an agent run", () => {
     for (const mode of ["agent", "planning"] as const) {
       const open = workflowAvailability(mode, "operations", closedAgentEngine());
       if (!open.open) throw new Error("refused");
-      expect(persistedRunFacts(mode, "operations", CLOSED_ENGINE, open), mode).toEqual({ engine: CLOSED_ENGINE });
+      expect(persistedRunFacts(mode, CLOSED_ENGINE, open), mode).toEqual({
+        engine: CLOSED_ENGINE,
+        ...(mode === "agent" ? { verifier: "agent-operations.2" } : {}),
+      });
     }
   });
 
-  test("another language persists itself, and an agent run its own verifier where it is not the SQL one", () => {
+  test("another language persists itself, and an agent run its own verifier", () => {
     const variant = { ...sqlInvestigation, verifier: "agent-database-assessment.1" } as const;
     const open = { open: true, statementLanguage: ACMEREAD, variant } as const;
     const engine = AGENT_PACKAGE_LANGUAGE;
-    expect(persistedRunFacts("agent", "investigation", engine, open)).toEqual({
+    expect(persistedRunFacts("agent", engine, open)).toEqual({
       engine,
       statementLanguage: ACMEREAD,
       verifier: "agent-database-assessment.1",
     });
     // A plan is judged by the planning rule whatever the variant says, so no verifier is written for it.
-    expect(persistedRunFacts("planning", "investigation", engine, open)).toEqual({
+    expect(persistedRunFacts("planning", engine, open)).toEqual({
       engine,
       statementLanguage: ACMEREAD,
     });
-    // The SQL verifier is what an absent field reads as, so it is not written either.
-    expect(persistedRunFacts("agent", "investigation", engine, { ...open, variant: sqlInvestigation })).toEqual({
+    // Also where the rule is the SQL workflow's: a rule can change, and an id that is left out would change with it.
+    expect(persistedRunFacts("agent", engine, { ...open, variant: sqlInvestigation })).toEqual({
       engine,
       statementLanguage: ACMEREAD,
+      verifier: sqlInvestigation.verifier,
     });
   });
 });

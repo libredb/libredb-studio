@@ -298,7 +298,7 @@ async function drive(turns: readonly ScriptedTurn[], prior: readonly AgentRunEve
   const run = await service.start({
     mode: "agent",
     workflowType: "database-assessment",
-    ...persistedRunFacts("agent", "database-assessment", ENGINE, availability),
+    ...persistedRunFacts("agent", ENGINE, availability),
     actor: { sessionId: "sess_1", role: "user" },
     connectionId: connection.id,
     objective: "How healthy are the widgets of space w1?",

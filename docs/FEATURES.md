@@ -96,7 +96,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 - **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables.
 - **No model configured:** the database agent is not drawn, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
-- **Database agent:** a read-only run that drafts statements, reads their results and writes a report whose claims cite them ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+- **Database agent:** a read-only run that drafts statements, reads their results and answers with the evidence beside it ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
 - **Plan mode:** a model with no tools drafts a statement for you to run yourself.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.

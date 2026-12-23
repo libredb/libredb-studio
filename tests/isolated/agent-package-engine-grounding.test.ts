@@ -293,7 +293,7 @@ async function openRun(
     if (!availability.open) throw new Error(`a ${mode} ${workflowType} run does not open on ${connection.type}`);
     started = await service.start({
       ...base,
-      ...persistedRunFacts(mode, workflowType, connection.type, availability),
+      ...persistedRunFacts(mode, connection.type, availability),
       objective: "Which collections hold the orders?",
     });
   } else {

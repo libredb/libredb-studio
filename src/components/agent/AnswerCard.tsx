@@ -3,8 +3,8 @@
 import { memo, type ReactNode } from "react";
 import { LoaderCircle, PencilLine, RotateCcw, Square, TriangleAlert } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
-import { renderProse } from "@/components/rich-text";
-import type { AgentChartSpec, AgentRunStatus } from "@/lib/agent/types";
+import { type BlockNote, renderProse } from "@/components/rich-text";
+import type { AgentChartSpec, AgentRunStatus, AgentSuggestedQuery } from "@/lib/agent/types";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { editorLanguageOfTabType, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -28,6 +28,7 @@ import {
   type AgentCaptureView,
   type AgentPlanStatementView,
   type AgentRunTimeline,
+  type AgentTextAnswerView,
   type AgentTimelineItem,
   describeRunFailure,
   PACKAGE_REFUSAL_LABEL,
@@ -77,14 +78,14 @@ export interface AnswerCardProps {
   readonly engine?: ClientEngine | null;
   /** Puts a statement into the host's editor. Absent hosts are offered no control. */
   readonly onApplyStatement?: (sql: string) => void;
-  /** Asks the host to show a result the run stored. Same signature the rail passes on. */
-  readonly onShowArtifact?: (correlationId: string, chartSpec: AgentChartSpec | undefined) => void;
+  /** Asks the host to show a stored result: this run's, or that of `runId`, the earlier question an answer opens with. */
+  readonly onShowArtifact?: (correlationId: string, chartSpec: AgentChartSpec | undefined, runId?: string) => void;
   readonly onStop?: () => void;
   readonly onRetry?: () => void;
 }
 
-/** Which of the run's five outcomes this card is rendering. */
-type AnswerState = "failed" | "plan" | "report" | "refused" | "running";
+/** Which of the run's six outcomes this card is rendering. */
+type AnswerState = "failed" | "plan" | "text" | "report" | "refused" | "running";
 
 /**
  * The word above the card. "Answer" only where the run produced one: a refusal and a
@@ -93,6 +94,7 @@ type AnswerState = "failed" | "plan" | "report" | "refused" | "running";
  */
 const EYEBROWS: Readonly<Record<AnswerState, string>> = Object.freeze({
   plan: "Answer",
+  text: "Answer",
   report: "Answer",
   running: "Working",
   refused: "Outcome",
@@ -518,6 +520,7 @@ export function answerCardState(timeline: AgentRunTimeline): AnswerState | null 
   // so whatever it has composed so far is not yet "the answer".
   if (timeline.status === "paused") return "running";
   if (timeline.items.some((item) => item.planStatement !== undefined)) return "plan";
+  if (timeline.textAnswer !== null) return "text";
   if (timeline.report !== null) return "report";
   if (timeline.items.some((item) => item.planRefusal === true)) return "refused";
   if (timeline.status === "failed") return "failed";
@@ -558,6 +561,14 @@ export const AnswerCard = memo(function AnswerCard({
           language={statementLanguage(engineCatalog, engine, drafted)}
           capture={timeline.capture}
           onApplyStatement={onApplyStatement}
+        />
+      )}
+      {state === "text" && timeline.textAnswer !== null && (
+        <TextAnswer
+          answer={timeline.textAnswer}
+          opened={timeline.items.find((item) => item.isAnswer === true)}
+          onApplyStatement={onApplyStatement}
+          onShowArtifact={onShowArtifact}
         />
       )}
       {state === "report" && timeline.report !== null && (
@@ -722,6 +733,94 @@ function PlanAnswer({
         <div data-testid="agent-answer-request-refusal" className="mt-1">
           <QuotedBlock text={draft.requestCheck.sentence} testId="agent-answer-request-refusal-copy" />
         </div>
+      )}
+    </div>
+  );
+}
+
+/** What Studio says of a query inside an answer. None of them was run. */
+const SUGGESTION_NOTES: Readonly<Record<AgentSuggestedQuery["effect"], BlockNote>> = Object.freeze({
+  read: { text: "Not run.", warns: false },
+  change: { text: "Changes data. Not run.", warns: true },
+  unknown: { text: "May change data. Not run.", warns: true },
+});
+
+const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** "2 reads, 1 plan": a plan is counted apart, because its query was never run. */
+function evidenceCount(evidence: AgentTextAnswerView["reads"]): string {
+  const plans = evidence.filter(({ answered }) => answered === null).length;
+  const reads = evidence.length - plans;
+  return [...(reads === 0 ? [] : [counted(reads, "read")]), ...(plans === 0 ? [] : [counted(plans, "plan")])].join(
+    ", ",
+  );
+}
+
+/**
+ * What a run answered in text (#3889): the model's words, then Studio's facts about them and the reads behind them.
+ *
+ * Nothing here says that a number in the text was checked against the rows, because nothing checks it.
+ */
+function TextAnswer({
+  answer,
+  opened,
+  onApplyStatement,
+  onShowArtifact,
+}: {
+  readonly answer: AgentTextAnswerView;
+  readonly opened: AgentTimelineItem | undefined;
+  readonly onApplyStatement: ((sql: string) => void) | undefined;
+  readonly onShowArtifact: AnswerCardProps["onShowArtifact"];
+}) {
+  return (
+    <div data-testid="agent-answer-text" className="mt-1.5">
+      {/* The model's own words, behind the rule every quoted text of the rail stands behind. */}
+      <div data-testid="agent-answer-text-prose" className="space-y-1 border-l border-hairline-strong pl-2">
+        {renderProse(answer.text, {
+          onApplySql: onApplyStatement,
+          blockNote: (statement) => {
+            const query = answer.suggestions.find(({ sql }) => sql === statement);
+            return query === undefined ? undefined : SUGGESTION_NOTES[query.effect];
+          },
+        })}
+        <CopyButton text={answer.text} testId="agent-answer-text-copy" label="Copy all" />
+      </div>
+      {answer.facts.length > 0 && (
+        <ul data-testid="agent-answer-facts" className="mt-1 space-y-0.5 text-[0.625rem] text-fg-muted">
+          {answer.facts.map((fact) => (
+            <li key={fact}>{fact}</li>
+          ))}
+        </ul>
+      )}
+      <HydrationControls
+        sql={undefined}
+        artifactId={opened?.artifactId}
+        chartSpec={undefined}
+        testIdPrefix="agent-answer-"
+        onApply={undefined}
+        onShow={
+          onShowArtifact === undefined
+            ? undefined
+            : (correlationId, chartSpec) => onShowArtifact(correlationId, chartSpec, opened?.artifactRunId)
+        }
+      />
+      {answer.reads.length > 0 && (
+        <details data-testid="agent-answer-evidence" className="mt-1.5">
+          <summary className="cursor-pointer text-[0.625rem] text-fg-muted hover:text-fg-secondary">
+            Evidence · {evidenceCount(answer.reads)}
+          </summary>
+          <div className="mt-1 space-y-1.5">
+            {answer.reads.map((read) => (
+              <div key={read.id} data-testid="agent-answer-read" className="text-[0.625rem] text-fg-tertiary">
+                {read.answered === null
+                  ? `${read.resultId} · plan only, the query was not run`
+                  : `${read.resultId} · ${counted(read.answered.rows, "row")}`}
+                {read.answered?.limitReached === true && " · the most the agent reads at once"}
+                <QuotedBlock text={read.sql} testId="agent-answer-read-copy" className="mt-0.5" />
+              </div>
+            ))}
+          </div>
+        </details>
       )}
     </div>
   );

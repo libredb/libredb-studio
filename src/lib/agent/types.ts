@@ -590,6 +590,8 @@ export type AgentRunFailureReason =
 export type AgentRunStopReason =
   /** The model called `compose_report`; the run answered with citations. */
   | "report-composed"
+  /** The model answered in text and called no tool: how a run under `agent-investigation.2` ends (#3889). */
+  | "answered-in-text"
   /** The model stopped calling tools. A planning run's normal end; an agent run's silence. */
   | "model-stopped"
   /** A cancellation was requested and observed between turns. */
@@ -1247,7 +1249,21 @@ export type AgentGuidanceNotice =
    * Delivered as a TOOL RESULT instead of running the call; once per run.
    */
   | "compare-before-report"
-  | "tool-call-as-text";
+  | "tool-call-as-text"
+  /**
+   * A run that ends in text, asked for its answer (#3889): after a turn that held neither a text nor a call, or because
+   * it has made as many calls as its model is given. Delivered as a `user` message; what is left of its bound is
+   * counted off the ledger.
+   */
+  | "answer-due"
+  /**
+   * The three replies of such a run that hold a text and are no answer yet: one that only announces a call, one that
+   * writes a read query out in a run that read nothing, and one that is only JSON. Each is asked about once per run,
+   * with a count of its own, so no other ask uses it up.
+   */
+  | "announced-call"
+  | "query-not-run"
+  | "json-reply";
 
 /**
  * The billed reads the whole run had spent when a step settled (`RunReadAllowance` in `src/lib/db/read-allowance.ts`),
@@ -2005,7 +2021,49 @@ export type AgentRunEvent =
        * mutually exclusive by construction rather than by convention.
        */
       readonly stopReason?: AgentRunStopReason;
+      /**
+       * What the model answered, on a run that ends in text (#3889): its last turn, without the result markers it
+       * wrote. It is what is shown, what the next question is told, and what the goal rule reads. Absent on every other
+       * run, and on one that ended without an answer.
+       *
+       * What the answer rests on is not written here: every completed read is on its own `tool-completed` event.
+       */
+      readonly answerText?: string;
+      /** The result the answer opens with, which can be one of an earlier question. Absent where there is none. */
+      readonly answerResult?: AgentAnswerResult;
+      /** What the server knows about the answer and its text does not say. Absent where there is nothing to say. */
+      readonly answerFacts?: readonly AgentAnswerFact[];
+      /** The queries the answer's text holds in fenced blocks, in order. None of them was run. */
+      readonly suggestedQueries?: readonly AgentSuggestedQuery[];
     });
+
+/** A stored result of the conversation: its short name, and where its rows are. */
+export interface AgentAnswerResult {
+  readonly resultId: string;
+  readonly artifact: AgentArtifactReference;
+}
+
+/** One fact the server states beside an answer in text (#3889). Each is written only where it is true. */
+export type AgentAnswerFact =
+  /** No query was run: the text rests on the schema, on a plan or on what the conversation already held. */
+  | { readonly kind: "no-query" }
+  /** The opened result holds as many rows as one read may answer, so there may be more. */
+  | { readonly kind: "row-limit"; readonly rowCount: number }
+  /** The model was shown `shown` different rows of the opened result, in all the parts it asked for. */
+  | { readonly kind: "part-read"; readonly shown: number; readonly rowCount: number }
+  /** The text named a result this conversation does not hold. */
+  | { readonly kind: "unknown-result" }
+  /** The model server ended the reply at its length limit, so the text stops early. */
+  | { readonly kind: "reply-cut" };
+
+/**
+ * A query the model wrote into its answer, which nothing ran. `effect` is what the engine's own classifier says: `read`
+ * and `change` are what it recognised, and `unknown` is everything else, a block that was cut off included.
+ */
+export interface AgentSuggestedQuery {
+  readonly sql: string;
+  readonly effect: "read" | "change" | "unknown";
+}
 
 /**
  * One step of the conversation a run belongs to, as the SURFACE needs it.
@@ -2205,8 +2263,9 @@ export interface AgentRunRecord {
    * measured against the bar the run was opened under, read from the ledger rather than re-derived from a
    * manifest that may have changed since.
    *
-   * Optional, and absent reads as the verifier of the run's variant (for a ledger written before this field,
-   * the SQL workflow's verifier), which is what judged every run written then. An agent-mode header naming a
+   * Written on every agent run. Absent on a plan, and on an agent run opened while the rule was left out where it was
+   * the SQL workflow's, which `UNWRITTEN_GOAL_RULES` reads. The run's tools follow the rule too (`selectAgentTools`),
+   * so an unfinished run still holds what its rule asks for. An agent-mode header naming a
    * verifier with no rule, or a retired one, or a workflow with no variant on its language, is refused when the
    * ledger is read (`runHeaderRefusal`), so a folded agent-mode record only ever resolves to a rule `goalOf`
    * judges, with one exception: a rule a provider package's curated reading stated and no longer states is read

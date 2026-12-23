@@ -20,6 +20,8 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { BASELINE_NOTICES } from "@/lib/agent/models/notices";
+import { POINT_AT_RESULT, TEXT_ANSWER_NOTICES } from "@/lib/agent/text-ending";
+import { CITE_RESULT } from "@/lib/agent/tool-contracts";
 import type {
   AgentContextSnapshot,
   AgentRunEvent,
@@ -130,6 +132,8 @@ async function ask(
     readonly protocol?: "prompted";
     readonly attachments?: readonly AgentAttachment[];
     readonly priorNotes?: readonly AgentRunNote[];
+    /** The goal rule of a run that files its report, as one opened before answers in text has it (#3889). */
+    readonly verifier?: "agent-investigation.1";
   } = {},
 ): Promise<Drive> {
   await (server as StandInModelServer | undefined)?.stop();
@@ -169,7 +173,8 @@ async function ask(
     mode,
     workflowType: workflow,
     ...(more.protocol === undefined ? {} : { toolProtocol: more.protocol }),
-    ...persistedRunFacts(mode, workflow, POSTGRES.id, availability),
+    ...persistedRunFacts(mode, POSTGRES.id, availability),
+    ...(more.verifier === undefined ? {} : { verifier: more.verifier }),
     actor: { sessionId: "sess_1", role: "user" },
     connectionId: RUN_CONNECTION.id,
     objective: QUESTION,
@@ -254,7 +259,7 @@ describe("15 reads of 200 rows", () => {
     // Every result is there whole, in one line, or in a line of the work so far, and always by its name.
     const last = textOf(server.turns.at(-1)!);
     for (let read = 1; read <= 15; read += 1) {
-      const isWhole = last.includes(`Stored as artifact r${read}.`);
+      const isWhole = last.includes(`This is result r${read}.`);
       expect(last.includes(`r${read}: 200 rows, 3 columns. read_result shows its rows again.`), `r${read}`).toBe(
         !isWhole,
       );
@@ -330,32 +335,46 @@ describe("what the server counts", () => {
 });
 
 describe("a run that used its calls up", () => {
-  test("is told to call no tool it does not hold, and can still read the results that are one line", async () => {
+  test.each([
+    ["answers in text", undefined, ["read_result"]],
+    ["files its report", "agent-investigation.1", ["compose_report", "read_result"]],
+  ] as const)("%s, and is told to call no tool it does not hold", async (_what, verifier, kept) => {
     const report = { claims: [{ claim: "None.", evidence: [{ source: "artifact", correlationId: "r1" }] }] };
     let reopened = 0;
-    const { failure, events } = await ask({
-      model: "with-the-default-ceiling",
-      window: 16_384,
-      script: ({ tools }) => {
-        const turn = answered();
-        if (turn === 1) return { toolCalls: [{ name: "describe_tables", arguments: { tables: ["public.issues"] } }] };
-        if (tools.includes("run_read_query")) return read(turn);
-        reopened += 1;
-        if (reopened === 1) return { toolCalls: [{ name: "read_result", arguments: { result: "r1", rows: 3 } }] };
-        return { toolCalls: [{ name: "compose_report", arguments: report }] };
+    const { failure, events } = await ask(
+      {
+        model: "with-the-default-ceiling",
+        window: 16_384,
+        script: ({ tools }) => {
+          const turn = answered();
+          if (turn === 1) return { toolCalls: [{ name: "describe_tables", arguments: { tables: ["public.issues"] } }] };
+          if (tools.includes("run_read_query")) return read(turn);
+          reopened += 1;
+          if (reopened === 1) return { toolCalls: [{ name: "read_result", arguments: { result: "r1", rows: 3 } }] };
+          // The result it points at stands as one line by now.
+          if (verifier === undefined) return { text: "None was opened twice. [r2]" };
+          return { toolCalls: [{ name: "compose_report", arguments: report }] };
+        },
       },
-    });
+      verifier === undefined ? {} : { verifier },
+    );
     expect(failure).toBeUndefined();
-    expect(events.some((event) => event.kind === "report-composed")).toBe(true);
+    if (verifier === undefined) {
+      expect(textOf(server.turns.at(-1)!)).toMatch(/^r2: 200 rows, 3 columns\./m);
+      const ending = endingOf(events)!;
+      expect(ending).toMatchObject({ answerText: "None was opened twice.", answerResult: { resultId: "r2" } });
+      expect(ending.answerFacts?.map(({ kind }) => kind)).not.toContain("unknown-result");
+      expect(ending.contextUse).toMatchObject({ windowTokens: 16_384, measured: true });
+      // It is asked for its answer after the step that reached the ceiling, not before what that step was answered.
+      const asked = server.turns.find((turn) => !turn.tools.includes("run_read_query"))!;
+      expect(asked.messages.at(-1)!.text).toBe(TEXT_ANSWER_NOTICES.enoughRead);
+    } else expect(events.some((event) => event.kind === "report-composed")).toBe(true);
     const all = server.turns[0]!.tools;
     for (const [at, turn] of server.turns.entries()) {
       // What Studio says: not its standing instructions, not what the model wrote, and not the origin a fence names.
-      // The call that reaches the ceiling is answered that its tool is gone, in a sentence that has to name it.
       const said = turn.messages
         .filter(({ role }) => role === "user" || role === "tool")
-        .map(({ text }) =>
-          text.replaceAll(/^(?:\[UNTRUSTED DATABASE CONTENT: .*\]|There is no tool called .*)$/gm, ""),
-        );
+        .map(({ text }) => text.replaceAll(/^\[UNTRUSTED DATABASE CONTENT: .*\]$/gm, ""));
       const named = all.filter((name) => said.some((text) => text.includes(name)));
       expect(
         named.filter((name) => !turn.tools.includes(name)),
@@ -363,10 +382,91 @@ describe("a run that used its calls up", () => {
       ).toEqual([]);
     }
     const last = server.turns.at(-1)!;
-    expect(last.tools).toHaveLength(2);
-    expect(last.tools).toContain("read_result");
+    expect(last.tools.toSorted()).toEqual([...kept]);
     expect(textOf(last)).toContain("read_result shows its rows again.");
     expect(textOf(last)).toContain("Rows 1 to 3 are shown.");
+  });
+});
+
+describe("the calls of the turn that reaches the ceiling", () => {
+  /** How many reads one reply holds: the third reply of a native model goes past 12, a call written as text is alone. */
+  const cases = [
+    { ending: "text", protocol: "native", perTurn: 5, reads: 15 },
+    { ending: "text", protocol: "prompted", perTurn: 1, reads: 12 },
+    { ending: "a report", protocol: "native", perTurn: 5, reads: 15 },
+    { ending: "a report", protocol: "prompted", perTurn: 1, reads: 12 },
+  ] as const;
+
+  test.each(cases)("run, and the next turn's do not: $ending, $protocol", async ({ ending, protocol, ...count }) => {
+    const { perTurn, reads } = count;
+    const written = ({ toolCalls: [call] }: ReturnType<typeof read>) =>
+      JSON.stringify({ action: call!.name, arguments: call!.arguments });
+    const { failure, events } = await ask(
+      {
+        model: "with-the-default-ceiling",
+        window: 100_000,
+        script: () => {
+          const turn = answered();
+          if (turn > reads / perTurn + 1) return { text: "None was opened twice." };
+          const pages = Array.from({ length: perTurn }, (_, at) => read((turn - 1) * perTurn + at + 1));
+          if (protocol === "prompted") return { text: written(pages[0]!) };
+          return { toolCalls: pages.flatMap(({ toolCalls }) => toolCalls) };
+        },
+      },
+      {
+        ...(protocol === "prompted" ? { protocol } : {}),
+        ...(ending === "text" ? {} : { verifier: "agent-investigation.1" }),
+      },
+    );
+    expect(failure).toBeUndefined();
+    // Every read of the reply that reached the ceiling ran, and none of the reply after it.
+    expect(readsOf(events)).toBe(reads);
+    const [reached, refused] = server.turns.slice(reads / perTurn);
+    for (let result = reads; result > reads - perTurn; result -= 1) {
+      expect(textOf(reached!), `r${result}`).toMatch(new RegExp(`(?:This is result|Stored as artifact) r${result}\\.`));
+    }
+    expect(textOf(reached!)).not.toContain("There is no tool called");
+    expect(textOf(refused!)).toContain('There is no tool called "run_read_query" in this run.');
+    // The request after the ceiling offers the smaller set, in the channel the model reads its tools from.
+    const kept = ending === "text" ? ["read_result"] : ["compose_report", "read_result"];
+    if (protocol === "native") expect(reached!.tools.toSorted()).toEqual(kept);
+    else expect(textOf(reached!)).toContain("The tools available to this run have been reduced.");
+  });
+});
+
+describe("how a run that ends in text hears about the marker", () => {
+  const POINTS = "alone on a last line";
+
+  test("not with its first result, and with each from the second on", async () => {
+    const script = () => {
+      const turn = answered();
+      if (turn === 1) return read(1);
+      if (turn === 2) return { toolCalls: [{ name: "read_result", arguments: { result: "r1", from: 5, rows: 1 } }] };
+      if (turn === 3) return { toolCalls: [...read(2).toolCalls, ...read(3).toolCalls] };
+      if (turn === 4) return { toolCalls: [{ name: "read_result", arguments: { result: "r1", from: 9, rows: 1 } }] };
+      // The statement of the first read again, which is answered from what the run holds.
+      if (turn === 5) return read(1);
+      return { text: "None was opened twice.\n[r1]" };
+    };
+    const { failure, events } = await ask({ window: 100_000, script });
+    expect(failure).toBeUndefined();
+    const texts = server.turns.map((turn, at) =>
+      turn.messages
+        .slice(server.turns[at - 1]?.messages.length ?? 0)
+        .flatMap(({ role, text }) => (role === "tool" ? [text] : [])),
+    );
+    expect(texts.map((answers) => answers.map((text) => text.includes(POINTS)))).toEqual([
+      [],
+      [false],
+      [false],
+      [true, true],
+      [true],
+      [true],
+    ]);
+    // Its instructions say nothing of it either, and the first result still says its name.
+    expect(server.turns[0]!.messages.some(({ text }) => /\[r\d/.test(text))).toBe(false);
+    expect(texts[1]![0]).toContain("This is result r1.");
+    expect(endingOf(events)).toMatchObject({ answerText: "None was opened twice.", answerResult: { resultId: "r1" } });
   });
 });
 
@@ -518,6 +618,24 @@ describe("a run that is resumed", () => {
     expect(said?.text).not.toContain("read_result");
   });
 
+  test.each([
+    ["the marker of an answer in text", undefined, POINT_AT_RESULT],
+    ["the evidence of a report", "agent-investigation.1", CITE_RESULT],
+  ] as const)("is told once how to point at them: %s", async (_what, verifier, sentence) => {
+    const more = verifier === undefined ? {} : { verifier };
+    const saidOf = async (prior: readonly AgentRunEvent[]): Promise<string> => {
+      await ask({ script: () => ({ text: "Done." }) }, { prior, ...more });
+      return textOf(server.turns[0]!);
+    };
+    const said = await saidOf(earlier);
+    for (const one of [POINT_AT_RESULT, CITE_RESULT]) expect(said.includes(one), one).toBe(one === sentence);
+    // One result leaves an answer in text nothing to choose. A claim has to cite it all the same.
+    const one = await saidOf(earlier.filter((event) => !("resultId" in event) || event.resultId === "r2"));
+    expect(one).toContain("r2: 200 rows, 2 columns.");
+    expect(one.includes(sentence)).toBe(verifier !== undefined);
+    if (verifier === undefined) expect(one).toContain("None of it will be done again.\n");
+  });
+
   test("hears what it presented, what was not run and what was declined", async () => {
     const completed = earlier.find((event) => event.kind === "tool-completed")!;
     const prior: readonly AgentRunEvent[] = [
@@ -585,7 +703,7 @@ describe("a run that is resumed", () => {
           { text: "It is done." },
         ],
       },
-      { prior: earlier },
+      { prior: earlier, verifier: "agent-investigation.1" },
     );
     expect(events.some((event) => event.kind === "call-held")).toBe(true);
     const messages = server.turns.at(-1)!.messages;
@@ -728,6 +846,7 @@ describe("what the person who waits is told beside the calls", () => {
           tab: { id: "tab-1", name: "Query 1", textHash: "0".repeat(64) },
           statement: "SELECT id FROM issues ".repeat(times),
         })),
+        verifier: "agent-investigation.1",
       },
     );
     info.mockRestore();

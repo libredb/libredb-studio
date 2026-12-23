@@ -178,7 +178,7 @@ async function startRun(
   return service.start({
     mode,
     workflowType,
-    ...persistedRunFacts(mode, workflowType, connection.type, availability),
+    ...persistedRunFacts(mode, connection.type, availability),
     actor: { sessionId: "sess_1", role: "user" },
     connectionId: connection.id,
     objective: "How many orders are there?",
@@ -468,7 +468,7 @@ describe("control 3.43: the run read allowance", () => {
       service.start({
         mode: "agent",
         workflowType: "investigation",
-        ...persistedRunFacts("agent", "investigation", connection.type, availability),
+        ...persistedRunFacts("agent", connection.type, availability),
         actor: { sessionId: "sess_1", role: "user" },
         connectionId: connection.id,
         objective,

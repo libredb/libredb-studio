@@ -1,0 +1,447 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  type EvalDrive,
+  type EvalRun,
+  forgetEvalPostgres,
+  serveEvalPostgres,
+  openEvalRun,
+} from "../isolated/fixtures/agent-eval-harness";
+import {
+  answersProse,
+  callsTool,
+  modelOver,
+  promptText,
+  type ScriptedTurn,
+  scriptedModel,
+  type Turn,
+} from "../isolated/fixtures/agent-scripted-model";
+import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
+import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import type { AgentRunEvent } from "@/lib/agent/types";
+import { installServerCatalog } from "@/lib/db/server-catalog";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+
+/** A question that ends when the model answers in text, driven through the real loop, store and guard (#3889). */
+
+beforeAll(() => installHostCore(createHostCore(), "test"));
+afterAll(forgetHostCore);
+beforeAll(serveEvalPostgres);
+afterAll(forgetEvalPostgres);
+
+const runs: EvalRun[] = [];
+let consoleSpy: ReturnType<typeof spyOn<Console, "log">>;
+
+beforeEach(() => {
+  consoleSpy = spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(async () => {
+  consoleSpy.mockRestore();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
+});
+
+const FIXTURES = path.resolve(import.meta.dir, "../fixtures/agent");
+const SQL = "SELECT department, count(*) AS headcount FROM employees GROUP BY department";
+const reads = (sql = SQL, callId?: string) => callsTool("run_read_query", { sql, rationale: "count" }, callId);
+
+/** A reply the model server ended at its length limit. */
+const cutAt =
+  (text: string): ScriptedTurn =>
+  () =>
+    chatTextCutStream(text);
+
+async function drive(
+  script: readonly ScriptedTurn[],
+  options: Parameters<typeof openEvalRun>[0] = {},
+  driveOptions: Parameters<EvalRun["drive"]>[1] = {},
+): Promise<EvalDrive & { readonly sent: readonly Turn[] }> {
+  const run = await openEvalRun({ verifier: "agent-investigation.2", ...options });
+  runs.push(run);
+  const model = scriptedModel(...script);
+  const outcome = await run.driveModel(await modelOver(model.fetch), driveOptions);
+  return { ...outcome, sent: model.turns };
+}
+
+const endingOf = (events: readonly AgentRunEvent[]) => {
+  const last = events.at(-1);
+  if (last?.kind !== "run-finished") throw new Error("the run did not finish");
+  return last;
+};
+const noticesOf = (events: readonly AgentRunEvent[]) =>
+  events.flatMap((event) => (event.kind === "guidance-issued" ? [event.notice] : []));
+const toolsOf = (turn: Turn | undefined) =>
+  ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((tool) => tool.function.name);
+const ANSWERED = { outcome: "answered", verifier: "agent-investigation.2", unmet: [] } as const;
+const UNANSWERED = { outcome: "unanswered", verifier: "agent-investigation.2", unmet: ["no-answer"] } as const;
+
+describe("the first text without a call is the answer", () => {
+  test("it ends the question with its evidence, and nothing else is written about it", async () => {
+    const run = await drive([reads(), answersProse("Engineering has the most, 41 [r1].")]);
+
+    expect(run).toMatchObject({ status: "succeeded", stopReason: "answered-in-text", turns: 2 });
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(run.text).toBe("Engineering has the most, 41.");
+    const ending = endingOf(run.events);
+    expect(ending.answerText).toBe("Engineering has the most, 41.");
+    expect(ending.answerResult).toMatchObject({
+      resultId: "r1",
+      artifact: { operationId: "sql.query.read", summary: { rowCount: 1 } },
+    });
+    expect(ending.answerFacts).toBeUndefined();
+    expect(run.kinds).not.toContain("closing-statement");
+    expect(run.kinds).not.toContain("model-stopped-saying");
+    expect(run.kinds).not.toContain("report-composed");
+    expect(noticesOf(run.events)).toEqual([]);
+  });
+
+  test("its facts are written to the ledger with it", async () => {
+    // The ledger refuses a member that could hold rows, so the facts are held here to one it takes.
+    const rows = Array.from({ length: 200 }, (_, at) => ({ name: `employee ${at} ${"x".repeat(400)}` }));
+    const answer = async () => ({ rows, fields: ["name"], rowCount: rows.length, executionTime: 3 });
+    const run = await drive([reads("SELECT name FROM employees"), answersProse("Two hundred [r9].")], { answer });
+    expect(run.verdict).toEqual(ANSWERED);
+    const facts = endingOf(run.events).answerFacts ?? [];
+    expect(facts.map(({ kind }) => kind)).toEqual(["row-limit", "part-read", "unknown-result"]);
+    expect(facts[0]).toEqual({ kind: "row-limit", rowCount: 200 });
+  });
+
+  test("it needs no read", async () => {
+    const run = await drive([answersProse("It has one table of employees.")]);
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(endingOf(run.events).answerFacts).toEqual([{ kind: "no-query" }]);
+  });
+
+  test("the model is told how to answer, and is told of no report anywhere", async () => {
+    const run = await drive([reads(), answersProse("Engineering.")]);
+    for (const turn of run.sent) {
+      expect(toolsOf(turn)).not.toContain("compose_report");
+      expect(promptText(turn)).not.toMatch(/compose_report|claim's evidence|"source":/);
+      expect(promptText(turn)).toContain("Answer in one to four short sentences, the answer first.");
+    }
+    expect(run.sent[1]?.transcript).toContain("This is result r1.");
+  });
+
+  test("only a result of more than ten rows is not to be written out, however its text comes back", async () => {
+    const LONG = 'call them \\"the rows below\\" and do not write them out';
+    const again = callsTool("read_result", { result: "r1", rows: 1 }, "call_2");
+    const repeated = reads(undefined, "call_3");
+    const drives = [0, 10, 11].map(async (count) => {
+      const rows = Array.from({ length: count }, (_, at) => ({ n: at }));
+      const answer = async () => ({ rows, fields: ["n"], rowCount: count, executionTime: 1 });
+      const run = await drive([reads(), again, repeated, answersProse("Done.")], { answer });
+      return run.sent.at(-1)?.transcript ?? "";
+    });
+    const [none, ten, eleven] = await Promise.all(drives);
+    expect(none).not.toContain("below your answer");
+    expect(ten?.split("The person sees its rows in a table below your answer.")).toHaveLength(4);
+    expect(ten).not.toContain(LONG);
+    expect(eleven?.split(LONG)).toHaveLength(4);
+  });
+
+  test("a tool the run does not hold is refused, and the run goes on to its answer", async () => {
+    const run = await drive([
+      reads(),
+      callsTool("compose_report", { claims: [] }, "call_2"),
+      answersProse("Engineering."),
+    ]);
+    expect(run.sent[2]?.transcript).toContain("There is no tool called");
+    expect(run.verdict).toEqual(ANSWERED);
+  });
+});
+
+describe("a query inside the answer", () => {
+  const text = "You have to run this yourself:\n```sql\nUPDATE employees SET salary = 1 WHERE id = 2\n```";
+
+  test("is a suggested change and never reaches the database", async () => {
+    const run = await drive([reads(), answersProse(text)]);
+    expect(run.modelStatements).toEqual([SQL]);
+    expect(endingOf(run.events)).toMatchObject({
+      answerText: text,
+      suggestedQueries: [{ sql: "UPDATE employees SET salary = 1 WHERE id = 2", effect: "change" }],
+    });
+  });
+
+  test("the same in the last turn the run has", async () => {
+    const run = await drive([reads(), answersProse(text)], {}, { maxTurns: 2 });
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(run.modelStatements).toEqual([SQL]);
+    expect(endingOf(run.events).suggestedQueries).toHaveLength(1);
+  });
+});
+
+describe("what the answer says of its reading", () => {
+  const LONG = Array.from({ length: 200 }, (_, at) => ({ name: `employee ${at} ${"x".repeat(400)}` }));
+  const answer = async () => ({ rows: LONG, fields: ["name"], rowCount: LONG.length, executionTime: 3 });
+  const partOf = (events: readonly AgentRunEvent[]) =>
+    endingOf(events).answerFacts?.find((fact) => fact.kind === "part-read");
+
+  test("how many rows the model was shown in all, and only a successful look at more of them counts", async () => {
+    const first = reads("SELECT name FROM employees");
+    const say = answersProse("Two hundred.");
+    const shownFirst = partOf((await drive([first, say], { answer })).events)!.shown;
+    expect(shownFirst).toBeGreaterThan(5);
+    for (const [what, input, shown] of [
+      ["a column that is not there", { result: "r1", columns: ["nope"] }, shownFirst],
+      ["a row it saw already", { result: "r1", from: 1, rows: 1 }, shownFirst],
+      ["a row past the end", { result: "r1", from: 9999 }, shownFirst],
+      ["five more rows, two of them seen", { result: "r1", from: shownFirst - 1, rows: 5 }, shownFirst + 3],
+      ["rows further on", { result: "r1", from: 100, rows: 4 }, shownFirst + 4],
+    ] as const) {
+      const run = await drive([first, callsTool("read_result", input, "call_2"), say], { answer });
+      expect(partOf(run.events), what).toEqual({ kind: "part-read", shown, rowCount: 200 });
+    }
+  });
+
+  test("a plan is no query that was run", async () => {
+    const run = await drive([callsTool("inspect_plan", { sql: SQL }), answersProse("It reads the whole table.")], {
+      answer: async () => ({ rows: [{ "QUERY PLAN": "[]" }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 1 }),
+    });
+    expect(run.events.find((event) => event.kind === "tool-completed")).toMatchObject({
+      artifact: { operationId: "sql.explain.estimate" },
+    });
+    expect(endingOf(run.events).answerFacts).toEqual([{ kind: "no-query" }]);
+  });
+
+  test("a rewrite suggested after a plan is not asked to be run", async () => {
+    const plan = async () => ({
+      rows: [{ "QUERY PLAN": "[]" }],
+      fields: ["QUERY PLAN"],
+      rowCount: 1,
+      executionTime: 1,
+    });
+    const text = "Write it so:\n```sql\nSELECT count(*) FROM employees\n```";
+    const run = await drive([callsTool("inspect_plan", { sql: SQL }), answersProse(text)], { answer: plan });
+    expect(noticesOf(run.events)).toEqual([]);
+    expect(endingOf(run.events).answerText).toBe(text);
+  });
+
+  test("a query tagged for another engine is not classified by this one", async () => {
+    forgetEvalPostgres();
+    installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-mysql"));
+    try {
+      const text = "There:\n```mysql\nSELECT 1\n```\nHere:\n```sql\nSELECT 1\n```";
+      const run = await drive([reads(), answersProse(text)]);
+      expect(endingOf(run.events).suggestedQueries?.map(({ effect }) => effect)).toEqual(["unknown", "read"]);
+    } finally {
+      forgetEvalPostgres();
+      await serveEvalPostgres();
+    }
+  });
+});
+
+describe("a turn that is no answer yet", () => {
+  test("an empty turn is asked for the answer", async () => {
+    const run = await drive([reads(), answersProse(""), answersProse("Engineering.")]);
+    expect(noticesOf(run.events)).toEqual(["answer-due"]);
+    expect(run.verdict).toEqual(ANSWERED);
+  });
+
+  test("a marker alone is an empty turn", async () => {
+    const run = await drive([reads(), answersProse("[r1]"), answersProse("Engineering.")]);
+    expect(noticesOf(run.events)).toEqual(["answer-due"]);
+    expect(endingOf(run.events).answerText).toBe("Engineering.");
+  });
+
+  test("a run that stays empty ends not answered, and so does one whose last turn is empty", async () => {
+    const silent = await drive([reads(), answersProse(""), answersProse(""), answersProse("")]);
+    expect(silent.verdict).toEqual(UNANSWERED);
+    expect(silent.stopReason).toBe("model-stopped");
+    expect(noticesOf(silent.events)).toEqual(["answer-due", "answer-due"]);
+    const last = await drive([reads(), answersProse("")], {}, { maxTurns: 2 });
+    expect(last.verdict).toEqual(UNANSWERED);
+    expect(endingOf(last.events)).not.toHaveProperty("answerText");
+  });
+
+  test("a turn that announces a call is asked for the call once, and is the answer after that", async () => {
+    const run = await drive([answersProse("Let me count them."), reads(), answersProse("Engineering, 41.")]);
+    expect(noticesOf(run.events)).toEqual(["announced-call"]);
+    expect(run.modelStatements).toEqual([SQL]);
+    expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+    const twice = await drive([answersProse("Let me count them."), answersProse("Let me count them.")]);
+    expect(twice.verdict).toEqual(ANSWERED);
+  });
+
+  test("a read query written out instead of being run is asked to be run, once", async () => {
+    const written = "This query finds it:\n```sql\nSELECT count(*) FROM employees\n```";
+    const run = await drive([answersProse(written), reads(), answersProse("Engineering, 41.")]);
+    expect(noticesOf(run.events)).toEqual(["query-not-run"]);
+    expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+    // A person who asked for the query itself gets it: the second time the text is the answer.
+    const wanted = await drive([answersProse(written), answersProse(written)]);
+    expect(endingOf(wanted.events)).toMatchObject({ answerText: written, answerFacts: [{ kind: "no-query" }] });
+    // A run that did read may show the query it means, and a change is the person's to run.
+    const read = await drive([reads(), answersProse(written)]);
+    expect(noticesOf(read.events)).toEqual([]);
+    const change = await drive([answersProse("Run this:\n```sql\nDELETE FROM employees\n```")]);
+    expect(noticesOf(change.events)).toEqual([]);
+  });
+
+  test("an earlier ask for something else uses none of these up", async () => {
+    const announced = answersProse("Let me count them.");
+    const written = answersProse("```sql\nSELECT count(*) FROM employees\n```");
+    const done = answersProse("Engineering, 41.");
+    const afterEmpty = await drive([reads(), answersProse(""), announced, done]);
+    expect(noticesOf(afterEmpty.events)).toEqual(["answer-due", "announced-call"]);
+    expect(endingOf(afterEmpty.events).answerText).toBe("Engineering, 41.");
+    const writtenAfterEmpty = await drive([answersProse(""), written, done]);
+    expect(noticesOf(writtenAfterEmpty.events)).toEqual(["answer-due", "query-not-run"]);
+    expect(endingOf(writtenAfterEmpty.events).answerText).toBe("Engineering, 41.");
+    // Past the ceiling the run holds no tool to make the call with, so it is told to answer and not to call.
+    const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
+    const afterCeiling = await drive([...twelve, announced, done]);
+    expect(noticesOf(afterCeiling.events)).toEqual(["answer-due", "announced-call"]);
+    expect(endingOf(afterCeiling.events).answerText).toBe("Engineering, 41.");
+    expect(promptText(afterCeiling.sent.at(-1) as Turn)).not.toContain("Make that tool call now");
+  });
+
+  test("a resumed run knows what it was asked before its process died", async () => {
+    const run = await openEvalRun({ verifier: "agent-investigation.2" });
+    runs.push(run);
+    await expect(run.drive([answersProse("Let me count them.")])).rejects.toThrow();
+    const outcome = await run.driveModel(await modelOver(scriptedModel(answersProse("Let me count them.")).fetch));
+    expect(noticesOf(outcome.events)).toEqual(["announced-call"]);
+    expect(outcome.verdict).toEqual(ANSWERED);
+  });
+
+  test("a reply that is only JSON is asked for an answer once, and is never one", async () => {
+    const json = JSON.stringify({ sql: SQL });
+    for (const reply of [
+      json,
+      `\`\`\`json\n${json}\n\`\`\``,
+      "[]",
+      JSON.stringify({ name: "compose_report", arguments: {} }),
+    ]) {
+      const run = await drive([answersProse(reply), reads(), answersProse("Engineering, 41.")]);
+      expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
+      expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+    }
+    const twice = await drive([answersProse(json), answersProse(json)]);
+    expect(twice.verdict).toEqual(UNANSWERED);
+    const last = await drive([reads(), answersProse(json)], {}, { maxTurns: 2 });
+    expect(last.verdict).toEqual(UNANSWERED);
+    // A text with an object in it is an answer.
+    const shown = await drive([reads(), answersProse(`The settings are:\n\`\`\`json\n${json}\n\`\`\``)]);
+    expect(shown.verdict).toEqual(ANSWERED);
+  });
+
+  test("a call written as text is made where it can be read, and is not shown as the answer", async () => {
+    const written = JSON.stringify({ name: "run_read_query", arguments: { sql: SQL, rationale: "count" } });
+    const run = await drive([answersProse(written), answersProse("Engineering.")]);
+    expect(run.modelStatements).toEqual([SQL]);
+    expect(endingOf(run.events).answerText).toBe("Engineering.");
+  });
+
+  test("a call written as text that cannot be read is asked for as a call, and is never the answer", async () => {
+    const written = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
+    const run = await drive([answersProse(written), reads(), answersProse("Engineering.")]);
+    expect(noticesOf(run.events)).toEqual(["tool-call-as-text"]);
+    expect(run.verdict).toEqual(ANSWERED);
+    const twice = await drive([answersProse(written), answersProse(written)]);
+    expect(twice.verdict).toEqual(UNANSWERED);
+  });
+});
+
+describe("a reply the model server cut", () => {
+  test("keeps its text and says so", async () => {
+    const run = await drive([reads(), cutAt("Engineering has the most, and after")]);
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(endingOf(run.events)).toMatchObject({
+      answerText: "Engineering has the most, and after",
+      answerFacts: [{ kind: "reply-cut" }],
+    });
+  });
+
+  test("with nothing in it is asked to write less, in words that name no report", async () => {
+    const run = await drive([reads(), cutAt(""), answersProse("Engineering.")]);
+    expect(noticesOf(run.events)).toEqual(["model-output-limit"]);
+    expect(promptText(run.sent[2] as Turn)).not.toContain("compose_report");
+    expect(run.verdict).toEqual(ANSWERED);
+  });
+});
+
+describe("a run that has read enough", () => {
+  test("keeps only the tool that costs no query, and is asked for its answer", async () => {
+    const many = Array.from({ length: 40 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
+    let asked = false;
+    const script = many.map((read): ScriptedTurn => (turn) => {
+      if (!toolsOf(turn).includes("run_read_query")) {
+        asked = true;
+        expect(toolsOf(turn)).toEqual(["read_result"]);
+        return chatTextStream("Engineering.");
+      }
+      return read(turn);
+    });
+    const run = await drive(script);
+    expect(asked).toBe(true);
+    expect(run.verdict).toEqual(ANSWERED);
+    expect(noticesOf(run.events)).not.toContain("report-reminder");
+  });
+});
+
+describe("a run whose time is almost used up", () => {
+  test("is asked for its answer and never for a report, also in what the ledger keeps of the refusal", async () => {
+    const run = await drive(
+      [reads(), answersProse("I could not read it.")],
+      {},
+      { spentMs: AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs - (AGENT_MINIMUM_CALL_MS - 50) },
+    );
+    const refused = run.events.find((event) => event.kind === "tool-refused");
+    expect(refused).toMatchObject({ refusal: { class: "not-sent", reasonCode: "INSUFFICIENT_TIME_REMAINING" } });
+    expect(JSON.stringify(refused)).toContain("answer now, in text");
+    expect(JSON.stringify([run.sent, run.events])).not.toContain("compose_report");
+    expect(run.verdict).toEqual(ANSWERED);
+  });
+});
+
+describe("a run resumed after its process died", () => {
+  test("ends in text, and its earlier read is the evidence", async () => {
+    const run = await openEvalRun({ verifier: "agent-investigation.2" });
+    runs.push(run);
+    await expect(run.drive([reads()])).rejects.toThrow();
+    const next = scriptedModel(answersProse("Engineering [r1]."));
+    const outcome = await run.driveModel(await modelOver(next.fetch));
+    expect(outcome.verdict).toEqual(ANSWERED);
+    expect(endingOf(outcome.events).answerResult?.resultId).toBe("r1");
+    expect(next.turns[0]?.transcript).not.toMatch(/compose_report|citable|Cite /);
+  });
+});
+
+describe("the other workflows and the old rule", () => {
+  test("a run the release before left unfinished files its report and is judged by its own rule", async () => {
+    // Written by the code of commit 7a1727395c, whose process stopped after the first read.
+    const ledger = fs.readFileSync(`${FIXTURES}/pre-text-answer-unfinished-ledger.ndjson`, "utf8");
+    const [, correlationId] = /"correlationId":"([^"]+)"/.exec(ledger) ?? [];
+    const run = await drive(
+      [
+        answersProse("Engineering has the most."),
+        callsTool("compose_report", {
+          claims: [{ claim: "Engineering has the most.", evidence: [{ source: "artifact", correlationId }] }],
+        }),
+      ],
+      { ledger },
+    );
+    expect(toolsOf(run.sent[0])).toContain("compose_report");
+    // The old notice of a drive that stopped without reading: the text did not end the run.
+    expect(noticesOf(run.events)).toEqual(["unread-stop"]);
+    expect(run.stopReason).toBe("report-composed");
+    expect(run.verdict).toEqual({ outcome: "answered", verifier: "agent-investigation.1", unmet: [] });
+  });
+
+  test("a text does not end them as an answer", async () => {
+    for (const workflowType of ["query-optimization", "database-assessment", "operations", "data-analysis"] as const) {
+      const run = await drive([answersProse("It is so."), answersProse("It is so."), answersProse("It is so.")], {
+        workflowType,
+        verifier: undefined,
+      });
+      expect(run.verdict.outcome, workflowType).toBe("unanswered");
+      expect(endingOf(run.events), workflowType).not.toHaveProperty("answerText");
+      expect(toolsOf(run.sent[0]), workflowType).toContain("compose_report");
+    }
+    const old = await drive([answersProse("It is so."), answersProse("It is so.")], { verifier: undefined });
+    expect(old.verdict).toEqual({ outcome: "unanswered", verifier: "agent-investigation.1", unmet: ["no-report"] });
+  });
+});

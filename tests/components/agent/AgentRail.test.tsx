@@ -3012,7 +3012,7 @@ describe("AgentRail", () => {
      * of its ceilings is reading a run that was asked to stop rather than one that
      * gave up. The meter is where that is said, because it is where the ceilings are.
      */
-    test("the meter says the last turns are kept back for the report", () => {
+    test("the meter says the last turns are kept back for the answer, in words that hold for both endings", () => {
       const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
 
       // Written out rather than read back from the constants, for the same reason
@@ -3021,6 +3021,8 @@ describe("AgentRail", () => {
       expect(reserve).toContain("2 model turns");
       expect(reserve).toContain("20.0 s");
       expect(reserve).toContain("asked to stop");
+      expect(reserve).toContain("to answer in text or file its report");
+      expect(reserve).not.toMatch(/claims|kept back for the report/);
     });
 
     /**
@@ -3461,6 +3463,40 @@ describe("AgentRail", () => {
       await waitFor(() => {
         expect(onShowArtifact).toHaveBeenCalledWith({ runId: "arun_1", correlationId: "corr_answer" });
       });
+    });
+
+    test("the result an answer in text opens with is shown, under the earlier run that read it", async () => {
+      const onShowArtifact = mock(() => {});
+      const finished = `${JSON.stringify({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 1_004,
+          status: "succeeded",
+          stopReason: "answered-in-text",
+          answerText: "The north leads.",
+          answerResult: {
+            resultId: "r1",
+            artifact: {
+              correlationId: "corr_before",
+              runId: "arun_0",
+              operationId: "sql.query.read",
+              summary: { rowCount: 4, columnNames: ["region"], elapsedMs: 12 },
+            },
+          },
+        },
+      })}\n`;
+      mockAgentFetch([OPENED_LINE, STARTED_LINE, finished]);
+      const view = await runWith({ onShowArtifact });
+
+      await view.findByTestId("agent-answer-text");
+      const reference = { runId: "arun_0", correlationId: "corr_before" };
+      await waitFor(() => expect(onShowArtifact).toHaveBeenCalledWith(reference));
+      // The card is the one place that offers it again, and it asks for the same run's result.
+      expect(view.queryByTestId("agent-show-result")).toBeNull();
+      fireEvent.click(view.getByTestId("agent-answer-show-result"));
+      expect(onShowArtifact).toHaveBeenCalledTimes(2);
+      expect(onShowArtifact).toHaveBeenLastCalledWith(reference);
     });
 
     test("an ordinary stored result is not shown on its own: only the answer is", async () => {

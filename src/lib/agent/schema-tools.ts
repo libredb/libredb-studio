@@ -64,10 +64,12 @@ export const READ_RESULT_DEFINITION = Object.freeze({
 } satisfies AgentToolDefinition);
 
 /** Said to a run that holds both tools, and to no other: a run is never told to call what it does not have. */
-export const SCHEMA_TOOLS_RULE = [
+export const SCHEMA_TOOLS_USE = [
   "The schema inventory can name tables without their columns.",
   "Before you use such a table, call describe_tables for it, and never guess a column.",
   "When no name fits the question, call search_schema with the words the schema would use.",
   "The existing indexes of a table come from describe_tables too.",
-  "What both answer is part of the schema inventory: cite it as the inventory.",
 ].join(" ");
+
+/** The same, for a run that files a report and cites the inventory in it. */
+export const SCHEMA_TOOLS_RULE = `${SCHEMA_TOOLS_USE} What both answer is part of the schema inventory: cite it as the inventory.`;

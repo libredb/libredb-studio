@@ -375,6 +375,17 @@ describe("one conversation", () => {
     expect((await opened(runId)).turns[0]?.answerText).toBe("12 orders.\n\n7 shipped.");
   });
 
+  test("an answer in text is a turn's answer text, as the ending recorded it", async () => {
+    const runId = await ask();
+    const { service } = at();
+    await service.markRunning(runId);
+    await service.finish(runId, "succeeded", {
+      stopReason: "answered-in-text",
+      answer: { answerText: "There are 41 orders." },
+    });
+    expect((await opened(runId)).turns[0]?.answerText).toBe("There are 41 orders.");
+  });
+
   test("20 questions, each with the capture of a large schema, are read a page at a time and sent without it", async () => {
     // Small enough for CI: the time at the real size is measured by hand.
     const objects = Array.from({ length: 60 }, (_, n) => ({ name: `public.table_${n}`, kind: "table" }));

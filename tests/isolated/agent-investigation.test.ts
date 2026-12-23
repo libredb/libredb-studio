@@ -6248,7 +6248,7 @@ describe("a run whose grounding the execution profile refuses", () => {
     return b.service.start({
       mode,
       workflowType,
-      ...persistedRunFacts(mode, workflowType, type, availability),
+      ...persistedRunFacts(mode, type, availability),
       actor: ACTOR,
       connectionId: "conn_1",
       objective: OBJECTIVE,
@@ -8343,6 +8343,88 @@ describe("the text of each turn while it is written (#3890)", () => {
       { kind: "answer-text", turn: 2, text: "I am done." },
       { kind: "answer-text-end", turn: 2, final: false },
     ]);
+  });
+
+  describe("of a run that ends in text (#3889)", () => {
+    const startInText = (b: Boot) =>
+      b.service.start({
+        mode: "agent",
+        workflowType: "investigation",
+        verifier: "agent-investigation.2",
+        actor: ACTOR,
+        connectionId: "conn_1",
+        objective: OBJECTIVE,
+      });
+    const LONG = "The orders table holds one row for each order. ".repeat(10);
+    const ANSWER = "There are 41 orders.";
+
+    test.each([
+      ["announces a call", answersProse("Let me count them."), "Let me count them."],
+      ["writes a query out", answersProse("```sql\nSELECT 1\n```"), "```sql\nSELECT 1\n```"],
+      ["is only JSON", answersProse('{"rows": 41}'), '{"rows": 41}'],
+      ["was cut while it announced a call", () => chatTextCutStream(`${LONG}Let me count them`), null],
+      ["is empty", answersProse(""), ""],
+    ] as const)("a turn that %s is ended as not the answer, and the last one stays", async (_what, turn, said) => {
+      const b = boot(freshDataDir());
+      const { runId } = await startInText(b);
+      const { stopReason } = await drive(b, runId, turn, answersProse(ANSWER));
+      expect(stopReason).toBe("answered-in-text");
+      const lines = await textLines(b, runId);
+      const last = lines.at(-1);
+      expect(last).toEqual({ kind: "answer-text", turn: 2, text: ANSWER });
+      const before = lines.slice(0, -1);
+      if (said === "") return expect(before).toEqual([]);
+      expect(before.at(-1)).toEqual({ kind: "answer-text-end", turn: 1, final: false });
+      const text = before.flatMap((line) => (line.kind === "answer-text" ? [line.text] : [])).join("");
+      if (said === null) expect(text).toStartWith("The orders table");
+      else expect(text).toBe(said);
+    });
+
+    const recorded = async (b: Boot, runId: string) => (await b.service.status(runId))!.record.events;
+
+    test("its answer is recorded as it was shown: a credential of the connection is withheld in both", async () => {
+      const b = boot(freshDataDir());
+      const password = `P${randomUUID()}`;
+      const { runId } = await startInText(b);
+      const query = `\`\`\`sql\nSELECT '${password}'\n\`\`\``;
+      await runInvestigation(runId, {
+        service: b.service,
+        model: await modelOver(
+          scriptedModel(
+            answersProse(JSON.stringify({ password })),
+            answersProse(`It is ${password}. [r9]\n${query}\nThat is all.`),
+          ).fetch,
+        ),
+        resources: { ...b.resources, connection: { ...b.resources.connection, password } },
+      });
+      const events = await recorded(b, runId);
+      // The JSON is read as what the model wrote, although nobody is shown it.
+      expect(events.flatMap((event) => (event.kind === "guidance-issued" ? [event.notice] : []))).toEqual([
+        "json-reply",
+      ]);
+      const ending = events.at(-1);
+      if (ending?.kind !== "run-finished") throw new Error("the run did not finish");
+      expect(ending.answerText).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(ending.suggestedQueries).toBeUndefined();
+      expect(ending.answerFacts).toEqual([{ kind: "no-query" }]);
+      expect(JSON.stringify([events, await textLines(b, runId)])).not.toContain(password);
+    });
+
+    test("an answer that was whole when a stop from another process was read is kept, and the run is stopped", async () => {
+      const b = boot(freshDataDir());
+      const { runId } = await startInText(b);
+      const result = await drive(b, runId, async () => {
+        await b.store.requestCancellation(runId, ACTOR);
+        return chatTextStream(ANSWER);
+      });
+      expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled", text: ANSWER });
+      expect((await recorded(b, runId)).at(-1)).toMatchObject({
+        status: "cancelled",
+        stopReason: "cancelled",
+        answerText: ANSWER,
+        goalVerdict: { outcome: "unanswered", unmet: ["cancelled"] },
+      });
+    });
   });
 
   test("a credential of the connection the model writes is withheld", async () => {

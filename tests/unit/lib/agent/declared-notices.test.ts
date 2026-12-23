@@ -244,3 +244,25 @@ describe("what a curated reading's run is told from its declared words", () => {
     expect(told[2]).toHaveLength(1);
   });
 });
+
+describe("an investigation in a provider package's own language", () => {
+  test("files its report under the rule its package names, and a text does not end it (#3889)", async () => {
+    answersEverything(HELD_ENGINE);
+    const run = await driveDeclaredReading(HELD_ENGINE, {
+      workflowType: "investigation",
+      turns: [
+        callsTool("run_read_query", { statement: JSON.stringify({ read: "topics" }) }, "call_read"),
+        answersProse("There are two topics."),
+        reportOn("first"),
+      ],
+    });
+
+    expect(run.record.verifier).toBe("agent-investigation.1");
+    expect(guidance(run.events)).toEqual(["report-reminder"]);
+    expect(run.events.at(-1)).toMatchObject({
+      kind: "run-finished",
+      stopReason: "report-composed",
+      goalVerdict: { outcome: "answered", verifier: "agent-investigation.1" },
+    });
+  });
+});

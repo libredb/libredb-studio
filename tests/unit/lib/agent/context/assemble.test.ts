@@ -16,6 +16,8 @@ import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import type { StoredResult } from "@/lib/agent/result-ids";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import type { AgentContextSnapshot } from "@/lib/agent/types";
+import { POINT_AT_RESULT } from "@/lib/agent/text-ending";
+import { CITE_RESULT } from "@/lib/agent/tool-contracts";
 import { RequestTooLargeError } from "@/lib/agent/window-errors";
 import { fenceUntrustedContent, UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
@@ -53,6 +55,7 @@ const input = (more: Partial<RequestInput> = {}): RequestInput => ({
   preface: [],
   conversation: [],
   attachments: [],
+  citation: CITE_RESULT,
   question: "Which issues are open?",
   openSteps: [],
   notices: [],

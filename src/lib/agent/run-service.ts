@@ -110,7 +110,15 @@ export interface AgentRunEnding {
   readonly packageSentence?: string;
   readonly modelWindow?: AgentModelWindow;
   readonly contextUse?: AgentContextUse;
+  /** What a run that ends in text answered with, and what the server attached to it (#3889). */
+  readonly answer?: AgentTextAnswer;
 }
+
+/** The members of `run-finished` a run that ends in text writes. */
+export type AgentTextAnswer = Pick<
+  Extract<AgentRunEvent, { kind: "run-finished" }>,
+  "answerResult" | "answerFacts" | "suggestedQueries"
+> & { readonly answerText: string };
 
 /**
  * The events a run TELLS, as opposed to the ones that happen to it. Everything
@@ -304,6 +312,8 @@ export interface AgentConversationResult {
   readonly tool: string;
   /** The statement the step drafted; absent for a reading, which drafts none. */
   readonly statement?: string;
+  /** How many of its rows the step showed the model, where the ledger says so. */
+  readonly rowsShown?: number;
 }
 
 export type AgentRunServiceReason =
@@ -701,6 +711,7 @@ export class AgentRunService {
           artifact,
           tool: tool?.kind === "tool-invoked" ? tool.tool : artifact.operationId,
           ...(drafted?.kind === "statement-drafted" ? { statement: drafted.sql } : {}),
+          ...(event.rowsShown === undefined ? {} : { rowsShown: event.rowsShown }),
         };
       }
     }
@@ -973,9 +984,9 @@ export class AgentRunService {
       a run a user stopped from one that simply did not answer, and until this append
       lands the ledger still reads `running`.
 
-      `run-finished` itself contributes nothing to the verdict — it is the ending, not
-      part of the work — so computing it from the events before the append is not a
-      simplification, it is the correct input.
+      The ending is among the events it reads, as it will be on the ledger: a run that ends in
+      text is judged by the text its ending holds (#3889). The verdict is the one member that is
+      added after, because it is the answer to that reading.
 
       A run that never entered the loop gets NO verdict. Its status is still `queued`
       here — no `run-started` was ever appended — which is `runtime.ts`'s
@@ -989,26 +1000,18 @@ export class AgentRunService {
     const { record, cancellationRequestedAtMs } = before;
     const stopped = cancellationRequestedAtMs !== null;
     const status = stopped ? "cancelled" : reported;
+    // An answer in text that was whole when the stop was read is kept, as the closing words of any other run are.
     const ending: AgentRunEnding = stopped
-      ? { stopReason: "cancelled", contextUse: reportedEnding.contextUse }
+      ? { stopReason: "cancelled", contextUse: reportedEnding.contextUse, answer: reportedEnding.answer }
       : reportedEnding;
-    const { reason, stopReason, packageSentence, modelWindow, contextUse } = ending;
-    // A run whose goal rule its provider package no longer states is judged by no rule: it is written with no verdict
-    // and the rule's id, which the timeline names in Studio's sentence.
-    const withheld = record.status === "queued" ? null : withheldGoalRule(record);
-    // The run's language facts are read from the server's registry composed from the installed catalog.
-    const verdict =
-      record.status === "queued" || withheld !== null
-        ? null
-        : verifyRunGoal({ ...record, status }, servedClientPacks());
-
+    const { reason, stopReason, packageSentence, modelWindow, contextUse, answer } = ending;
     // Spread rather than the fields outright: an ending that has none of them writes the
     // entry it always wrote, so a ledger from before these fields and one after them
     // are the same bytes for the same event. The finish timestamp is computed once
     // and shared with the history index below, so the two records of one ending
     // cannot disagree on when it happened.
     const finishedAt = this.clock();
-    await this.store.appendEvent(runId, {
+    const finished = {
       kind: "run-finished",
       atMs: finishedAt,
       status,
@@ -1017,6 +1020,19 @@ export class AgentRunService {
       ...(modelWindow === undefined ? {} : { modelWindow }),
       ...(contextUse === undefined ? {} : { contextUse }),
       ...(stopReason === undefined ? {} : { stopReason }),
+      ...answer,
+    } as const;
+    // A run whose goal rule its provider package no longer states is judged by no rule: it is written with no verdict
+    // and the rule's id, which the timeline names in Studio's sentence.
+    const withheld = record.status === "queued" ? null : withheldGoalRule(record);
+    // The run's language facts are read from the server's registry composed from the installed catalog.
+    const verdict =
+      record.status === "queued" || withheld !== null
+        ? null
+        : verifyRunGoal({ ...record, status, events: [...record.events, finished] }, servedClientPacks());
+
+    await this.store.appendEvent(runId, {
+      ...finished,
       ...(withheld === null ? {} : { goalRuleWithdrawn: withheld }),
       ...(verdict === null
         ? {}

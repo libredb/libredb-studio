@@ -1706,7 +1706,7 @@ export const AgentRail = React.memo(function AgentRail({
       // The chart the RUN recorded rides along, and the key is absent rather than
       // undefined when there is none — the same record the manual ask carries.
       onShowArtifact({
-        runId: run.runId,
+        runId: item.artifactRunId ?? run.runId,
         correlationId: item.artifactId,
         ...(item.chartSpec === undefined ? {} : { chartSpec: item.chartSpec }),
       });
@@ -1785,11 +1785,11 @@ export const AgentRail = React.memo(function AgentRail({
   const showArtifact =
     onShowArtifact === undefined || activeRunId === null
       ? undefined
-      : (correlationId: string, chartSpec: AgentChartSpec | undefined) =>
+      : (correlationId: string, chartSpec: AgentChartSpec | undefined, runId: string = activeRunId) =>
           // The key is absent rather than undefined when there is no chart: the
           // reference is read as a record of what the run said, and a present key
           // holding nothing is not the same statement as no key at all.
-          onShowArtifact({ runId: activeRunId, correlationId, ...(chartSpec === undefined ? {} : { chartSpec }) });
+          onShowArtifact({ runId, correlationId, ...(chartSpec === undefined ? {} : { chartSpec }) });
 
   /*
     Keeping the newest entry in view (#373 review).
@@ -2056,7 +2056,7 @@ export const AgentRail = React.memo(function AgentRail({
   // model timeout is not explained on one and unexplained on the other (#1461).
   const failureSentence = describeRunFailure(run.timeline);
   const answerItem = run.timeline.items.find((item) => item.isAnswer === true);
-  const cardedAnswerId = answerState === "report" ? answerItem?.id : undefined;
+  const cardedAnswerId = answerState === "report" || answerState === "text" ? answerItem?.id : undefined;
   /*
     The statement the card is handing over, whichever of its two states is offering one
     — the plan draft it renders, or the answer entry's `applySql` in its report state.
@@ -3002,14 +3002,13 @@ export const AgentRail = React.memo(function AgentRail({
               </p>
             )}
             <span className="inline-flex items-center gap-0.5">
-              Report reserve
-              <InfoNote title="What is kept back for the report" testId="agent-budget-report-reserve">
+              Answer reserve
+              <InfoNote title="What is kept back for the answer" testId="agent-budget-report-reserve">
                 <span data-testid="agent-budget-reserve" className="block">
                   The last {AGENT_REPORT_RESERVE_TURNS} model turns and the last {seconds(AGENT_REPORT_RESERVE_MS)} s
-                  are kept back for the report: whichever it reaches first, the run is asked once to stop and report
-                  what it has established. So a run that ends short of these figures was asked to stop rather than
-                  having given up, and its claims still cite what it read. A plan run is never asked, having no report
-                  to compose.
+                  are kept back for the answer: whichever it reaches first, the run is asked once to stop, and to answer
+                  in text or file its report with what it has established. So a run that ends short of these figures was
+                  asked to stop rather than having given up. A plan run is never asked.
                 </span>
               </InfoNote>
             </span>
