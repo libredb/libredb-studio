@@ -106,7 +106,7 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     read: '{"read": "queues"}',
   },
   redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
-  s3: { write: "aws s3api delete-bucket --bucket sales", outcome: "refused", read: "aws s3api list-buckets" },
+  s3: { write: "aws s3 rm s3://sales/2026.csv", outcome: "asks", read: "aws s3api list-buckets" },
 };
 
 /**

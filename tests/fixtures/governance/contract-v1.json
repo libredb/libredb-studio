@@ -7109,6 +7109,54 @@
           }
         },
         {
+          "path": "sharingLinks",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "refuse",
+              "allow"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Sharing links",
+            "choices": [
+              {
+                "value": "refuse",
+                "label": "Not allowed"
+              },
+              {
+                "value": "allow",
+                "label": "Allowed"
+              }
+            ]
+          }
+        },
+        {
+          "path": "writes",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "refuse",
+              "allow"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Writes",
+            "choices": [
+              {
+                "value": "refuse",
+                "label": "Not allowed"
+              },
+              {
+                "value": "allow",
+                "label": "Allowed"
+              }
+            ]
+          }
+        },
+        {
           "path": "skipObjectScan",
           "domain": {
             "type": "boolean"

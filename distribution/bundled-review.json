@@ -4328,7 +4328,16 @@
         "decidesAlone": true,
         "function": "s3Confirmation",
         "maxTextBytes": 65536,
-        "operations": [],
+        "operations": [
+          "rm",
+          "cp",
+          "mb",
+          "rb",
+          "delete-object",
+          "copy-object",
+          "put-object-tagging",
+          "abort-multipart-upload"
+        ],
         "reader": "package-function",
         "safetyAnalysis": false
       },
@@ -4384,6 +4393,14 @@
           {
             "class": "public",
             "field": "region"
+          },
+          {
+            "class": "public",
+            "field": "sharingLinks"
+          },
+          {
+            "class": "public",
+            "field": "writes"
           }
         ],
         "decidesAlone": true,
@@ -4391,7 +4408,7 @@
         "exposable": true,
         "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
         "hostPathFields": [],
-        "languageSha256": "9a932c8b020f7dbad5465ecc418537c2f967a0d74fe645a0ffbf09005ef7a0c0",
+        "languageSha256": "7e95a5f296b93be9970fbd63ed45c9bfe0a2e47afc05004374fac0cc57eddb29",
         "maskingExemptColumns": null,
         "metadataEndpoint": false,
         "metadataReadChangesState": false,
@@ -4409,7 +4426,7 @@
         "sshTunnel": null,
         "statementLanguage": "s3api",
         "statementRead": true,
-        "writeReach": "none"
+        "writeReach": "guarded"
       }
     }
   },
