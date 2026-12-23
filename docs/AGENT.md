@@ -343,9 +343,9 @@ When a question starts, the server reads the earlier ones from the ledgers of th
 1. The question.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
-   After it Studio says that the rows are not in this conversation and that `read_result` shows them.
+   After it Studio says how the rows can be had, in the words an old result of this question gets: `read_result shows its rows again.`
    The ranges of numbers and dates are there while the rows are held, which is an hour from the end of the run.
-   After that, and after a restart of Studio, the digest has the count and the column names and says that the rows are no longer held.
+   After that, and after a restart of Studio, the digest has the count and the column names, and says that the rows are no longer held and that the statement can be run again.
 4. The answer.
    A question that was stopped or ended without an answer says so instead.
 
@@ -359,7 +359,8 @@ The run records that something was shortened (`run-finished.contextUse.earlierSh
 
 The browser sends only the id of the run before, and the server checks that it is the same person's, on the same connection and database, and ended.
 A run whose ledger this Studio cannot read is left out.
-A run may count or filter an earlier result only with a new query, and its instructions say so.
+A run is told to count or filter an earlier result with a new query.
+Its report cites only what this question read: a citation of an earlier result is refused, and the refusal says to leave the repeated claims out or to run that query again.
 
 `LIBREDB_AGENT_THREAD_CONTEXT=false` makes every run open on its own, and the rail says so when a follow-up is not read as one.
 
