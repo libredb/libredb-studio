@@ -253,8 +253,16 @@ describe("a small file", () => {
     answers.whole = [new TypeError("Failed to fetch")];
     const view = open();
     await upload(5);
+    const answering = globalThis.fetch;
+    let look: AbortSignal | null | undefined;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      look = init.signal;
+      return await answering(url, init);
+    }) as unknown as typeof fetch;
     await press("Look at what is there");
+    expect(look?.aborted).toBe(false);
     view.unmount();
+    expect(look?.aborted).toBe(true);
     await act(async () => slow.resolve(somethingThere("look-2", 5)));
     expect(written).toEqual(["sales/2026/q4.csv"]);
   });
@@ -368,7 +376,7 @@ describe("a large file", () => {
     open();
     await upload(LARGE);
     await press("Cancel");
-    await says("Stopping the upload.");
+    await says("Stopping the upload. Closing this does not interrupt that.");
     expect(actions()).toEqual(["look", "begin"]);
     await act(async () => begin.resolve({ token: "upload-1" }));
     await says("You stopped the upload, and nothing was stored.");
@@ -382,7 +390,7 @@ describe("a large file", () => {
     const view = open();
     await upload(LARGE);
     await press("Cancel");
-    await says("Stopping the upload.");
+    await says("Stopping the upload. Closing this does not interrupt that.");
     await press("Close");
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(closed).toBe(2);
@@ -398,12 +406,13 @@ describe("a large file", () => {
   });
 
   test("a finish whose end is not known says that the parts may be left, and gives nothing up", async () => {
-    for (const lost of [new TypeError("Failed to fetch"), { unconfirmed: "The server's answer was cut off." }]) {
+    const looks = "It may be stored. Look at the object before you send it again.";
+    for (const lost of [new TypeError("Failed to fetch"), { unconfirmed: looks }]) {
       answers.finish = [lost];
       const view = open();
       await upload(LARGE);
       await says(
-        /^(No answer of Studio's arrived, so the file may be stored all the same|The server's answer was cut off)\. If it is not, its parts may still be on the server\.$/,
+        /(may be stored all the same|before you send it again)\. If the file is not stored, its parts may still be on the server\.$/,
       );
       expect(actions()).not.toContain("abort");
       view.unmount();

@@ -29,7 +29,7 @@ import {
 type Looked = Exclude<UploadLook, { readonly refused: string }>;
 
 /** What is told beside a finish whose end is not known. */
-const PARTS_MAY_BE_LEFT = "If it is not, its parts may still be on the server.";
+const PARTS_MAY_BE_LEFT = "If the file is not stored, its parts may still be on the server.";
 
 /** Where an upload stands. */
 export type UploadStep =

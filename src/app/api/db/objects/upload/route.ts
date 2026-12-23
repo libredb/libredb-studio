@@ -267,12 +267,16 @@ async function finish(scope: SealedScope): Promise<UploadWritten> {
 /** Gives an upload up, also where uploads have been turned off since it was begun. */
 async function abort(scope: SealedScope): Promise<{ readonly aborted: true }> {
   const seal = await verified("upload", scope, "token");
-  // Before the connection may refuse it: read-only mode ends the upload too, and leaves its parts to the store.
-  freeUploadPlace(sessionPrincipal(scope.context.session), seal.id);
-  requireWritable(scope, seal);
-  const upload = await objectUpload(await scope.open(), seal.path, seal.kind, ROUTE);
-  await recordedAbort(scope, seal, () => upload.abort(seal.upload));
-  return { aborted: true };
+  try {
+    requireWritable(scope, seal);
+    const upload = await objectUpload(await scope.open(), seal.path, seal.kind, ROUTE);
+    await recordedAbort(scope, seal, () => upload.abort(seal.upload));
+    return { aborted: true };
+  } finally {
+    // Also where it is refused: read-only mode ends the upload too, and leaves its parts to the store. Not before the
+    // store has answered, or a part it still receives would take the place again.
+    freeUploadPlace(sessionPrincipal(scope.context.session), seal.id);
+  }
 }
 
 /** What a new look of the same object answered, for a finish whose target changed, with its replacement confirmed anew. */

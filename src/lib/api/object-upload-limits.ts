@@ -93,6 +93,8 @@ interface Place {
   requests: number;
   /** When the last of them ended. */
   lastSeen: number;
+  /** Whether one of them succeeded: the upload was begun under this place, or a part of it was received. */
+  goesOn: boolean;
 }
 
 /** The uploads running now by account and by Studio's id of each. An account with none has no entry. */
@@ -112,7 +114,7 @@ function freeIdlePlaces(now: number): void {
 export interface UploadPlace {
   /** The request ended and the upload goes on: the place is kept for the next one. */
   keep(): void;
-  /** The request failed: a place it took for itself is free, and one the upload had before it is kept. */
+  /** The request failed: the place is kept where another request of the upload succeeded under it, or still runs. */
   failed(): void;
   /** The upload ended: the place is free. */
   free(): void;
@@ -126,9 +128,8 @@ export interface UploadPlace {
 export function takeUploadPlace(account: string, id: string, clock: () => number = Date.now): UploadPlace {
   freeIdlePlaces(clock());
   const places = running.get(account) ?? new Map<string, Place>();
-  const had = places.has(id);
-  const place = places.get(id) ?? { requests: 0, lastSeen: clock() };
-  if (!had && places.size >= UPLOADS_PER_ACCOUNT) {
+  const place = places.get(id) ?? { requests: 0, lastSeen: clock(), goesOn: false };
+  if (!places.has(id) && places.size >= UPLOADS_PER_ACCOUNT) {
     throw new ObjectRouteError(
       `${UPLOADS_PER_ACCOUNT} uploads of this account are running, which is as many as Studio runs at once. Try again when one has ended.`,
       429,
@@ -138,17 +139,19 @@ export function takeUploadPlace(account: string, id: string, clock: () => number
   places.set(id, place);
   running.set(account, places);
   place.requests += 1;
-  const keep = () => {
+  const free = () => freeUploadPlace(account, id);
+  const ended = () => {
     place.requests -= 1;
     place.lastSeen = clock();
+    if (place.requests === 0 && !place.goesOn) free();
   };
   return {
-    keep,
-    failed: () => {
-      keep();
-      if (!had && place.requests === 0) freeUploadPlace(account, id);
+    keep: () => {
+      place.goesOn = true;
+      ended();
     },
-    free: () => freeUploadPlace(account, id),
+    failed: ended,
+    free,
   };
 }
 

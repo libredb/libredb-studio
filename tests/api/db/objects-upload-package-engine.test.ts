@@ -821,6 +821,35 @@ describe("what is refused before the package is called", () => {
     await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
   });
 
+  test("a part received while its upload is given up holds no place, and one received after a restart holds one", async () => {
+    const connection = connectionOf();
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    hooksFor(FILES, async (request, ctx) => {
+      if (request.action === "abort") {
+        reached.resolve();
+        await release.promise;
+      }
+      return taking()(request, ctx);
+    });
+    const uploads = [await begun(connection), await begun(connection)];
+    const part = (token: string) => post({ connection, action: "part", token, number: 2 }, new Uint8Array(5));
+    const [first, second] = uploads as [string, string];
+    const giving = post({ connection, action: "abort", token: first });
+    await reached.promise;
+    await answered(part(first));
+    release.resolve();
+    await answered(giving);
+    await answered(putWhole(connection, await looked(connection), new Uint8Array(3)));
+
+    // A restart forgets every place, and the next part takes its upload's again.
+    for (const id of begunIds) freeUploadPlace("admin", id);
+    await answered(part(second));
+    const third = await begun(connection);
+    expect((await putWhole(connection, await looked(connection), new Uint8Array(3))).status).toBe(429);
+    for (const token of [second, third]) await answered(post({ connection, action: "abort", token }));
+  });
+
   test("a fifth request of the account that carries bytes, before the route reads them, while four run", async () => {
     const connection = connectionOf();
     const gate = Promise.withResolvers<void>();

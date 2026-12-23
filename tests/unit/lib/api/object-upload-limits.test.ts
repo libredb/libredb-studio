@@ -105,15 +105,25 @@ describe("the uploads of one account", () => {
     const other = takeUploadPlace(account, "other");
     expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
 
-    // Another request of the same upload still runs under the place the failed one took.
+    // Two requests of one upload overlap: the place is held until the last of them has ended, and then for the upload
+    // only where one of the two was received, whichever took the place and whichever ended first.
     other.free();
-    const failed = takeUploadPlace(account, "two parts");
-    const beside = takeUploadPlace(account, "two parts");
-    failed.failed();
-    expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
-    beside.keep();
-    freeUploadPlace(account, "two parts");
-    takeUploadPlace(account, "third").free();
+    for (const [first, second, held] of [
+      ["failed", "failed", false],
+      ["failed", "keep", true],
+      ["keep", "failed", true],
+    ] as const) {
+      for (const turned of [false, true]) {
+        const pair = [takeUploadPlace(account, "two parts"), takeUploadPlace(account, "two parts")];
+        const [one, two] = turned ? pair.toReversed() : pair;
+        one?.[first]();
+        expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
+        two?.[second]();
+        if (held) expect((await refusal(() => takeUploadPlace(account, "third"))).status).toBe(429);
+        else takeUploadPlace(account, "third").free();
+        freeUploadPlace(account, "two parts");
+      }
+    }
     freeUploadPlace(account, "goes on");
   });
 

@@ -339,7 +339,7 @@ function StepBody({ step, size, connectionName, onStart, onStop, onClose }: Step
 const WAITS = {
   looking: "Looking at what is there.",
   finishing: "Every part is sent. The server is putting the file together.",
-  stopping: "Stopping the upload.",
+  stopping: "Stopping the upload. Closing this does not interrupt that.",
 } as const;
 
 /** What the reader waits for. */
