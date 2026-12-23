@@ -193,7 +193,7 @@ import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
 import { inventoryNoun } from "./inventory-noun";
 import { contextBudget } from "./context/budget";
-import { describeTables, searchSchema } from "./context/context-tools";
+import { describeTables, searchSchema, type SchemaToolAnswer } from "./context/context-tools";
 import {
   columnCalled,
   type Digest,
@@ -4875,18 +4875,18 @@ export function schemaToolAnswer(
   name: AgentSchemaToolName,
   input: unknown,
   share: number,
-): { readonly kind: "answered"; readonly modelText: string } | AgentToolUnavailable {
+): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
   const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
   if (name === "search_schema") {
     const parsed = parseToolInput(searchSchemaInput, input);
     if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-    return { kind: "answered", modelText: searchSchema(inventory, parsed.value, options) };
+    return { kind: "answered", ...searchSchema(inventory, parsed.value, options) };
   }
   const parsed = parseToolInput(describeTablesInput, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-  return { kind: "answered", modelText: describeTables(inventory, parsed.value, options) };
+  return { kind: "answered", ...describeTables(inventory, parsed.value, options) };
 }
 
 /**

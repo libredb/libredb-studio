@@ -150,6 +150,9 @@ const EVENT_KINDS: ReadonlySet<string> = new Set(
     "plan-statement-drafted": true,
     "answer-composed": true,
     "declared-evidence": true,
+    "schema-looked-up": true,
+    "text-before-call": true,
+    "request-shortened": true,
     "run-finished": true,
   } satisfies Record<AgentRunEvent["kind"], true>),
 );

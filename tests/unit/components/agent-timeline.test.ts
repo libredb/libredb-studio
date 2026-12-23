@@ -3871,6 +3871,28 @@ describe("an answer reads as the app's decision, with the model's caption quoted
       expect(view.items[1]?.detail).toContain("presenting a result");
     });
 
+    test("a look up, what the model said before a call and a shortening are each a line, and no step", () => {
+      const view = foldLedgerEntries([
+        OPENED,
+        event({
+          kind: "event",
+          event: { kind: "schema-looked-up", atMs: 1, tool: "search_schema", tables: ["public.orders"], found: 3 },
+        }),
+        event({
+          kind: "event",
+          event: { kind: "schema-looked-up", atMs: 1, tool: "describe_tables", tables: ["public.orders"], found: 1 },
+        }),
+        event({ kind: "event", event: { kind: "text-before-call", atMs: 2, text: "I look first." } }),
+        event({ kind: "event", event: { kind: "request-shortened", atMs: 3, results: 2, steps: 0 } }),
+      ]);
+      expect(view.items.slice(1).map(({ headline, prose }) => prose ?? headline)).toEqual([
+        "Looked up 1 of 3 matching tables",
+        "Looked up 1 of 1 matching table",
+        "I look first.",
+        "Shortening earlier messages.",
+      ]);
+    });
+
     test("a declined call names the reason CODE, which is the word the server used", () => {
       const view = foldLedgerEntries([
         OPENED,

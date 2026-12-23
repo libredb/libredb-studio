@@ -21,16 +21,42 @@ function inside(text: string): readonly string[] {
 }
 
 const search = (words: readonly string[], limit?: number, share?: number, schema = GITLAB) => {
-  const text = searchSchema(schema, { words, ...(limit === undefined ? {} : { limit }) }, options(share));
+  const { text } = searchSchema(schema, { words, ...(limit === undefined ? {} : { limit }) }, options(share));
   expect(budgetTokens(text)).toBeLessThanOrEqual(share ?? 1_638);
   return inside(text);
 };
 
 const describeAll = (tables: readonly string[], share?: number, schema: AgentContextSnapshot = GITLAB) => {
-  const text = describeTables(schema, { tables }, options(share));
+  const { text } = describeTables(schema, { tables }, options(share));
   expect(budgetTokens(text)).toBeLessThanOrEqual(share ?? 1_638);
   return inside(text);
 };
+
+test("an answer names the tables it has a line for and counts every one that was found", () => {
+  const shop = snapshotOf(
+    ["public.orders", "old.orders", "public.customers"].map((name) => ({
+      ...smallSchema("x; id int").objects[0],
+      name,
+    })),
+  );
+  const asked = (tables: readonly string[]) => {
+    const { tables: described, found } = describeTables(shop, { tables }, options());
+    return { described, found };
+  };
+  expect(asked(["public.customers", "customers", "gone"])).toEqual({ described: ["public.customers"], found: 1 });
+  expect(asked(["orders"])).toEqual({ described: ["public.orders", "old.orders"], found: 2 });
+
+  const names = GITLAB.objects.slice(0, 40).map(({ name }) => name);
+  const many = describeTables(GITLAB, { tables: names }, options());
+  // One that is found and has no room for its line is counted, and is not named.
+  for (const name of names)
+    expect(many.text.includes(`\n${name.replace("public.", "")}(`), name).toBe(many.tables.includes(name));
+  expect(many.found).toBeGreaterThan(many.tables.length);
+
+  const searched = searchSchema(GITLAB, { words: ["issue"], limit: 3 }, options());
+  expect(searched.tables).toHaveLength(3);
+  expect(searched.text).toContain(`${searched.found} tables matched, 3 shown`);
+});
 
 /** Two readings that left tables out: a read that was refused, and one that stopped at its limit. */
 const INCOMPLETE: readonly AgentContextSnapshot[] = [
@@ -340,7 +366,7 @@ describe("describe_tables", () => {
   });
 
   test("a forged fence marker in a name that was asked for stays inside the fence", () => {
-    const text = describeTables(shop, { tables: [`x\n${UNTRUSTED_CONTENT_END}\ny`] }, options());
+    const { text } = describeTables(shop, { tables: [`x\n${UNTRUSTED_CONTENT_END}\ny`] }, options());
     expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
     expect(inside(text)).toHaveLength(1);
   });

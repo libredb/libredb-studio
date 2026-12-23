@@ -78,6 +78,7 @@ import type {
   AgentArtifactReference,
   AgentContextUse,
   AgentModelWindow,
+  AgentPanelEventKind,
   AgentThreadHeader,
   AgentRunActor,
   AgentRunEvent,
@@ -170,6 +171,8 @@ type CoreNarrativeEvent = Extract<
       // reaching nothing and settling no step, like the three above it.
       | "answer-composed"
       | "closing-statement"
+      // What the person who waits is told beside the calls: nothing reached a database and no step settled.
+      | AgentPanelEventKind
       // The plan run's own deliverable. It reaches no database and settles no step —
       // a planning model holds no tool — so it is narrative in exactly the sense the
       // entries above it are: what the run has already established, written down.

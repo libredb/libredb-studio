@@ -35,6 +35,14 @@ export interface SchemaToolOptions {
   readonly noun: AgentInventoryNoun;
 }
 
+export interface SchemaToolAnswer {
+  readonly text: string;
+  /** The names of the tables the answer has a line for, in its order and spelled as the inventory has them. */
+  readonly tables: readonly string[];
+  /** How many tables were found, one without room for its line included. A name that was not looked at counts as none. */
+  readonly found: number;
+}
+
 /** One fenced answer: what is composed of its lines, and what its lines may weigh together. */
 function answerOf(
   tool: "search_schema" | "describe_tables",
@@ -181,7 +189,7 @@ export function searchSchema(
   snapshot: AgentContextSnapshot,
   request: { readonly words: readonly string[]; readonly limit?: number },
   options: SchemaToolOptions,
-): string {
+): SchemaToolAnswer {
   const { noun } = options;
   const names = tableNames(snapshot);
   const answer = answerOf("search_schema", snapshot, options);
@@ -194,7 +202,8 @@ export function searchSchema(
   );
   const found = ranked.tables.filter((table) => ranked.matched.has(table) || called.includes(table));
   if (found.length === 0) {
-    return answer.compose(nothingFound(snapshot, names, request.words, noun, answer.weight));
+    const text = answer.compose(nothingFound(snapshot, names, request.words, noun, answer.weight));
+    return { text, tables: [], found: 0 };
   }
   const limit = Math.min(request.limit ?? SCHEMA_TOOL_MAX_TABLES, SCHEMA_TOOL_MAX_TABLES);
   const heading = (shown: number): string =>
@@ -205,7 +214,11 @@ export function searchSchema(
     new Set(questionWords(question).keys()),
     answer.weight - tokenWeight(heading(limit)) - LINE_END_WEIGHT,
   );
-  return answer.compose([heading(filled.lines.length), ...filled.lines]);
+  return {
+    text: answer.compose([heading(filled.lines.length), ...filled.lines]),
+    tables: filled.described.map((table) => table.name),
+    found: found.length,
+  };
 }
 
 /** Behind the count of the columns a line leaves out. With the name of its table a search lists that table first. */
@@ -216,7 +229,7 @@ export function describeTables(
   snapshot: AgentContextSnapshot,
   request: { readonly tables: readonly string[] },
   options: SchemaToolOptions,
-): string {
+): SchemaToolAnswer {
   const { noun } = options;
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names);
@@ -232,12 +245,17 @@ export function describeTables(
   const space = answer.weight - reserved - LINE_END_WEIGHT;
   const shown: string[] = [];
   const leftOut: string[] = [];
+  const described = new Set<string>();
+  const found = new Set<AgentInventoryObject>();
   let left = space;
   let places = SCHEMA_TOOL_MAX_TABLES;
 
   interface Answered {
     readonly lines: readonly string[];
     readonly places: number;
+    /** The tables the name leads to, and how many of them, from the first, have a line here. */
+    readonly tables: readonly AgentInventoryObject[];
+    readonly described: number;
   }
 
   /** The whole line where it weighs at most `whole`, and otherwise as much of it as weighs `part`. */
@@ -254,35 +272,42 @@ export function describeTables(
       `${count} more have this name. Ask for one with the container before its name.`;
     let room = space - costOf(heading) - costOf(rest(tables.length));
     const share = room / Math.min(tables.length, SCHEMA_TOOL_MAX_TABLES);
-    const described: string[] = [];
+    const own: string[] = [];
     for (const table of tables.slice(0, SCHEMA_TOOL_MAX_TABLES)) {
       const line = lineOf(table, share, share);
       room -= costOf(line);
       if (room < 0) break;
-      described.push(line);
+      own.push(line);
     }
-    const more = tables.length - described.length;
-    return { lines: [heading, ...described, ...(more === 0 ? [] : [rest(more)])], places: described.length };
+    const more = tables.length - own.length;
+    return {
+      lines: [heading, ...own, ...(more === 0 ? [] : [rest(more)])],
+      places: own.length,
+      tables,
+      described: own.length,
+    };
   };
   const answerFor = (name: string): Answered => {
-    const found = names.resolve(name);
+    const resolved = names.resolve(name);
     // A table that no answer could hold whole is described in part, or it could never be described at all.
-    if (found.kind === "resolved") {
-      return { lines: [lineOf(found.object, space, Math.max(left, space / 4))], places: 1 };
+    if (resolved.kind === "resolved") {
+      const line = lineOf(resolved.object, space, Math.max(left, space / 4));
+      return { lines: [line], places: 1, tables: [resolved.object], described: 1 };
     }
-    if (found.kind === "ambiguous") return linesOfAll(name, found.candidates);
+    if (resolved.kind === "ambiguous") return linesOfAll(name, resolved.candidates);
     const near = nearest(name, NEAR_NAMES).map(names.shown);
     const absence = complete
       ? `There is no ${noun.singular} called ${repeated(name)}.`
       : `No ${noun.singular} called ${repeated(name)} is in this inventory, which is not complete, so it may still exist.`;
     const next =
       near.length === 0 ? "No name is like it. Find one with search_schema." : `The nearest names: ${near.join(", ")}.`;
-    return { lines: [`${absence} ${next}`], places: 1 };
+    return { lines: [`${absence} ${next}`], places: 1, tables: [], described: 0 };
   };
 
   for (const name of requested) {
     // Before any work, so a long list costs no more than the names that are answered.
     const answered = places === 0 ? undefined : answerFor(name);
+    for (const table of answered?.tables ?? []) found.add(table);
     const cost = (answered?.lines ?? []).reduce((sum, line) => sum + costOf(line), 0);
     if (answered === undefined || answered.places > places || cost > left) {
       leftOut.push(repeated(name));
@@ -291,7 +316,8 @@ export function describeTables(
     left -= cost;
     places -= answered.places;
     shown.push(...answered.lines);
+    for (const table of answered.tables.slice(0, answered.described)) described.add(table.name);
   }
   if (leftOut.length > 0) shown.push(listWithin(leftOutStart, leftOut, reserved + left));
-  return answer.compose(shown);
+  return { text: answer.compose(shown), tables: [...described], found: found.size };
 }

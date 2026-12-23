@@ -620,6 +620,7 @@ describe("a fresh run drives the investigation arc", () => {
       "run-started",
       "driver-resolved",
       "context-captured",
+      "schema-looked-up",
       "statement-drafted",
       "tool-invoked",
       "tool-completed",

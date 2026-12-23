@@ -1746,6 +1746,15 @@ function describeEvent(
         },
       };
     }
+    case "schema-looked-up":
+      return {
+        tone: "neutral",
+        headline: `Looked up ${event.tables.length} of ${event.found} matching ${event.found === 1 ? noun.singular : noun.plural}`,
+      };
+    case "text-before-call":
+      return { tone: "neutral", headline: "Said before a call", prose: event.text };
+    case "request-shortened":
+      return { tone: "neutral", headline: "Shortening earlier messages." };
     case "run-paused":
       return {
         tone: "progress",

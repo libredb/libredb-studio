@@ -57,6 +57,7 @@ import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
+import type { AgentSchemaToolName } from "./schema-tools";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
 import type { PlanDraftRequestCheck, PlanStatementIdentifiers } from "./plan-statement";
@@ -1256,6 +1257,9 @@ export type AgentGuidanceNotice =
  */
 export type AgentRunReadsSpent = number;
 
+/** The kinds that only tell a person how the work goes. The installed SDK does not list them yet. */
+export type AgentPanelEventKind = "schema-looked-up" | "text-before-call" | "request-shortened";
+
 /**
  * The semantic events one run emits, in the vocabulary a user reads in the rail
  * and a resumed run replays. Deliberately coarse: one entry per thing that
@@ -1514,6 +1518,28 @@ export type AgentRunEvent =
       readonly stepId: string;
       readonly refusal: AgentToolRefusal;
       readonly readsSpent?: AgentRunReadsSpent;
+    })
+  /*
+    What a person who waits is told beside the calls (#3890). None of the three goes into a request to the model or
+    counts as evidence.
+  */
+  | (AgentRunEventBase & {
+      /** A look into the inventory the run holds. It reaches no database, so it settles no step. */
+      readonly kind: "schema-looked-up";
+      readonly tool: AgentSchemaToolName;
+      /** The tables that were described, spelled as the inventory has them. */
+      readonly tables: readonly string[];
+      /** How many tables were found, the described ones included. */
+      readonly found: number;
+    })
+  /** What the model wrote before the tools it called in the same turn, scrubbed as the answer's text is. */
+  | (AgentRunEventBase & { readonly kind: "text-before-call"; readonly text: string })
+  | (AgentRunEventBase & {
+      /** Older messages are sent short. Recorded before the request that is the first to send more of them so. */
+      readonly kind: "request-shortened";
+      /** How many results are one line now, and how many steps are lines of the work so far. */
+      readonly results: number;
+      readonly steps: number;
     })
   | (AgentRunEventBase & { readonly kind: "report-composed"; readonly claims: readonly AgentReportClaim[] })
   | (AgentRunEventBase & {

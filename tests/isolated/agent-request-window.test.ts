@@ -82,7 +82,8 @@ const ROWS = Array.from({ length: 200 }, (_, at) => [
   at % 3 === 0 ? "open" : "closed",
 ]);
 const QUESTION = "Which issues were opened twice?";
-const RUN_CONNECTION = { id: "conn_pg", name: "Orders", createdAt: new Date(0) };
+const SECRET = randomUUID();
+const RUN_CONNECTION = { id: "conn_pg", name: "Orders", createdAt: new Date(0), password: SECRET };
 
 /** The first 150 tables of a public schema, as a run of this connection captured them. */
 const SNAPSHOT: AgentContextSnapshot = (() => {
@@ -591,6 +592,84 @@ describe("a run that is resumed", () => {
     };
     for (const [source, place] of Object.entries(sources)) expect(place, source).toBeGreaterThanOrEqual(0);
     expect(Object.values(sources)).toEqual(Object.values(sources).toSorted((left, right) => left - right));
+  });
+});
+
+describe("what the person who waits is told beside the calls", () => {
+  const [first, second] = SNAPSHOT.objects;
+  const call = (name: string, input: Record<string, unknown>) => ({ toolCalls: [{ name, arguments: input }] });
+  const ofKind = <K extends AgentRunEvent["kind"]>(events: readonly AgentRunEvent[], kind: K) =>
+    events.filter((event): event is Extract<AgentRunEvent, { kind: K }> => event.kind === kind);
+
+  test("a look into the schema names the tables that were described and counts those that were found", async () => {
+    const { events } = await ask({
+      script: [
+        call("describe_tables", { tables: [first!.name, second!.name, "no_such_table"] }),
+        call("search_schema", { words: ["issue"], limit: 2 }),
+        call("search_schema", { words: ["zzqqxx"] }),
+        call("search_schema", { words: 5 }),
+        ...Array(4).fill({ text: "Done." }),
+      ],
+    });
+    const looks = ofKind(events, "schema-looked-up");
+    expect(looks).toHaveLength(3);
+    expect(looks[0]).toMatchObject({ tool: "describe_tables", tables: [first!.name, second!.name], found: 2 });
+    expect(looks[1]).toMatchObject({ tool: "search_schema" });
+    expect(looks[1]!.tables).toHaveLength(2);
+    expect(looks[1]!.found).toBeGreaterThan(2);
+    expect(looks[2]).toMatchObject({ tool: "search_schema", tables: [], found: 0 });
+  });
+
+  test("what the model wrote before a call is kept, scrubbed, and never read as its answer", async () => {
+    const { events, result } = await ask({
+      script: [
+        { ...read(1), text: `I read the issues of ${SECRET} first.` },
+        { ...read(2), text: "And the next page." },
+        read(3),
+        ...Array(4).fill({ text: "No issue was opened twice." }),
+      ],
+    });
+    const said = ofKind(events, "text-before-call").map(({ text }) => text);
+    expect(said).toHaveLength(2);
+    expect(said[0]).not.toContain(SECRET);
+    expect(said[1]).toBe("And the next page.");
+    // It stands before the call it was written with.
+    const kinds = events.map(({ kind }) => kind);
+    expect(kinds.indexOf("text-before-call")).toBeLessThan(kinds.indexOf("tool-invoked"));
+    expect(result?.text).toBe("No issue was opened twice.");
+  });
+
+  test("shortening is recorded with what is short now, only when that grew, and none of it reaches the model", async () => {
+    const { events } = await ask({ window: 32_768, script: readsPages(15) });
+    const shortened = ofKind(events, "request-shortened");
+    expect(shortened.length).toBeGreaterThan(0);
+    expect(shortened.length).toBeLessThan(15);
+    for (const [at, { results, steps }] of shortened.entries()) {
+      const before = shortened[at - 1] ?? { results: 0, steps: 0 };
+      expect(results > before.results || steps > before.steps).toBe(true);
+    }
+    expect(server.turns.map(textOf).join("\n")).not.toContain("request-shortened");
+
+    const { events: small } = await ask({ window: 100_000, script: readsPages(2) });
+    expect(ofKind(small, "request-shortened")).toEqual([]);
+  });
+
+  test("a resumed run is told of a look up, a text and a shortening no more than one without them", async () => {
+    const script = () => ({ text: "Done." });
+    await ask({ script }, { prior: [CAPTURED] });
+    const without = bytesOf()[0];
+    await ask(
+      { script },
+      {
+        prior: [
+          CAPTURED,
+          { kind: "schema-looked-up", atMs: 2, tool: "describe_tables", tables: [first!.name], found: 1 },
+          { kind: "text-before-call", atMs: 3, text: "I look at the table first." },
+          { kind: "request-shortened", atMs: 4, results: 3, steps: 1 },
+        ],
+      },
+    );
+    expect(bytesOf()[0]).toBe(without!);
   });
 });
 

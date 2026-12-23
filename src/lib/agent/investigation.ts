@@ -3210,6 +3210,8 @@ export async function runInvestigation(
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
+    /** How many results and steps the last request that was made smaller sent short, for the panel. */
+    let short = { results: 0, steps: 0 };
     /** How many events of the ledger the steps' progress was read from. */
     let recorded = record.events.length;
     /** Gives the last step the lines the ledger has for it, from the events that were recorded since the step before. */
@@ -4057,6 +4059,12 @@ export async function runInvestigation(
         ...account,
       });
       ({ openSteps, notices } = request);
+      const { results, steps } = account.leftOut;
+      if (account.shortened) {
+        const grew = results > short.results || steps > short.steps;
+        short = { results, steps };
+        if (grew) await service.recordEvent(runId, { kind: "request-shortened", ...short });
+      }
       const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
       const turn = await answerText.during((onText) =>
         takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
@@ -4533,6 +4541,11 @@ export async function runInvestigation(
         }
       }
 
+      // Beside a native call only: the text of a call that was read out of a reply is the call itself.
+      if (recovered === null && turn.text.trim().length > 0) {
+        const said = scrubProviderText(runTextScrub(context), turn.text).trim();
+        await service.recordEvent(runId, { kind: "text-before-call", text: said });
+      }
       const answers: StepAnswer[] = [];
       const progress: string[] = [];
       const answer = (call: (typeof calls)[number], given: Omit<StepAnswer, "callId" | "tool">): void => {
@@ -4970,9 +4983,11 @@ async function handleCall(input: {
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
     const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
     if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
+    const { tables, found } = outcome;
+    await service.recordEvent(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
     return {
       kind: "answered",
-      text: outcome.modelText,
+      text: outcome.text,
       short: "tables",
       progress: `You looked tables up in the schema: ${callForPrompt(call.input)}`,
     };
