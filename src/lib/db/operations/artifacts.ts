@@ -149,8 +149,8 @@ export class ExecutionArtifactStore<T = unknown> {
 
   /**
    * A run ended: what it produced is released, except the artifacts `kept` names. Those are held for the whole TTL
-   * again, counted from the end of the run, and they are the first to go at the cap. An artifact whose time was already over is
-   * released with the rest, because an expired result never comes back.
+   * again, counted from the end of the run, and they are the first to go at the cap. An artifact whose time was already
+   * over is released with the rest, because an expired result never comes back.
    *
    * @returns How many were released.
    */

@@ -124,15 +124,11 @@ interface Arc {
   readonly events: readonly AgentRunEvent[];
   readonly transcripts: readonly string[];
   /** The id the model cited, read out of the transcript as a model would have to. */
-  readonly citedCorrelationId: string;
-  /**
-   * What the run's artifact store HELD for that id at the moment the report was
-   * composed, the only point from which "stored artifacts" is observable, since
-   * finishing a run releases them (`releaseExecutionRun`).
-   */
+  readonly citedResult: string;
+  /** What the run's artifact store HELD under that name's correlation id when the report was composed. */
   readonly storedAtReport: QueryResult | null;
-  /** Whether the store still holds it once the run has ended. It must not. */
-  readonly stillStoredAfterRun: boolean;
+  /** What it holds once the run has ended: the same rows, for up to an hour (`releaseExecutionRun`). */
+  readonly storedAfterRun: QueryResult | null;
 }
 
 /** A provider package engine's sessions for the actor's role, each opened through the engine's record. */
@@ -183,20 +179,22 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
     objective: OBJECTIVE,
   });
 
-  // The report turn is also the only vantage point from which the run's artifact
-  // store can be read WHILE the run is live: `finish` releases a run's artifacts with
-  // its budget, so a check after `runInvestigation` returns can only ever see the
-  // release. Reading it here is what makes "stored artifacts" an observation rather
-  // than an inference from the reference the ledger kept.
-  let citedCorrelationId = "";
+  // The report turn is the one point from which the run's artifact store can be read WHILE the run is live. Reading it
+  // here is what makes "stored artifacts" an observation rather than an inference from the reference the ledger kept.
+  let citedResult = "";
   let storedAtReport: QueryResult | null = null;
-  const composesReport = (turn: Turn): Response => {
-    citedCorrelationId = lastResultIn(turn.transcript);
-    storedAtReport = artifacts.get(citedCorrelationId, Date.now())?.value ?? null;
+  const storedRows = async (name: string): Promise<QueryResult | null> => {
+    const events = (await store.read(run.runId))?.record.events ?? [];
+    const step = events.find((event) => event.kind === "tool-completed" && event.resultId === name);
+    return step === undefined ? null : (artifacts.get(referenceOf(step), Date.now())?.value ?? null);
+  };
+  const composesReport = async (turn: Turn): Promise<Response> => {
+    citedResult = lastResultIn(turn.transcript);
+    storedAtReport = await storedRows(citedResult);
     return chatToolCallStream(
       "compose_report",
       JSON.stringify({
-        claims: [{ claim: REPORT_CLAIM, evidence: [{ source: "artifact", correlationId: citedCorrelationId }] }],
+        claims: [{ claim: REPORT_CLAIM, evidence: [{ source: "artifact", correlationId: citedResult }] }],
       }),
       "call_report",
     );
@@ -229,9 +227,9 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
     turns: result.turns,
     events: view.record.events,
     transcripts: script.turns.map((turn) => turn.transcript),
-    citedCorrelationId,
+    citedResult,
     storedAtReport,
-    stillStoredAfterRun: artifacts.get(citedCorrelationId, Date.now()) !== undefined,
+    storedAfterRun: await storedRows(citedResult),
   };
 }
 
@@ -361,11 +359,11 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   expect(arc.transcripts[3]).toContain(expected.rowValue);
   expect(arc.transcripts[3]).toContain("reference r1]");
 
-  // …and the run's artifact store HELD them while the run was live, keyed by the id
-  // the model cited, then released them with the run.
-  expect(arc.citedCorrelationId).toBe(referenceOf(verified));
+  // …and the run's artifact store held them while the run was live, under the name
+  // the model cited, and holds them after it.
+  expect(arc.citedResult).toBe("r1");
   expect(arc.storedAtReport?.rows).toEqual([...expected.rows]);
-  expect(arc.stillStoredAfterRun).toBe(false);
+  expect(arc.storedAfterRun?.rows).toEqual([...expected.rows]);
 
   // Beat 5: the report's claim cites the artifact this run produced, by the id the
   // ledger records for it.

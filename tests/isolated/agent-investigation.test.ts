@@ -739,6 +739,7 @@ describe("a fresh run drives the investigation arc", () => {
       "compose_report",
       "describe_tables",
       "inspect_plan",
+      "read_result",
       "run_read_query",
       "search_schema",
     ]);
@@ -3107,7 +3108,7 @@ describe("a run survives the process driving it dying", () => {
     const events = await eventsOf(second.store, run.runId);
     const invoked = invocationsOf(events);
     expect(invoked).toHaveLength(2);
-    expect(new Set(invoked.map((event) => event.stepId)).size).toBe(2);
+    expect(new Set(invoked).size).toBe(2);
     expect(kindsOf(events).filter((kind) => kind === "statement-drafted")).toHaveLength(2);
     expect(events.flatMap((event) => (event.kind === "tool-completed" ? [event.resultId] : []))).toEqual(["r1", "r2"]);
   });

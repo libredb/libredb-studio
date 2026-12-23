@@ -4,11 +4,11 @@ import { ArtifactStoreError, ExecutionArtifactStore } from "@/lib/db/operations/
 /**
  * Run-scoped execution artifacts (#328 T6). The store holds an allowed agent
  * execution's result in memory so a later agent turn can reference it without
- * re-running the statement, and it is bounded three ways: an explicit release
- * when the run ends (the deterministic path), a TTL for runs that never end,
- * and a hard entry cap so a flood of abandoned runs cannot grow without limit.
- * The cap is spent run-fairly: the run that reaches it gives up its own oldest
- * artifact, never another run's.
+ * re-running the statement, and it is bounded three ways: a release when the run
+ * ends, which keeps what the caller names, a TTL, and a hard entry cap so a flood
+ * of runs cannot grow without limit. At the cap the results of ended runs go
+ * first, and then the run that reaches it gives up its own oldest artifact, never
+ * another live run's.
  *
  * There is no clock inside the store, exactly as `ExecutionBudgetTracker` has
  * none: every time-dependent method takes the caller's `nowMs`, so the TTL is
@@ -176,6 +176,51 @@ describe("control 3.5: ExecutionArtifactStore lifecycle", () => {
     expect(store.get("busy-2", 1_500)).toBeUndefined();
     expect(store.get("busy-3", 1_500)?.correlationId).toBe("busy-3");
     expect(store.get("busy-4", 1_500)?.correlationId).toBe("busy-4");
+  });
+
+  test("what a run leaves behind stays for the whole TTL again, and the rest of the run goes", () => {
+    const store = new ExecutionArtifactStore({ ttlMs: 1_000, maxArtifacts: 8 });
+    store.put(artifact("answer", "run-1", 1_000), 1_000);
+    store.put(artifact("catalog", "run-1", 1_100), 1_100);
+    store.put(artifact("other", "run-2", 1_200), 1_200);
+
+    expect(store.releaseRun("run-1", { correlationIds: new Set(["answer", "other"]), nowMs: 1_900 })).toBe(1);
+
+    expect(store.get("catalog", 1_900)).toBeUndefined();
+    expect(store.get("answer", 2_899)?.runId).toBe("run-1");
+    expect(store.get("answer", 2_900)).toBeUndefined();
+    // Another run's result is not renewed by this run's end, whoever names it.
+    expect(store.get("other", 2_199)).toBeDefined();
+    expect(store.get("other", 2_200)).toBeUndefined();
+  });
+
+  test("a result whose time was over when its run ended does not come back", () => {
+    const store = new ExecutionArtifactStore({ ttlMs: 1_000, maxArtifacts: 8 });
+    store.put(artifact("early", "run-1", 1_000), 1_000);
+
+    expect(store.releaseRun("run-1", { correlationIds: new Set(["early"]), nowMs: 2_000 })).toBe(1);
+    expect(store.size).toBe(0);
+  });
+
+  test("at the cap the results of ended runs go first, oldest first, before anything of a run that works", () => {
+    const store = new ExecutionArtifactStore({ ttlMs: 60_000, maxArtifacts: 4 });
+    store.put(artifact("working-1", "run-working", 1_000), 1_000);
+    store.put(artifact("ended-1", "run-ended", 1_100), 1_100);
+    store.put(artifact("ended-2", "run-ended", 1_200), 1_200);
+    store.put(artifact("working-2", "run-working", 1_300), 1_300);
+    store.releaseRun("run-ended", { correlationIds: new Set(["ended-1", "ended-2"]), nowMs: 1_400 });
+    const held = () =>
+      ["working-1", "ended-1", "ended-2", "working-2", "working-3", "working-4", "working-5"].filter(
+        (id) => store.get(id, 1_500) !== undefined,
+      );
+
+    store.put(artifact("working-3", "run-working", 1_500), 1_500);
+    expect(held()).toEqual(["working-1", "ended-2", "working-2", "working-3"]);
+    store.put(artifact("working-4", "run-working", 1_500), 1_500);
+    expect(held()).toEqual(["working-1", "working-2", "working-3", "working-4"]);
+    // Nothing of an ended run is left, so the run that stores pays with its own oldest, as before.
+    store.put(artifact("working-5", "run-working", 1_500), 1_500);
+    expect(held()).toEqual(["working-2", "working-3", "working-4", "working-5"]);
   });
 
   test("falls back to the store's oldest when the storing run holds nothing to give up", () => {

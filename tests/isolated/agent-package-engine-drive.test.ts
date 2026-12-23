@@ -1364,7 +1364,7 @@ describe("an agent run's drive on a provider package's engine", () => {
           pageApplied: false,
         }),
     });
-    // The run's artifacts are released with the run, so what it held is read as the run's store is handed it.
+    // What the run held is read as the run's store is handed it.
     const put = spyOn(ExecutionArtifactStore.prototype, "put");
     let run: Driven;
     let stored: unknown[][];
