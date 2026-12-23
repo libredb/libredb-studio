@@ -8,7 +8,7 @@
  * the collections that were not pushed, which the same account's next sign-in here sends
  * (`useStorageSync`), and the page says so (`CHANGES_KEPT`). A sign-out the server
  * refused while the session goes on leaves the copy in place. In local mode the browser copy is
- * the only one and stays.
+ * the only one and stays, except for the agent's last conversation, which only the account that signed out can open.
  *
  * Every sign-out path goes through `releaseAccountWorkspace()` with its POST /api/auth/logout.
  * Only the Studio page mounts `useStorageSync`, which registers itself here while it is mounted;
@@ -17,6 +17,7 @@
 
 import {
   claimAccountWorkspace,
+  forgetAgentThread,
   isServerStorageRefused,
   resetAccountWorkspace,
   unsentCollections,
@@ -96,8 +97,8 @@ async function endSession(
  * A pending push that did not land keeps the copy (`changesKept`), without `signOut` when the session
  * had already ended; so does whatever else the server has not taken: what another tab recorded, and on
  * a page with no sync local-mode data. Local mode, or a storage mode that cannot be read for a copy
- * never bound to a server account (`isServerBoundCopy`), which has nothing to push or to clear: only
- * `signOut`. Rejects, before `signOut` runs, when the
+ * never bound to a server account (`isServerBoundCopy`), which has nothing to push: only
+ * `signOut`, and the agent's last conversation is forgotten. Rejects, before `signOut` runs, when the
  * storage mode cannot be read for a copy bound to a server account, or the account cannot be read
  * that local-mode data is kept for, so the caller reports a failed sign-out.
  */
@@ -106,7 +107,11 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
     if (isServerBoundCopy()) throw err;
     return "local" as const;
   });
-  if (mode !== "server") return endSession(signOut, null, false);
+  if (mode !== "server") {
+    const ended = await endSession(signOut, null, false);
+    if (ended.signedOut) forgetAgentThread();
+    return ended;
+  }
 
   const sync = mountedSync;
   let changesKept = false;

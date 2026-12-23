@@ -23,7 +23,9 @@ Three settings hold the agent off whatever else is set, because a run cannot yet
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the rail and asks only `GET /api/agent/config` and `GET /api/agent/window` until the user starts a run; the ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
+In the app, the browser loads the rail and asks only `GET /api/agent/config` and `GET /api/agent/window` until the user starts a run.
+A browser that has stored a last run also reads that run's report and stream when the page loads.
+The ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
 It answers `{"enabled": true}` or `{"enabled": false, "reason": ...}` to every signed-in session, and an admin session also gets the detail sentence, the state of the model tuning file and the thread context setting.
@@ -255,7 +257,7 @@ Every route needs a signed-in session.
 | `/api/agent/classify` | POST | The workflow an objective would open as. |
 | `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |
-| `/api/agent/runs/<runId>` | GET | The run's status, from the ledger. |
+| `/api/agent/runs/<runId>` | GET | The run's status and events, from the ledger, without the objects of a schema capture. |
 | `/api/agent/runs/<runId>` | PATCH | Pauses a running run or resumes a paused one. |
 | `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends. |

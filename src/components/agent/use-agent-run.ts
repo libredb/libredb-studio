@@ -1,9 +1,15 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAgentModelCapability } from "@/lib/agent/capability-labels";
-import { AGENT_THREAD_KEY, holdsAccountWorkspace } from "@/lib/storage/local-storage";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import {
+  AGENT_ASKED_KEY,
+  AGENT_THREAD_KEY,
+  forgetAgentThread,
+  holdsAccountWorkspace,
+} from "@/lib/storage/local-storage";
 // Type-only, so nothing of the probe — or of the AI SDK it runs — reaches this bundle.
 import type { AgentModelCapability } from "@/lib/agent/capability-probe";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
@@ -16,7 +22,7 @@ import type {
   AgentThreadContext,
 } from "@/lib/agent/types";
 import { type ClientCatalog, engineOf } from "@/lib/catalog/client-catalog";
-import { foldLedgerEntries, parseLedgerLine, type AgentRunTimeline } from "./timeline";
+import { foldLedgerEntries, parseLedgerLine, type AgentRunTimeline, type AgentTimelineItem } from "./timeline";
 
 /**
  * Starts one run and follows its ledger (#329 T10a).
@@ -26,7 +32,8 @@ import { foldLedgerEntries, parseLedgerLine, type AgentRunTimeline } from "./tim
  * first and then everything that follows. Two consequences shape this hook:
  *
  *  - **The timeline is folded from the ledger, never from what `POST` returned.**
- *    The start response is only how the run id is learned; every status this hook
+ *    The start response is only how the run id is learned, and the report of a run that
+ *    is opened again only how much of it is old; every status this hook
  *    reports comes from the entries themselves, so the rail says what the durable
  *    record says and not what a request once believed.
  *  - **Bytes do not arrive in whole lines.** The reader keeps the trailing partial
@@ -89,6 +96,37 @@ export interface AgentRunStartInput {
   readonly catalog?: string;
 }
 
+/** What the panel knows about a start and the server is not told. */
+export interface AgentRunStartNotes {
+  readonly connectionName: string | null;
+  /** The question continues nothing because the connection is another one than the last run's. */
+  readonly connectionDropped: boolean;
+}
+
+/** The connection a run reads, as the panel names it. */
+export interface AgentRunConnection {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/**
+ * The run on the screen, beside its timeline: what it was asked, where, and what it may do. A new object for each run
+ * that is opened, so what a surface keeps about one run is kept against this object and not against the run's id.
+ */
+export interface AgentOpenedRun {
+  readonly objective: string;
+  readonly connection: AgentRunConnection;
+  /** The run may run its answer in the editor. */
+  readonly handover: boolean;
+  readonly connectionDropped: boolean;
+  /** Opened from what the browser stored, not by a question asked on this page. */
+  readonly reopened: boolean;
+  /** How many of the timeline's first entries the run had recorded before this page followed it. */
+  readonly replayedEntries: number;
+  /** This tab asked the run's question. Another tab shows the run and delivers nothing of it. */
+  readonly askedHere: boolean;
+}
+
 export interface AgentRunFollower {
   /** Set once the server has opened a run; null before the first start. */
   readonly runId: string | null;
@@ -98,18 +136,19 @@ export interface AgentRunFollower {
    * inferred: the thread has one writer, and it is the route.
    */
   readonly thread: AgentThreadContext | null;
+  /** Null exactly while `runId` is. */
+  readonly opened: AgentOpenedRun | null;
   /**
-   * The conversation this browser was in when it last held one, and that nothing here is
-   * following now — the stored id, while `runId` is still null.
-   *
-   * It exists because a reload clears `runId`, so the next question is answered as a
-   * fresh one. The rail was honest about the RESULT — no thread, no strip — and silent
-   * about the TRANSITION, which is the half a user mid-conversation needs (#518). Null
-   * whenever `thread` is set: the two never describe the same conversation.
+   * The timeline's entries whose answers this page delivers: those that arrived while it followed a run this tab asked.
+   * The entries before them were delivered when they were recorded, and another tab's run is delivered there.
    */
-  readonly interrupted: AgentInterruptedThread | null;
-  /** A start is in flight, or its ledger is still open. */
+  readonly toDeliver: readonly AgentTimelineItem[];
+  /** Why the last conversation cannot be opened any more, or null. The next run takes the sentence away. */
+  readonly lastRunGone: string | null;
+  /** The last run is being opened, a start is in flight, or a ledger is still open. */
   readonly isBusy: boolean;
+  /** A start is in flight. The previous run is still on the screen: it goes when the server has opened the next one. */
+  readonly isStarting: boolean;
   /**
    * A stop has been asked for and the server has not refused it. Distinct from
    * the ledger's own `stopRequested`: this covers the window before the request
@@ -118,11 +157,6 @@ export interface AgentRunFollower {
    */
   readonly isStopping: boolean;
   readonly timeline: AgentRunTimeline;
-  /**
-   * The connection the run being followed was opened on, or null before the server opened one. The rail reads it
-   * to tell a refusal of THIS connection's user from one of a connection the shell has since left.
-   */
-  readonly openedOn: string | null;
   /** The app's own words about why the last attempt did not continue. */
   readonly error: string | null;
   /**
@@ -147,7 +181,7 @@ export interface AgentRunFollower {
    * check that field before showing this — see `AgentRail`.
    */
   readonly refusal: AgentModelRefusal | null;
-  readonly start: (input: AgentRunStartInput) => Promise<void>;
+  readonly start: (input: AgentRunStartInput, notes: AgentRunStartNotes) => Promise<void>;
   /**
    * Asks the run to stop. It is an ASK: the run's own loop ends it at its next
    * checkpoint (T7a), so nothing here reports the run as stopped — the ledger
@@ -209,117 +243,60 @@ const ENGINE_UNSUPPORTED_CODE: AgentStartRefusalCode = "engine-unsupported";
 const isStartRefusalCode = (value: unknown): value is AgentStartRefusalCode => value === ENGINE_UNSUPPORTED_CODE;
 
 /**
- * Where this browser remembers which conversation it was in.
+ * The last run of the conversation this browser is in, under `AGENT_THREAD_KEY`, so that a reload can open it again
+ * (#3882). It names the run and holds nothing the run read or said: the content always comes from the server, which
+ * decides whose it is.
  *
- * localStorage only: it is a resumption hint, not user data, so it must never reach the
- * storage layer or a server: the rule `lib/community/star-prompt.ts` states for the same
- * reason. It is part of the signed-in account's browser copy all the same, so in server
- * storage mode signing out clears it (`clearAccountWorkspace`). Every access is wrapped, and
- * every failure degrades to "nothing was interrupted", which is the behaviour before this
- * existed: a rail that cannot say a conversation ended is strictly better than one that
- * cannot open a run (#518).
+ * localStorage only, never the storage layer or a server, and a sign-out clears it. A store that cannot be read or
+ * written costs the conversation after a reload, never a run.
  */
-const THREAD_STORAGE_KEY = AGENT_THREAD_KEY;
-
-/** A conversation this browser was in and is no longer following. */
-export interface AgentInterruptedThread {
-  /** The conversation the server named, as this browser last saw it. */
+interface StoredRun {
   readonly threadId: string;
-  /**
-   * How many questions it had asked by then: the steps the server reported before the
-   * last run, plus that run itself.
-   */
+  /** How many questions the conversation has had, this run's included. */
   readonly steps: number;
+  readonly runId: string;
+  readonly connectionId: string;
+  readonly connectionName: string | null;
 }
 
-/*
-  Held as an external store rather than read into state by a mount effect, which is the
-  same shape `use-line-numbers-preference.ts` uses and for the same reason: the value has
-  to be SSR-stable and only become the stored one at hydration. React provides
-  `useSyncExternalStore` for exactly that, and an effect that called `setState` would be a
-  cascading render the React Compiler rules refuse (#488).
-
-  localStorage's own `storage` event fires only in OTHER tabs, so the writer below is what
-  notifies this one. Deliberately NOT subscribed to `storage`: picking up another tab's
-  conversation would be new behaviour, and a tab is not the thing the notice is about.
-*/
-const threadListeners = new Set<() => void>();
-
-function subscribeStoredThread(onStoreChange: () => void): () => void {
-  threadListeners.add(onStoreChange);
-  return () => {
-    threadListeners.delete(onStoreChange);
-  };
-}
-
-/**
- * The last raw value read, and what it parsed to.
- *
- * `useSyncExternalStore` calls the snapshot on every render and compares by identity, so a
- * fresh object each time is an infinite loop rather than a slow read. Keyed on the raw
- * string, which is also what makes a write visible: the bytes change, so the object does.
- */
-let cachedRaw: string | null = null;
-let cachedThread: AgentInterruptedThread | null = null;
-
-/** The stored conversation, or null — absent, unreadable, and off-shape all mean the same here. */
-function storedThreadSnapshot(): AgentInterruptedThread | null {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(THREAD_STORAGE_KEY);
-  } catch {
-    // A store that cannot be read holds no conversation, as far as anything here can say.
-    raw = null;
-  }
-  if (raw === cachedRaw) return cachedThread;
-  cachedRaw = raw;
-  cachedThread = parseStoredThread(raw);
-  return cachedThread;
-}
-
-/** No localStorage on the server, and nothing there was interrupted. */
-function serverThreadSnapshot(): AgentInterruptedThread | null {
-  return null;
-}
-
-function parseStoredThread(raw: string | null): AgentInterruptedThread | null {
-  if (raw === null) return null;
+/** The stored run, or null: absent, unreadable, and of another release's shape all mean the same here. */
+function readStoredRun(): StoredRun | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(localStorage.getItem(AGENT_THREAD_KEY) ?? "null");
   } catch {
     return null;
   }
-  const candidate = parsed as Record<string, unknown> | null;
-  // Narrowed rather than trusted, for the reason `readThread` narrows the wire: this value
-  // survives an upgrade, so a build that shaped it differently must read as absent instead
-  // of putting a half-read object behind a sentence about it.
-  if (candidate === null || typeof candidate.threadId !== "string" || typeof candidate.steps !== "number") return null;
-  return { threadId: candidate.threadId, steps: candidate.steps };
+  const candidate = parsed as Partial<StoredRun> | null;
+  return typeof candidate?.runId === "string" && typeof candidate.connectionId === "string"
+    ? (candidate as StoredRun)
+    : null;
 }
 
 /**
- * Remember the conversation this run belongs to, or forget the one that no longer applies. Only
- * while the browser copy is still the account this tab claimed it for (`holdsAccountWorkspace`).
+ * Stores the run this tab asked, for the browser and as this tab's own (`AGENT_ASKED_KEY`), or forgets both. Only while
+ * the browser copy is still the account this tab claimed it for (`holdsAccountWorkspace`).
  */
-function rememberThread(thread: AgentThreadContext | null): void {
+function storeRun(run: StoredRun | null): void {
   try {
     if (!holdsAccountWorkspace()) return;
-    // Removed rather than left standing when a run belongs to no conversation: a stale
-    // entry would tell the next mount a conversation was interrupted that had already ended.
-    if (thread === null) localStorage.removeItem(THREAD_STORAGE_KEY);
-    // `steps + 1` counts the run just opened as well. The server reports the steps BEFORE
-    // it, so storing that number verbatim would have the notice say "two questions" about a
-    // conversation whose strip the user had just read as three.
-    else
-      localStorage.setItem(
-        THREAD_STORAGE_KEY,
-        JSON.stringify({ threadId: thread.threadId, steps: thread.steps.length + 1 }),
-      );
+    if (run === null) forgetAgentThread();
+    else {
+      localStorage.setItem(AGENT_THREAD_KEY, JSON.stringify(run));
+      window.sessionStorage.setItem(AGENT_ASKED_KEY, run.runId);
+    }
   } catch {
-    // A store that refuses a write costs the notice, never the run.
+    // A store that refuses a write costs the conversation after a reload, never the run.
   }
-  for (const listener of threadListeners) listener();
+}
+
+/** Whether this tab asked the run. A browser that refuses to say has not asked it, so nothing is delivered twice. */
+function askedInThisTab(runId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(AGENT_ASKED_KEY) === runId;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -440,6 +417,82 @@ function readCapabilities(value: unknown): readonly AgentModelCapability[] {
   return Array.isArray(value) ? value.filter(isAgentModelCapability) : [];
 }
 
+/** The run is not this session's to read any more; `message` is the sentence the panel shows. */
+class RunGoneError extends Error {}
+
+const LAST_RUN_GONE = "The last conversation cannot be opened any more.";
+
+/** What a report says of a run that is opened again. */
+interface ReportedRun {
+  readonly objective: string;
+  readonly handover: boolean;
+  readonly thread: AgentThreadContext | null;
+  /** How many events the run had recorded by then. */
+  readonly events: number;
+}
+
+/**
+ * A run's report, `GET /api/agent/runs/[runId]`: whether it can still be read, what it was asked, and how much of its
+ * ledger is there already, which the stream does not say.
+ */
+async function readReport(id: string, signal: AbortSignal): Promise<ReportedRun> {
+  const res = await appFetch(`/api/agent/runs/${encodeURIComponent(id)}`, { signal });
+  if (res.status === 404) {
+    storeRun(null);
+    throw new RunGoneError(LAST_RUN_GONE);
+  }
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 409 && body.code === ApiErrorCode.AGENT_RUN_UNAVAILABLE)
+    throw new RunGoneError(String(body.error));
+  if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : `The server answered ${res.status}.`);
+  const record = (body.record ?? {}) as Record<string, unknown>;
+  if (typeof record.objective !== "string" || !Array.isArray(record.events)) {
+    throw new Error("The server's answer names no run.");
+  }
+  return {
+    objective: record.objective,
+    handover: record.autoExecute === true,
+    thread: readThread(record.thread),
+    events: record.events.length,
+  };
+}
+
+/** A run's ledger as it arrives: what is recorded already, then what follows, until the run ends. */
+async function* ledgerOf(id: string, signal: AbortSignal): AsyncGenerator<readonly AgentLedgerEntry[]> {
+  const res = await appFetch(`/api/agent/runs/${encodeURIComponent(id)}/stream`, { signal });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as StartResponse;
+    throw new Error(
+      typeof body.error === "string" ? body.error : `The run's timeline could not be read (${res.status})`,
+    );
+  }
+  // A response with no body is not an error: nothing to read, and the run stays
+  // exactly as visible as the ledger made it.
+  if (res.body === null) return;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  const parse = (lines: readonly string[]): readonly AgentLedgerEntry[] =>
+    lines.map(parseLedgerLine).filter((entry): entry is AgentLedgerEntry => entry !== null);
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pending += decoder.decode(value, { stream: true });
+    const lines = pending.split("\n");
+    // The last element is whatever came after the final newline: either an empty
+    // string, or the beginning of a line whose remainder is in the next chunk.
+    pending = lines.pop() ?? "";
+    yield parse(lines);
+  }
+
+  // A final line need not be newline-terminated to be a line, so whatever is left
+  // is offered to the parser rather than dropped. `decode()` with no argument
+  // flushes any partial multi-byte character the last chunk ended on.
+  yield parse([pending + decoder.decode()]);
+}
+
 function messageFor(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -451,78 +504,124 @@ function messageFor(error: unknown): string {
  */
 export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
   const [runId, setRunId] = useState<string | null>(null);
-  const [openedOn, setOpenedOn] = useState<string | null>(null);
+  const [opened, setOpened] = useState<AgentOpenedRun | null>(null);
   const [thread, setThread] = useState<AgentThreadContext | null>(null);
-  const storedThread = useSyncExternalStore(subscribeStoredThread, storedThreadSnapshot, serverThreadSnapshot);
   const [entries, setEntries] = useState<readonly AgentLedgerEntry[]>([]);
-  const [isBusy, setIsBusy] = useState(false);
+  const [lastRunGone, setLastRunGone] = useState<string | null>(null);
+  const [isOpening, setIsOpening] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<AgentStartRefusalCode | null>(null);
   const [refusal, setRefusal] = useState<AgentModelRefusal | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  /** The run on the screen: its stream, and what is asked of it. */
+  const followRef = useRef<AbortController | null>(null);
+  /** The start in flight. Its own, because a start that is refused leaves the run on the screen followed. */
+  const startRef = useRef<AbortController | null>(null);
 
-  useEffect(
-    () => () => {
-      abortRef.current?.abort();
+  /** The one moment the screen moves from one run to another: everything about the last one goes with it. */
+  const show = useCallback(
+    (id: string, on: AgentOpenedRun, inThread: AgentThreadContext | null, recorded: readonly AgentLedgerEntry[]) => {
+      setRunId(id);
+      setOpened(on);
+      setThread(inThread);
+      setEntries(recorded);
+      setIsStopping(false);
+      setLastRunGone(null);
+      setIsFollowing(true);
     },
     [],
   );
 
-  const follow = useCallback(async (id: string, signal: AbortSignal): Promise<void> => {
-    const res = await appFetch(`/api/agent/runs/${encodeURIComponent(id)}/stream`, { signal });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as StartResponse;
-      throw new Error(
-        typeof body.error === "string" ? body.error : `The run's timeline could not be read (${res.status})`,
-      );
+  /** Adds what the run records to the timeline until it ends. */
+  const follow = useCallback(
+    async (ledger: AsyncIterable<readonly AgentLedgerEntry[]>, signal: AbortSignal): Promise<void> => {
+      try {
+        for await (const arrived of ledger) {
+          if (arrived.length > 0) setEntries((prev) => [...prev, ...arrived]);
+        }
+      } catch (followError) {
+        // An abort is this component moving on, not a failure to report.
+        if (!signal.aborted) setError(messageFor(followError));
+      } finally {
+        if (!signal.aborted) setIsFollowing(false);
+      }
+    },
+    [],
+  );
+
+  /**
+   * Opens the last run of the conversation again. Nothing of it is shown until everything it had recorded has arrived,
+   * so an ended run does not pass for a working one on the way, and the entries after that are the ones that are new.
+   */
+  const reopen = useCallback(
+    async (stored: StoredRun, signal: AbortSignal): Promise<void> => {
+      setIsOpening(true);
+      try {
+        const report = await readReport(stored.runId, signal);
+        const ledger = ledgerOf(stored.runId, signal);
+        const recorded: AgentLedgerEntry[] = [];
+        let events = 0;
+        for (;;) {
+          const { done, value } = await ledger.next();
+          if (done) throw new Error("The server sent less of it than it recorded.");
+          for (const [index, entry] of value.entries()) {
+            recorded.push(entry);
+            if (entry.kind === "event") events += 1;
+            if (events < report.events) continue;
+            const { objective, handover } = report;
+            const connection = { id: stored.connectionId, name: stored.connectionName };
+            const about = { objective, connection, handover, connectionDropped: false, reopened: true };
+            const askedHere = askedInThisTab(stored.runId);
+            show(stored.runId, { ...about, replayedEntries: recorded.length, askedHere }, report.thread, [
+              ...recorded,
+              ...value.slice(index + 1),
+            ]);
+            setIsOpening(false);
+            await follow(ledger, signal);
+            return;
+          }
+        }
+      } catch (openError) {
+        if (signal.aborted) return;
+        if (openError instanceof RunGoneError) setLastRunGone(openError.message);
+        else {
+          setError(
+            `The last conversation could not be opened. ${messageFor(openError)} Reload the page to try again. A question you ask now starts a new conversation.`,
+          );
+        }
+        setIsOpening(false);
+      }
+    },
+    [follow, show],
+  );
+
+  useEffect(() => {
+    const stored = readStoredRun();
+    if (stored !== null) {
+      const controller = new AbortController();
+      followRef.current = controller;
+      void reopen(stored, controller.signal);
     }
-    // A response with no body is not an error: nothing to read, and the run stays
-    // exactly as visible as the ledger made it.
-    if (res.body === null) return;
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let pending = "";
-
-    const append = (lines: readonly string[]): void => {
-      const parsed = lines.map(parseLedgerLine).filter((entry): entry is AgentLedgerEntry => entry !== null);
-      if (parsed.length > 0) setEntries((prev) => [...prev, ...parsed]);
+    return () => {
+      followRef.current?.abort();
+      startRef.current?.abort();
     };
-
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      pending += decoder.decode(value, { stream: true });
-      const lines = pending.split("\n");
-      // The last element is whatever came after the final newline: either an empty
-      // string, or the beginning of a line whose remainder is in the next chunk.
-      pending = lines.pop() ?? "";
-      append(lines);
-    }
-
-    // A final line need not be newline-terminated to be a line, so whatever is left
-    // is offered to the parser rather than dropped. `decode()` with no argument
-    // flushes any partial multi-byte character the last chunk ended on.
-    append([pending + decoder.decode()]);
-  }, []);
+  }, [reopen]);
 
   const start = useCallback(
-    async (input: AgentRunStartInput): Promise<void> => {
-      abortRef.current?.abort();
+    async (input: AgentRunStartInput, notes: AgentRunStartNotes): Promise<void> => {
+      startRef.current?.abort();
       const controller = new AbortController();
-      abortRef.current = controller;
+      startRef.current = controller;
 
-      setIsBusy(true);
-      setIsStopping(false);
+      setIsStarting(true);
       setError(null);
       setErrorCode(null);
       // A verdict is about the model that was configured when it was reached; an
       // operator who changed it and started again is owed the new answer, not the old one.
       setRefusal(null);
-      setEntries([]);
-      setRunId(null);
-      setOpenedOn(null);
 
       let openedRunId: string;
       let openedThread: AgentThreadContext | null = null;
@@ -567,30 +666,46 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
             setError(messageFor(startError));
             if (startError instanceof StartRefusedError) setErrorCode(startError.code);
           }
-          setIsBusy(false);
+          setIsStarting(false);
         }
         return;
       }
 
-      setRunId(openedRunId);
-      setOpenedOn(input.connectionId);
-      setThread(openedThread);
-      // Written from what the SERVER said this run belongs to, like everything else about
-      // the thread. The notice this feeds is about the ABSENCE of a run, so nothing has to
-      // clear it: `runId` above is what stops the conversation just begun being announced
-      // as one that ended.
-      rememberThread(openedThread);
-
-      try {
-        await follow(openedRunId, controller.signal);
-      } catch (followError) {
-        // An abort is this component going away, not a failure to report.
-        if (!controller.signal.aborted) setError(messageFor(followError));
-      } finally {
-        if (!controller.signal.aborted) setIsBusy(false);
-      }
+      followRef.current?.abort();
+      followRef.current = controller;
+      startRef.current = null;
+      const connection = { id: input.connectionId, name: notes.connectionName };
+      show(
+        openedRunId,
+        {
+          objective: input.objective,
+          connection,
+          handover: input.autoExecute === true,
+          connectionDropped: notes.connectionDropped,
+          reopened: false,
+          replayedEntries: 0,
+          askedHere: true,
+        },
+        openedThread,
+        [],
+      );
+      setIsStarting(false);
+      // Written from what the SERVER said this run belongs to, like everything else about the thread. The server reports
+      // the steps BEFORE this run, so it is counted here.
+      storeRun(
+        openedThread === null
+          ? null
+          : {
+              threadId: openedThread.threadId,
+              steps: openedThread.steps.length + 1,
+              runId: openedRunId,
+              connectionId: connection.id,
+              connectionName: connection.name,
+            },
+      );
+      await follow(ledgerOf(openedRunId, controller.signal), controller.signal);
     },
-    [follow],
+    [follow, show],
   );
 
   const cancel = useCallback(async (): Promise<boolean> => {
@@ -609,7 +724,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
       // its loop reaches a checkpoint.
       const res = await appFetch(`/api/agent/runs/${encodeURIComponent(runId)}`, {
         method: "DELETE",
-        signal: abortRef.current?.signal,
+        signal: followRef.current?.signal,
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as StartResponse;
@@ -620,7 +735,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
       // record says rather than what this call hoped for.
       return true;
     } catch (cancelError) {
-      if (abortRef.current?.signal.aborted !== true) {
+      if (followRef.current?.signal.aborted !== true) {
         setError(messageFor(cancelError));
         setIsStopping(false);
       }
@@ -642,7 +757,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),
-          signal: abortRef.current?.signal,
+          signal: followRef.current?.signal,
         });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as StartResponse;
@@ -654,7 +769,7 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
         // rail shows what the durable record says rather than what this call hoped.
         return true;
       } catch (patchError) {
-        if (abortRef.current?.signal.aborted !== true) {
+        if (followRef.current?.signal.aborted !== true) {
           setError(messageFor(patchError));
         }
         return false;
@@ -688,32 +803,21 @@ export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
   }, [entries, catalog]);
   const timeline = useMemo(() => foldLedgerEntries(entries, words), [entries, words]);
 
-  /*
-    Derived rather than held: what makes a stored conversation INTERRUPTED is that nothing
-    here is following one, and `runId` is that fact. Held in state it would need clearing
-    from the start path, which is a second writer for something already knowable.
-
-    A start writes the new conversation to the store, so the snapshot moves to it — and
-    `runId` is what keeps that from being announced as interrupted the moment it begins.
-
-    `runId` alone was not enough. `start()` clears it BEFORE it fetches, so for as long as
-    the POST was in flight this read the previous conversation out of the store and the rail
-    said it "ended when the page reloaded" — about the conversation the user was in the act
-    of continuing, and with no page having reloaded. `isBusy` is the missing half: while a
-    start is in flight a run IS being opened, so nothing is un-followed. It also restores
-    what this property documents about itself, because `thread` keeps its previous value
-    across that same window and the two would otherwise both name one conversation.
-  */
-  const interrupted = runId === null && !isBusy ? storedThread : null;
+  const toDeliver = useMemo(
+    () => (opened?.askedHere === true ? timeline.items.slice(opened.replayedEntries) : []),
+    [timeline, opened],
+  );
 
   return {
     runId,
+    opened,
+    toDeliver,
     thread,
-    interrupted,
-    isBusy,
+    lastRunGone,
+    isBusy: isOpening || isStarting || isFollowing,
+    isStarting,
     isStopping,
     timeline,
-    openedOn,
     error,
     errorCode,
     refusal,

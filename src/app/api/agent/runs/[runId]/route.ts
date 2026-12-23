@@ -3,6 +3,7 @@ import { accessAgentRun } from "@/lib/api/agent-run-access";
 import { createErrorResponse } from "@/lib/api/errors";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { driveAgentRun } from "@/lib/agent/runtime";
+import { streamedEvent } from "@/lib/agent/streamed-entry";
 import { logger } from "@/lib/logger";
 
 /**
@@ -20,7 +21,9 @@ export async function GET(req: Request, { params }: RunParams) {
   const access = await accessAgentRun({ route: "GET /api/agent/runs/[runId]", request: req, runId });
   if ("response" in access) return access.response;
 
-  return NextResponse.json(access.report);
+  // A capture's inventory goes counted and not listed, as on the stream: the panel reads this answer on every page load.
+  const { record } = access.report;
+  return NextResponse.json({ ...access.report, record: { ...record, events: record.events.map(streamedEvent) } });
 }
 
 /**

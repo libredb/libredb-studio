@@ -8,6 +8,8 @@ if (typeof globalThis.window === "undefined") {
 import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import { registerWorkspaceSync, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import {
+  AGENT_ASKED_KEY,
+  AGENT_THREAD_KEY,
   claimAccountWorkspace,
   SERVER_MIGRATED_KEY,
   UNSAVED_COLLECTIONS_KEY,
@@ -319,6 +321,21 @@ describe("releaseAccountWorkspace", () => {
     expect((await releaseAccountWorkspace(signOutAnswering(500))).signedOut).toBe(true);
     expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
     expect(localStorage.getItem(SERVER_MIGRATED_KEY)).toBeNull();
+  });
+
+  test("local mode: the sign-out forgets the agent's last conversation, and a refused one keeps it", async () => {
+    serverMode(false);
+    localStorage.setItem(AGENT_THREAD_KEY, "{}");
+    window.sessionStorage.setItem(AGENT_ASKED_KEY, "arun_1");
+
+    expect((await releaseAccountWorkspace(signOutAnswering(500))).signedOut).toBe(false);
+    expect(localStorage.getItem(AGENT_THREAD_KEY)).toBe("{}");
+    expect(window.sessionStorage.getItem(AGENT_ASKED_KEY)).toBe("arun_1");
+
+    expect((await releaseAccountWorkspace(signOutAnswering(200))).signedOut).toBe(true);
+    expect(localStorage.getItem(AGENT_THREAD_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(AGENT_ASKED_KEY)).toBeNull();
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
   });
 
   test("an unreadable storage mode fails the sign-out and clears nothing for a copy bound to a server account", async () => {

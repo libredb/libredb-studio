@@ -752,47 +752,9 @@ describe("AgentRail", () => {
     expect(view.queryByTestId("agent-thread")).toBeNull();
   });
 
-  /*
-    The transition a reload used to be silent about (#518).
-
-    The rail was honest about the RESULT — no thread, no strip — and said nothing about the
-    change: a user mid-conversation who reloaded was not told that what they were doing had
-    ended, and their next question was answered as a fresh one. The conversation id lives in
-    localStorage, the same per-browser store every other browser-local preference uses.
-  */
-  test("a conversation this browser was in is stated before the next question is asked", async () => {
-    localStorage.setItem("libredb_agent_thread", JSON.stringify({ threadId: "arun_a", steps: 3 }));
-    mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
-    const view = render(<AgentRail {...DEFAULT_PROPS} />);
-
-    const notice = await view.findByTestId("agent-thread-ended");
-    // The two facts a person can check against the strip they had been reading, and the
-    // consequence stated rather than left to be discovered from the next answer.
-    expect(notice.textContent).toContain("3 questions");
-    expect(notice.textContent).toContain("arun_a");
-    expect(notice.textContent).toContain("starts a new one");
-
-    // And it is about the ABSENCE of a live run, so opening one ends it.
-    fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
-    await act(async () => {
-      fireEvent.click(view.getByTestId("agent-start"));
-    });
-    await view.findByTestId("agent-run-id");
-    expect(view.queryByTestId("agent-thread-ended")).toBeNull();
-  });
-
-  test("one question reads as one question, not as a plural nobody wrote", async () => {
-    localStorage.setItem("libredb_agent_thread", JSON.stringify({ threadId: "arun_a", steps: 1 }));
-    mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
-    const view = render(<AgentRail {...DEFAULT_PROPS} />);
-
-    expect((await view.findByTestId("agent-thread-ended")).textContent).toContain("(1 question,");
-  });
-
   test("a start records the conversation it opened, counting itself", async () => {
-    // Counting itself is the point: the server reports the steps BEFORE this run, so
-    // storing that number verbatim would have the notice say "one question" about a
-    // conversation whose strip the user had just read as two.
+    // Counting itself is the point: the server reports the steps BEFORE this run. What it
+    // stores is what a reload opens the run with again.
     mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE], {
       runId: "arun_b",
       status: "queued",
@@ -810,12 +772,14 @@ describe("AgentRail", () => {
     expect(JSON.parse(localStorage.getItem("libredb_agent_thread") ?? "null")).toEqual({
       threadId: "arun_a",
       steps: 2,
+      runId: "arun_b",
+      connectionId: "seed:sales",
+      connectionName: "Sales",
     });
   });
 
   test("a start that belongs to no conversation forgets the one stored", async () => {
-    // Otherwise the next mount would announce that a conversation had been interrupted
-    // when the run after it had already been answered on its own.
+    // Otherwise a reload would open a run that the one after it had already replaced.
     localStorage.setItem("libredb_agent_thread", JSON.stringify({ threadId: "arun_a", steps: 3 }));
     mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
     const view = render(<AgentRail {...DEFAULT_PROPS} />);
@@ -7026,11 +6990,10 @@ describe("AgentRail", () => {
         const hook = renderHook(() => useAgentRun({ engines: [], unavailable: [] }));
 
         await act(async () => {
-          await hook.result.current.start({
-            mode: "agent",
-            objective: "why is checkout slow",
-            connectionId: "seed:sales",
-          });
+          await hook.result.current.start(
+            { mode: "agent", objective: "why is checkout slow", connectionId: "seed:sales" },
+            { connectionName: "Sales", connectionDropped: false },
+          );
         });
 
         expect(hook.result.current.error).toBe("the agent credential could not be applied");

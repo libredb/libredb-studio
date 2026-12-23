@@ -573,7 +573,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 A copy written by Studio 2.5.0 or earlier pulls first once.
 An unsent new entry in it is added; an unsent edit or deletion of an entry the server holds is not applied, nor is an unsent change of a setting the account already has there.
 
-In local mode the copy is the only one, and it stays after sign-out.
+In local mode the copy is the only one, and it stays after sign-out, except for the id of the agent's last conversation.
 The embedded `StudioWorkspace` of the npm package keeps no copy of the collections: its host supplies the connections.
 
 ### While saved work waits for a decision

@@ -1,11 +1,11 @@
 /**
- * A ledger entry as the stream route sends it to the browser (#3878).
+ * A ledger entry as the run's stream route and its report route send it to the browser (#3878, #3882).
  *
  * A capture's entry carries the whole inventory so a resumed run can reason over it without reading a catalog again,
  * and the inventory of a schema of 1,173 tables is over a megabyte. No surface of the browser reads an object of it:
- * the timeline reads what the kinds are, which parts were not read and whether anything was listed. So the stream sends
- * the number of the objects (`InventoryReading.objectCount`) and an empty list in their place; the ledger, and the run
- * read whole from it, are unchanged.
+ * the timeline reads what the kinds are, which parts were not read and whether anything was listed. So both routes send
+ * the number of the objects (`InventoryReading.objectCount`) and an empty list in their place; the ledger is
+ * unchanged.
  *
  * The list is sent empty and not left out, because a page opened before this server was upgraded still runs the
  * timeline of its own release, which reads the list's length and would throw without one.
@@ -14,17 +14,20 @@
  */
 import type { InventoryReading } from "./inventory-objects";
 import type { AgentLedgerEntry } from "./run-store";
-import type { AgentContextSnapshot } from "./types";
+import type { AgentContextSnapshot, AgentRunEvent } from "./types";
 
-/** `entry` as the stream sends it: itself, except a capture that carries its inventory. */
-export function streamedLedgerEntry(entry: AgentLedgerEntry): AgentLedgerEntry {
-  if (entry.kind !== "event" || entry.event.kind !== "context-captured") return entry;
-  const { event } = entry;
-  if (event.snapshot === undefined) return entry;
+/** `event` as the browser is sent it: itself, except a capture that carries its inventory. */
+export function streamedEvent(event: AgentRunEvent): AgentRunEvent {
+  if (event.kind !== "context-captured" || event.snapshot === undefined) return event;
   const snapshot: AgentContextSnapshot & InventoryReading = {
     ...event.snapshot,
     objects: [],
     objectCount: event.snapshot.objects.length,
   };
-  return { ...entry, event: { ...event, snapshot } };
+  return { ...event, snapshot };
+}
+
+/** `entry` as the stream sends it. */
+export function streamedLedgerEntry(entry: AgentLedgerEntry): AgentLedgerEntry {
+  return entry.kind === "event" ? { ...entry, event: streamedEvent(entry.event) } : entry;
 }
