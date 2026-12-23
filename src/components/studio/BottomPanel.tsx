@@ -691,13 +691,19 @@ export const BottomPanel = React.memo(function BottomPanel({
           data-testid="agent-provenance"
           className="flex items-center justify-between gap-2 px-3 py-1 border-b border-hue-blue-tint/20 bg-hue-blue-tint/5"
         >
-          <span className="text-xs text-hue-blue-alt/90">
-            Stored by agent run <span className="font-mono text-[0.625rem]">{agentArtifact.runId}</span> via{" "}
-            <span className="font-mono text-[0.625rem]">{agentArtifact.operationId}</span>{" "}
-            {/* The audit correlation id: what joins these rows to the audit line for
-                the statement that produced them. */}
-            <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span> — read-only
-          </span>
+          {agentArtifact.provenance === undefined ? (
+            <span className="text-xs text-hue-blue-alt/90">
+              Stored by agent run <span className="font-mono text-[0.625rem]">{agentArtifact.runId}</span> via{" "}
+              <span className="font-mono text-[0.625rem]">{agentArtifact.operationId}</span>{" "}
+              {/* The audit correlation id: what joins these rows to the audit line for
+                  the statement that produced them. */}
+              <span className="font-mono text-[0.625rem] text-fg-muted">{agentArtifact.correlationId}</span> — read-only
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-xs text-hue-blue-alt/90" title={agentArtifact.provenance}>
+              {agentArtifact.provenance}
+            </span>
+          )}
           <button
             type="button"
             data-testid="agent-provenance-dismiss"

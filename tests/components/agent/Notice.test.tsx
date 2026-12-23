@@ -58,7 +58,7 @@ describe("a question that was not answered", () => {
 
   test("Details is for whoever can use them, and everybody else is told whom to ask", () => {
     const failed = failure({ cause: "model-unauthorized" });
-    const admin = notice({ failure: failed, actions: { details: () => {} } });
+    const admin = notice({ failure: failed, details: "Studio asks m at http://m:1." });
     expect(admin.getByRole("button", { name: "Details" })).toBeTruthy();
     expect(admin.container.textContent).not.toContain("An administrator");
     cleanup();

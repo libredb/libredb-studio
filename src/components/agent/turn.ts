@@ -4,14 +4,13 @@
  */
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import type { AgentQuestionState } from "@/lib/agent/run-state";
-import type { AgentChartSpec, AgentPermission, AgentRunFailureReason, AgentRunStopReason } from "@/lib/agent/types";
-
-/** What the person attached to a question, by the name the question says it with. */
-export interface AgentTurnAttachment {
-  /** "Query 1", or an object's own name. */
-  readonly name: string;
-  readonly lines?: { readonly from: number; readonly to: number };
-}
+import type {
+  AgentChartSpec,
+  AgentContextUse,
+  AgentPermission,
+  AgentRunFailureReason,
+  AgentRunStopReason,
+} from "@/lib/agent/types";
 
 /** What a result came from: a query of the model's, or a reading Studio composed for it. */
 export type AgentTurnResultKind = "query" | "plan" | "values" | "activity" | "reading" | "schema";
@@ -20,6 +19,8 @@ export type AgentTurnResultKind = "query" | "plan" | "values" | "activity" | "re
 export interface AgentTurnResult {
   readonly runId: string;
   readonly correlationId: string;
+  /** What its rows are asked for again by, null where the run did not number its results. */
+  readonly resultId: string | null;
   readonly kind: AgentTurnResultKind;
   /** Exactly as it was sent; null for a reading that sent no statement of the model's. */
   readonly statement: string | null;
@@ -81,6 +82,8 @@ export type AgentTurnStep =
   /** What was recorded in words of its own: a reading of a provider package, a change no package describes any more. */
   | { readonly kind: "noted"; readonly headline: string; readonly detail: string }
   | { readonly kind: "plans-compared"; readonly statement: string }
+  /** Tables the model looked up in the schema this question read. `total` is null where that schema was not counted. */
+  | { readonly kind: "looked-up"; readonly tables: number; readonly total: number | null }
   /** Text the model wrote before it called a tool. */
   | { readonly kind: "text"; readonly text: string };
 
@@ -95,6 +98,19 @@ export type AgentWorkingStep =
 /** The endings of a run that are no answer and no failure of the server. */
 type EndedWithoutAnswer = Exclude<AgentRunStopReason, "report-composed" | "model-stopped" | "cancelled">;
 
+/** What can go wrong between the panel and Studio's server, with no run that could record it. */
+type SendingFailureCause =
+  | "refused"
+  | "studio-unreachable"
+  | "asked-too-often"
+  | "another-question"
+  | "not-saved"
+  | "model-cannot-stream"
+  | "stop-refused"
+  | "answer-lost"
+  | "conversation-gone"
+  | "conversation-not-read";
+
 /**
  * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
  * learns without a run: a question that is too long to send, a model that cannot call tools, a session that ended.
@@ -108,7 +124,8 @@ export type AgentFailureCause =
   | "model-cannot-read"
   | "session-ended"
   | "no-answer"
-  | "unexplained";
+  | "unexplained"
+  | SendingFailureCause;
 
 export interface AgentTurnFailure {
   readonly cause: AgentFailureCause;
@@ -122,14 +139,15 @@ export interface AgentTurnFailure {
 
 export interface AgentTurnModel {
   readonly id: string;
-  /** The fullest request of the question, null where the run did not record it. */
-  readonly used: { readonly tokens: number; readonly window: number } | null;
+  /** What the question's last request took of the window, null where the run did not record it. */
+  readonly used: AgentContextUse | null;
 }
 
 export interface AgentTurn {
   readonly runId: string;
   readonly question: string;
-  readonly attachments: readonly AgentTurnAttachment[];
+  /** Where each thing the person attached comes from: "Query 1, lines 4 to 9". */
+  readonly attachments: readonly string[];
   readonly permission: AgentPermission | null;
   readonly state: AgentQuestionState;
   /** The answer in the model's words, also while it is written. */
@@ -151,6 +169,7 @@ export interface AgentTurn {
   /** When the newest entry was recorded. */
   readonly lastNewsAtMs: number;
   readonly model: AgentTurnModel | null;
+  /** The model was sent older messages of this question shorter than they are on the screen. */
   readonly earlierShortened: boolean;
   /** What this engine calls its tables. */
   readonly noun: AgentInventoryNoun;

@@ -215,8 +215,8 @@ describe("renderProse code hand-off to the editor", () => {
 
   /*
     The control reads the page's engine catalog, so a host that offers rich text an editor renders inside a catalog
-    value. Measured on the source rather than assumed: the rail and its answer card, which the rail alone renders, are the
-    only modules that pass `onApplySql`, Studio the only module that renders the rail, and Studio reads the catalog itself, which throws outside a value (the app's
+    value. Measured on the source rather than assumed: the rail is the only module that passes `onApplySql`, Studio the
+    only module that renders the agent (its panel, since #3891, and no rail), and Studio reads the catalog itself, which throws outside a value (the app's
     provider and the library's catalog render one). Outside a value the control fails by name.
   */
   test("every host that offers rich text an editor renders inside the page's engine catalog", () => {
@@ -228,18 +228,12 @@ describe("renderProse code hand-off to the editor", () => {
     const passing = sources.filter(
       ({ file, text }) => file !== "components/rich-text.tsx" && /\bonApplySql\b/.test(text),
     );
-    const railHosts = sources.filter(({ text }) => /<AgentRail\b/.test(text));
+    const agentHosts = sources.filter(({ text }) => /<Agent(?:Rail|Panel)\b/.test(text));
 
-    const cardHosts = sources.filter(({ text }) => /<AnswerCard\b/.test(text));
-
-    expect(passing.map(({ file }) => file).sort()).toEqual([
-      "components/agent/AgentRail.tsx",
-      "components/agent/AnswerCard.tsx",
-    ]);
-    expect(cardHosts.map(({ file }) => file)).toEqual(["components/agent/AgentRail.tsx"]);
-    expect(railHosts.map(({ file }) => file)).toEqual(["components/Studio.tsx"]);
+    expect(passing.map(({ file }) => file)).toEqual(["components/agent/AgentRail.tsx"]);
+    expect(agentHosts.map(({ file }) => file)).toEqual(["components/Studio.tsx"]);
     // Studio's component body runs from its head to the first closing brace at column zero.
-    const studioBody = /^export default function Studio\(\) \{\n[\s\S]*?^\}$/m.exec(railHosts[0]?.text ?? "")?.[0];
+    const studioBody = /^export default function Studio\(\) \{\n[\s\S]*?^\}$/m.exec(agentHosts[0]?.text ?? "")?.[0];
     expect(studioBody).toMatch(/\buseEngineCatalog\(\)/);
 
     const error = spyOn(console, "error").mockImplementation(() => undefined);

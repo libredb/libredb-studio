@@ -41,8 +41,11 @@ export function Quoted({ children }: { readonly children: string }) {
   );
 }
 
+/** What can be done about a failure where it is shown. */
+export type AgentActions = Partial<Readonly<Record<Exclude<AgentFailureAction, "details">, () => void>>>;
+
 /** An action that asks a new question or leaves the panel happens once; checking a server can be tried again. */
-const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again", "details"]);
+const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again"]);
 
 function ActionButton({ action, onPress }: { readonly action: AgentFailureAction; readonly onPress: () => void }) {
   const [pressed, setPressed] = useState(false);
@@ -73,6 +76,7 @@ export function Notice({
   keeps,
   announced = true,
   fix,
+  details,
   actions,
 }: {
   readonly failure: AgentTurnFailure;
@@ -84,11 +88,13 @@ export function Notice({
   readonly announced?: boolean;
   /** How the server says to repair the model's window, where it does. */
   readonly fix?: string;
+  /** What only an administrator is told about the model settings. Anyone else is sent to one. */
+  readonly details?: string;
   /** What the panel can do here. An action it cannot do is not offered. */
-  readonly actions: Partial<Readonly<Record<AgentFailureAction, () => void>>>;
+  readonly actions: AgentActions;
 }) {
   const { sentence, action } = describeFailure(failure, { connection, model });
-  const onPress = action === null ? undefined : actions[action];
+  const onPress = action === null || action === "details" ? undefined : actions[action];
   return (
     <div className="space-y-1.5" data-testid="agent-notice">
       <div className="flex items-start gap-1.5 text-sm text-fg">
@@ -104,8 +110,13 @@ export function Notice({
         </div>
       )}
       {keeps && <p className="text-xs text-fg-secondary">{KEPT_BELOW}</p>}
-      {action === "details" && onPress === undefined && (
+      {action === "details" && details === undefined && (
         <p className="text-xs text-fg-secondary">{ASK_ADMINISTRATOR}</p>
+      )}
+      {action === "details" && details !== undefined && (
+        <Fold label={ACTIONS.details}>
+          <p className="break-words text-xs text-fg-secondary">{details}</p>
+        </Fold>
       )}
       {fix !== undefined && (
         <Fold label={HOW_TO_FIX}>

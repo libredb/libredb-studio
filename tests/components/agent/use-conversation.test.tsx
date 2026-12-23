@@ -1,0 +1,889 @@
+import { wholeTab } from "@/components/agent/turn-attachments";
+import { attachmentsOf } from "@/lib/agent/attachment-request";
+import type { AgentAttachment } from "@/lib/agent/attachments";
+import "../../setup-dom";
+import "../../helpers/mock-sonner";
+import "../../helpers/mock-navigation";
+
+import React from "react";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
+import { useConversation, useDraft, useShownConversation } from "@/components/agent/use-conversation";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import { clearAccountWorkspace, forgetAgentConversations } from "@/lib/storage/local-storage";
+import {
+  AgentConversationServer,
+  closing,
+  DRIVER,
+  ended,
+  event,
+  json,
+  ran,
+  says,
+  SCHEMA,
+} from "../../helpers/agent-conversation-server";
+import { restoreGlobalFetch } from "../../helpers/mock-fetch";
+
+const SHOP: ConversationPlace = { connectionId: "seed:shop" };
+const CRM: ConversationPlace = { connectionId: "seed:crm" };
+const OWN: ConversationPlace = { connectionId: "own:mine" };
+
+let server: AgentConversationServer;
+const open: (() => void)[] = [];
+
+beforeEach(() => {
+  localStorage.clear();
+  window.sessionStorage.clear();
+  server = new AgentConversationServer();
+});
+afterEach(() => {
+  for (const close of open.splice(0)) close();
+  cleanup();
+  restoreGlobalFetch();
+});
+
+const settings = (over: Partial<ConversationSettings> = {}): ConversationSettings => ({
+  person: "ada",
+  place: SHOP,
+  saveOwnConnections: async () => ({ ok: true }),
+  readingOf: () => ({}),
+  ...over,
+});
+
+/** The page as it opens for `ada` on the shop, or as `over` says. */
+function page(over: Partial<ConversationSettings> = {}) {
+  const store = new ConversationStore(settings(over), 1);
+  const close = store.mount();
+  open.push(close);
+  return { store, close };
+}
+
+const ask = (store: ConversationStore, question: string) =>
+  store.send({ question, permission: "read-data", attachments: [] });
+const turns = (store: ConversationStore) => store.snapshot().turns.map(({ turn }) => turn);
+const states = (store: ConversationStore) => turns(store).map(({ question, state }) => [question, state]);
+const settled = (store: ConversationStore) =>
+  waitFor(() => {
+    expect(store.snapshot().opening).toBe(false);
+    expect(turns(store).at(-1)?.state).not.toBe("working");
+  });
+const has = (store: ConversationStore, count: number) => waitFor(() => expect(turns(store)).toHaveLength(count));
+const agentKeys = (storage: Storage) =>
+  Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").filter((key) =>
+    key.includes("agent_"),
+  );
+const answerOf = (text: string) => [DRIVER, SCHEMA, closing(text), ended()];
+
+describe("what the model was given of the earlier questions", () => {
+  test.each([
+    [{ steps: [] }, "none"],
+    [{ steps: [{ runId: "arun_1", objective: "Who?" }] }, "sent"],
+    [{ steps: [], declined: "disabled" }, "not-sent"],
+    [{ steps: [], declined: "repointed" }, "repointed"],
+    [{ steps: [], declined: "error" }, "unread"],
+    [{ steps: [], declined: "unavailable" }, "unread"],
+  ] as const)("a header with %j is %s", async (thread, earlier) => {
+    const header = { kind: "run-opened", atMs: 1_000, runId: "arun_2", mode: "agent", thread };
+    const lines = [header, DRIVER, closing("Acme."), ended()].map((line) => `${JSON.stringify(line)}\n`);
+    server.instead.set("GET /api/agent/runs/arun_2/stream", () => new Response(lines.join("")));
+    const { store } = page();
+    await ask(store, "Who?");
+    server.record("arun_1", ...answerOf("Acme."));
+    await settled(store);
+    await ask(store, "Which?");
+    await settled(store);
+    expect(store.snapshot().turns.map((turn) => turn.earlier)).toEqual(["none", earlier]);
+  });
+});
+
+describe("asking", () => {
+  test("a question goes with the permission and the database, and its answer arrives as it is written", async () => {
+    const { store } = page({ place: { ...SHOP, catalog: "eu" } });
+    expect(await ask(store, "  Which customers spent the most? ")).toBe(true);
+    expect(server.questions).toEqual([
+      {
+        permission: "read-data",
+        objective: "Which customers spent the most?",
+        connectionId: "seed:shop",
+        catalog: "eu",
+      },
+    ]);
+    server.record("arun_1", DRIVER, SCHEMA, says(1, "Acme "));
+    await waitFor(() => expect(turns(store)[0].text).toBe("Acme "));
+    server.record("arun_1", says(1, "spent the most."), closing("Acme spent the most."), ended());
+    await settled(store);
+    expect(turns(store)[0]).toMatchObject({ state: "answered", text: "Acme spent the most.", working: null });
+    expect(store.snapshot().turns[0]).toMatchObject({ earlier: "none", endedHere: true });
+  });
+
+  test("a follow-up names its conversation, New does not", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    await ask(store, "Two");
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    expect(states(store)).toEqual([
+      ["One", "answered"],
+      ["Two", "answered"],
+    ]);
+    expect(store.snapshot().turns[1].earlier).toBe("sent");
+    store.startNew();
+    expect(turns(store)).toEqual([]);
+    await ask(store, "Three");
+    expect(server.questions.map(({ conversationId }) => conversationId)).toEqual([undefined, "arun_1", undefined]);
+    expect(states(store)).toEqual([["Three", "working"]]);
+  });
+
+  test("an empty question, and a second one while the first is answered, are not sent", async () => {
+    const { store } = page();
+    expect(await ask(store, "  ")).toBe(false);
+    await ask(store, "One");
+    expect(await ask(store, "Two")).toBe(false);
+    expect(server.questions).toHaveLength(1);
+  });
+
+  test("two presses at once send one question", async () => {
+    const { store } = page();
+    expect(await Promise.all([ask(store, "One"), ask(store, "One")])).toEqual([true, false]);
+    expect(server.questions).toHaveLength(1);
+  });
+
+  test("a turn keeps the permission it was asked with", async () => {
+    const { store } = page();
+    await store.send({ question: "One", permission: "suggest-only", attachments: [] });
+    expect(server.questions[0].permission).toBe("suggest-only");
+    expect(turns(store)[0].permission).toBe("suggest-only");
+  });
+
+  test("what the question carries is sent and shown with it, and again after a reload", async () => {
+    const { store } = page();
+    const attached = wholeTab({ id: "t1", name: "Query 1" }, "select 1\n");
+    await store.send({ question: "Why?", permission: "read-data", attachments: [attached] });
+    expect(turns(store)[0].attachments).toEqual(["Query 1"]);
+    // The server's own check takes it as it was sent.
+    expect(attachmentsOf(server.questions[0].attachments)).toEqual({ attachments: [attached] });
+
+    const again = page().store;
+    await has(again, 1);
+    expect(turns(again)[0].attachments).toEqual(["Query 1"]);
+    expect(again.snapshot().turns[0].attached).toEqual([attached]);
+  });
+
+  test("an own connection is saved before the question is sent, and a failed save sends nothing", async () => {
+    const order: string[] = [];
+    const saveOwnConnections = mock(async () => {
+      order.push(`saved after ${server.questions.length} questions`);
+      return { ok: true } as const;
+    });
+    const { store } = page({ place: OWN, saveOwnConnections });
+    await ask(store, "One");
+    expect(order).toEqual(["saved after 0 questions"]);
+
+    const refusing = page({ place: OWN, saveOwnConnections: async () => ({ ok: false, error: "The store is full." }) });
+    refusing.store.startNew();
+    expect(await ask(refusing.store, "Two")).toBe(false);
+    expect(server.questions).toHaveLength(1);
+    expect(refusing.store.snapshot().trouble).toMatchObject({ cause: "not-saved", sentence: "The store is full." });
+  });
+
+  test("a server connection is not saved first, and the save error leaves with the connection", async () => {
+    const saveOwnConnections = mock(async () => ({ ok: false, error: "The store is full." }) as const);
+    const { store } = page({ saveOwnConnections });
+    await ask(store, "One");
+    expect(saveOwnConnections).not.toHaveBeenCalled();
+    store.use(settings({ place: OWN, saveOwnConnections }));
+    await ask(store, "Two");
+    expect(store.snapshot().trouble).not.toBeNull();
+    store.use(settings({ place: CRM, saveOwnConnections }));
+    expect(store.snapshot().trouble).toBeNull();
+  });
+});
+
+describe("a question the server refuses", () => {
+  const POST = "POST /api/agent/runs";
+  const refusals: readonly (readonly [string, () => Response, object])[] = [
+    [
+      "401, the session ended",
+      () => json({ error: "x", code: ApiErrorCode.AUTH_REQUIRED }, 401),
+      { cause: "session-ended" },
+    ],
+    [
+      "401, a database that refuses its password is no ended session",
+      () => json({ error: "The password was refused.", code: "AUTH_ERROR" }, 401),
+      { cause: "refused", sentence: "The password was refused." },
+    ],
+    ["413, too long", () => json({ error: "too large" }, 413), { cause: "question-too-long" }],
+    [
+      "400, the server's own sentence",
+      () => json({ error: "objective must be shorter" }, 400),
+      { cause: "refused", sentence: "objective must be shorter" },
+    ],
+    [
+      "400, an unknown code is not interpreted",
+      () => json({ error: "No.", refused: "a-code-of-tomorrow" }, 400),
+      { cause: "refused", sentence: "No." },
+    ],
+    [
+      "400, an engine that cannot be read",
+      () => json({ error: "long words", refused: "engine-unsupported" }, 400),
+      { cause: "engine-unsupported", sentence: null },
+    ],
+    [
+      "422, a model that cannot call tools",
+      () => json({ error: "x", missing: ["toolCalling", "telepathy"], disproved: ["toolCalling"] }, 422),
+      { cause: "model-cannot-read" },
+    ],
+    [
+      "422, a model that cannot stream is not offered Only suggests queries",
+      () => json({ error: "x", missing: ["streaming"], disproved: ["streaming"] }, 422),
+      { cause: "model-cannot-stream" },
+    ],
+    ["422 without a list", () => json({ error: "x" }, 422), { cause: "model-cannot-read" }],
+    [
+      "429, Studio's own limit, with its seconds",
+      () => json({ error: "Too many requests. Try again in 12 seconds.", code: ApiErrorCode.RATE_LIMITED }, 429),
+      { cause: "asked-too-often", sentence: "Too many requests. Try again in 12 seconds." },
+    ],
+    [
+      "429, the model provider's limit",
+      () => json({ error: "x", code: ApiErrorCode.LLM_RATE_LIMIT }, 429),
+      { cause: "model-rate-limited" },
+    ],
+    [
+      "503, a refused model setting is not a missing capability",
+      () => json({ error: "LLM_MODEL_EFFORT is not known to this model.", code: "LLM_CONFIG" }, 503),
+      { cause: "refused", sentence: "LLM_MODEL_EFFORT is not known to this model." },
+    ],
+    [
+      "a refusal without a sentence of its own is not shown as an empty one",
+      () => new Response("<html>bad gateway</html>", { status: 502 }),
+      { cause: "refused", sentence: "Studio answered 502 without a reason." },
+    ],
+    ["an accepted question without an id is an error", () => json({}, 202), { cause: "internal" }],
+    [
+      "a request that does not arrive is said",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      { cause: "studio-unreachable" },
+    ],
+  ];
+
+  test.each(refusals)("%s", async (_name, answer, trouble) => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    server.instead.set(POST, answer);
+    store.writeDraft({ text: "Two" });
+    expect(await ask(store, "Two")).toBe(false);
+    expect(store.snapshot().trouble).toMatchObject(trouble);
+    // Every answer and the text stay, and nothing else was asked for.
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(store.draft().text).toBe("Two");
+    expect(store.snapshot().sending).toBe(false);
+    expect(server.count("GET", "/api/agent/runs/arun_2/stream")).toBe(0);
+
+    server.instead.delete(POST);
+    expect(await ask(store, "Two")).toBe(true);
+    expect(store.snapshot().trouble).toBeNull();
+    expect(store.draft().text).toBe("");
+  });
+
+  test("a question that is too long is not sent", async () => {
+    const { store } = page();
+    expect(await ask(store, "x".repeat(4_001))).toBe(false);
+    expect(store.snapshot().trouble?.cause).toBe("question-too-long");
+    expect(server.questions).toEqual([]);
+    expect(await ask(store, "x".repeat(4_000))).toBe(true);
+  });
+
+  test("the panel and the server draw the line of an attachment that is too long at the same character", async () => {
+    const { tab } = wholeTab({ id: "t", name: "Query 1" }, "") as Extract<AgentAttachment, { kind: "editor-text" }>;
+    const half = "x".repeat(8_000);
+    const fits: readonly AgentAttachment[] = [
+      wholeTab(tab, half + half),
+      { kind: "result", tab, statement: half + half },
+      { kind: "query-error", tab, statement: half, message: half },
+      { kind: "object", address: ["orders"], objectKind: "table" },
+    ];
+    const tooLong: readonly AgentAttachment[] = [
+      wholeTab(tab, `${half}${half}x`),
+      { kind: "result", tab, statement: `${half}${half}x` },
+      { kind: "query-error", tab, statement: half, message: `${half}x` },
+    ];
+    expect(attachmentsOf(fits)).toEqual({ attachments: fits });
+    for (const attachment of tooLong) {
+      const { store } = page();
+      expect(attachmentsOf([attachment])).toHaveProperty("refusal");
+      expect(await store.send({ question: "Why?", permission: "read-data", attachments: [attachment] })).toBe(false);
+      expect(store.snapshot().trouble?.cause).toBe("question-too-long");
+    }
+    expect(server.questions).toEqual([]);
+    const { store } = page();
+    expect(await store.send({ question: "Why?", permission: "read-data", attachments: fits })).toBe(true);
+  });
+
+  test("404, a connection that is gone is no lost conversation", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    server.instead.set("POST /api/agent/runs", () => json({ error: "This connection was deleted." }, 404));
+    await ask(store, "Two");
+    expect(store.snapshot().trouble).toMatchObject({ cause: "refused", sentence: "This connection was deleted." });
+  });
+
+  test("409, another tab's question appears, and is followed to its answer", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    server.keep("From the other tab", [DRIVER, SCHEMA], { into: "arun_1" });
+    store.writeDraft({ text: "Two" });
+    expect(await ask(store, "Two")).toBe(false);
+    expect(store.snapshot().trouble?.cause).toBe("another-question");
+    expect(states(store)).toEqual([
+      ["One", "answered"],
+      ["From the other tab", "working"],
+    ]);
+    expect(store.draft().text).toBe("Two");
+    server.record("arun_2", closing("other"), ended());
+    await settled(store);
+    expect(await ask(store, "Two")).toBe(true);
+    expect(server.questions.at(-1)?.conversationId).toBe("arun_1");
+  });
+
+  test("404, the conversation is gone: its answers stay, the text stays, and the next question starts one", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    server.conversations.clear();
+    store.writeDraft({ text: "Two" });
+    expect(await ask(store, "Two")).toBe(false);
+    expect(store.snapshot().trouble?.cause).toBe("conversation-gone");
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(store.draft().text).toBe("Two");
+    expect(await ask(store, "Two")).toBe(true);
+    expect(server.questions.at(-1)?.conversationId).toBeUndefined();
+    expect(states(store)).toEqual([["Two", "working"]]);
+  });
+});
+
+describe("while an answer is written", () => {
+  test("a split line is one entry, and an unreadable line costs only itself", async () => {
+    const { store } = page();
+    const line = `${JSON.stringify(closing("Ünïcode"))}\n`;
+    const bytes = new TextEncoder().encode(
+      `{"kind":"answer-text","turn":1}\n{"kind":"tomorrow"}\nnot json\n[]\n${line}${JSON.stringify(ended())}`,
+    );
+    server.instead.set("GET /api/agent/runs/arun_1/stream", () => {
+      const cuts = [0, 40, bytes.indexOf(0xc3) + 1, bytes.length];
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            for (let index = 1; index < cuts.length; index += 1) {
+              controller.enqueue(bytes.slice(cuts[index - 1], cuts[index]));
+            }
+            controller.close();
+          },
+        }),
+      );
+    });
+    await ask(store, "One");
+    await settled(store);
+    expect(turns(store)[0]).toMatchObject({ text: "Ünïcode", state: "answered" });
+  });
+
+  test.each(["error", "close"] as const)("a stream that stops (%s) keeps what is there and goes on", async (how) => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER, SCHEMA, ...ran("arun_1", "a", "select 1", 2), says(1, "Acme"));
+    await waitFor(() => expect(turns(store)[0].text).toBe("Acme"));
+    const seen: (string | null)[] = [];
+    const unsubscribe = store.subscribe(() => seen.push(turns(store)[0].text));
+    server.cut("arun_1", how);
+    await waitFor(() => expect(server.count("GET", "/api/agent/runs/arun_1/stream")).toBe(2));
+    server.record("arun_1", closing("Acme led."), ended());
+    await settled(store);
+    unsubscribe();
+    expect(seen).not.toContain(null);
+    expect(turns(store)[0]).toMatchObject({ text: "Acme led.", queryCount: 1 });
+    expect(turns(store)[0].steps.filter(({ kind }) => kind === "read")).toHaveLength(1);
+    expect(store.snapshot()).toMatchObject({ reconnecting: false, trouble: null });
+  });
+
+  test("an answer that ended while the stream was cut arrives", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    await waitFor(() => expect(turns(store)[0].model).not.toBeNull());
+    server.cut("arun_1");
+    server.record("arun_1", SCHEMA, closing("Done."), ended());
+    await settled(store);
+    expect(turns(store)[0].text).toBe("Done.");
+    expect(store.snapshot().turns[0].endedHere).toBe(true);
+  });
+
+  test("a stream that cannot be read again says so, keeps the turn, and Check again goes on", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER, says(1, "Acme"));
+    await waitFor(() => expect(turns(store)[0].text).toBe("Acme"));
+    const offline = () => {
+      throw new TypeError("offline");
+    };
+    server.instead.set("GET /api/agent/runs/arun_1/stream", offline);
+    server.instead.set("GET /api/agent/conversations/arun_1", offline);
+    let said = false;
+    store.subscribe(() => {
+      said ||= store.snapshot().reconnecting;
+    });
+    server.cut("arun_1");
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("answer-lost"));
+    expect(said).toBe(true);
+    expect(store.snapshot().reconnecting).toBe(false);
+    expect(turns(store)[0]).toMatchObject({ text: "Acme", state: "working" });
+    const tries = server.count("GET", "/api/agent/runs/arun_1/stream");
+    expect(tries).toBeLessThanOrEqual(4);
+
+    server.instead.clear();
+    store.readAgain();
+    server.record("arun_1", closing("Acme led."), ended());
+    await settled(store);
+    expect(turns(store)[0].text).toBe("Acme led.");
+    expect(store.snapshot().trouble).toBeNull();
+  });
+
+  test("a session that ended while an answer is written is said", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    const refuse = () => json({ error: "x", code: ApiErrorCode.AUTH_REQUIRED }, 401);
+    server.instead.set("GET /api/agent/runs/arun_1/stream", refuse);
+    server.instead.set("GET /api/agent/conversations/arun_1", refuse);
+    server.cut("arun_1");
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("session-ended"));
+  });
+
+  test("a question that left its conversation is lost, and the reading ends", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.instead.set("GET /api/agent/conversations/arun_1", () => {
+      const other = {
+        runId: "arun_9",
+        question: "Other",
+        attachments: [],
+        askedAtMs: 1,
+        events: [],
+        state: "answered",
+      };
+      return json({ id: "arun_1", connectionId: "seed:shop", turns: [other] });
+    });
+    server.cut("arun_1");
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("answer-lost"));
+    expect(states(store)).toEqual([["One", "working"]]);
+  });
+
+  test("Stop asks once, and only for a question that is working", async () => {
+    const { store } = page();
+    await store.stop();
+    await ask(store, "One");
+    await Promise.all([store.stop(), store.stop()]);
+    expect(server.count("DELETE", "/api/agent/runs/arun_1")).toBe(1);
+    expect(store.snapshot().stopping).toBe(true);
+    server.record("arun_1", ended({ status: "cancelled", stopReason: "cancelled", goalVerdict: undefined }));
+    await settled(store);
+    expect(turns(store)[0].state).toBe("stopped");
+    expect(store.snapshot().stopping).toBe(false);
+    await store.stop();
+    expect(server.requests.filter(({ method }) => method === "DELETE")).toHaveLength(1);
+  });
+
+  test("Stop frees the conversation also where nobody ends the answer any more", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    await store.stop();
+    server.record("arun_1", { kind: "cancellation-requested", atMs: 1_004, bySessionId: "ada" });
+    await settled(store);
+    expect(turns(store)[0].state).toBe("stopped");
+  });
+
+  test("a refused stop is said and can be repeated", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.instead.set("DELETE /api/agent/runs/arun_1", () => json({ error: "x" }, 500));
+    await store.stop();
+    expect(store.snapshot()).toMatchObject({ stopping: false, trouble: { cause: "stop-refused" } });
+    server.instead.set("DELETE /api/agent/runs/arun_1", () => json({ code: ApiErrorCode.AUTH_REQUIRED }, 401));
+    await store.stop();
+    expect(store.snapshot().trouble?.cause).toBe("session-ended");
+    server.instead.clear();
+    await store.stop();
+    expect(store.snapshot()).toMatchObject({ stopping: true, trouble: null });
+  });
+
+  test("Stop works on the question after a stopped one", async () => {
+    const { store } = page();
+    const stopped = ended({ status: "cancelled", goalVerdict: undefined });
+    await ask(store, "One");
+    await store.stop();
+    server.record("arun_1", stopped);
+    await settled(store);
+    await ask(store, "Two");
+    await store.stop();
+    expect(server.count("DELETE", "/api/agent/runs/arun_2")).toBe(1);
+  });
+
+  test("the turn is folded once for each entry", async () => {
+    let folds = 0;
+    const readingOf = () => ({
+      tablesOf: () => {
+        folds += 1;
+        return ["orders"];
+      },
+    });
+    const { store } = page({ readingOf });
+    await ask(store, "One");
+    server.record("arun_1", DRIVER, SCHEMA, ...ran("arun_1", "a", "select 1", 2), closing("1"), ended());
+    await settled(store);
+    const after = folds;
+    store.writeDraft({ text: "Two" });
+    store.use(settings({ readingOf }));
+    await ask(store, "Two");
+    server.record("arun_2", DRIVER);
+    await waitFor(() => expect(turns(store)[1].model).not.toBeNull());
+    expect(folds).toBe(after);
+  });
+
+  test("the reading ends with the page", async () => {
+    const { store, close } = page();
+    await ask(store, "One");
+    close();
+    server.record("arun_1", ...answerOf("late"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(states(store)).toEqual([["One", "working"]]);
+  });
+});
+
+describe("a reload, another browser, another database", () => {
+  test("a reload reads the conversation and asks nothing", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(first.store);
+    first.close();
+
+    const { store } = page();
+    expect(store.snapshot()).toMatchObject({ id: "arun_1", opening: true });
+    await settled(store);
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(store.snapshot().turns[0].endedHere).toBe(false);
+    expect(server.questions).toHaveLength(1);
+    await ask(store, "Two");
+    expect(server.questions[1].conversationId).toBe("arun_1");
+  });
+
+  test("a reload while working follows and can stop, and no entry is there twice", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", DRIVER, SCHEMA, ...ran("arun_1", "a", "select 1", 2), says(1, "Ac"));
+    await waitFor(() => expect(turns(first.store)[0].text).toBe("Ac"));
+    first.close();
+
+    const { store } = page();
+    await waitFor(() => expect(turns(store)[0]?.text).toBe("Ac"));
+    expect(turns(store)[0].steps.filter(({ kind }) => kind === "read")).toHaveLength(1);
+    await store.stop();
+    expect(server.count("DELETE", "/api/agent/runs/arun_1")).toBe(1);
+  });
+
+  test("each connection, and each of its databases, has its own conversation", async () => {
+    const { store } = page();
+    await ask(store, "Shop");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    store.use(settings({ place: CRM }));
+    expect(turns(store)).toEqual([]);
+    await ask(store, "Crm");
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    store.use(settings({ place: { ...CRM, catalog: "eu" } }));
+    expect(turns(store)).toEqual([]);
+    store.use(settings());
+    await has(store, 1);
+    expect(states(store)).toEqual([["Shop", "answered"]]);
+    store.use(settings({ place: null }));
+    expect(store.snapshot().turns).toEqual([]);
+    expect(await ask(store, "Nowhere")).toBe(false);
+  });
+
+  test("a change of the connection while an answer is written: it is there on the way back", async () => {
+    const { store } = page();
+    await ask(store, "Shop");
+    server.record("arun_1", DRIVER);
+    store.use(settings({ place: CRM }));
+    server.record("arun_1", SCHEMA, closing("late"), ended());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(turns(store)).toEqual([]);
+    store.use(settings());
+    await has(store, 1);
+    expect(turns(store)[0].text).toBe("late");
+  });
+
+  test("a question keeps the connection it was asked on", async () => {
+    const { store } = page();
+    let accept = () => {};
+    const held = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    server.instead.set("POST /api/agent/runs", async (init) => {
+      await held;
+      server.instead.clear();
+      return fetch("/api/agent/runs", init);
+    });
+    store.writeDraft({ text: "Shop" });
+    const asked = ask(store, "Shop");
+    store.use(settings({ place: CRM }));
+    accept();
+    expect(await asked).toBe(true);
+    expect(server.questions.at(-1)?.connectionId).toBe("seed:shop");
+    expect(turns(store)).toEqual([]);
+    store.use(settings());
+    await has(store, 1);
+    expect(states(store)).toEqual([["Shop", "working"]]);
+    expect(store.draft().text).toBe("");
+  });
+
+  test("a refusal that arrives after the connection changed is not said on the other one", async () => {
+    const { store } = page();
+    server.instead.set("POST /api/agent/runs", () => json({ error: "No." }, 400));
+    const asked = ask(store, "Shop");
+    store.use(settings({ place: CRM }));
+    expect(await asked).toBe(false);
+    expect(store.snapshot()).toMatchObject({ trouble: null, sending: false });
+  });
+
+  test("a conversation that is gone says so, and what was typed meanwhile stays", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    first.close();
+    server.conversations.clear();
+    const { store } = page();
+    store.writeDraft({ text: "Two" });
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-gone"));
+    expect(store.snapshot()).toMatchObject({ id: null, opening: false });
+    expect(store.draft().text).toBe("Two");
+    store.startNew();
+    expect(page().store.snapshot().opening).toBe(false);
+  });
+
+  test.each([
+    ["not JSON", () => new Response("x")],
+    ["another shape", () => json({ id: "arun_1", connectionId: "seed:shop", turns: [{ runId: 1 }] })],
+    ["no question", () => json({ id: "arun_1", connectionId: "seed:shop", turns: [] })],
+  ])("a conversation this page cannot read is said, and can be read again: %s", async (_name, answer) => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    server.instead.set("GET /api/agent/conversations/arun_1", answer);
+    const { store } = page();
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-not-read"));
+    server.instead.clear();
+    store.readAgain();
+    await settled(store);
+    expect(states(store)).toEqual([["One", "answered"]]);
+  });
+
+  test("History opens a conversation in the place of the one shown, and says why it cannot", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    const other = server.keep("Old", answerOf("old"), { connectionId: "seed:crm" });
+    expect(await store.open("arun_none", new AbortController().signal)).toMatchObject({ cause: "conversation-gone" });
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(await store.open(other, new AbortController().signal)).toBeNull();
+    expect(states(store)).toEqual([["Old", "answered"]]);
+    // It is about another connection: it takes no question here, and is the open one there once the person switches.
+    expect(store.snapshot().place).toEqual(CRM);
+    expect(await ask(store, "Two")).toBe(false);
+    store.keepForItsPlace();
+    store.use(settings({ place: CRM }));
+    await has(store, 1);
+    expect(states(store)).toEqual([["Old", "answered"]]);
+    store.use(settings());
+    await has(store, 1);
+    expect(states(store)).toEqual([["One", "answered"]]);
+  });
+});
+
+describe("the browser's own memory", () => {
+  test("the question that is not sent yet is kept for each conversation, over a reload", async () => {
+    const { store, close } = page();
+    store.writeDraft({ text: "half a ques", permission: "suggest-only" });
+    store.use(settings({ place: CRM }));
+    expect(store.draft()).toMatchObject({ text: "", permission: null });
+    close();
+    expect(page().store.draft()).toMatchObject({ text: "half a ques", permission: "suggest-only" });
+  });
+
+  test("what is typed while a question is on its way is not lost", async () => {
+    const { store } = page();
+    store.writeDraft({ text: "One" });
+    const asked = ask(store, "One");
+    store.writeDraft({ text: "One and more" });
+    await asked;
+    expect(store.draft().text).toBe("One and more");
+  });
+
+  test("what is typed before it is known who is signed in stays", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    const { store } = page({ person: null });
+    expect(store.snapshot().id).toBeNull();
+    store.writeDraft({ text: "typed early" });
+    store.use(settings());
+    await settled(store);
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(store.draft().text).toBe("typed early");
+  });
+
+  test("offering a question fills an empty box only", () => {
+    const { store } = page();
+    const again = { question: "Again?", permission: "suggest-only", attachments: [] } as const;
+    store.offer(again);
+    expect(store.draft()).toMatchObject({ text: "Again?", permission: "suggest-only" });
+    store.writeDraft({ text: "mine" });
+    store.offer({ ...again, permission: "read-data" });
+    expect(store.draft()).toMatchObject({ text: "mine", permission: "read-data" });
+  });
+
+  test("a second person on this browser sees nothing of the first, whether or not the first signed out", async () => {
+    const { store, close } = page();
+    await ask(store, "Secret");
+    store.writeDraft({ text: "secret draft" });
+    close();
+    const second = page({ person: "grace" });
+    expect(second.store.snapshot()).toMatchObject({ id: null, opening: false, turns: [] });
+    expect(second.store.draft().text).toBe("");
+    second.close();
+
+    const kept = () => [localStorage, window.sessionStorage].map((storage) => agentKeys(storage).length);
+    expect(kept()).toEqual([1, 1]);
+    clearAccountWorkspace();
+    expect(kept()).toEqual([0, 0]);
+  });
+
+  test("a sign-out that keeps the copy forgets the conversations and the drafts too", async () => {
+    const { store } = page();
+    await ask(store, "Secret");
+    store.writeDraft({ text: "secret draft" });
+    forgetAgentConversations();
+    const after = page();
+    expect(after.store.snapshot().id).toBeNull();
+    expect(after.store.draft().text).toBe("");
+  });
+
+  test("a question that is taken after the page was left writes nothing", async () => {
+    const { store, close } = page();
+    const asked = ask(store, "One");
+    close();
+    expect(await asked).toBe(true);
+    expect(localStorage.length).toBe(0);
+  });
+
+  test("a store that holds nonsense or refuses costs nothing but the memory", async () => {
+    const { store, close } = page();
+    await ask(store, "One");
+    close();
+    const [key] = agentKeys(localStorage);
+    localStorage.setItem(key, "{");
+    expect(page().store.snapshot().id).toBeNull();
+    localStorage.setItem(key, '{"person":"ada","id":7}');
+    expect(page().store.snapshot().id).toBeNull();
+
+    const real = globalThis.localStorage;
+    const refuse = () => {
+      throw new Error("blocked");
+    };
+    globalThis.localStorage = { ...real, getItem: refuse, setItem: refuse, removeItem: refuse };
+    try {
+      const blocked = page();
+      expect(await ask(blocked.store, "Two")).toBe(true);
+      expect(states(blocked.store)).toEqual([["Two", "working"]]);
+    } finally {
+      globalThis.localStorage = real;
+    }
+  });
+});
+
+describe("in the shell", () => {
+  test("the shell does not render when an answer grows, and what reads the conversation does", async () => {
+    const shellRendered = mock(() => {});
+    const panelRendered = mock(() => {});
+    const held: { store: ConversationStore | null } = { store: null };
+    const hold = (store: ConversationStore) => {
+      held.store = store;
+    };
+    const fixed = settings();
+    function Panel({ conversation }: { conversation: ConversationStore }) {
+      React.useEffect(() => panelRendered());
+      const { turns: shown } = useShownConversation(conversation);
+      const draft = useDraft(conversation);
+      return (
+        <p>
+          {shown.at(-1)?.turn.text}|{draft.text}
+        </p>
+      );
+    }
+    function Shell() {
+      const conversation = useConversation(fixed);
+      React.useEffect(() => shellRendered());
+      React.useEffect(() => hold(conversation), [conversation]);
+      return <Panel conversation={conversation} />;
+    }
+    const view = render(<Shell />);
+    const shell = shellRendered.mock.calls.length;
+    await act(async () => {
+      await ask(held.store as ConversationStore, "One");
+      server.record("arun_1", DRIVER, says(1, "Acme"));
+      (held.store as ConversationStore).writeDraft({ text: "next" });
+    });
+    await waitFor(() => expect(view.container.textContent).toBe("Acme|next"));
+    expect(shellRendered).toHaveBeenCalledTimes(shell);
+    expect(panelRendered.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  test("an answer that arrives touches no tab and starts nothing", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    const handedOver = event({
+      kind: "answer-composed",
+      sql: "select 1",
+      artifact: {
+        runId: "arun_1",
+        correlationId: "arun_1-a",
+        operationId: "sql.query.read",
+        summary: { rowCount: 2, columnNames: ["name"], elapsedMs: 1 },
+      },
+      presentation: { kind: "table" },
+      handover: "auto-executed",
+    });
+    server.record("arun_1", DRIVER, ...ran("arun_1", "a", "select 1", 2), handedOver, ended());
+    await settled(store);
+    expect(turns(store)[0].opened?.correlationId).toBe("arun_1-a");
+    expect(server.requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /api/agent/runs",
+      "GET /api/agent/runs/arun_1/stream",
+    ]);
+  });
+});

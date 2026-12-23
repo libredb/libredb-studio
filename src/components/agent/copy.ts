@@ -11,7 +11,6 @@ import type { AgentPermission } from "@/lib/agent/types";
 import type {
   AgentQueryEffect,
   AgentTurn,
-  AgentTurnAttachment,
   AgentTurnFact,
   AgentTurnModel,
   AgentTurnResultKind,
@@ -54,8 +53,23 @@ export const BUTTONS = Object.freeze({
   back: "Back",
   latest: "Latest",
   startNew: "Start new",
+  closePanel: "Close the agent",
+  showOlder: "Show older",
   readAgain: "Read the rows again",
 });
+
+/** Names for somebody who does not see the panel, and what its box and its status say to them. */
+export const NAMES = Object.freeze({
+  panel: "Agent",
+  conversation: "Conversation",
+  permission: "What the agent may do",
+  attached: "Attached to your question",
+  enterSends: "Enter sends. Shift and Enter add a line.",
+  buttonSends: "The Send button sends.",
+  answerStopped: "The answer was stopped",
+});
+
+export const removeAttachment = (name: string): string => `Remove ${name}`;
 
 export const FIRST_OPEN = "Ask for data, or for help with a query.";
 export const WAITING_TO_SEND = "Send when this answer is done, or stop it.";
@@ -178,22 +192,31 @@ export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string 
       return step.headline;
     case "plans-compared":
       return "Compared two estimated query plans";
+    case "looked-up":
+      return step.total === null
+        ? `Looked up ${counted(step.tables, noun.singular, noun.plural)}`
+        : `Looked up ${figure(step.tables)} of ${counted(step.total, noun.singular, noun.plural)}`;
     case "text":
       return "Said before it went on";
   }
 }
 
-export const lookedUp = (found: number, total: number, noun: AgentInventoryNoun): string =>
-  `Looked up ${figure(found)} of ${counted(total, noun.singular, noun.plural)}`;
-
-export const modelLine = ({ id, used }: AgentTurnModel): string =>
-  used === null ? `Model: ${id}` : `Model: ${id}, used ${figure(used.tokens)} of ${figure(used.window)} tokens`;
+/** How full the model's window was. A window nobody stated is not named, and an estimate is called one. */
+export function modelLine({ id, used }: AgentTurnModel): string {
+  if (used === null) return `Model: ${id}`;
+  const { usedTokens, windowTokens, measured } = used;
+  const share = `${figure(usedTokens)}${windowTokens === undefined ? "" : ` of ${figure(windowTokens)}`} tokens`;
+  return measured ? `Model: ${id}, used ${share}` : `Model: ${id}, used about ${share}, by Studio's estimate`;
+}
 
 /** The name of a step's Show, which many steps of one fold have. */
 export const showName = (line: string): string => `${BUTTONS.show}: ${line}`;
 
 export const EARLIER_ROWS = "The model has the earlier questions, answers and queries, not their rows.";
 export const EARLIER_NOT_SENT = "Earlier questions are not sent to the model on this server.";
+export const EARLIER_OTHER_DATABASE =
+  "The connection reads another database now, so the model did not get the earlier questions.";
+export const EARLIER_UNREAD = "The earlier questions could not be read, so the model did not get them.";
 export const EARLIER_SHORTENED = "Earlier messages were shortened for the model. You still see all.";
 
 type Summarised = Pick<AgentTurn, "state" | "steps" | "queryCount" | "tables" | "durationMs" | "noun">;
@@ -288,6 +311,37 @@ export function factSentence(fact: AgentTurnFact): string {
   }
 }
 
+export const RECONNECTING = "The connection to Studio was cut, trying again.";
+export const READING_CONVERSATION = "Reading the conversation.";
+
+/** Why there is no database to ask about. */
+export const NO_CONNECTION = "Choose a connection to ask about it.";
+export const notOnServer = (connection: string): string =>
+  `The server does not have ${connection} as it is in this browser, so the agent cannot open it. It works on the connections that the server lists itself.`;
+export const serverSettingsUnread = (connection: string): string =>
+  `The server could not read its own connections, so the agent cannot open one. Nothing is wrong with ${connection}. The server log has the cause.`;
+/** Stands in a sentence for a connection whose name nobody knows any more. */
+export const ITS_CONNECTION = "the connection";
+export const CONNECTION_GONE = "The connection of this conversation is no longer here.";
+
+export const WINDOW_UNREADABLE = "The context window could not be read.";
+export const READING_WINDOW = "Reading the window again.";
+
+/** The day of a conversation, as "Continues the conversation of" and the headings of the list say it. */
+export function dayName(atMs: number, nowMs: number): string {
+  const day = new Date(atMs);
+  const now = new Date(nowMs);
+  if (day.toDateString() === now.toDateString()) return HISTORY.today;
+  const before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (day.toDateString() === before.toDateString()) return HISTORY.yesterday;
+  const year = day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
+  return day.toLocaleDateString("en-US", { month: "long", day: "numeric", ...year });
+}
+
+/** Where the model is asked, for an administrator. */
+export const askedAt = (model: string, address: string): string =>
+  `Studio asks ${model} at ${address}. The server log has the error.`;
+
 export const HISTORY = Object.freeze({
   title: "Conversations",
   find: "Find",
@@ -297,19 +351,19 @@ export const HISTORY = Object.freeze({
   failed: "Failed",
   empty: "No conversations yet.",
   older: "Older conversations are not listed.",
+  connectionGone: "connection no longer here",
+  gone: "This conversation is no longer on this server.",
+  noMatch: "No question here has these words.",
+  reading: "Reading the conversations.",
+  unread: "The conversations could not be read.",
 });
 
 export const conversationLine = (connection: string, questions: number, time: string): string =>
   `${connection}, ${counted(questions, "question")}, ${time}`;
 
-export const continuesDay = (day: string): string => `Continues the conversation of ${day}.`;
+export const continuesDay = (day: string): string =>
+  `Continues the conversation of ${day === HISTORY.yesterday ? "yesterday" : day}.`;
 export const aboutConnection = (connection: string): string => `This conversation is about ${connection}.`;
 export const switchTo = (connection: string): string => `Switch to ${connection}`;
 
-export function attachmentName({ name, lines }: AgentTurnAttachment): string {
-  if (lines === undefined) return name;
-  return lines.from === lines.to ? `${name}, line ${lines.from}` : `${name}, lines ${lines.from} to ${lines.to}`;
-}
-
-export const withAttachments = (attachments: readonly AgentTurnAttachment[]): string =>
-  `with ${listed(attachments.map(attachmentName))}`;
+export const withAttachments = (places: readonly string[]): string => `with ${listed(places)}`;

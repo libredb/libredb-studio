@@ -22,6 +22,8 @@ const ENTRIES = [
   "src/lib/agent/engine-support.ts",
   "src/lib/agent/statement-tables.ts",
   "src/components/agent/AgentRail.tsx",
+  "src/components/agent/AgentPanel.tsx",
+  "src/components/agent/use-agent-shell.ts",
   "src/components/agent/fold-turn.ts",
   "src/components/agent/AnswerText.tsx",
   "src/components/agent/ResultCard.tsx",

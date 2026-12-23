@@ -1,6 +1,17 @@
 import { renderProse } from "@/components/rich-text";
 import { Button } from "@/components/ui/button";
-import { BUTTONS, EARLIER_NOT_SENT, EARLIER_ROWS, modelLine, showName, stepLine, summaryLine } from "./copy";
+import type { EarlierQuestions } from "./conversation-turns";
+import {
+  BUTTONS,
+  EARLIER_NOT_SENT,
+  EARLIER_OTHER_DATABASE,
+  EARLIER_ROWS,
+  EARLIER_UNREAD,
+  modelLine,
+  showName,
+  stepLine,
+  summaryLine,
+} from "./copy";
 import { Fold } from "./Fold";
 import { Quoted } from "./Notice";
 import { QueryText } from "./QueryCard";
@@ -11,6 +22,7 @@ function StepBody({ step }: { readonly step: AgentTurnStep }) {
   switch (step.kind) {
     case "schema":
     case "schema-unread":
+    case "looked-up":
       return null;
     case "schema-part-unread":
       return <Quoted>{step.reason}</Quoted>;
@@ -30,6 +42,15 @@ function StepBody({ step }: { readonly step: AgentTurnStep }) {
   }
 }
 
+const EARLIER: Readonly<Record<EarlierQuestions, string | null>> = {
+  none: null,
+  unknown: null,
+  sent: EARLIER_ROWS,
+  "not-sent": EARLIER_NOT_SENT,
+  repointed: EARLIER_OTHER_DATABASE,
+  unread: EARLIER_UNREAD,
+};
+
 /** The one line under an answer that says what was read, and opens the steps, the model and the window it used. */
 export function StepsLine({
   turn,
@@ -38,7 +59,7 @@ export function StepsLine({
 }: {
   readonly turn: AgentTurn;
   /** What the model was given of the questions before this one. */
-  readonly earlier: "none" | "sent" | "not-sent";
+  readonly earlier: EarlierQuestions;
   /** Shows the rows of a result that is not open. Left out where the host has nowhere to show them. */
   readonly onShow?: (result: AgentTurnResult) => void;
 }) {
@@ -75,7 +96,7 @@ export function StepsLine({
             </li>
           );
         })}
-        {earlier !== "none" && <li>{earlier === "sent" ? EARLIER_ROWS : EARLIER_NOT_SENT}</li>}
+        {EARLIER[earlier] !== null && <li>{EARLIER[earlier]}</li>}
         {model !== null && <li className="break-words">{modelLine(model)}</li>}
       </ul>
     </Fold>

@@ -157,8 +157,12 @@ describe("rows that are not on the page", () => {
   test("they are being read, or could not be read", () => {
     expect(card({ state: "reading" }).container.textContent).toContain("Reading the rows.");
     cleanup();
-    const { container } = card({ state: "unreadable" });
-    expect(container.textContent).toContain("The rows could not be read.");
+    expect(card({ state: "unreadable", sentence: null }).container.textContent).toContain(
+      "The rows could not be read.",
+    );
+    cleanup();
+    const sentence = 'relation "orders" does not exist';
+    expect(card({ state: "unreadable", sentence }).container.textContent).toContain(sentence);
   });
 
   test("rows that are gone are read again only by a press", () => {

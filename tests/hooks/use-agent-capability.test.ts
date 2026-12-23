@@ -42,7 +42,7 @@ describe("useAgentCapability", () => {
 
     const { result } = renderHook(() => useAgentCapability());
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
   });
 
   test("enables the surface once the server says the runtime is on", async () => {
@@ -51,7 +51,7 @@ describe("useAgentCapability", () => {
     const { result } = renderHook(() => useAgentCapability());
 
     await waitFor(() => {
-      expect(result.current).toBe(true);
+      expect(result.current.enabled).toBe(true);
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/agent/config");
@@ -63,7 +63,7 @@ describe("useAgentCapability", () => {
     const { result } = renderHook(() => useAgentCapability());
     await settleProbe(fetchMock);
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
   });
 
   test("stays disabled when the probe is refused", async () => {
@@ -74,7 +74,7 @@ describe("useAgentCapability", () => {
     const { result } = renderHook(() => useAgentCapability());
     await settleProbe(fetchMock);
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
   });
 
   test("stays disabled when the server is unreachable", async () => {
@@ -86,7 +86,7 @@ describe("useAgentCapability", () => {
     const { result } = renderHook(() => useAgentCapability());
     await settleProbe(fetchMock);
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
   });
 
   // A body that is not the documented shape is a server this client does not
@@ -97,7 +97,7 @@ describe("useAgentCapability", () => {
     const { result } = renderHook(() => useAgentCapability());
     await settleProbe(fetchMock);
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
   });
 
   test("an unmounted probe does not report back", async () => {
@@ -117,6 +117,18 @@ describe("useAgentCapability", () => {
       await Promise.resolve();
     });
 
-    expect(result.current).toBe(false);
+    expect(result.current.enabled).toBe(false);
+  });
+
+  test("a server without a model is told apart from one that was switched off", async () => {
+    const missing = { enabled: false, reason: "NO_MODEL_CONFIGURED", detail: "LLM_PROVIDER is not set" };
+    mockGlobalFetch({ "/api/agent/config": { json: missing } });
+    const without = renderHook(() => useAgentCapability());
+    await waitFor(() => expect(without.result.current).toEqual({ enabled: false, noModel: "LLM_PROVIDER is not set" }));
+
+    const fetchMock = mockGlobalFetch({ "/api/agent/config": { json: { ...missing, reason: "OPERATOR_DISABLED" } } });
+    const off = renderHook(() => useAgentCapability());
+    await settleProbe(fetchMock);
+    expect(off.result.current).toEqual({ enabled: false, noModel: null });
   });
 });

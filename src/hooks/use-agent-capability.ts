@@ -4,30 +4,25 @@ import { appFetch } from "@/lib/config/base-path";
 import { useEffect, useState } from "react";
 import { logger } from "@/lib/logger";
 
+/** What this server says about the agent. */
+export interface AgentCapability {
+  readonly enabled: boolean;
+  /** Why no model is set up, in the server's words, where that is what is missing. Null for every other answer. */
+  readonly noModel: string | null;
+}
+
+const UNKNOWN: AgentCapability = Object.freeze({ enabled: false, noModel: null });
+
 /**
- * Discovers whether this server runs agents (#329 T10a).
+ * Discovers whether this server answers questions to the agent (#329 T10a).
  *
- * The same shape as the storage-mode read, `readStorageMode` in `src/lib/storage/workspace-owner.ts`: everything
- * that decides the answer is server-side only and the standalone pages are statically
- * prerendered, so the answer has to come from the running server rather than from the
- * bundle. Since #331 T5 that answer is derived — a model configuration plus a writable
- * ledger path — and the route reports which condition is missing, but this hook still
- * reads only `enabled`, because the rail renders nothing either way.
- *
- * Everything that is not an explicit `enabled: true` resolves to off — a refusal, an
- * unreachable server, a body of another shape. The surface this gates starts
- * model-driven database work, so "we could not tell" has to mean absent, not
- * present-and-probably-broken.
- *
- * A boolean, and deliberately not a `{ enabled, isResolved }` pair: nothing renders
- * differently between "not asked yet" and "answered no", so a resolved flag would be
- * a declared-but-unread field. `WorkspaceFeatures` in `src/workspace/types.ts` lost
- * four members for being exactly that (#3702), which is the state this repository
- * avoids. Cited by symbol rather than by line: the reference has drifted twice, both
- * times because an unrelated edit moved the docblock it points at.
+ * Everything that decides it is server-side only and the standalone pages are statically prerendered, so the answer has
+ * to come from the running server rather than from the bundle. Everything that is not an explicit `enabled: true` is
+ * off: a refusal, an unreachable server, a body of another shape. A server without a model is told apart, because an
+ * administrator is shown that (#3891); one that an operator switched off is not.
  */
-export function useAgentCapability(): boolean {
-  const [enabled, setEnabled] = useState(false);
+export function useAgentCapability(): AgentCapability {
+  const [capability, setCapability] = useState(UNKNOWN);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,9 +32,13 @@ export function useAgentCapability(): boolean {
         const res = await appFetch("/api/agent/config");
         if (cancelled) return;
         if (!res.ok) return;
-        const body = (await res.json()) as { enabled?: unknown };
+        const body = (await res.json()) as { enabled?: unknown; reason?: unknown; detail?: unknown };
         if (cancelled) return;
-        setEnabled(body.enabled === true);
+        const { enabled, reason, detail } = body;
+        setCapability({
+          enabled: enabled === true,
+          noModel: enabled !== true && reason === "NO_MODEL_CONFIGURED" && typeof detail === "string" ? detail : null,
+        });
       } catch (error) {
         // Debug, not warn: a server without the route is the ordinary case for
         // every deployment that has not enabled the runtime.
@@ -55,5 +54,5 @@ export function useAgentCapability(): boolean {
     };
   }, []);
 
-  return enabled;
+  return capability;
 }

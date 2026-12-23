@@ -35,8 +35,11 @@ export type AgentResultRows =
       /** The time of a second reading, by a press, after the first rows were gone. */
       readonly readAgainAt: string | null;
     }
+  /** Nobody asked for them yet: an answer from further up, whose rows are read when the person wants them. */
+  | { readonly state: "unasked" }
   | { readonly state: "released" }
-  | { readonly state: "unreadable" };
+  /** `sentence` is the server's own, where it said why. */
+  | { readonly state: "unreadable"; readonly sentence: string | null };
 
 const ROWS_SHOWN = 5;
 
@@ -166,6 +169,28 @@ function Rows({
   );
 }
 
+/** What stands where the rows would, and the button that brings them where one does. */
+function NoRows({
+  says,
+  button,
+  onPress,
+}: {
+  readonly says: string;
+  readonly button: string;
+  readonly onPress: (() => void) | undefined;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-fg-secondary">
+      <span className="min-w-0 break-words">{says}</span>
+      {onPress !== undefined && (
+        <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onPress}>
+          {button}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** The result an answer opens with: its first rows, what is known about them, and the query they came from. */
 export function ResultCard({
   result,
@@ -173,6 +198,7 @@ export function ResultCard({
   facts,
   masking,
   onShowAll,
+  onRead,
   onReadAgain,
   onOpenInTab,
 }: {
@@ -182,6 +208,9 @@ export function ResultCard({
   /** The masking rules that hold for this person, null where none does. */
   readonly masking: MaskingConfig | null;
   readonly onShowAll?: () => void;
+  /** Reads the held rows of an answer whose rows nobody asked for, or that could not be read. */
+  readonly onRead?: () => void;
+  /** Runs the query once more. Left out where the result has no query that can run again. */
   readonly onReadAgain?: () => void;
   readonly onOpenInTab?: (statement: string) => void;
 }) {
@@ -197,17 +226,13 @@ export function ResultCard({
           <p className="px-2 text-xs text-fg-secondary">{readAgainSentence(rows.readAgainAt)}</p>
         )}
         {rows.state === "reading" && <p className="px-2 text-xs text-fg-secondary">{READING_ROWS}</p>}
-        {rows.state === "unreadable" && <p className="px-2 text-xs text-fg-secondary">{ROWS_UNREADABLE}</p>}
-        {rows.state === "released" && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-fg-secondary">
-            <span>{ROWS_NOT_HELD}</span>
-            {onReadAgain !== undefined && (
-              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onReadAgain}>
-                {BUTTONS.readAgain}
-              </Button>
-            )}
-          </div>
+        {rows.state === "unasked" && (
+          <NoRows says={rowCount(result.rowCount, result.rowCount)} button={BUTTONS.show} onPress={onRead} />
         )}
+        {rows.state === "unreadable" && (
+          <NoRows says={rows.sentence ?? ROWS_UNREADABLE} button={BUTTONS.show} onPress={onRead} />
+        )}
+        {rows.state === "released" && <NoRows says={ROWS_NOT_HELD} button={BUTTONS.readAgain} onPress={onReadAgain} />}
         {statement !== null && (
           <div className="px-2">
             <Fold label={BUTTONS.query}>

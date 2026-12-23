@@ -5,6 +5,7 @@ import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 export const turnResult = (over: Partial<AgentTurnResult> = {}): AgentTurnResult => ({
   runId: "arun_1",
   correlationId: "c1",
+  resultId: "r1",
   kind: "query",
   statement: "select name, total from orders",
   rowCount: 2,

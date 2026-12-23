@@ -75,6 +75,10 @@ const finished = (over: Record<string, unknown> = {}): TurnEntry =>
   });
 const failed = (reason: string, over: Record<string, unknown> = {}): TurnEntry =>
   event({ kind: "run-finished", atMs: ASKED + 14_000, status: "failed", reason, ...over });
+const lookedUp = (tables: readonly string[]): TurnEntry =>
+  event({ kind: "schema-looked-up", tool: "describe_tables", tables, found: 9 });
+const saidBefore = (text: string): TurnEntry => event({ kind: "text-before-call", text });
+const shortened = event({ kind: "request-shortened", results: 2, steps: 0 });
 const says = (turn: number, text: string): TurnEntry => ({ kind: "answer-text", turn, text });
 const saidNoAnswer = (turn: number): TurnEntry => ({ kind: "answer-text-end", turn, final: false });
 
@@ -82,7 +86,11 @@ const fold = (
   entries: readonly TurnEntry[],
   over: { permission?: AgentPermission | null; state?: "working" | "failed" | "stopped"; stateReason?: string } = {},
   reading: TurnReading = { tablesOf: readStatementTables },
-) => foldTurn({ runId: RUN, question: "Who?", permission: "read-data", askedAtMs: ASKED, entries, ...over }, reading);
+) =>
+  foldTurn(
+    { runId: RUN, question: "Who?", attachments: [], permission: "read-data", askedAtMs: ASKED, entries, ...over },
+    reading,
+  );
 
 describe("a question that is being answered", () => {
   test("each entry says what the agent does now", () => {
@@ -98,6 +106,9 @@ describe("a question that is being answered", () => {
     expect(now(driver, captured, invoked("a", "some_package_reading"))).toEqual({ kind: "activity" });
     expect(now(driver, captured, ...query("a", "select 1", 1))).toEqual({ kind: "waiting" });
     expect(now(driver, captured, says(1, "Emma"))).toEqual({ kind: "answer" });
+    expect(now(driver, captured, lookedUp(["orders"]))).toEqual({ kind: "looking-up", table: "orders" });
+    expect(now(driver, captured, lookedUp(["orders", "items"]))).toEqual({ kind: "looking-up", table: null });
+    expect(now(driver, captured, ...query("a", "select 1", 1), shortened)).toEqual({ kind: "shortening" });
     expect(now(driver, captured, says(1, "Let me look."), saidNoAnswer(1))).toEqual({ kind: "waiting" });
     expect(now(driver, captured, event({ kind: "run-resumed" }))).toEqual({ kind: "window" });
   });
@@ -113,10 +124,30 @@ describe("a question that is being answered", () => {
   test("text comes into the answer's place, and moves into the fold when a tool was called after it", () => {
     const writing = [driver, captured, says(1, "Let me "), says(1, "look.")];
     expect(fold(writing)).toMatchObject({ state: "working", text: "Let me look.", steps: [{ kind: "schema" }] });
-    const called = fold([...writing, saidNoAnswer(1), ...query("a", "select 1", 1), says(2, "Emma.")]);
+    const called = fold([
+      ...writing,
+      saidNoAnswer(1),
+      saidBefore("Let me look."),
+      ...query("a", "select 1", 1),
+      says(2, "Emma."),
+    ]);
     expect(called.text).toBe("Emma.");
     expect(called.steps.map((step) => step.kind)).toEqual(["schema", "text", "read"]);
     expect(called.steps[1]).toEqual({ kind: "text", text: "Let me look." });
+  });
+
+  test("a text that was no answer and stands before no call is not kept, as after a reload", () => {
+    const turn = fold([driver, captured, says(1, "Emma"), saidNoAnswer(1), says(2, "Emma.")]);
+    expect(turn).toMatchObject({ text: "Emma.", steps: [{ kind: "schema" }] });
+  });
+
+  test("a look into the schema is a step, counted against the schema that was read", () => {
+    expect(fold([driver, captured, lookedUp(["orders", "items"])]).steps[1]).toEqual({
+      kind: "looked-up",
+      tables: 2,
+      total: 8,
+    });
+    expect(fold([driver, lookedUp(["orders"])]).steps).toEqual([{ kind: "looked-up", tables: 1, total: null }]);
   });
 
   test("no result is opened, no fact is said and no failure is shown before the end", () => {
@@ -187,6 +218,12 @@ describe("a question that was answered", () => {
     expect(fold([driver, captured, invoked("s", "inspect_schema"), completed("s", 8), answered]).opened).toBeNull();
   });
 
+  test("a result keeps the number its rows are read again by, and an old run has none", () => {
+    const numbered = [driver, captured, ...query("a", "select 1", 2, { resultId: "r4" }), finished()];
+    expect(fold(numbered).opened?.resultId).toBe("r4");
+    expect(fold([...asked, finished()]).opened?.resultId).toBeNull();
+  });
+
   test("the text, the result and the facts the ending records win over what can be read from the entries", () => {
     const turn = fold([
       ...asked,
@@ -200,6 +237,7 @@ describe("a question that was answered", () => {
     expect(turn.opened).toMatchObject({
       runId: "arun_0",
       correlationId: "old",
+      resultId: "r1",
       rowCount: 5,
       kind: "query",
       statement: null,
@@ -237,12 +275,13 @@ describe("a question that was answered", () => {
     expect(fold([...asked, finished()], {}, {}).tables).toBeNull();
   });
 
-  test("the window's use and shortened messages come from the ending", () => {
-    const contextUse = { usedTokens: 9_840, windowTokens: 32_768, measured: true, earlierShortened: true };
+  test("the window's use comes from the ending, and shortened messages from their own entry", () => {
+    const contextUse = { usedTokens: 9_840, windowTokens: 32_768, measured: true };
     expect(fold([...asked, finished({ contextUse })])).toMatchObject({
-      model: { id: "qwen3.6:35b", used: { tokens: 9_840, window: 32_768 } },
-      earlierShortened: true,
+      model: { id: "qwen3.6:35b", used: contextUse },
+      earlierShortened: false,
     });
+    expect(fold([...asked, shortened, finished()])).toMatchObject({ model: { used: null }, earlierShortened: true });
   });
 });
 
@@ -592,6 +631,14 @@ describe("a question that was not answered", () => {
     expect(over({ requestedTokens: 40_012 }).failure?.tokens).toBeNull();
   });
 
+  test("the part of a request that was too large is named, with what to do about it", () => {
+    const largest = { part: "attachments", tokens: 31_000 };
+    const modelWindow = { requestedTokens: 40_012, limitTokens: 32_768, largest };
+    expect(fold([driver, failed("context-overflow", { modelWindow })]).failure?.sentence).toBe(
+      "This question and its data did not fit the model's context window of 32,768 tokens, which also holds the reply. The text attached to the question is 31,000 tokens. Remove the attached text or attach less of it, or serve the model with a larger window.",
+    );
+  });
+
   test("a window that is too small is named as the server names it", () => {
     const turn = fold([driver, failed("context-window-too-small", { modelWindow: { limitTokens: 4_096 } })]);
     expect(turn.failure).toMatchObject({ cause: "context-window-too-small" });
@@ -679,6 +726,7 @@ function ledger(name: string): { entries: readonly AgentLedgerEntry[]; turn: Age
     turn: {
       runId: opened.runId,
       question: opened.objective,
+      attachments: [],
       permission: null,
       askedAtMs: opened.atMs,
       events: entries.flatMap((entry) => (entry.kind === "event" ? [entry.event] : [])),
@@ -719,15 +767,17 @@ describe("a question an earlier release answered", () => {
     "a followed question and a reloaded one are the same turn: %s",
     (name) => {
       const { entries, turn } = ledger(name);
-      const { runId, question, permission, askedAtMs } = turn;
-      expect(foldTurn({ runId, question, permission, askedAtMs, entries })).toEqual(foldConversationTurn(turn));
+      const { runId, question, attachments, permission, askedAtMs } = turn;
+      expect(foldTurn({ runId, question, attachments, permission, askedAtMs, entries })).toEqual(
+        foldConversationTurn(turn),
+      );
     },
   );
 });
 
 describe("what was attached", () => {
   test("each attachment is named as the question says it", () => {
-    const tab = { id: "t", name: "Query 1" };
+    const tab = { id: "t", name: "Query 1", textHash: "0".repeat(64) };
     const range = { startLine: 4, startColumn: 1, endLine: 9, endColumn: 2 };
     const attachments = [
       { kind: "editor-text", tab, range, whole: false, text: "x" },
@@ -739,12 +789,12 @@ describe("what was attached", () => {
     ] as const;
     const turn = foldTurn({ runId: RUN, question: "Why?", permission: null, askedAtMs: 1, entries: [], attachments });
     expect(turn.attachments).toEqual([
-      { name: "Query 1", lines: { from: 4, to: 9 } },
-      { name: "Query 1" },
-      { name: "the error in Query 1", lines: { from: 4, to: 9 } },
-      { name: "the error in Query 1" },
-      { name: "public.orders" },
-      { name: "the result of Query 1" },
+      "Query 1, lines 4 to 9",
+      "Query 1",
+      "the error of Query 1, lines 4 to 9",
+      "the error of Query 1",
+      "the table public.orders",
+      "the result of Query 1",
     ]);
   });
 });

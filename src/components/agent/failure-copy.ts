@@ -33,6 +33,9 @@ interface FailureWords {
   readonly action: AgentFailureAction | null;
 }
 
+/** A refusal without a reason of its own, which a proxy in front of Studio can give. */
+export const refusedWithStatus = (status: number): string => `Studio answered ${status} without a reason.`;
+
 const NO_TIME: FailureWords = { says: "The model did not answer in time.", action: "ask-again" };
 
 /** Total over the causes: a new reason of the server's does not compile until it has its words here. */
@@ -114,6 +117,26 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
     says: ({ connection }) => `This Studio has no provider for the kind of database behind ${connection}.`,
     action: null,
   },
+  // The server's own sentence stands in the place of this one wherever it gave one.
+  refused: { says: "Studio did not take this question.", action: null },
+  "studio-unreachable": { says: "Studio did not answer. Your question is still in the box.", action: null },
+  "asked-too-often": { says: "Too many requests. Wait a minute.", action: null },
+  "another-question": { says: "Another question of this conversation is still being answered.", action: null },
+  "not-saved": { says: ({ connection }) => `${connection} could not be saved on the server.`, action: null },
+  "model-cannot-stream": {
+    says: ({ model }) => `${model} does not send its answers piece by piece, which the agent needs.`,
+    action: "details",
+  },
+  "stop-refused": { says: "Studio could not stop this answer. Press Stop again.", action: null },
+  "answer-lost": {
+    says: "The connection to Studio was cut. The answer goes on there and is kept.",
+    action: "check-again",
+  },
+  "conversation-gone": {
+    says: "This conversation is no longer on this server. Your next question starts a new one.",
+    action: null,
+  },
+  "conversation-not-read": { says: "The conversation could not be read.", action: "check-again" },
 };
 
 /** What is said where an answer should be, and the one button beside it. */

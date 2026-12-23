@@ -107,7 +107,7 @@ describe("the line under an answer", () => {
   });
 
   test("the model and the window it used are in the fold", () => {
-    const model = { id: "qwen3.6:35b", used: { tokens: 9_840, window: 32_768 } };
+    const model = { id: "qwen3.6:35b", used: { usedTokens: 9_840, windowTokens: 32_768, measured: true } };
     expect(opened({ model }).container.textContent).toContain("Model: qwen3.6:35b, used 9,840 of 32,768 tokens");
   });
 

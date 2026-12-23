@@ -48,6 +48,7 @@ const withRows = (rowCount: number, elapsedMs: number): AgentTurnStep =>
     result: {
       runId: "arun_1",
       correlationId: "c1",
+      resultId: "r1",
       kind: "query",
       statement: "select 1",
       rowCount,
@@ -180,7 +181,8 @@ describe("while an answer is written, and after", () => {
   });
 
   test("the lines of the opened summary", () => {
-    expect(copy.lookedUp(2, 120, TABLES)).toBe("Looked up 2 of 120 tables");
+    expect(copy.stepLine({ kind: "looked-up", tables: 2, total: 120 }, TABLES)).toBe("Looked up 2 of 120 tables");
+    expect(copy.stepLine({ kind: "looked-up", tables: 1, total: null }, COLLECTIONS)).toBe("Looked up 1 collection");
     expect(copy.stepLine({ kind: "schema", objectCount: 120 }, TABLES)).toBe("Read the names of 120 tables");
     expect(copy.stepLine({ kind: "schema", objectCount: 1 }, COLLECTIONS)).toBe("Read the names of 1 collection");
     expect(copy.stepLine({ kind: "schema-unread" }, TABLES)).toBe("The schema could not be read");
@@ -207,8 +209,10 @@ describe("while an answer is written, and after", () => {
       "Sampled the widgets",
     );
     expect(copy.stepLine({ kind: "text", text: "Let me look." }, TABLES)).toBe("Said before it went on");
-    expect(copy.modelLine({ id: "qwen3.6:35b", used: { tokens: 9_840, window: 32_768 } })).toBe(
-      "Model: qwen3.6:35b, used 9,840 of 32,768 tokens",
+    const used = { usedTokens: 9_840, windowTokens: 32_768, measured: true };
+    expect(copy.modelLine({ id: "qwen3.6:35b", used })).toBe("Model: qwen3.6:35b, used 9,840 of 32,768 tokens");
+    expect(copy.modelLine({ id: "m", used: { usedTokens: 9_840, measured: false } })).toBe(
+      "Model: m, used about 9,840 tokens, by Studio's estimate",
     );
     expect(copy.modelLine({ id: "m", used: null })).toBe("Model: m");
     expect(copy.EARLIER_ROWS).toBe("The model has the earlier questions, answers and queries, not their rows.");
@@ -341,6 +345,16 @@ const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailur
   ],
   "connection-unresolvable": ["shop_db is no longer on this server.", null],
   "provider-unknown": ["This Studio has no provider for the kind of database behind shop_db.", null],
+  refused: ["Studio did not take this question.", null],
+  "studio-unreachable": ["Studio did not answer. Your question is still in the box.", null],
+  "asked-too-often": ["Too many requests. Wait a minute.", null],
+  "another-question": ["Another question of this conversation is still being answered.", null],
+  "not-saved": ["shop_db could not be saved on the server.", null],
+  "model-cannot-stream": ["m does not send its answers piece by piece, which the agent needs.", "details"],
+  "stop-refused": ["Studio could not stop this answer. Press Stop again.", null],
+  "answer-lost": ["The connection to Studio was cut. The answer goes on there and is kept.", "check-again"],
+  "conversation-gone": ["This conversation is no longer on this server. Your next question starts a new one.", null],
+  "conversation-not-read": ["The conversation could not be read.", "check-again"],
 };
 
 const CONTEXT = { connection: "shop_db", model: "m" };
@@ -397,6 +411,25 @@ describe("a question that was not answered", () => {
 });
 
 describe("conversations", () => {
+  test("a day is today, yesterday or its date, with the year only where it is another", () => {
+    const now = new Date(2026, 0, 2, 0, 30).getTime();
+    const day = (...date: [number, number, number, number]) => copy.dayName(new Date(...date).getTime(), now);
+    expect(day(2026, 0, 2, 0)).toBe("Today");
+    expect(day(2026, 0, 1, 23)).toBe("Yesterday");
+    expect(day(2025, 11, 31, 23)).toBe("December 31, 2025");
+    expect(copy.dayName(new Date(2026, 2, 4).getTime(), new Date(2026, 5, 1).getTime())).toBe("March 4");
+    expect(copy.continuesDay(copy.HISTORY.yesterday)).toBe("Continues the conversation of yesterday.");
+  });
+
+  test("where nothing can be asked the reason names the connection and never blames the wrong side", () => {
+    expect(copy.notOnServer("shop")).toBe(
+      "The server does not have shop as it is in this browser, so the agent cannot open it. It works on the connections that the server lists itself.",
+    );
+    expect(copy.serverSettingsUnread("shop")).toBe(
+      "The server could not read its own connections, so the agent cannot open one. Nothing is wrong with shop. The server log has the cause.",
+    );
+  });
+
   test("a conversation of another day or connection says which", () => {
     expect(copy.continuesDay("Monday")).toBe("Continues the conversation of Monday.");
     expect(copy.aboutConnection("crm")).toBe("This conversation is about crm.");
@@ -414,6 +447,11 @@ describe("conversations", () => {
       failed: "Failed",
       empty: "No conversations yet.",
       older: "Older conversations are not listed.",
+      connectionGone: "connection no longer here",
+      gone: "This conversation is no longer on this server.",
+      noMatch: "No question here has these words.",
+      reading: "Reading the conversations.",
+      unread: "The conversations could not be read.",
     });
     expect(copy.conversationLine("shop_db", 3, "14:02")).toBe("shop_db, 3 questions, 14:02");
     expect(copy.conversationLine("shop_db", 1, "14:02")).toBe("shop_db, 1 question, 14:02");
@@ -435,11 +473,9 @@ describe("conversations", () => {
     );
   });
 
-  test("an attachment is said with its lines", () => {
-    expect(copy.attachmentName({ name: "Query 1" })).toBe("Query 1");
-    expect(copy.attachmentName({ name: "Query 1", lines: { from: 4, to: 9 } })).toBe("Query 1, lines 4 to 9");
-    expect(copy.attachmentName({ name: "Query 1", lines: { from: 4, to: 4 } })).toBe("Query 1, line 4");
-    expect(copy.withAttachments([{ name: "Query 1" }, { name: "orders" }])).toBe("with Query 1 and orders");
+  test("what the question carries is said by its places", () => {
+    expect(copy.withAttachments(["Query 1, line 4"])).toBe("with Query 1, line 4");
+    expect(copy.withAttachments(["Query 1", "the table orders"])).toBe("with Query 1 and the table orders");
   });
 });
 

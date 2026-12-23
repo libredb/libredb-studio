@@ -5,6 +5,7 @@
  * release answered: a report's claims are its text, a plan's statement is a query card. It adds nothing that was not
  * recorded, and it builds on `timeline.ts`, which knows how each entry of every release is worded.
  */
+import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
@@ -22,7 +23,6 @@ import type {
   AgentTurnQuery,
   AgentTurnResult,
 } from "./turn";
-import { namedAttachment, type RecordedAttachment } from "./turn-attachments";
 import { plannedQuery, recommendedQuery, sameQuery, type SuggestedQuery, suggestedQuery } from "./turn-queries";
 import { resultOf, TurnSteps } from "./turn-steps";
 
@@ -38,11 +38,6 @@ interface RecordedAnswer {
     { kind: "no-query" | "row-limit" | "part-read" | "unknown-result" | "reply-cut" }
   >[];
   readonly suggestedQueries?: readonly SuggestedQuery[];
-  readonly contextUse?: {
-    readonly usedTokens: number;
-    readonly windowTokens: number;
-    readonly earlierShortened?: true;
-  };
 }
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
@@ -51,7 +46,7 @@ type Ending = EventOf<"run-finished"> & RecordedAnswer;
 export interface TurnSource {
   readonly runId: string;
   readonly question: string;
-  readonly attachments?: readonly RecordedAttachment[];
+  readonly attachments: readonly AgentAttachment[];
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
   /** The state the server gave the question, which only entries that say more can change. */
@@ -84,6 +79,7 @@ interface Gathered {
   /** Text that nothing has said is no answer, by the model's turn. */
   readonly writing: Map<number, string>;
   modelId: string | null;
+  earlierShortened: boolean;
   lastNewsAtMs: number;
 }
 
@@ -99,6 +95,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
     lastWords: null,
     writing: new Map(),
     modelId: null,
+    earlierShortened: false,
     lastNewsAtMs: askedAtMs,
   };
   let recorded = 0;
@@ -109,9 +106,8 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
       continue;
     }
     if (entry.kind === "answer-text-end") {
-      const text = found.writing.get(entry.turn);
+      // Where it was said before a tool, the run records it, and the step comes from there also after a reload.
       found.writing.delete(entry.turn);
-      if (text !== undefined) steps.list.push({ kind: "text", text });
       steps.working = { kind: "waiting" };
       continue;
     }
@@ -135,6 +131,16 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         break;
       case "context-unavailable":
         steps.schemaUnread();
+        break;
+      case "schema-looked-up":
+        steps.lookedUp(event);
+        break;
+      case "text-before-call":
+        steps.list.push({ kind: "text", text: event.text });
+        break;
+      case "request-shortened":
+        found.earlierShortened = true;
+        steps.working = { kind: "shortening" };
         break;
       case "statement-drafted":
         steps.drafted(event);
@@ -215,13 +221,16 @@ const citedIn = (report: EventOf<"report-composed"> | null): readonly string[] =
 
 /** The result the answer names, else the last read that returned rows, else the last read. The schema is none. */
 function openedResult({ ending, answer, report, steps }: Gathered): AgentTurnResult | null {
-  const held = (artifact: AgentArtifactReference, statement: string | null): AgentTurnResult =>
+  const held = (artifact: AgentArtifactReference, statement: string | null, id: string | null): AgentTurnResult =>
     steps.results.find(({ correlationId }) => correlationId === artifact.correlationId) ??
-    resultOf(artifact, "query", statement);
-  if (ending?.answerResult !== undefined) return held(ending.answerResult.artifact, null);
+    resultOf(artifact, "query", statement, id);
+  if (ending?.answerResult !== undefined) {
+    const { artifact, resultId } = ending.answerResult;
+    return held(artifact, null, resultId);
+  }
   if (answer !== null) {
     const { presentation, artifact, sql } = answer;
-    return { ...held(artifact, sql), chart: presentation.kind === "chart" ? presentation.spec : null };
+    return { ...held(artifact, sql, null), chart: presentation.kind === "chart" ? presentation.spec : null };
   }
   const cited = citedIn(report);
   const named = cited
@@ -285,20 +294,22 @@ function failureOf(
 ): AgentTurnFailure {
   const requested = ending?.modelWindow?.requestedTokens;
   const limit = ending?.modelWindow?.limitTokens;
+  // Where the run recorded which part was too large, the sentence with the numbers names it and what to do about it.
+  const saysWindow =
+    cause === "context-window-too-small" ||
+    (cause === "context-overflow" && ending?.modelWindow?.largest !== undefined);
   return {
     cause,
     tokens:
       cause === "context-overflow" && requested !== undefined && limit !== undefined ? { requested, limit } : null,
-    sentence:
-      cause === "context-window-too-small" ? windowEnding : cause === "unexplained" ? (stateReason ?? null) : null,
+    sentence: saysWindow ? windowEnding : cause === "unexplained" ? (stateReason ?? null) : null,
     packageSentence: packageRefusal,
   };
 }
 
 function modelOf({ modelId, ending }: Gathered): AgentTurnModel | null {
   if (modelId === null) return null;
-  const use = ending?.contextUse;
-  return { id: modelId, used: use === undefined ? null : { tokens: use.usedTokens, window: use.windowTokens } };
+  return { id: modelId, used: ending?.contextUse ?? null };
 }
 
 /** The tables the queries name, in the order they were first named. */
@@ -340,7 +351,7 @@ export function foldTurn(source: TurnSource, { words, tablesOf }: TurnReading = 
   return {
     runId: source.runId,
     question: source.question,
-    attachments: (source.attachments ?? []).map(namedAttachment),
+    attachments: source.attachments.map((attachment) => attachmentPlace(attachment)),
     permission: source.permission,
     state,
     text,
@@ -361,16 +372,13 @@ export function foldTurn(source: TurnSource, { words, tablesOf }: TurnReading = 
     durationMs: ending === null ? null : Math.max(0, ending.atMs - source.askedAtMs),
     lastNewsAtMs: found.lastNewsAtMs,
     model: modelOf(found),
-    earlierShortened: ending?.contextUse?.earlierShortened === true,
+    earlierShortened: found.earlierShortened,
     noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
   };
 }
 
 /** A question as the server serves it with its conversation. */
-export function foldConversationTurn(
-  turn: AgentConversationTurn & { readonly attachments?: readonly RecordedAttachment[] },
-  reading: TurnReading = {},
-): AgentTurn {
+export function foldConversationTurn(turn: AgentConversationTurn, reading: TurnReading = {}): AgentTurn {
   const { events, ...source } = turn;
   return foldTurn({ ...source, entries: events.map((event) => ({ kind: "event", event })) }, reading);
 }

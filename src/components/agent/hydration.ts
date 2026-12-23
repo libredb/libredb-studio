@@ -58,6 +58,8 @@ export interface AgentArtifactHydration {
    * delivered to the browser.
    */
   readonly chartSpec: AgentChartSpec | null;
+  /** What the panel's bar says of where the rows come from, where the conversation showed them. */
+  readonly provenance?: string;
 }
 
 function isQueryResult(value: unknown): value is QueryResult {

@@ -8,34 +8,16 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import React from "react";
 
 /**
- * The composed claim behind #331 T3: selecting the palette's agent item puts THE
- * STATEMENT THE EDITOR HOLDS into the rail, as an investigation.
+ * Selecting the palette's agent item puts THE TEXT THE EDITOR HOLDS beside the question, and sends nothing.
  *
- * Every link in that path already had a test and the path itself had none.
- * tests/components/Studio.test.tsx cannot host this one: it stubs
- * `@/components/agent/use-agent-prefill` with a sentinel (deliberately — that stub is
- * what proves the rail is handed the HOOK's ask rather than a hard-coded null), it
- * stubs `@/components/CommandPalette`, and it overrides `use-tab-manager`. `mock.module`
- * is process-wide and those stubs are registered at module scope, so a test in that
- * file cannot see the real hook, the real palette item, or the real tab. Hence a second
- * file, which the runner gives a process of its own like every other, and which mocks LESS:
- *
- *   real: the command palette and its item, `use-tab-manager`, `use-agent-prefill`
- *         (so the id minting and the objective clamp actually run), and Studio's own
- *         wiring between them
- *   mocked: `AgentRail`, so what the rail is handed can be read; `QueryEditor`, whose
- *         Monaco instance no test drives — its `onContentChange` prop is the same seam
- *         a keystroke arrives on; and the shell's other children and data hooks, which
- *         this path does not involve.
- *
- * What is still assumed rather than proven: that Monaco calls `onContentChange`, which
- * tests/components/QueryEditor.test.tsx owns, and that the rail applies the prefill it
- * is handed, which tests/components/agent/AgentRail.test.tsx owns.
+ * tests/components/Studio.test.tsx mocks the palette, the tabs and the panel, for the whole of its process, so the path
+ * through all of them is held here. Real: the palette and its item, `use-tab-manager`, the conversation and its panel,
+ * and Studio's wiring. Mocked: `QueryEditor`, whose `onContentChange` is where a keystroke arrives, and the shell's
+ * other children and data hooks.
  */
 
 // ---- Prop capture ----
 let capturedQueryEditorProps: Record<string, unknown> = {};
-let capturedAgentRailProps: Record<string, unknown> = {};
 let originalFetch: typeof globalThis.fetch;
 
 // ---- The cmdk primitive, mocked as tests/components/CommandPalette.test.tsx mocks it:
@@ -100,12 +82,13 @@ mock.module("@/hooks/use-auth", () => ({
   })),
 }));
 
+const SHOP = { id: "seed:shop", type: "postgres", name: "shop", managed: true, seedId: "shop" };
 mock.module("@/hooks/use-connection-manager", () => ({
   useConnectionManager: mock(() => ({
-    connections: [],
+    connections: [SHOP],
     servedSeeds: { loaded: true, seeds: [] },
     ownConnections: { state: "pending" },
-    activeConnection: null,
+    activeConnection: SHOP,
     schema: [],
     schemaContext: "[]",
     // A connection that names its own database lists none (#1530).
@@ -291,16 +274,6 @@ mock.module("@/components/QueryEditor", () => {
   return { QueryEditor, QueryEditorRef: {} };
 });
 
-/** The one child whose props are the assertion. */
-mock.module("@/components/agent/AgentRail", () => ({
-  AgentRail: (props: Record<string, unknown>) => {
-    // oxlint-disable-next-line typescript/no-require-imports
-    const React = require("react");
-    capturedAgentRailProps = props;
-    return React.createElement("div", { "data-testid": "agent-rail" });
-  },
-}));
-
 mock.module("@/components/ui/resizable", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
@@ -319,10 +292,9 @@ const { default: Studio } = await import("@/components/Studio");
 
 const AGENT_ITEM = "Ask the agent about this query";
 
-describe("Studio: the palette's agent item asks about the editor's statement (#331 T3)", () => {
+describe("Studio: the palette's agent item asks about the editor's text (#331 T3, #3891)", () => {
   beforeEach(() => {
     capturedQueryEditorProps = {};
-    capturedAgentRailProps = {};
     originalFetch = globalThis.fetch;
     globalThis.fetch = mock(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -338,32 +310,25 @@ describe("Studio: the palette's agent item asks about the editor's statement (#3
     globalThis.fetch = originalFetch;
   });
 
-  test("selecting it hands the rail the editor's statement as an investigation", async () => {
+  test("selecting it attaches the tab's text to the question in the box, and sends nothing", async () => {
     const view = render(<Studio />);
-    // The rail exists only once the runtime flag has been discovered.
-    await view.findByTestId("agent-rail");
-    expect(capturedAgentRailProps.prefill).toBeNull();
+    const box = (await view.findByTestId("agent-box")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Why is it slow?" } });
 
-    // What the user typed, arriving the way Monaco delivers it.
+    // What the person typed, arriving the way Monaco delivers it.
     act(() => {
       (capturedQueryEditorProps.onContentChange as (value: string) => void)("SELECT * FROM checkout WHERE id = 1");
     });
-
-    // The entry point: the palette, opened by its shortcut, and its item selected.
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
     const item = await view.findByText(AGENT_ITEM);
     fireEvent.click(item.closest('[role="option"]')!);
 
-    // The palette defers the action past its own close animation, so the ask lands a
-    // turn later than the click.
-    await waitFor(() => {
-      expect(capturedAgentRailProps.prefill).not.toBeNull();
-    });
-
-    expect(capturedAgentRailProps.prefill).toEqual({
-      id: 1,
-      workflowType: "investigation",
-      objective: "SELECT * FROM checkout WHERE id = 1",
-    });
+    // The palette defers the action past its own close animation, so it lands a turn later than the click.
+    const attached = await view.findByRole("list", { name: "Attached to your question" });
+    expect(attached.textContent).toContain("Query 1");
+    expect(box.value).toBe("Why is it slow?");
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    const asked = (globalThis.fetch as unknown as ReturnType<typeof mock>).mock.calls;
+    expect(asked.filter(([url]) => String(url).includes("/api/agent/runs"))).toEqual([]);
   });
 });

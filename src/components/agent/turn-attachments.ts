@@ -1,49 +1,14 @@
-/** What the person attached to a question (#3890), as the question names it. The text itself stays with the run. */
-import type { AgentTurnAttachment } from "./turn";
+/** What the panel attaches to a question (#3890). Its shapes and the name of its place are `lib/agent/attachments.ts`. */
+import type { AgentAttachment } from "@/lib/agent/attachments";
+import { sha256Hex } from "@/lib/sha256";
 
-interface AttachedTab {
-  readonly id: string;
-  readonly name: string;
-}
+/** Whether both were taken from the same tab, so that the newer one takes the older one's place. */
+export const isSameSource = (one: AgentAttachment, other: AgentAttachment): boolean =>
+  one.kind === other.kind && "tab" in one && "tab" in other && one.tab.id === other.tab.id;
 
-interface AttachedRange {
-  readonly startLine: number;
-  readonly startColumn: number;
-  readonly endLine: number;
-  readonly endColumn: number;
-}
-
-/** An attachment as a run's header and a conversation's turn hold it. Only what names it is read here. */
-export type RecordedAttachment =
-  | {
-      readonly kind: "editor-text";
-      readonly tab: AttachedTab;
-      readonly range: AttachedRange;
-      readonly whole: boolean;
-      readonly text: string;
-    }
-  | {
-      readonly kind: "query-error";
-      readonly tab: AttachedTab;
-      readonly statement: string;
-      readonly message: string;
-      readonly range?: AttachedRange;
-    }
-  | { readonly kind: "object"; readonly address: readonly string[]; readonly objectKind: string }
-  | { readonly kind: "result"; readonly tab: AttachedTab; readonly statement: string };
-
-const linesOf = (range: AttachedRange | undefined): Pick<AgentTurnAttachment, "lines"> =>
-  range === undefined ? {} : { lines: { from: range.startLine, to: range.endLine } };
-
-export function namedAttachment(attachment: RecordedAttachment): AgentTurnAttachment {
-  switch (attachment.kind) {
-    case "editor-text":
-      return { name: attachment.tab.name, ...linesOf(attachment.whole ? undefined : attachment.range) };
-    case "query-error":
-      return { name: `the error in ${attachment.tab.name}`, ...linesOf(attachment.range) };
-    case "object":
-      return { name: attachment.address.join(".") };
-    case "result":
-      return { name: `the result of ${attachment.tab.name}` };
-  }
+/** The whole text of a tab, as a question carries it. */
+export function wholeTab(tab: { readonly id: string; readonly name: string }, text: string): AgentAttachment {
+  const lines = text.split(/\r\n|\r|\n/);
+  const range = { startLine: 1, startColumn: 1, endLine: lines.length, endColumn: (lines.at(-1) ?? "").length + 1 };
+  return { kind: "editor-text", tab: { ...tab, textHash: sha256Hex(text) }, range, whole: true, text };
 }

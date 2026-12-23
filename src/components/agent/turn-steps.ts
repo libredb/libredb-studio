@@ -30,9 +30,10 @@ export function resultOf(
   { runId, correlationId, summary }: AgentArtifactReference,
   kind: AgentTurnResultKind,
   statement: string | null,
+  resultId: string | null,
 ): AgentTurnResult {
   const { rowCount, columnNames, elapsedMs } = summary;
-  return { runId, correlationId, kind, statement, rowCount, columns: columnNames, elapsedMs, chart: null };
+  return { runId, correlationId, resultId, kind, statement, rowCount, columns: columnNames, elapsedMs, chart: null };
 }
 
 /** How a refused reading ended, and what whoever refused it said. An internal code is nobody's words. */
@@ -62,6 +63,8 @@ export class TurnSteps {
   readonly rowsShown = new Map<string, number>();
   private gaps: readonly AgentTurnFact[] = [];
   private hasContext = false;
+  /** How many tables the schema that was read has, null while none was. */
+  private objectCount: number | null = null;
   private readonly drafts = new Map<string, string>();
   /** The place in the list of each step that was started. */
   private readonly places = new Map<string, number>();
@@ -80,6 +83,7 @@ export class TurnSteps {
   }
 
   schema(objectCount: number, { named, notNamed }: AgentInventoryGaps): void {
+    this.objectCount = objectCount;
     this.list.push({ kind: "schema", objectCount });
     for (const { part, reason } of named) this.list.push({ kind: "schema-part-unread", part, reason });
     this.context([
@@ -112,6 +116,11 @@ export class TurnSteps {
     this.working = { kind: "waiting" };
   }
 
+  lookedUp({ tables }: EventOf<"schema-looked-up">): void {
+    this.list.push({ kind: "looked-up", tables: tables.length, total: this.objectCount });
+    this.working = { kind: "looking-up", table: tables.length === 1 ? tables[0] : null };
+  }
+
   drafted({ stepId, sql }: EventOf<"statement-drafted">): void {
     this.drafts.set(stepId, sql);
   }
@@ -133,11 +142,11 @@ export class TurnSteps {
     this.working = DOING[of];
   }
 
-  completed({ stepId, artifact, rowsShown }: EventOf<"tool-completed">): void {
+  completed({ stepId, artifact, rowsShown, resultId }: EventOf<"tool-completed">): void {
     if (rowsShown !== undefined) this.rowsShown.set(artifact.correlationId, rowsShown);
     this.change(stepId, (step) => ({
       outcome: "done",
-      result: resultOf(artifact, step.of, step.statement),
+      result: resultOf(artifact, step.of, step.statement, resultId ?? null),
       elapsedMs: artifact.summary.elapsedMs,
     }));
     this.working = { kind: "waiting" };

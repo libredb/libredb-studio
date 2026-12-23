@@ -122,18 +122,16 @@ let capturedSidebarProps: Record<string, unknown> = {};
 let capturedPaletteProps: Record<string, unknown> = {};
 let capturedMobileHeaderProps: Record<string, unknown> = {};
 let capturedBottomPanelProps: Record<string, unknown> = {};
-let capturedAgentRailProps: Record<string, unknown> = {};
+let capturedAgentPanelProps: Record<string, unknown> = {};
 
 /*
- * The agent rail is ABSENT unless the server says the runtime is on, so round 2's finding 1
- * cannot be reached at all with the real probe hook: `useAgentCapability` starts false and
- * this suite answers `{}` to every fetch it does not recognise. The rail's two statement
- * entry points are part of the same class as the palette's, so the flag is turned on for the
- * test that drives them and left off everywhere else, which keeps every other test in this
- * file mounting the shell it was written against.
+ * The agent's panel is absent unless the server says that it answers questions, so the answer is turned on for the tests
+ * that open one of its queries and left off everywhere else.
  */
 let agentCapabilityAnswer = false;
-mock.module("@/hooks/use-agent-capability", () => ({ useAgentCapability: () => agentCapabilityAnswer }));
+mock.module("@/hooks/use-agent-capability", () => ({
+  useAgentCapability: () => ({ enabled: agentCapabilityAnswer, noModel: null }),
+}));
 
 mock.module("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { username: "admin", role: "admin" }, isAdmin: true, handleLogout: () => {} }),
@@ -207,7 +205,6 @@ mock.module("@/hooks/use-connection-manager", () => ({
 }));
 
 const mockExecuteQuery = mock(() => {});
-const mockExecuteHandedOverStatement = mock((...args: unknown[]) => args);
 
 const queryExecutionAnswer = {
   bottomPanelMode: "results",
@@ -217,7 +214,6 @@ const queryExecutionAnswer = {
   cancelQuery: () => {},
   forceExecuteQuery: () => {},
   proceedSafetyCheck: () => {},
-  executeHandedOverStatement: mockExecuteHandedOverStatement,
   safetyCheckQuery: null,
   setSafetyCheckQuery: () => {},
   handleLoadMore: () => {},
@@ -329,9 +325,10 @@ mock.module("@/components/SaveQueryModal", () => ({
     return null;
   },
 }));
-mock.module("@/components/agent/AgentRail", () => ({
-  AgentRail: (props: Record<string, unknown>) => {
-    capturedAgentRailProps = props;
+mock.module("@/components/agent/AgentPanel", () => ({
+  AgentNotSetUp: () => null,
+  AgentPanel: (props: Record<string, unknown>) => {
+    capturedAgentPanelProps = props;
     return null;
   },
 }));
@@ -537,9 +534,9 @@ function iconOf(element: HTMLElement): string {
   return [...(svg?.classList ?? [])].find((name) => name.startsWith("lucide-")) ?? "none";
 }
 
-/** The rail handing over a statement that its run may run in the editor; answers whether the shell took it. */
-function runStatement(sql: string, runId: string): boolean {
-  return (capturedAgentRailProps.onRunStatement as (sql: string, runId: string) => boolean)(sql, runId);
+/** The agent's "Open in new tab". */
+function openFromAgent(sql: string): void {
+  (capturedAgentPanelProps.host as { onOpenInTab: (statement: string) => void }).onOpenInTab(sql);
 }
 
 function tabNames(): string[] {
@@ -567,7 +564,7 @@ beforeEach(() => {
   capturedPaletteProps = {};
   capturedMobileHeaderProps = {};
   capturedBottomPanelProps = {};
-  capturedAgentRailProps = {};
+  capturedAgentPanelProps = {};
   capturedSourceViewProps = {};
   agentCapabilityAnswer = false;
   capabilitiesOverride = { objectKinds: KINDS };
@@ -588,7 +585,6 @@ beforeEach(() => {
   connectionManagerAnswer.activeAwaitsUse = false;
   connectionManagerAnswer.markActiveUsed.mockClear();
   mockExecuteQuery.mockClear();
-  mockExecuteHandedOverStatement.mockClear();
   installFetch();
 });
 
@@ -958,33 +954,24 @@ describe("no statement runs while the tab on screen is a definition", () => {
     expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
-  test("the agent's queries open tabs of their own over a query tab and over a Source tab, and change neither (#3881)", async () => {
+  test("a query of the agent opens in a tab of its own, over a query tab and over a Source tab, changes neither and is not run", async () => {
     agentCapabilityAnswer = true;
     render(<Studio />);
     fire(capturedPaletteProps, "onLoadSavedQuery", "SELECT typed;");
     await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT typed;"));
 
-    fire(capturedAgentRailProps, "onApplyStatement", "SELECT 5;");
+    act(() => openFromAgent("SELECT 5;"));
     await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 5;"));
     expect(tabNames()).toEqual(["Query 1", "Query 2"]);
-    expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
 
     await openSourceTab();
     const sourceTabName = tabNames()[2];
-    act(() => void runStatement("SELECT 6;", "run-1"));
+    act(() => openFromAgent("SELECT 6;"));
     await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 6;"));
     expect(tabNames()).toEqual(["Query 1", "Query 2", sourceTabName, "Query 4"]);
-    // The run's own id and statement, and the tab that was opened for its rows.
-    expect(mockExecuteHandedOverStatement).toHaveBeenCalledTimes(1);
-    expect(mockExecuteHandedOverStatement).toHaveBeenLastCalledWith("run-1", "SELECT 6;", {
-      id: expect.any(String),
-      name: "Query 4",
-    });
 
     act(() => screen.getAllByRole("tab")[2].click());
     await waitFor(() => expect((screen.getByTestId("source-editor") as HTMLTextAreaElement).value).toBe(DEFINITION));
-    fire(capturedAgentRailProps, "onApplyStatement", "SELECT 7;");
-    await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT 7;"));
     act(() => screen.getAllByRole("tab")[0].click());
     await waitFor(() => expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("SELECT typed;"));
     expect(mockExecuteQuery).not.toHaveBeenCalled();
@@ -2167,7 +2154,7 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
     );
   });
 
-  test("the agent opens no tab in the same window: the button says why, and a hand-over is declined without a toast", async () => {
+  test("the agent opens no tab in the same window: and the button says why", async () => {
     agentCapabilityAnswer = true;
     applyAnswer = { status: 200, body: CONFLICT };
     await confirmAndHold();
@@ -2178,19 +2165,7 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
         "Opening a tab would close this dialog before the apply reports. Try again once you have read the answer.",
     };
 
-    // Nobody pressed anything, so the refusal is the answer to the rail, which says it at the run's own entry.
-    mockToast.mockClear();
-    let taken: boolean[] = [];
-    act(() => {
-      const place = capturedAgentRailProps.onPlaceStatement as (sql: string) => boolean;
-      taken = [runStatement("SELECT 6;", "run-1"), place("SELECT 7;")];
-    });
-    expect(taken).toEqual([false, false]);
-    expect(mockToast).not.toHaveBeenCalled();
-    expect(mockExecuteHandedOverStatement).not.toHaveBeenCalled();
-    expect(tabNamesInDom()).toEqual(open);
-
-    const press = () => act(() => (capturedAgentRailProps.onApplyStatement as (sql: string) => void)("SELECT 5;"));
+    const press = () => act(() => openFromAgent("SELECT 5;"));
     press();
     expect(mockToast).toHaveBeenCalledWith(refusal);
     expect(tabNamesInDom()).toEqual(open);

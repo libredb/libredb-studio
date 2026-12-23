@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { windowRange } from "@/lib/agent/context/window/ranges";
-import type { AgentRunStatus } from "@/lib/agent/types";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
 
-/** What `GET /api/agent/window` answers a person; `asked` is an administrator's and is not drawn. */
+/** What `GET /api/agent/window` answers a person. */
 export type WindowAnswer = {
   readonly model: string;
+  /** Where the model is asked, for an administrator only. */
+  readonly asked?: { readonly address: string };
   /** What to change, present while the window is smaller than the agent is tested with. */
   readonly fix?: string;
 } & ({ readonly window: ModelWindow } | { readonly notLoaded: true });
@@ -45,7 +46,7 @@ async function readAnswer(): Promise<WindowAnswer | "unreadable"> {
  * state (`readAgainOn`): a question can load a model that had no window before it, and a server can be restarted with
  * another one.
  */
-export function useModelWindow(readAgainOn: AgentRunStatus): ModelWindowView {
+export function useModelWindow(readAgainOn: string): ModelWindowView {
   const [answer, setAnswer] = useState<ModelWindowView["answer"]>(null);
   /** How often the person asked, and the ask that was answered last. */
   const [asks, setAsks] = useState(0);

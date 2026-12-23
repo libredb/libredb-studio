@@ -115,8 +115,30 @@ export function activeCatalogKey(connectionId: string): string {
   return `active_catalog:${connectionId}`;
 }
 
+/**
+ * Which conversation with the agent is open on one database, and, in `sessionStorage`, the question that is not sent
+ * yet (`components/agent/conversation-memory.ts`, the one reader and writer of both).
+ */
+export const AGENT_CONVERSATION_KEY_PREFIX = `${KEY_PREFIX}agent_conversation:`;
+export const AGENT_DRAFT_KEY_PREFIX = `${KEY_PREFIX}agent_draft:`;
+
 /** Per-connection keys of the account's browser copy, swept by prefix on sign-out. */
-const ACCOUNT_KEY_PREFIXES: readonly string[] = [`${WORKSPACE_TABS_KEY_PREFIX}:`, getKey(activeCatalogKey(""))];
+const ACCOUNT_KEY_PREFIXES: readonly string[] = [
+  `${WORKSPACE_TABS_KEY_PREFIX}:`,
+  getKey(activeCatalogKey("")),
+  AGENT_CONVERSATION_KEY_PREFIX,
+];
+
+/** Removes every key of `store` that begins with one of `prefixes`. */
+function removeByPrefix(store: Storage, prefixes: readonly string[]): void {
+  // Collected first: removing while walking by index would skip the key after each removal.
+  const found: string[] = [];
+  for (let index = 0; index < store.length; index++) {
+    const key = store.key(index);
+    if (key !== null && prefixes.some((prefix) => key.startsWith(prefix))) found.push(key);
+  }
+  for (const key of found) store.removeItem(key);
+}
 
 export function workspaceTabsKey(connectionId: string): string {
   return `${WORKSPACE_TABS_KEY_PREFIX}:${connectionId}`;
@@ -182,6 +204,12 @@ export const AGENT_ASKED_KEY = `${KEY_PREFIX}agent_asked`;
 export function forgetAgentThread(): void {
   localStorage.removeItem(AGENT_THREAD_KEY);
   window.sessionStorage.removeItem(AGENT_ASKED_KEY);
+}
+
+/** Forget which conversations were open, and what was typed and not sent, on the same sign-out and for its reason. */
+export function forgetAgentConversations(): void {
+  removeByPrefix(localStorage, [AGENT_CONVERSATION_KEY_PREFIX]);
+  removeByPrefix(window.sessionStorage, [AGENT_DRAFT_KEY_PREFIX]);
 }
 
 /**
@@ -377,13 +405,8 @@ export function clearAccountWorkspace(): void {
   if (!isClient()) return;
   for (const key of ACCOUNT_KEYS) localStorage.removeItem(key);
   window.sessionStorage.removeItem(AGENT_ASKED_KEY);
-  // Collected first: removing while walking by index would skip the key after each removal.
-  const perConnection: string[] = [];
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (key !== null && ACCOUNT_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) perConnection.push(key);
-  }
-  for (const key of perConnection) localStorage.removeItem(key);
+  removeByPrefix(localStorage, ACCOUNT_KEY_PREFIXES);
+  removeByPrefix(window.sessionStorage, [AGENT_DRAFT_KEY_PREFIX]);
 }
 
 /**

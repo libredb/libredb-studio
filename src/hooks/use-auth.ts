@@ -10,6 +10,7 @@ import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 
 interface AuthUser {
   role?: string;
+  username?: string;
 }
 
 export function useAuth() {
