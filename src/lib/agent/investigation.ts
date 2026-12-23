@@ -3179,11 +3179,12 @@ export async function runInvestigation(
     let schema: RequestInput["schema"] = null;
     const preface: ContextNote[] = [];
     /*
-      The day stands in the message of the question itself. Measured on qwen3.6:35b with 13 questions about dates, four
-      samples each: as a message of its own before the question it left 14 of 52 first statements wrong without an
-      error, "this month" dropped among them, and in the question's message 6. Without a day it was 22.
+      The day the question was asked on, also where the run is resumed on a later one. It stands in the message of the
+      question itself. Measured on qwen3.6:35b with 13 questions about dates, four samples each: as a message of its own
+      before the question it left 14 of 52 first statements wrong without an error, "this month" dropped among them, and
+      in the question's message 6. Without a day it was 22.
     */
-    const today = calendarNote((context.clock ?? Date.now)());
+    const today = calendarNote(record.createdAtMs);
     let openSteps = priorSteps(record, resources.connection);
     let notices: readonly StepNotice[] = [];
     const say = (content: string, standing?: true): void => {

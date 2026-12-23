@@ -113,8 +113,10 @@ What changes least stands first, so that a model server can reuse what it comput
 4. The tables chosen for this question, with their columns.
 5. What Studio read beside the schema, such as row estimates.
 6. What the person attached, one message each.
-7. The question, and behind it the day in the time zone of the server.
+7. The question, and behind it the day it was asked on.
 8. The steps of this question.
+
+The day is read in the time zone of the Studio server, which is UTC in the images unless `TZ` is set, so around midnight the person or the database can be on another day.
 
 Within one question a request only grows at its end, until it passes the size where shortening starts.
 One change comes earlier: when a run is left with only the tools that finish it and `read_result`, its list of tools is another one, so the server reads that request from its beginning again.

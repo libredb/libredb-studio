@@ -676,6 +676,18 @@ describe("a run whose time is almost used up", () => {
 });
 
 describe("a run resumed after its process died", () => {
+  test("is told the day its question was asked on", async () => {
+    const written = fs.readFileSync(`${FIXTURES}/pre-text-answer-unfinished-ledger.ndjson`, "utf8");
+    const askedAt = Date.parse("2026-11-05T12:00:00Z");
+    // Under a name of its own, because a run that ended takes no further entries in this process. The first line of a
+    // ledger says when its run was opened.
+    const ledger = written
+      .replaceAll(/arun_[0-9a-f]+/g, `arun_${"0".repeat(32)}`)
+      .replace(/"atMs":\d+/, `"atMs":${askedAt}`);
+    const run = await drive([answersProse("It is so."), answersProse("It is so.")], { ledger });
+    expect(promptText(run.sent[0] as Turn)).toContain(`(${calendarNote(askedAt)})`);
+  });
+
   test("ends in text, and its earlier read is the evidence", async () => {
     const run = await openEvalRun({ verifier: "agent-investigation.2" });
     runs.push(run);
