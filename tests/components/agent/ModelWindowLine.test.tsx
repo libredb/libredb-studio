@@ -1,12 +1,25 @@
 import "../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ModelWindowLine } from "@/components/agent/ModelWindowLine";
+import { useModelWindow } from "@/components/agent/use-model-window";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
+import type { AgentRunStatus } from "@/lib/agent/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 /** The panel's model line (#3883): the model, and under it one sentence about its window. */
+
+/** The line as the panel draws it, over the hook that reads the route. */
+function Line({ readAgainOn }: { readonly readAgainOn: AgentRunStatus }) {
+  const view = useModelWindow(readAgainOn);
+  return (
+    <>
+      <ModelWindowLine view={view} />
+      <span data-testid="too-small">{String(view.tooSmall)}</span>
+    </>
+  );
+}
 
 const SERVED: ModelWindow = { total: 32_768, basis: "served", overflow: "error" };
 
@@ -21,7 +34,7 @@ describe("the panel's model line", () => {
   test("names the model and says how large its window is and who said so", async () => {
     answering({ model: "qwen3.6:35b", window: SERVED });
 
-    const view = render(<ModelWindowLine readAgainOn="queued" />);
+    const view = render(<Line readAgainOn="queued" />);
 
     expect((await view.findByTestId("agent-model")).textContent).toBe("Model: qwen3.6:35b");
     expect(view.getByTestId("agent-model-window").textContent).toBe(
@@ -32,7 +45,7 @@ describe("the panel's model line", () => {
   test("a model that is not in memory has no window yet, and the line says when it will be read", async () => {
     answering({ model: "qwen3:0.6b", notLoaded: true });
 
-    const view = render(<ModelWindowLine readAgainOn="queued" />);
+    const view = render(<Line readAgainOn="queued" />);
 
     expect((await view.findByTestId("agent-model-window")).textContent).toBe(
       "The window is read when the first question starts.",
@@ -42,7 +55,7 @@ describe("the panel's model line", () => {
   test("says nothing before the server has answered", () => {
     answering({ model: "m", window: SERVED });
 
-    expect(render(<ModelWindowLine readAgainOn="queued" />).container.textContent).toBe("");
+    expect(render(<Line readAgainOn="queued" />).queryByTestId("agent-model-window")).toBeNull();
   });
 
   test.each([
@@ -51,7 +64,7 @@ describe("the panel's model line", () => {
   ])("%s is said to be unknown and never shown as a number", async (_name, body, status) => {
     answering(body, status);
 
-    const view = render(<ModelWindowLine readAgainOn="queued" />);
+    const view = render(<Line readAgainOn="queued" />);
 
     expect((await view.findByTestId("agent-model-window")).textContent).toBe("The context window could not be read.");
     expect(view.queryByTestId("agent-model")).toBeNull();
@@ -64,7 +77,7 @@ describe("the panel's model line", () => {
       },
     });
 
-    const view = render(<ModelWindowLine readAgainOn="queued" />);
+    const view = render(<Line readAgainOn="queued" />);
 
     expect((await view.findByTestId("agent-model-window")).textContent).toBe("The context window could not be read.");
   });
@@ -72,11 +85,11 @@ describe("the panel's model line", () => {
   test("reads again when a run changes its state, because a question can load the model", async () => {
     let body: unknown = { model: "qwen3:0.6b", notLoaded: true };
     const fetchMock = mockGlobalFetch({ "/api/agent/window": () => ({ json: body }) });
-    const view = render(<ModelWindowLine readAgainOn="running" />);
+    const view = render(<Line readAgainOn="running" />);
     await view.findByTestId("agent-model-window");
 
     body = { model: "qwen3:0.6b", window: { ...SERVED, total: 4_096, overflow: "silent" } };
-    view.rerender(<ModelWindowLine readAgainOn="succeeded" />);
+    view.rerender(<Line readAgainOn="succeeded" />);
 
     await waitFor(() => {
       expect(view.getByTestId("agent-model-window").textContent).toBe(
@@ -97,11 +110,82 @@ describe("the panel's model line", () => {
         return { json: { model: "m", window: SERVED } };
       },
     });
-    const view = render(<ModelWindowLine readAgainOn="queued" />);
+    const view = render(<Line readAgainOn="queued" />);
     view.unmount();
     release();
     await Bun.sleep(0);
 
     expect(view.container.textContent).toBe("");
+  });
+});
+
+/** The three ranges (#3884). */
+describe("a window under the size the agent is tested with", () => {
+  const FIX = "Set OLLAMA_CONTEXT_LENGTH=32768 on the Ollama server and restart it.";
+  const served = (total: number, fix?: string) => ({
+    model: "m",
+    window: { ...SERVED, total },
+    ...(fix === undefined ? {} : { fix }),
+  });
+
+  test("32,768 tokens say nothing beyond the model line", async () => {
+    answering(served(32_768));
+    const view = render(<Line readAgainOn="queued" />);
+    await view.findByTestId("agent-model-window");
+
+    expect(view.queryByTestId("agent-window-notice")).toBeNull();
+    expect(view.getByTestId("too-small").textContent).toBe("false");
+  });
+
+  test.each([16_384, 32_767])(
+    "%p tokens have a standing line with the repair, and nothing is refused",
+    async (total) => {
+      answering(served(total, FIX));
+      const view = render(<Line readAgainOn="queued" />);
+
+      const notice = await view.findByTestId("agent-window-notice");
+      expect(notice.querySelector("p")?.textContent).toBe(
+        `This model is served with ${total.toLocaleString("en-US")} tokens. We test from 32,768.`,
+      );
+      expect(view.getByTestId("agent-window-fix").textContent).toBe(`How to fix it${FIX}`);
+      expect(view.queryByTestId("agent-window-check")).toBeNull();
+      expect(view.getByTestId("too-small").textContent).toBe("false");
+    },
+  );
+
+  test("16,383 tokens are refused, and checking again reads the window without a reload", async () => {
+    let body: unknown = served(16_383, FIX);
+    const fetchMock = mockGlobalFetch({ "/api/agent/window": () => ({ json: body }) });
+    const view = render(<Line readAgainOn="queued" />);
+
+    expect((await view.findByTestId("agent-window-notice")).querySelector("p")?.textContent).toBe(
+      "The model server gives this model 16,383 tokens. The agent starts at 16,384 and is tested from 32,768. With 16,383, part of your question can be lost without an error.",
+    );
+    expect(view.getByTestId("too-small").textContent).toBe("true");
+
+    // Still too small: the sentence stays, and the person can ask once more.
+    fireEvent.click(view.getByTestId("agent-window-check"));
+    expect((view.getByTestId("agent-window-check") as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => {
+      expect((view.getByTestId("agent-window-check") as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    body = served(32_768);
+    fireEvent.click(view.getByTestId("agent-window-check"));
+    await waitFor(() => expect(view.queryByTestId("agent-window-notice")).toBeNull());
+    expect(view.getByTestId("too-small").textContent).toBe("false");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  test.each([
+    ["a model that is not in memory", { model: "m", notLoaded: true }],
+    ["an answer that could not be read", { error: "x" }],
+  ])("%s refuses nothing: the run reads the window itself", async (_name, body) => {
+    answering(body);
+    const view = render(<Line readAgainOn="queued" />);
+    await view.findByTestId("agent-model-window");
+
+    expect(view.queryByTestId("agent-window-notice")).toBeNull();
+    expect(view.getByTestId("too-small").textContent).toBe("false");
   });
 });

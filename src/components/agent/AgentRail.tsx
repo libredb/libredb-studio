@@ -66,7 +66,7 @@ import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentenc
 import { AnswerCard, answerCardState } from "./AnswerCard";
 import { AgentHistory } from "./AgentHistory";
 import { ConsentCard } from "./ConsentCard";
-import { ModelWindowLine } from "./ModelWindowLine";
+import { ModelWindowLine, WINDOW_NOTICE_ID } from "./ModelWindowLine";
 /*
   The pieces the answer card renders too, in the module they moved to when it was split
   out of this file: this file imports that card, so anything it shares with it cannot
@@ -93,6 +93,7 @@ import {
 } from "./timeline";
 import type { AgentPrefillRequest } from "./use-agent-prefill";
 import { useAgentRun, type AgentStartRefusalCode } from "./use-agent-run";
+import { useModelWindow } from "./use-model-window";
 
 /**
  * The standalone agent rail (#329 T10a).
@@ -1149,7 +1150,9 @@ export const AgentRail = React.memo(function AgentRail({
     setPendingStart(null);
   };
 
-  const canStart = connectionId !== null && objective.trim().length > 0 && !run.isBusy && !startHeld;
+  const modelWindow = useModelWindow(run.timeline.status);
+  const canStart =
+    connectionId !== null && objective.trim().length > 0 && !run.isBusy && !startHeld && !modelWindow.tooSmall;
 
   /*
     Whether a hand-over is a thing this rail may promise at all — three conditions, and
@@ -2201,7 +2204,7 @@ export const AgentRail = React.memo(function AgentRail({
         refusedHere={refusedHere}
       />
 
-      <ModelWindowLine readAgainOn={run.timeline.status} />
+      <ModelWindowLine view={modelWindow} />
 
       <div className="p-3 border-b border-hairline shrink-0">
         {/*
@@ -2739,6 +2742,7 @@ export const AgentRail = React.memo(function AgentRail({
               ref={startButton}
               data-testid="agent-start"
               disabled={!canStart}
+              {...(modelWindow.tooSmall ? { "aria-describedby": WINDOW_NOTICE_ID } : {})}
               onClick={() => void handleStart()}
               className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-brand-tint/15 text-brand-bright hover:bg-brand-tint/25 disabled:opacity-40 disabled:hover:bg-brand-tint/15 transition-colors"
             >
