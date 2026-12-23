@@ -387,6 +387,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
   const ALLOWLISTED_ROUTE_HELPERS: Record<string, string> = {
     "@/hooks/use-connection-payload": "shapes a connection record for the client; opens nothing",
     "@/lib/agent/config": `reads the agent runtime's env config and ${PROVIDER_NAMING_HELPER} (@/lib/llm/utils/config) to validate the model id, which resolves config rather than calling a model`,
+    "@/lib/agent/context/window/ranges":
+      "compares a window with the two sizes the agent knows and words the repair; pure, opens nothing",
     "@/lib/agent/model-window": `asks the model server for its context window, and it ${PROVIDER_NAMING_HELPER} (@/lib/llm/utils/config) to resolve the model id and the address; the route imports only modelWindowAnswer, which reads the server's model list and never loads or calls a model`,
     "@/lib/agent/model-tuning": "the per-model tuning table; data only",
     "@/lib/agent/runtime": `the run loop, and it ${PROVIDER_NAMING_HELPER} - the artifacts route imports only readAgentArtifact (the in-process ExecutionArtifactStore), and agent/runs/[runId] imports driveAgentRun, which the resume action uses to drive the run`,

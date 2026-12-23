@@ -12,10 +12,20 @@ import type { LLMConfig } from "@/lib/llm/types";
 import { resolveConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { decideWindow, type ModelWindow } from "./context/window/model-window";
 import type { WindowReading, WindowReadOptions } from "./context/window/readers";
+import type { ModelServerProduct } from "./context/window/source";
 import { resolveAgentProviderAdapter } from "./provider-registry";
 
 /** How long the panel's answer is reused, so a page that is reloaded in a loop does not become a load on the server. */
 export const WINDOW_ANSWER_TTL_MS = 5_000;
+
+interface KeptAnswer {
+  readonly key: string;
+  readonly expiresAt: number;
+  readonly answer: Promise<ModelWindowAnswer>;
+}
+
+/** The panel's last answer, until it expires or a question reads the window itself. */
+let keptAnswer: KeptAnswer | null = null;
 
 const declaredReadings = new Map<string, WindowReading>();
 
@@ -42,7 +52,10 @@ function windowOf(reading: WindowReading, setting: number | undefined): ModelWin
 export async function windowForQuestion(loadTimeoutMs: number): Promise<ModelWindow> {
   const config = resolveConfig();
   const setting = validContextWindow(config);
-  return windowOf(await readConfiguredWindow(config, { loadTimeoutMs }), setting);
+  const reading = await readConfiguredWindow(config, { loadTimeoutMs });
+  // The panel's kept answer is older than this reading, and may say "not in memory" of the model it just loaded.
+  keptAnswer = null;
+  return windowOf(reading, setting);
 }
 
 /** What the panel is told: the model with its window, or that the model is not in memory and so has none yet. */
@@ -50,15 +63,9 @@ export type ModelWindowAnswer = {
   readonly model: string;
   /** Where the window was asked for. For an administrator: it names the model server. */
   readonly asked: { readonly address: string; readonly paths: readonly string[] };
+  /** Which server answered, where its answer tells: it decides how the window is raised. */
+  readonly server?: ModelServerProduct;
 } & ({ readonly window: ModelWindow } | { readonly notLoaded: true });
-
-interface KeptAnswer {
-  readonly key: string;
-  readonly expiresAt: number;
-  readonly answer: Promise<ModelWindowAnswer>;
-}
-
-let keptAnswer: KeptAnswer | null = null;
 
 /**
  * The answer of `GET /api/agent/window`, which never loads a model.
@@ -75,7 +82,11 @@ export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   if (keptAnswer?.key === key && keptAnswer.expiresAt > Date.now()) return keptAnswer.answer;
 
   const answer = readConfiguredWindow(config, {}).then((reading): ModelWindowAnswer => {
-    const about = { model: config.model, asked: { address: reading.address, paths: reading.asked } };
+    const about = {
+      model: config.model,
+      asked: { address: reading.address, paths: reading.asked },
+      ...(reading.server === undefined ? {} : { server: reading.server }),
+    };
     return reading.outcome === "not-loaded"
       ? { ...about, notLoaded: true }
       : { ...about, window: windowOf(reading, setting) };
@@ -83,6 +94,6 @@ export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   keptAnswer = { key, expiresAt: Number.POSITIVE_INFINITY, answer };
   await answer;
   // Only while this answer still holds the place: another configuration may have taken it meanwhile.
-  if (keptAnswer.answer === answer) keptAnswer = { key, expiresAt: Date.now() + WINDOW_ANSWER_TTL_MS, answer };
+  if (keptAnswer?.answer === answer) keptAnswer = { key, expiresAt: Date.now() + WINDOW_ANSWER_TTL_MS, answer };
   return answer;
 }

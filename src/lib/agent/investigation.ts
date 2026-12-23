@@ -77,6 +77,7 @@ import {
 } from "./context-snapshot";
 import type { ModelWindow } from "./context/window/model-window";
 import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
+import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
@@ -113,6 +114,7 @@ import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
+import { ModelWindowTooSmallError } from "./window-errors";
 import {
   AGENT_MODEL_TURN_TIMEOUT_MS,
   AGENT_MODEL_OUTPUT_LIMIT_ASKS,
@@ -2820,6 +2822,7 @@ type CallResult =
  * @throws LLMError when the model could not be reached or refused the request. The
  *         run is left RUNNING in that case, on purpose: it is resumable, and the
  *         failure is the environment's rather than the run's.
+ * @throws ModelWindowTooSmallError when the model is served with fewer tokens than the agent starts with (#3884).
  * @throws DatabaseError (the environment classes `ConnectionError`,
  *         `PoolExhaustedError`, `DatabaseConfigError`) when a tool call — including
  *         the drive's own context capture, which happens before the model is asked
@@ -2952,6 +2955,11 @@ export async function runInvestigation(
       tuning: tuningProvenance(model.modelId),
       ...(window === undefined ? {} : { window }),
     });
+    // The one place a small window is refused, and not the start route: an Ollama states the window of a model only once
+    // the model is loaded, which `readWindow` above did. The window is on the ledger by now, with what decided it.
+    if (window !== undefined && windowRange(window.total) === "too-small") {
+      throw new ModelWindowTooSmallError(window.total);
+    }
 
     // Read from the record and not from a module constant: the turn ceiling is one of
     // the four figures the decision table varies per workflow, and a drive that used

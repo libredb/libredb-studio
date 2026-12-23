@@ -2,7 +2,7 @@ import "../../setup-dom";
 import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
-import React from "react";
+import React, { useState } from "react";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
@@ -15,13 +15,25 @@ import { withGrants } from "../../helpers/planted-client-catalog";
 import { CLOSED_ENGINE, closedClientCatalog } from "../../helpers/closed-agent-engine";
 
 /**
- * The model line reads its own route on its own schedule, and its tests are in ModelWindowLine.test.tsx. It stands in
- * here so that the requests these tests count are the rail's own; what the rail hands it is held below.
+ * The window is read from its own route on its own schedule, and its tests are in ModelWindowLine.test.tsx. It stands in
+ * here so that the requests these tests count are the rail's own; what the rail hands it and reads from it is held below.
  */
-mock.module("@/components/agent/ModelWindowLine", () => ({
-  ModelWindowLine: ({ readAgainOn }: { readonly readAgainOn: string }) => (
-    <span data-testid="agent-model-line" data-read-again-on={readAgainOn} />
-  ),
+let servedWindow = 32_768;
+let windowReadOn = "";
+mock.module("@/components/agent/use-model-window", () => ({
+  useModelWindow: (readAgainOn: string) => {
+    windowReadOn = readAgainOn;
+    const [, redraw] = useState(0);
+    return {
+      answer: { model: "m", window: { total: servedWindow, basis: "served", overflow: "error" }, fix: "Raise it." },
+      tooSmall: servedWindow < 16_384,
+      checking: false,
+      checkAgain: () => {
+        servedWindow = 32_768;
+        redraw((count) => count + 1);
+      },
+    };
+  },
 }));
 
 /** The closed engine's display name, as the catalog the rail reads serves it. */
@@ -468,16 +480,58 @@ describe("AgentRail", () => {
     expect(getByTestId("agent-mode-agent").getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("the model line is drawn before a run, and is handed the state of the run that is followed", async () => {
+  test("the model line is drawn before a run, and the window is read on the state of the run that is followed", async () => {
     mockAgentFetch([OPENED_LINE, STARTED_LINE, FINISHED_LINE]);
     const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
-    expect(getByTestId("agent-model-line").dataset.readAgainOn).toBe("queued");
+    expect(getByTestId("agent-model").textContent).toBe("Model: m");
+    expect(windowReadOn).toBe("queued");
 
     fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
     fireEvent.click(getByTestId("agent-start"));
 
-    await waitFor(() => expect(getByTestId("agent-model-line").dataset.readAgainOn).toBe("succeeded"));
+    await waitFor(() => expect(windowReadOn).toBe("succeeded"));
   });
+
+  test.each([
+    [16_383, true],
+    [16_384, false],
+  ])("a window of %p tokens: Start is disabled %p, for the reason the notice says", (total, disabled) => {
+    servedWindow = total;
+    try {
+      const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
+      fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
+
+      const start = getByTestId("agent-start") as HTMLButtonElement;
+      expect(start.disabled).toBe(disabled);
+      const reason = start.getAttribute("aria-describedby");
+      expect(reason === null ? null : document.getElementById(reason)?.textContent).toBe(
+        disabled ? getByTestId("agent-window-notice").querySelector("p")!.textContent : null,
+      );
+      // The question itself can still be written.
+      expect((getByTestId("agent-objective") as HTMLTextAreaElement).disabled).toBe(false);
+    } finally {
+      servedWindow = 32_768;
+    }
+  });
+
+  test.each([false, true])(
+    "once the window is large enough the question box takes the focus the button lost, moved elsewhere meanwhile: %p",
+    (movedAway) => {
+      servedWindow = 16_383;
+      try {
+        const { getByTestId, queryByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
+        const check = getByTestId("agent-window-check");
+        const elsewhere = getByTestId("agent-mode-agent");
+        (movedAway ? elsewhere : check).focus();
+        fireEvent.click(check);
+
+        expect(queryByTestId("agent-window-check")).toBeNull();
+        expect(document.activeElement).toBe(movedAway ? elsewhere : getByTestId("agent-objective"));
+      } finally {
+        servedWindow = 32_768;
+      }
+    },
+  );
 
   test("switching to agent mode and back is free", () => {
     const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
@@ -6083,6 +6137,23 @@ describe("AgentRail", () => {
         expect(view.getByTestId("agent-storage-flush-error").textContent).toBe(failure);
         expect(openRequests(fetchMock)).toHaveLength(1);
         expect(deleteCalls(fetchMock)).toEqual([]);
+      });
+
+      // Changing stops the run that is open, and under the minimum window nothing could replace it.
+      test("a run cannot be changed while the window is too small to start another", async () => {
+        const { view } = await inferredRun();
+        expect(view.getByTestId("agent-opened-as-change")).toBeTruthy();
+
+        servedWindow = 16_383;
+        try {
+          // The press is what draws the rail again here; with the real hook the new reading does.
+          fireEvent.click(view.getByTestId("agent-opened-as-change"));
+          expect(view.queryByTestId("agent-opened-as-change")).toBeNull();
+          expect(view.queryByTestId("agent-change-workflow-operations")).toBeNull();
+          expect(view.getByTestId("agent-opened-as")).toBeTruthy();
+        } finally {
+          servedWindow = 32_768;
+        }
       });
 
       // The change panel closes at the first press, as it does on an operator's connection, and a press while the

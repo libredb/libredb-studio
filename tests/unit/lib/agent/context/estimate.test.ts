@@ -1,0 +1,62 @@
+import { describe, expect, test } from "bun:test";
+import { estimateTokens } from "@/lib/agent/context/estimate";
+
+/** The rule of the estimate: a digit 1, a character outside ASCII 1, ASCII punctuation 0.5, anything else 1/4.5. */
+describe("estimateTokens", () => {
+  test("nothing costs nothing", () => {
+    expect(estimateTokens("")).toBe(0);
+  });
+
+  test("each class of character has its own weight, and the sum is rounded up once", () => {
+    expect(estimateTokens("7")).toBe(1);
+    expect(estimateTokens("ş")).toBe(1);
+    expect(estimateTokens("(")).toBe(1);
+    expect(estimateTokens("()")).toBe(1);
+    expect(estimateTokens("(),")).toBe(2);
+    expect(estimateTokens("a")).toBe(1);
+    // Nine letters are exactly two tokens, without a remainder of floating point that rounds up to three.
+    expect(estimateTokens("abcdefghi")).toBe(2);
+    expect(estimateTokens("abcdefghij")).toBe(3);
+    // Spaces and line ends weigh as letters do.
+    expect(estimateTokens("ab cd\nef ")).toBe(2);
+  });
+
+  test("every ASCII punctuation mark weighs a half", () => {
+    const marks = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+    expect(marks).toHaveLength(32);
+    for (const mark of marks) expect(estimateTokens(mark.repeat(4))).toBe(2);
+  });
+
+  test("digits: a number costs one token for each digit", () => {
+    expect(estimateTokens("1234567890")).toBe(10);
+  });
+
+  test("English", () => {
+    // 44 letters and spaces and one question mark: 44/4.5 + 0.5 = 10.3.
+    expect(estimateTokens("Which projects have the most open issues now?")).toBe(11);
+  });
+
+  test("Turkish: each letter outside ASCII counts whole", () => {
+    // Five letters outside ASCII, 23 other characters, one question mark: 5 + 23/4.5 + 0.5 = 10.6.
+    expect(estimateTokens("Kaç kullanıcı iş kaydı girdi?")).toBe(11);
+    expect(estimateTokens("Kac kullanici is kaydi girdi?")).toBe(7);
+    expect(estimateTokens("şğıİçöü")).toBe(7);
+  });
+
+  test("Japanese: one token for each character", () => {
+    expect(estimateTokens("未解決の課題が最も多い")).toBe(11);
+  });
+
+  test("a character that takes two code units counts once", () => {
+    expect(estimateTokens("𠮷野家")).toBe(3);
+  });
+
+  test("SQL", () => {
+    const sql = "select p.name, count(*) from projects p join issues i on i.project_id = p.id limit 10;";
+    const marks = sql.match(/[.,()*_=;]/g)!.length;
+    const digits = sql.match(/\d/g)!.length;
+    expect([sql.length, marks, digits]).toEqual([86, 10, 2]);
+    // 74/4.5 + 10/2 + 2 = 23.4
+    expect(estimateTokens(sql)).toBe(24);
+  });
+});

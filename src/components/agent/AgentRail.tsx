@@ -66,7 +66,7 @@ import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentenc
 import { AnswerCard, answerCardState } from "./AnswerCard";
 import { AgentHistory } from "./AgentHistory";
 import { ConsentCard } from "./ConsentCard";
-import { ModelWindowLine } from "./ModelWindowLine";
+import { ModelWindowLine, WINDOW_NOTICE_ID } from "./ModelWindowLine";
 /*
   The pieces the answer card renders too, in the module they moved to when it was split
   out of this file: this file imports that card, so anything it shares with it cannot
@@ -93,6 +93,7 @@ import {
 } from "./timeline";
 import type { AgentPrefillRequest } from "./use-agent-prefill";
 import { useAgentRun, type AgentStartRefusalCode } from "./use-agent-run";
+import { useModelWindow } from "./use-model-window";
 
 /**
  * The standalone agent rail (#329 T10a).
@@ -1149,7 +1150,9 @@ export const AgentRail = React.memo(function AgentRail({
     setPendingStart(null);
   };
 
-  const canStart = connectionId !== null && objective.trim().length > 0 && !run.isBusy && !startHeld;
+  const modelWindow = useModelWindow(run.timeline.status);
+  const canStart =
+    connectionId !== null && objective.trim().length > 0 && !run.isBusy && !startHeld && !modelWindow.tooSmall;
 
   /*
     Whether a hand-over is a thing this rail may promise at all — three conditions, and
@@ -1564,6 +1567,8 @@ export const AgentRail = React.memo(function AgentRail({
    * are asking about a run the server still has open.
    */
   const runOpen = run.runId !== null && OPEN_STATUSES.has(run.timeline.status);
+  /** A change stops this run and opens another, which would not start in a window that is too small. */
+  const canChangeWorkflow = runOpen && !modelWindow.tooSmall;
 
   /** Whether the objective is a box to type in or a line saying what was asked. */
   const objectiveEditable = !runOpen || editingObjective;
@@ -1587,6 +1592,12 @@ export const AgentRail = React.memo(function AgentRail({
     const active = document.activeElement;
     if (active === null || active === document.body) objectiveEdit.current?.focus();
   }, [objectiveEditable]);
+
+  /** Gives the question the focus that a control left nowhere as it went away. Focus on a real control is not moved. */
+  const focusQuestion = useCallback(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) (objectiveBox.current ?? objectiveEdit.current)?.focus();
+  }, []);
 
   /*
     Carrying out what the RUN decided (§2.1, §2.3).
@@ -2201,7 +2212,7 @@ export const AgentRail = React.memo(function AgentRail({
         refusedHere={refusedHere}
       />
 
-      <ModelWindowLine readAgainOn={run.timeline.status} />
+      <ModelWindowLine view={modelWindow} onRoomRestored={focusQuestion} />
 
       <div className="p-3 border-b border-hairline shrink-0">
         {/*
@@ -2588,7 +2599,7 @@ export const AgentRail = React.memo(function AgentRail({
           <div data-testid="agent-opened-as" className="mt-2 text-[0.625rem] text-fg-muted">
             <p>
               {OPENED_AS_SENTENCES[run.timeline.workflowReading](WORKFLOW_LABELS[run.timeline.workflowType])}
-              {runOpen && (
+              {canChangeWorkflow && (
                 <button
                   type="button"
                   data-testid="agent-opened-as-change"
@@ -2601,7 +2612,7 @@ export const AgentRail = React.memo(function AgentRail({
                 </button>
               )}
             </p>
-            {runOpen && changeOpen && (
+            {canChangeWorkflow && changeOpen && (
               <div id="agent-change-workflow" className="mt-1">
                 {/*
                   Said before the click, not discovered after it. A run's workflow cannot
@@ -2739,6 +2750,7 @@ export const AgentRail = React.memo(function AgentRail({
               ref={startButton}
               data-testid="agent-start"
               disabled={!canStart}
+              {...(modelWindow.tooSmall ? { "aria-describedby": WINDOW_NOTICE_ID } : {})}
               onClick={() => void handleStart()}
               className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-brand-tint/15 text-brand-bright hover:bg-brand-tint/25 disabled:opacity-40 disabled:hover:bg-brand-tint/15 transition-colors"
             >

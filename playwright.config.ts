@@ -4,7 +4,8 @@ import { LAUNCH_E2E_ENV } from "./e2e/helpers/launch-token";
 // Ports of every Playwright configuration, so none collides with another: this file's main server
 // 3000 (E2E_PORT), offline server 3010 (E2E_OFFLINE_PORT), passkey server 3011 (E2E_PASSKEY_PORT),
 // launch server 3012 (E2E_LAUNCH_PORT), Firestore server 3013 (E2E_FIRESTORE_PORT), whose stub listens on 3014
-// (E2E_FIRESTORE_STUB_PORT), and unknown-provider seed server 3015 (E2E_UNKNOWN_SEED_PORT);
+// (E2E_FIRESTORE_STUB_PORT), unknown-provider seed server 3015 (E2E_UNKNOWN_SEED_PORT), and agent server 3016
+// (E2E_AGENT_PORT), whose stand-in model server listens on 3017 (E2E_AGENT_MODEL_PORT);
 // playwright.base-path.config.ts's app 3020 and proxy 3021.
 // Override one with its variable when that port is occupied by another instance.
 const port = Number(process.env.E2E_PORT ?? 3000);
@@ -29,6 +30,11 @@ const firestoreStubPort = Number(process.env.E2E_FIRESTORE_STUB_PORT ?? 3014);
 // unknown-provider-seed.spec.ts gets a sixth server process, whose seed file holds an entry whose type names no
 // provider: see the chromium-unknown-provider-seed project for why.
 const unknownSeedPort = Number(process.env.E2E_UNKNOWN_SEED_PORT ?? 3015);
+
+// agent-window.spec.ts gets a seventh server process, whose model is the stand-in the spec starts on a fixed loopback
+// port: see the chromium-agent project for why.
+const agentPort = Number(process.env.E2E_AGENT_PORT ?? 3016);
+const agentModelPort = Number(process.env.E2E_AGENT_MODEL_PORT ?? 3017);
 
 // How long each server below may take to answer. The first one runs a cold `next build` before `next start`, and
 // every other one waits for that build's .next/BUILD_ID, so each budget covers the build. Measured 2026-10-12 on
@@ -78,9 +84,9 @@ export default defineConfig({
       // the unknown-provider connection spec run under their own projects below, against the second server, passkey.spec.ts,
       // totp-enrolment-qr.spec.ts and storage-mode-read.spec.ts against the third,
       // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
-      // against the sixth.
+      // against the sixth, and the agent window spec against the seventh.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-window|passkey|totp-enrolment-qr|storage-mode-read|launch)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -260,6 +266,16 @@ export default defineConfig({
       testMatch: /unknown-provider-seed\.spec\.ts/,
     },
     {
+      // The specs that drive an answer of the agent need a server with a model, and no other server here has one: with
+      // one, the panel would open in every spec. The model is tests/helpers/stand-in-model-server.ts, which each spec
+      // starts on agentModelPort and gives the window and the turns it needs. One worker, because the port and what the
+      // stand-in answers are shared: two spec files at once would take each other's.
+      name: "chromium-agent",
+      workers: 1,
+      use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${agentPort}` },
+      testMatch: /(^|\/)agent-window\.spec\.ts$/,
+    },
+    {
       // Passkeys need an account registry, so this server runs in store mode (STORAGE_PROVIDER=sqlite)
       // with PASSKEY_ORIGIN set; the servers above keep the default local mode, where passkeys are off
       // and the Permissions-Policy still denies publickey-credentials-get. Chromium only: the virtual
@@ -416,6 +432,30 @@ export default defineConfig({
         RATE_LIMIT_QUERY_MAX: "10000",
         LIBREDB_EMBEDDED_SAMPLE: "false",
         SQLITE_EMBEDDED_SAMPLE: "false",
+        ...testCredentials,
+      },
+    },
+    {
+      // The same shared build. rm -rf first: the agent's runs live in this data dir, and a run an earlier start left
+      // running would be resumed by this one. The SQLite sample stays on, because it is the database the agent reads;
+      // the other sample is off, so there is one connection. Raised buckets for the reason the second server raises its
+      // own: the specs and their retries share one account.
+      command: "rm -rf data-e2e-agent && until [ -f .next/BUILD_ID ]; do sleep 1; done; bun start",
+      url: `http://localhost:${agentPort}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: SERVER_START_TIMEOUT_MS,
+      env: {
+        PORT: String(agentPort),
+        STORAGE_SQLITE_PATH: "./data-e2e-agent/libredb-storage.db",
+        WORKFLOW_LOCAL_DATA_DIR: "./data-e2e-agent/agent",
+        LLM_PROVIDER: "custom",
+        LLM_API_URL: `http://127.0.0.1:${agentModelPort}/v1`,
+        LLM_MODEL: "stand-in",
+        LLM_API_KEY: "",
+        LLM_CONTEXT_WINDOW: "",
+        LIBREDB_EMBEDDED_SAMPLE: "false",
+        RATE_LIMIT_QUERY_MAX: "10000",
+        RATE_LIMIT_AI_MAX: "10000",
         ...testCredentials,
       },
     },

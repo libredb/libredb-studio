@@ -264,6 +264,8 @@ describe("foldLedgerEntries", () => {
     "model-unauthorized": "The model provider rejected the configured credentials.",
     "context-overflow":
       "This question and its data did not fit the model's context window. Ask for fewer rows or columns, or serve the model with a larger window.",
+    "context-window-too-small":
+      "The model server gives this model fewer tokens than the agent needs. The agent starts at 16,384 and is tested from 32,768.",
     "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
     "agent-credential-unusable":
       "This connection's agent credential cannot be used: check that it has the form its database takes (an agent user and password; an agent token or service-account key alone where the database takes one; an agent user other than the connection's own where it asks for one; none where it takes none), that the password still decrypts under the current secret key, and that no connection string is set beside it.",
@@ -331,6 +333,72 @@ describe("foldLedgerEntries", () => {
 
     expect(view.items.at(-1)?.detail).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
     expect(describeRunFailure(view)).toBe(FAILURE_SENTENCE_OF["context-overflow"]);
+  });
+
+  describe("a window the agent does not start in", () => {
+    const resolved = (window: unknown) =>
+      event({
+        kind: "event",
+        event: {
+          kind: "driver-resolved",
+          atMs: 8,
+          modelId: "m",
+          provider: "custom",
+          tuning: { origin: "bundled" },
+          window,
+        } as never,
+      });
+    const refused = (window: unknown, modelWindow: unknown = { limitTokens: 4_096 }, earlier: unknown[] = []) =>
+      foldLedgerEntries([
+        OPENED,
+        ...earlier.map(resolved),
+        resolved(window),
+        event({
+          kind: "event",
+          event: {
+            kind: "run-finished",
+            atMs: 9,
+            status: "failed",
+            reason: "context-window-too-small",
+            modelWindow,
+          } as never,
+        }),
+      ]);
+    const REST =
+      "The agent starts at 16,384 and is tested from 32,768. With 4,096, part of your question can be lost without an error.";
+
+    test("is described with its size, on the timeline and outside it", () => {
+      const view = refused({ total: 4_096, basis: "served", overflow: "silent" });
+      const sentence = `The model server gives this model 4,096 tokens. ${REST}`;
+
+      expect(view.items.at(-1)?.detail).toBe(sentence);
+      expect(describeRunFailure(view)).toBe(sentence);
+    });
+
+    test("names the setting where the drive recorded that it decided", () => {
+      const view = refused({ total: 4_096, basis: "setting", overflow: "error" });
+
+      expect(describeRunFailure(view)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
+    });
+
+    test.each([undefined, null, "setting"])("claims no setting when the drive recorded %p", (window) => {
+      expect(describeRunFailure(refused(window))).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
+    });
+
+    // The last drive is the one that refused. An earlier one started, so its window is not what ended the run.
+    test("names what decided the window of the last drive, not of the one before it", () => {
+      const setting = { total: 4_096, basis: "setting", overflow: "error" };
+      const served = { total: 4_096, basis: "served", overflow: "silent" };
+      const ofTwo = (first: unknown, last: unknown) =>
+        describeRunFailure(refused(last, { limitTokens: 4_096 }, [first]));
+
+      expect(ofTwo(served, setting)).toBe(`LLM_CONTEXT_WINDOW is set to 4,096 tokens. ${REST}`);
+      expect(ofTwo(setting, served)).toBe(`The model server gives this model 4,096 tokens. ${REST}`);
+    });
+
+    test("without its size is described without a number of its own", () => {
+      expect(describeRunFailure(refused(undefined, null))).toBe(FAILURE_SENTENCE_OF["context-window-too-small"]);
+    });
   });
 
   test("a window recorded beside another reason changes nothing about that reason's sentence", () => {

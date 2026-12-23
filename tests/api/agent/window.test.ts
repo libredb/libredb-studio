@@ -7,6 +7,11 @@ import * as realAuth from "@/lib/auth";
 import * as answers from "../../fixtures/agent/window/server-answers";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { parseResponseJSON } from "../../helpers/mock-next";
+import {
+  type StandInModelServer,
+  type StandInOptions,
+  startStandInModelServer,
+} from "../../helpers/stand-in-model-server";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => null);
 mock.module("@/lib/auth", () => ({ ...realAuth, getSession: mockGetSession }));
@@ -91,5 +96,74 @@ describe("GET /api/agent/window", () => {
 
     expect(await parseResponseJSON<unknown>(await GET())).toEqual({ model: "qwen3:0.6b", notLoaded: true });
     expect(asked).toEqual(["GET /api/ps"]);
+  });
+});
+
+/** The table of fixes of #3884, each row through the route, because the role and the server are known only there. */
+describe("how to fix a window under 32,768", () => {
+  let standIn: StandInModelServer;
+
+  afterEach(async () => {
+    await standIn.stop();
+  });
+
+  async function fixOf(options: StandInOptions, role = "admin", provider = "custom"): Promise<unknown> {
+    standIn = await startStandInModelServer({ window: 4_096, ...options });
+    process.env.LLM_PROVIDER = provider;
+    process.env.LLM_MODEL = standIn.model;
+    process.env.LLM_API_URL = standIn.baseUrl;
+    mockGetSession.mockResolvedValue({ role, username: "ada" });
+    return (await parseResponseJSON<{ fix?: unknown }>(await GET())).fix;
+  }
+
+  test("a user is sent to an administrator", async () => {
+    expect(await fixOf({ states: "ollama" }, "user")).toBe("Ask your administrator to raise it.");
+  });
+
+  test("the setting is named where it decided", async () => {
+    process.env.LLM_CONTEXT_WINDOW = "16384";
+    expect(await fixOf({ states: "ollama", window: 65_536 })).toBe(
+      "Raise LLM_CONTEXT_WINDOW or remove it, and restart Studio.",
+    );
+  });
+
+  test.each(["ollama", "custom"])("an Ollama configured as %s is told as an Ollama", async (provider) => {
+    expect(await fixOf({ states: "ollama" }, "admin", provider)).toBe(
+      "Set OLLAMA_CONTEXT_LENGTH=32768 on the Ollama server and restart it.",
+    );
+  });
+
+  test("a llama.cpp is told its own switch", async () => {
+    expect(await fixOf({ states: "llama.cpp" })).toBe(
+      "Start llama.cpp with -c 32768, or with 32768 for each slot where you set -np.",
+    );
+  });
+
+  test("any other server is told the size", async () => {
+    expect(await fixOf({ states: "vllm" })).toBe(
+      "Start the model server with a context window of at least 32,768 tokens.",
+    );
+  });
+
+  test("nothing is to be fixed from 32,768 on, for a window that is not stated, and for a model not in memory", async () => {
+    expect(await fixOf({ states: "vllm", window: 32_768 })).toBeUndefined();
+    await standIn.stop();
+    expect(await fixOf({ states: "nothing" })).toBeUndefined();
+    await standIn.stop();
+    expect(await fixOf({ states: "ollama", loaded: false })).toBeUndefined();
+  });
+
+  test("which server answered is not said to anyone", async () => {
+    standIn = await startStandInModelServer({ window: 4_096 });
+    process.env.LLM_MODEL = standIn.model;
+    process.env.LLM_API_URL = standIn.baseUrl;
+    mockGetSession.mockResolvedValue({ role: "admin", username: "root" });
+
+    expect(Object.keys(await parseResponseJSON<object>(await GET())).sort()).toEqual([
+      "asked",
+      "fix",
+      "model",
+      "window",
+    ]);
   });
 });

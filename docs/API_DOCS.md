@@ -136,7 +136,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/ai/describe-schema` | POST | session | Writes documentation for a schema or a table with the configured model. |
 | `/api/ai/query-safety` | POST | session | Asks the configured model whether a statement is risky. |
 | `/api/agent/config` | GET | session | Whether this server runs agents. |
-| `/api/agent/window` | GET | session | How many tokens the configured model is served with, and who said so. |
+| `/api/agent/window` | GET | session | How many tokens the configured model is served with, who said so, and under 32,768 how to raise it (`fix`). |
 | `/api/agent/classify` | POST | session | Names the workflow a run for an objective would open as. |
 | `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop. |

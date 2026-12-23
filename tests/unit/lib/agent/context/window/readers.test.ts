@@ -80,12 +80,19 @@ describe("an OpenAI-compatible server", () => {
       "hosted",
       { tokens: 200_000, basis: "declared", input: 200_000 },
     ],
-  ])("%s", async (_name, body, model, stated) => {
+  ])("%s", async (name, body, model, stated) => {
     const { origin, asked } = serving({ "GET /v1/models": body });
 
     const reading = await readCompatibleWindow(endpoint(origin, model), {});
 
-    expect(reading).toEqual({ address: origin, asked: ["/v1/models"], overflow: "error", outcome: stated as never });
+    expect(reading).toEqual({
+      address: origin,
+      asked: ["/v1/models"],
+      overflow: "error",
+      outcome: stated as never,
+      // Only a server whose answer tells it apart is named.
+      ...(name.startsWith("llama.cpp") ? { server: "llama.cpp" } : {}),
+    });
     expect(paths(asked)).toEqual(["GET /v1/models"]);
   });
 
@@ -213,6 +220,7 @@ describe("an OpenAI-compatible server", () => {
       asked: ["/v1/models", "/api/ps"],
       overflow: "silent",
       outcome: { tokens: 4_096, basis: "served" },
+      server: "ollama",
     });
     expect(paths(asked)).toEqual(["GET /v1/models", "GET /api/ps"]);
   });
@@ -250,6 +258,7 @@ describe("Ollama", () => {
       asked: ["/api/ps", "/api/generate", "/api/ps"],
       overflow: "silent",
       outcome: { tokens: 4_096, basis: "served" },
+      server: "ollama",
     });
     // The model and nothing else: no prompt, and no `num_ctx`, which the interface Studio uses ignores.
     expect(JSON.parse(asked[1].body)).toEqual({ model: "qwen3:0.6b" });
@@ -262,6 +271,7 @@ describe("Ollama", () => {
 
     expect(reading.outcome).toBe("not-loaded");
     expect(reading.overflow).toBe("silent");
+    expect(reading.server).toBe("ollama");
     expect(paths(asked)).toEqual(["GET /api/ps"]);
   });
 
@@ -335,6 +345,24 @@ describe("Ollama", () => {
 
     expect(reading.outcome).toBe("not-stated");
     expect(reading.overflow).toBe("silent");
+  });
+
+  // A gateway in front of Ollama can pass the list on and refuse the load. Without the listed number the drive would
+  // count on the assumed window, on a server that drops what does not fit without an error.
+  test.each([
+    ["is refused", () => Response.json({ error: "forbidden" }, { status: 403 })],
+    ["takes too long", () => Bun.sleep(300).then(() => Response.json(answers.OLLAMA_LOAD_DONE))],
+  ])("a load that %s leaves the window the server lists", async (_name, load) => {
+    const { origin, asked } = serving({
+      "GET /api/ps": answers.ollamaLoaded("qwen3:0.6b", 4_096),
+      "POST /api/generate": load,
+    });
+
+    const reading = await readOllamaWindow(endpoint(origin, "qwen3:0.6b"), { loadTimeoutMs: 50 });
+
+    expect(reading.outcome).toEqual({ tokens: 4_096, basis: "served" });
+    expect(reading.overflow).toBe("silent");
+    expect(paths(asked)).toEqual(["GET /api/ps", "POST /api/generate", "GET /api/ps"]);
   });
 
   test("a load is bounded by the time it is given and not by the 3 seconds of the other requests", async () => {
@@ -485,7 +513,8 @@ describe("the rules of every request", () => {
 
     await readCompatibleWindow(endpoint(origin, "m", { Authorization: authorization }), { loadTimeoutMs: 1_000 });
 
-    expect(asked.map((entry) => entry.authorization)).toEqual([authorization, authorization, authorization]);
+    expect(paths(asked)).toEqual(["GET /v1/models", "GET /api/ps", "POST /api/generate", "GET /api/ps"]);
+    expect(new Set(asked.map((entry) => entry.authorization))).toEqual(new Set([authorization]));
   });
 
   test("a redirect is not followed, on the same origin or to another", async () => {

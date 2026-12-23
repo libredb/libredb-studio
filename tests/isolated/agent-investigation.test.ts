@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { RegisterGrants } from "@/lib/grant-register";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
@@ -14,11 +15,13 @@ import {
   guidanceDelivered,
   runInvestigation,
 } from "@/lib/agent/investigation";
-import { type AgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
+import { type AgentModel, createAgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
+import { modelWindowAnswer, windowForQuestion } from "@/lib/agent/model-window";
 import * as providerRegistry from "@/lib/agent/provider-registry";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
+import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
@@ -46,7 +49,9 @@ import {
   committedPackagesWithFunctions,
   servingCommittedPackagesWithFunctions,
 } from "../helpers/committed-package-catalog";
+import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
+import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
 import {
   type Turn,
@@ -3347,7 +3352,7 @@ describe("cancellation is honoured at the next checkpoint", () => {
 });
 
 describe("the window is read before the first turn", () => {
-  const WINDOW: ModelWindow = { total: 4_096, basis: "served", overflow: "silent" };
+  const WINDOW: ModelWindow = { total: 32_768, basis: "served", overflow: "error" };
 
   test("it is recorded with the model that drives the run, and may take one turn's time", async () => {
     const b = boot(freshDataDir());
@@ -3459,6 +3464,121 @@ describe("the window is read before the first turn", () => {
     });
 
     expect(result).toMatchObject({ status: "cancelled", stopReason: "cancelled", turns: 0 });
+  });
+});
+
+describe("the window decides whether a run starts", () => {
+  let server: StandInModelServer;
+
+  afterEach(async () => {
+    await server.stop();
+  });
+
+  /** Drives a run against the stand-in with the window its own server states. */
+  async function drive(
+    b: Boot,
+    runId: string,
+    window: Partial<ModelWindow> = {},
+  ): Promise<Awaited<ReturnType<typeof runInvestigation>>> {
+    return runInvestigation(runId, {
+      service: b.service,
+      model: await createAgentModel({
+        config: { provider: "custom", model: server.model, apiUrl: server.baseUrl, apiKey: randomUUID() },
+      }),
+      resources: b.resources,
+      readWindow: async () => ({ total: server.window, basis: "served", overflow: "silent", ...window }),
+    });
+  }
+
+  const reading = { toolCalls: [{ name: "run_read_query", arguments: { sql: "SELECT id FROM orders" } }] };
+
+  test("16,383 tokens do not start: the window is recorded and no turn is sent", async () => {
+    server = await startStandInModelServer({ states: "ollama", window: 16_383, script: [{ text: "never" }] });
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+
+    const drove = drive(b, run.runId);
+
+    await expect(drove).rejects.toThrow(ModelWindowTooSmallError);
+    await expect(drove).rejects.toMatchObject({ windowTokens: 16_383 });
+    expect(server.requests).toEqual([]);
+    const events = await eventsOf(b.store, run.runId);
+    expect(kindsOf(events)).toEqual(["run-started", "driver-resolved"]);
+    expect(events[1]).toMatchObject({ window: { total: 16_383 } });
+    expect(b.queryReadOnly).not.toHaveBeenCalled();
+  });
+
+  test("an Ollama model that is loaded for the question and turns out to have 4,096 gets no turn", async () => {
+    server = await startStandInModelServer({ states: "ollama", window: 4_096, loaded: false });
+    configureAgentModel();
+    try {
+      process.env.LLM_PROVIDER = "ollama";
+      process.env.LLM_MODEL = server.model;
+      process.env.LLM_API_URL = server.baseUrl;
+      const b = boot(freshDataDir());
+      const run = await startRun(b);
+
+      const drove = runInvestigation(run.runId, {
+        service: b.service,
+        model: await createAgentModel(),
+        resources: b.resources,
+        readWindow: windowForQuestion,
+      });
+
+      await expect(drove).rejects.toMatchObject({ name: "ModelWindowTooSmallError", windowTokens: 4_096 });
+      expect(server.asked).toEqual(["GET /api/ps", "POST /api/generate", "GET /api/ps"]);
+    } finally {
+      restoreAgentModel();
+    }
+  });
+
+  test("a window under the minimum that LLM_CONTEXT_WINDOW decided does not start either", async () => {
+    server = await startStandInModelServer({ window: 32_768, script: [{ text: "never" }] });
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+
+    await expect(drive(b, run.runId, { total: 16_383, basis: "setting" })).rejects.toMatchObject({
+      name: "ModelWindowTooSmallError",
+      windowTokens: 16_383,
+    });
+    expect(server.requests).toEqual([]);
+  });
+
+  test("a llama.cpp router that loads the model with too little refuses the first turn once, and then states its window", async () => {
+    server = await startStandInModelServer({ states: "llama.cpp", window: 1_024, loaded: false });
+    configureAgentModel();
+    try {
+      process.env.LLM_PROVIDER = "custom";
+      process.env.LLM_MODEL = server.model;
+      process.env.LLM_API_URL = server.baseUrl;
+      const b = boot(freshDataDir());
+      const run = await startRun(b);
+
+      const drove = runInvestigation(run.runId, {
+        service: b.service,
+        model: await createAgentModel(),
+        resources: b.resources,
+        readWindow: windowForQuestion,
+      });
+
+      await expect(drove).rejects.toThrow(LLMContextLengthError);
+      await expect(drove).rejects.toMatchObject({ limit: 1_024, requested: server.turns[0].sentTokens });
+      expect(server.turns).toHaveLength(1);
+      expect((await eventsOf(b.store, run.runId)).find((event) => event.kind === "driver-resolved")).toMatchObject({
+        window: { total: 32_768, basis: "assumed" },
+      });
+      expect(await modelWindowAnswer()).toMatchObject({ window: { total: 1_024, basis: "served" } });
+    } finally {
+      restoreAgentModel();
+    }
+  });
+
+  test("16,384 tokens start", async () => {
+    server = await startStandInModelServer({ window: 16_384, script: () => ({ text: "There is one order." }) });
+    const b = boot(freshDataDir());
+    const run = await startRun(b);
+
+    expect((await drive(b, run.runId)).text).toBe("There is one order.");
   });
 });
 
