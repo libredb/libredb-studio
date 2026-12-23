@@ -399,6 +399,7 @@ describe("the child entry", () => {
     assert.deepEqual(Object.keys(core).sort(), [
       "agentReadingCall",
       "cancelCall",
+      "contentCall",
       "editCall",
       "endScopeCall",
       "executeCall",
