@@ -101,8 +101,20 @@ describe("RootLayout", () => {
     );
     const toaster = getByTestId("toaster");
     expect(toaster).not.toBeNull();
-    expect(toaster.getAttribute("data-position")).toBe("bottom-right");
     expect(toaster.getAttribute("data-theme")).toBeNull();
+  });
+
+  /**
+   * The bottom of the screen has the agent's question box and its Send, beside the editor and in the phone's sheet, and a
+   * toast that lies on them keeps a person from going on for as long as it stays (#3892).
+   */
+  test("toasts stand at the top, where no input is", () => {
+    const { getByTestId } = render(
+      <RootLayout>
+        <span>content</span>
+      </RootLayout>,
+    );
+    expect(getByTestId("toaster").getAttribute("data-position")).toBe("top-center");
   });
 
   test("renders html with lang=en and the font classes via SSR", () => {
