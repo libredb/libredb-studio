@@ -408,7 +408,8 @@ const toolsTaking = (input: unknown, tools: readonly AgentToolDefinition[]): rea
 export function onlyObjectIn(reply: string): string | null {
   const body = reply
     .trim()
-    .replace(/^```\w*\s*/, "")
+    .replace(/^```[^\n{]*/, "")
+    .trimStart()
     .replace(/\s*```$/, "");
   const object = objectsIn(body)[0];
   if (object === undefined || !body.startsWith("{")) return null;
@@ -419,6 +420,17 @@ export function onlyObjectIn(reply: string): string | null {
 export function isOnlyArguments(reply: string, tools: readonly AgentToolDefinition[]): boolean {
   const object = onlyObjectIn(reply);
   return object !== null && toolsTaking(parseTolerantly(object), tools).length > 0;
+}
+
+/**
+ * Whether the last thing in a reply is a fenced block that holds nothing but such arguments. Behind a question they
+ * are not meant as a call: the person is asked first.
+ */
+export function endsInArguments(reply: string, tools: readonly AgentToolDefinition[]): boolean {
+  const text = reply.trimEnd();
+  const opened = text.endsWith("```") ? text.slice(0, -3).lastIndexOf("```") : -1;
+  if (opened < 0 || text.slice(0, opened).trimEnd().endsWith("?")) return false;
+  return isOnlyArguments(text.slice(opened), tools);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import {
+  endsInArguments,
   isOnlyArguments,
   onlyObjectIn,
   promptedToolContract,
@@ -467,6 +468,7 @@ describe("a reply that is one object and nothing else", () => {
       ` ${object}\n`,
       `\`\`\`json\n${object}\n\`\`\``,
       `\`\`\`${object}\`\`\``,
+      `\`\`\`json // it\n${object}\n\`\`\``,
       `${object}]}`,
     ]) {
       expect(onlyObjectIn(reply), reply).toBe(object);
@@ -480,6 +482,23 @@ describe("a reply that is one object and nothing else", () => {
       expect(onlyObjectIn(reply), reply).toBeNull();
       expect(isOnlyArguments(reply, [first]), reply).toBe(false);
     }
+  });
+
+  test("is found as the last fence behind words, and nowhere else", () => {
+    const fenced = `\`\`\`json\n${object}\n\`\`\``;
+    for (const reply of [`Let me run it:\n${fenced}`, `One:\n\`\`\`\n{}\n\`\`\`\nTwo:\n${fenced}\n`]) {
+      expect(endsInArguments(reply, [first, second]), reply).toBe(true);
+    }
+    for (const reply of [
+      `${fenced}\nThat is it.`,
+      `Here: ${object}`,
+      "Run it:\n```sql\nSELECT 1\n```",
+      "```",
+      "Done.",
+    ]) {
+      expect(endsInArguments(reply, [first, second]), reply).toBe(false);
+    }
+    expect(endsInArguments(`Let me run it:\n${fenced}`, [])).toBe(false);
   });
 
   test("is no tool's arguments where no schema takes it", () => {
