@@ -4,6 +4,11 @@ The agent is the panel beside the editor that answers questions about a connecte
 This page is for the operator who runs Studio: when the agent is there, what it may do, what bounds it, and where its runs are kept.
 How the panel looks and reads is in [AGENT_GUIDE.md](./AGENT_GUIDE.md), and what leaves the server for a model provider is in [AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW.md).
 
+Three words are used throughout.
+A *run* is one question and everything done to answer it.
+A *conversation* is the runs of questions that follow each other on one connection.
+The *ledger* is where each run is recorded while it works.
+
 ## Turning it on
 
 There is no switch to turn the agent on.
@@ -206,7 +211,9 @@ A restart drops all rows, and the ledger keeps the statements and not the rows.
 
 ## Plan mode and Agent mode
 
-A run is opened in one of two modes, and the mode is fixed for the run.
+The person chooses a [permission](#the-permission-of-a-question) and never a mode.
+The mode is what a run records: **Only suggests queries** opens it in Plan mode, and the other two in Agent mode.
+It is fixed for the run.
 
 Plan mode gives the model no tools.
 It opens on every connection, is grounded before its first turn by the server's own reads of the connection's catalog and statistics, runs no statement it drafts, writes nothing, and hands every statement it drafts to the user to run.
@@ -214,8 +221,8 @@ It opens on every connection, is grounded before its first turn by the server's 
 Agent mode lets the model read the database through the agent's own tools.
 Each read goes through the audited operation pipeline (`executeAuditedOperation` in `src/lib/db/operations/execution.ts`): a policy decision, an audit event and budget accounting come before the provider is called.
 A statement runs under the engine's read-only execution profile, which the engine's provider package implements.
-Agent mode requires an engine whose record grants agent execution and whose provider implements the read-only execution profile; on any other engine a run that sends statements ends `engine-unsupported`.
-The `operations` workflow is the exception: it composes no statement, so it opens in both modes on every engine whose record grants at least one curated reading.
+Agent mode requires an engine whose record grants agent execution and whose provider implements the read-only execution profile; on any other engine such a question is refused with `engine-unsupported` before a run opens.
+The `operations` workflow is the exception: it composes no statement, so it opens on every engine whose record grants at least one curated reading.
 The panel's permission menu says what the agent may do on the connection in front of the user.
 
 Agent mode also needs a model that can ask for a tool.
@@ -365,13 +372,13 @@ On an engine that bills every read, a run may spend at most 10,000 billed reads 
 The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
 When it stops at one, the run is told so in the same words the object browser uses: "inventory limit reached" or "container and kind pair limit reached".
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
-A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory and the timeline name the part and the reason, and the opening of a Plan run says that every table was read and that part was not.
+A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a Plan run says that every table was read and that part was not.
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
 
 Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes, and so does pausing or resuming one.
 Reading a conversation or a run, following its stream, its rows and Stop are counted in the limit of the queries (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`).
-That limit bounds how often runs start, not what one run costs; the rows above bound a run.
+The AI limit bounds how often runs start, not what one run costs; the rows above bound a run.
 
 ## The conversation a run belongs to
 
@@ -410,7 +417,8 @@ Its report cites only what this question read: a citation of an earlier result i
 
 ## The run ledger
 
-Every run is a durable record: its events, its statements' results and its answer or report.
+Every run is a durable record: its events, its statements with the size of each result, and its answer or report.
+The rows are not in it.
 The header of every Agent run names the goal rule it is judged by, and the rule decides its tools and its ending, so a run opened by an earlier release ends as that release ended it.
 A header without a rule is one written before every run named it, and is read under the rule its workflow had then (`src/lib/agent/goal-rule-of-run.ts`).
 A release that does not have the rule a header names keeps the run and does not open, drive or stop it, which is what an older Studio does with these runs after a downgrade.
@@ -469,7 +477,7 @@ Every route needs a signed-in session.
 | `/api/agent/runs/<runId>` | PATCH | Pauses a running run or resumes a paused one. |
 | `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends, with the answer's text while it is written. |
-| `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
+| `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run read, while they are held. |
 | `/api/agent/runs/<runId>/results/<resultId>/read` | POST | Reads the rows of one result again, as below. |
 
 ### One question at a time in a conversation
@@ -514,7 +522,7 @@ Every other refusal says why, in `reason`:
 | --- | --- | --- |
 | `no-statement` | 409 | The result is a plan, a table profile or a curated reading, so no statement of the answer read it. |
 | `connection-changed` | 409 | The connection no longer points at the database the run read, an operator's connection included. |
-| `not-allowed` | 409 | Agent mode may not read the engine any more, or the statement guard refuses the statement now. |
+| `not-allowed` | 409 | The agent may not read the engine any more, or the statement guard refuses the statement now. |
 | `statement-failed` | 400 | The database refused the statement now, or it answered more than one reading may. |
 
 ### The text of an answer while it is written
@@ -537,7 +545,8 @@ A note stands after a step that ended at that very time (`tool-completed`, `tool
 ## Operations and the audit stream
 
 Every read a run makes resolves to one registered operation, and its audit event's action is the operation's id.
-An operator filters or denies by that id.
+An operator filters the audit stream by that id.
+No setting refuses a single operation.
 Risk class R0 is metadata, R1 a bounded data read; nothing above R1 can be registered.
 
 The operations Studio's own modules define:
@@ -556,7 +565,7 @@ Each is risk class R1, `data-read`, and needs no approval; the package's manifes
 
 `db.operations.read` is the curated reading of the `operations` workflow.
 A reading of the server's own sessions or slow statements returns other users' statement text and user names, which cannot be redacted without answering a different question.
-An operator who does not want that denies this one operation id, and every other agent read still runs.
+What the connection's login may see bounds it: give the connection an [agent credential](./SEED_CONNECTIONS.md#an-agent-credential) that cannot read other users' sessions where that matters.
 
 ## What the removed AI panels did that a run does not
 
@@ -574,12 +583,13 @@ What a user lost:
 | Variable | Default | What it sets |
 | --- | --- | --- |
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
-| `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether a follow-up continues its conversation. |
+| `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether the model is sent the earlier questions of a conversation. |
 | `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on. |
 | `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
 | `WORKFLOW_LOCAL_DATA_DIR` | `.workflow-data` | Where the `local` backend writes. |
+| `WORKFLOW_POSTGRES_URL` | the backend's own | The database of the `@workflow/world-postgres` backend. |
 | `VERCEL_DEPLOYMENT_ID` | none | Read only to refuse an implicit hosted backend. |
 | `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` | 60000 | How often the resume sweep runs. |
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |

@@ -14,7 +14,8 @@ A change of the window's width loses nothing: the conversation and the text you 
 **Ask the agent** in the command palette moves the cursor to the box.
 
 If there is no agent at all, the server has it turned off or has no model.
-An operator finds the reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
+Where only the model is missing, an administrator sees in the place of the panel what to set, and everybody else sees nothing.
+An operator finds every reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
 
 ## Asking
 
@@ -64,6 +65,8 @@ Your browser remembers the choice for each connection, also after **New** and af
 | **Only suggests queries** | Reads table and column names from the database. It does not read your rows and does not run the query it writes. |
 | **Reads server activity** | Reads what the server reports about itself and runs no query. It is offered where that is the only reading an engine allows. |
 
+With **Only suggests queries** the model is also sent the estimates the database keeps about its tables, where it keeps any, such as how many rows one has.
+
 Where the agent cannot read a database, the menu says so and the agent can still write a query that you run.
 
 ## What an answer holds
@@ -110,6 +113,7 @@ That check looks at the kind of statement and not at the functions it calls, so 
 
 Under it stands what was checked.
 *"Names were compared with the schema"* covers the names of tables and not of columns, and names that were not found are listed.
+*"Studio cannot check this query"* means that nothing was compared.
 A database with a check of its own can refuse the query, and its reason is quoted.
 None of this says that the query is right or that your login may run it.
 
