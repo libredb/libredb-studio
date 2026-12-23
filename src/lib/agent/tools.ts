@@ -539,12 +539,25 @@ export interface AgentResultHandover {
   readonly results?: number;
 }
 
-/** What the model is told to do with the result it was just handed. */
+/**
+ * What a result says about itself in a run that ends in text. Only the rows of a statement the model wrote stand below
+ * an answer: a plan, a profile and a reading of the server are given their name and nothing else.
+ */
+export const resultNoteInText = (
+  name: string,
+  amongOthers: boolean,
+  { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
+): string =>
+  isStatementReadOperation(operationId) ? markerText(name, amongOthers, summary.rowCount) : `This is result ${name}.`;
+
+/** What the model is told to do with the result it was just handed. `earlier` is one of an earlier question. */
 const resultNote = (
   { answersInText }: AgentToolContext,
   { resultId, results }: Required<AgentResultHandover>,
-  rowCount: number,
-): string => (answersInText === true ? markerText(resultId, results > 1, rowCount) : handoverText(resultId));
+  artifact: Pick<AgentArtifactReference, "operationId" | "summary">,
+  earlier = false,
+): string =>
+  answersInText === true ? resultNoteInText(resultId, earlier || results > 1, artifact) : handoverText(resultId);
 
 /**
  * The record of the run's engine, read by its connection's type: the one reading of the run's engine every author,
@@ -1717,7 +1730,7 @@ export function heldResultText(
     handover,
     operationId: artifact.operationId,
     label: storedLabel(artifact.operationId),
-    note: resultNote(context, handover, stored.value.rowCount),
+    note: resultNote(context, handover, artifact),
   }).text;
 }
 
@@ -1798,7 +1811,7 @@ export function readResultTool(
     // Evidence is verified against the run that reports, so only a result of its own can be cited. An answer in text
     // may point at any result of the conversation.
     ...(found.runId === context.runId || context.answersInText === true
-      ? { note: resultNote(context, handover, stored.value.rowCount) }
+      ? { note: resultNote(context, handover, artifact, found.runId !== context.runId) }
       : {}),
     ...(request.rows === undefined ? {} : { rows: request.rows }),
     ...(columns === undefined ? {} : { columns: [...new Set(columns.flatMap(({ column }) => column ?? []))] }),
@@ -2654,7 +2667,7 @@ export async function runAuditedAgentCall(
   // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
   // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
   // server's own, so nothing untrusted is spliced into this sentence.
-  const note = resultNote(context, handover, result.rowCount);
+  const note = resultNote(context, handover, artifact);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
   const { text, rowsShown } = resultText(context, result, {

@@ -498,6 +498,35 @@ describe("what an earlier question was", () => {
     ]);
   });
 
+  describe("whose result a question looks at again (#3889)", () => {
+    const look = (result: string): StandInReply => ({
+      toolCalls: [{ name: "read_result", arguments: { result } }],
+    });
+    const NAME_IT = "If it is this result, end the answer with [r1] alone on a last line.";
+
+    test("asks the model for its name, and opens under the answer also where the model leaves the name out", async () => {
+      const talk = conversation();
+      await talk.ask("List the highest salaries.", answers("Here they are."));
+      const { record } = await talk.ask("Show them again.", [look("r1"), { text: "They are in the rows below." }]);
+      expect(told(1)).toContain('call them "the rows below" and do not write them out.');
+      expect(told(1)).toContain(NAME_IT);
+      expect(record.events.at(-1)).toMatchObject({
+        answerText: "They are in the rows below.",
+        answerResult: { resultId: "r1" },
+        answerFacts: expect.arrayContaining([{ kind: "no-query" }]) as never,
+      });
+    });
+
+    test("opens the one looked at last", async () => {
+      const talk = conversation();
+      await talk.ask("List the highest salaries.", answers("Here they are."));
+      await talk.ask("And the names?", answers("Here they are.", "SELECT name FROM salary"));
+      const script = [look("r1"), look("r2"), look("r1"), { text: "They are in the rows below." }];
+      const { record } = await talk.ask("Show them again.", script);
+      expect(record.events.at(-1)).toMatchObject({ answerResult: { resultId: "r1" } });
+    });
+  });
+
   /*
     Measured on Qwen3.6-35B-A3B: a model that reads its earlier answers repeats them as claims and cites r1. Told only
     that r1 "does not match anything this run produced", it sent the same report 33 times, until the turn limit.

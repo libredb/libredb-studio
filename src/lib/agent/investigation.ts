@@ -140,8 +140,8 @@ import { suggestedQueryEffect } from "./suggested-query";
 import { composeTextAnswer, readAnswerText, type ShownRows } from "./text-answer";
 import {
   announcesACall,
+  JSON_AGAIN,
   isOnlyJson,
-  markerText,
   POINT_AT_RESULT,
   TEXT_ANSWER_NOTICES,
   TEXT_ANSWER_RULES,
@@ -200,6 +200,7 @@ import {
   presentableArtifact,
   readResultRequest,
   readResultTool,
+  resultNoteInText,
   schemaToolAnswer,
   stepContext,
 } from "./tools";
@@ -2074,7 +2075,7 @@ function describeSettled(
   toolName: string,
   connection: EngineConnection,
   rows: string,
-  handedOver: (name: string, rowCount: number) => string = handoverText,
+  handedOver: (name: string, artifact: AgentArtifactReference) => string = handoverText,
 ): string {
   if (event.kind === "tool-completed") {
     const { correlationId, operationId, summary } = event.artifact;
@@ -2082,7 +2083,7 @@ function describeSettled(
     // The citation form, not merely the id (#350): "cite the artifact" left the how unsaid
     // exactly as the rules did. The rows are not repeated here, because a resumed run may
     // need none of them, and it can ask for them by name (#3886).
-    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handedOver(name, summary.rowCount)} ${rows === "" ? "Its rows are not repeated here." : rows}`;
+    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handedOver(name, event.artifact)} ${rows === "" ? "Its rows are not repeated here." : rows}`;
   }
 
   const { refusal } = event;
@@ -4183,9 +4184,9 @@ export async function runInvestigation(
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
-     * A text that announces a call, or that writes out a read query in a run that read nothing, may be meant as it
-     * stands. So those two are asked about once, and are the answer when they come again. A run that was narrowed
-     * holds no tool to do either with, so it is told to answer.
+     * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
+     * JSON may be meant as they stand. So each is asked about once, and is the answer when it comes again. A run in its
+     * last turns or that was narrowed is to call nothing more, so it is told to answer.
      *
      * @param reply What the model wrote, without its result markers. Only the server reads it.
      */
@@ -4198,17 +4199,25 @@ export async function runInvestigation(
         return answerAsks["answer-due"] < 2 ? { why: "answer-due", sentence: TEXT_ANSWER_NOTICES.emptyTurn } : null;
       }
       const once = (why: AnswerAsk["why"], sentence: string): AnswerAsk | null =>
-        answerAsks[why] > 0 ? null : { why, sentence: narrowed ? TEXT_ANSWER_NOTICES.enoughRead : sentence };
-      if (isOnlyJson(reply)) return once("json-reply", TEXT_ANSWER_NOTICES.jsonReply);
-      if (announcesACall(reply, holdsTool)) return once("announced-call", TEXT_ANSWER_NOTICES.announcedCall);
+        answerAsks[why] > 0 ? null : { why, sentence };
+      /** What a run is told that is to call nothing more, null where it may. */
+      let answerNow: string | null = narrowed ? TEXT_ANSWER_NOTICES.enoughRead : null;
+      if (reserveAnnounced) answerNow = TEXT_ANSWER_NOTICES.reserve;
+      if (isOnlyJson(reply)) {
+        return once("json-reply", answerNow === null ? TEXT_ANSWER_NOTICES.jsonReply : `${answerNow} ${JSON_AGAIN}`);
+      }
+      if (announcesACall(reply, holdsTool))
+        return once("announced-call", answerNow ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
-      return wroteARead && resultsIn(events) === 0 ? once("query-not-run", TEXT_ANSWER_NOTICES.writtenQuery) : null;
+      return wroteARead && resultsIn(events) === 0
+        ? once("query-not-run", answerNow ?? TEXT_ANSWER_NOTICES.writtenQuery)
+        : null;
     };
 
     /**
      * The end of a run that ends in text (#3889): `text`, scrubbed as it is shown, is the answer, whatever the run read, once nothing is lacking
-     * or no turn is left to ask in. An empty text ends the run without an answer, and so do a text that is only JSON
-     * and a tool call written as text a second time.
+     * or no turn is left to ask in. An empty text ends the run without an answer, and so does a tool call written as
+     * text a second time. JSON that names a tool of the run was made as a call before this, so none of it is left here.
      */
     const endInText = async (
       assistant: readonly ModelMessage[],
@@ -4238,7 +4247,7 @@ export async function runInvestigation(
         await askForAnswer(due);
         return null;
       }
-      if (answer.answerText === "" || isOnlyJson(reply) || stoppedWithAToolCall(written, holdsTool)) {
+      if (answer.answerText === "" || stoppedWithAToolCall(written, holdsTool)) {
         return conclude("succeeded", "model-stopped");
       }
       return conclude("succeeded", "answered-in-text", { answer });
@@ -4984,7 +4993,10 @@ export async function runInvestigation(
         if (outcome.progress !== undefined) progress.push(outcome.progress);
         if (outcome.shown !== undefined) {
           const { resultId, ...part } = outcome.shown;
-          readAgain.set(resultId, [...(readAgain.get(resultId) ?? []), part]);
+          const parts = readAgain.get(resultId) ?? [];
+          // Set anew, so the result looked at last stands last.
+          readAgain.delete(resultId);
+          readAgain.set(resultId, [...parts, part]);
         }
         /*
           Due on a plan, and due on READING INSTEAD of one.
@@ -5207,7 +5219,7 @@ async function handleCall(input: {
     return { kind: "answered", text: modelText, ...(short === undefined ? {} : { short }) };
   if (result.kind === "replayed") {
     const handedOver = endsInText(record)
-      ? (id: string, rowCount: number) => markerText(id, results > 1, rowCount)
+      ? (id: string, artifact: AgentArtifactReference) => resultNoteInText(id, results > 1, artifact)
       : handoverText;
     return {
       kind: "answered",

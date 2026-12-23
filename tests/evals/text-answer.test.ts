@@ -307,25 +307,62 @@ describe("a turn that is no answer yet", () => {
     expect(outcome.verdict).toEqual(ANSWERED);
   });
 
-  test("a reply that is only JSON is asked for an answer once, and is never one", async () => {
-    const json = JSON.stringify({ sql: SQL });
-    for (const reply of [
-      json,
-      `\`\`\`json\n${json}\n\`\`\``,
-      "[]",
-      JSON.stringify({ name: "compose_report", arguments: {} }),
-    ]) {
+  test("a reply that is only JSON is asked about once, and is the answer when it comes again", async () => {
+    const json = JSON.stringify([{ department: "Engineering", headcount: 41 }]);
+    const fenced = `\`\`\`json\n${json}\n\`\`\``;
+    for (const reply of [json, fenced, "[]", JSON.stringify({ name: "compose_report", arguments: {} })]) {
       const run = await drive([answersProse(reply), reads(), answersProse("Engineering, 41.")]);
       expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
       expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
     }
-    const twice = await drive([answersProse(json), answersProse(json)]);
-    expect(twice.verdict).toEqual(UNANSWERED);
+    const wanted = await drive([reads(), answersProse(json), answersProse(fenced)]);
+    expect(wanted.sent.at(-1)?.transcript).toContain("If the person asked for JSON, give it again in a fenced block.");
+    expect(wanted.verdict).toEqual(ANSWERED);
+    expect(endingOf(wanted.events).answerText).toBe(fenced);
+    // Without a turn left to ask in, nobody knows that it was not wanted.
     const last = await drive([reads(), answersProse(json)], {}, { maxTurns: 2 });
-    expect(last.verdict).toEqual(UNANSWERED);
+    expect(last.verdict).toEqual(ANSWERED);
     // A text with an object in it is an answer.
-    const shown = await drive([reads(), answersProse(`The settings are:\n\`\`\`json\n${json}\n\`\`\``)]);
-    expect(shown.verdict).toEqual(ANSWERED);
+    const shown = await drive([reads(), answersProse(`The settings are:\n${fenced}`)]);
+    expect(noticesOf(shown.events)).toEqual([]);
+  });
+
+  test("JSON that names a tool of the run is made as a call, and is never the answer", async () => {
+    const call = { name: "run_read_query", arguments: { sql: "SELECT 2 FROM employees" } };
+    for (const written of [call, [call]]) {
+      const run = await drive([reads(), answersProse(JSON.stringify(written)), answersProse("Two.")]);
+      expect(run.modelStatements).toHaveLength(2);
+      expect(endingOf(run.events).answerText).toBe("Two.");
+    }
+  });
+
+  test("in the last turns nothing but the answer is asked for", async () => {
+    const done = answersProse("Engineering, 41.");
+    const lastWords = async (reply: string) => {
+      const run = await drive([reads(), answersProse(reply), done], {}, { maxTurns: 3 });
+      expect(noticesOf(run.events)[0]).toBe("report-reserve");
+      expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+      return promptText(run.sent.at(-1) as Turn).split("treat this as your last turn").length - 1;
+    };
+    expect(await lastWords("Let me check one more thing.")).toBe(2);
+    expect(await lastWords("[]")).toBe(2);
+    const announced = await drive([answersProse("Let me count them."), done], {}, { maxTurns: 2 });
+    expect(promptText(announced.sent.at(-1) as Turn)).not.toContain("Make that tool call now");
+  });
+
+  test("a plan is given its name only, and no rows the person would see", async () => {
+    const answer = async () => ({
+      rows: Array.from({ length: 12 }, () => ({ "QUERY PLAN": "[]" })),
+      fields: ["QUERY PLAN"],
+      rowCount: 12,
+      executionTime: 1,
+    });
+    const plan = (id: string) => callsTool("inspect_plan", { sql: SQL }, id);
+    const again = callsTool("read_result", { result: "r1" }, "call_2");
+    const run = await drive([plan("call_1"), again, plan("call_3"), answersProse("It scans.")], { answer });
+    const told = run.sent.at(-1)?.transcript ?? "";
+    expect(told.split("This is result r1.")).toHaveLength(4);
+    expect(told).not.toContain("The person sees");
   });
 
   test("a call written as text is made where it can be read, and is not shown as the answer", async () => {

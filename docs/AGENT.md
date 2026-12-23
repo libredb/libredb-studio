@@ -317,21 +317,23 @@ The ending is the `run-finished` event with the stop reason `answered-in-text`, 
 | Field | What it holds |
 | --- | --- |
 | `answerText` | The text a person is shown and the next question is given, without its result markers. |
-| `answerResult` | The result the answer opens with: the first one the text names with a marker such as `[r3]`, or else the last read that returned rows, or else the last read. |
+| `answerResult` | The result the answer opens with: the first one the text names with a marker such as `[r3]`, or else the last read that returned rows, or else the last read. Where the question read nothing itself, the earlier result it looked at last with `read_result`. |
 | `answerFacts` | What the text cannot show: no query was run (a plan is none), the row count equals the limit, how many of the rows the model was shown in all its looks at them, a named result does not exist, the reply was cut. Each is there only when it is true. |
 | `suggestedQueries` | Each query in a fenced block, as `read`, `change` or `unknown` by the engine's own classifier (`src/lib/agent/suggested-query.ts`). None is ever run. |
 
 The evidence is the run's own `tool-completed` events, so the model does not list it.
-Each result with rows tells the model that the person sees them in a table below the answer.
+Each result of a statement that has rows tells the model that the person sees them in a table below the answer; a plan, a profile and a reading of the server give their name only.
 Only one of more than ten rows also tells it to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
-The model hears of the marker from the second result of its run on, and is asked to write it alone on the last line of the answer.
-With one result there is nothing to choose, and that result opens anyway.
+The model hears of the marker from the second result of its run on, and at every result of an earlier question it looks at, and is asked to write it alone on the last line of the answer.
+With one result of its own there is nothing to choose, and that result opens anyway.
+What `read_result` showed is not on the ledger, so after a restart the number of rows the model was shown can be too low, and an earlier result opens only by its name.
 A marker inside a fenced block or inline code, or straight after a letter as in `arr[r3]`, is a part of a query and stays.
 A number in the text is not checked against the rows.
 
 An empty turn is asked for the answer twice.
 A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
-The first two are the answer when they come again; JSON never is, and a run that ends without a text ends as not answered.
+Each is the answer when it comes again; a run that ends without a text ends as not answered.
+In its last turns the model is asked for the answer and for no call.
 A model at its tool-call ceiling is asked for the answer and keeps only `read_result`.
 The calls of the turn that reaches it still run: a turn's calls are judged by the tools its own request offered.
 A reply cut at the model server's length limit is kept, with the fact beside it.

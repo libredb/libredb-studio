@@ -129,7 +129,7 @@ export interface TextAnswerInput {
   readonly cut: boolean;
   /** A result of the whole conversation by its name (`AgentRunService.findResult`), null where it holds none. */
   readonly find: (name: string) => Promise<NamedResult | null>;
-  /** The further parts of a result the model was shown when it asked for them, by the result's name. */
+  /** The further parts of a result the model was shown when it asked for them, by the result's name, the one looked at last at the end. */
   readonly readAgain: ReadonlyMap<string, readonly ShownRows[]>;
   /** Whether a fence with this tag holds a query. */
   readonly isQuery?: (tag: string | undefined) => boolean;
@@ -153,7 +153,16 @@ export async function composeTextAnswer(input: TextAnswerInput): Promise<AgentTe
     else opened ??= result;
   }
   const reads = completed.filter(({ artifact }) => isStatementReadOperation(artifact.operationId));
-  if (opened === null) {
+  if (opened === null && reads.length === 0) {
+    // The rows the model looked at again are those of an earlier question. Those of a plan are none to open.
+    for (const name of [...readAgain.keys()].toReversed()) {
+      // oxlint-disable-next-line no-await-in-loop -- the last one that has rows opens the answer.
+      const looked = await input.find(name);
+      if (looked === null || !isStatementReadOperation(looked.artifact.operationId)) continue;
+      opened = looked;
+      break;
+    }
+  } else if (opened === null) {
     const last = reads.findLast(({ artifact }) => artifact.summary.rowCount > 0) ?? reads.at(-1);
     opened = last === undefined ? null : resultOf(last);
   }

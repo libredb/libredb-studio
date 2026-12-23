@@ -114,6 +114,25 @@ describe("the result an answer opens with", () => {
     expect((await compose("It is so [r3] [r1].", events)).answerResult?.resultId).toBe("r3");
   });
 
+  test("is the earlier result it looked at last, where the run read nothing itself and names nothing", async () => {
+    const looked = (...names: string[]) => new Map(names.map((name) => [name, [{ from: 1, rows: 5 }]] as const));
+    const find = async (name: string) => ({
+      resultId: name,
+      artifact: { ...artifact(name, 5), operationId: name === "r3" ? "sql.explain.estimate" : "sql.query.read" },
+    });
+    const opens = async (text: string, own: readonly AgentRunEvent[], ...names: string[]) =>
+      (await compose(text, own, { find, readAgain: looked(...names) })).answerResult?.resultId;
+    expect(await opens("They are below.", [], "r1", "r2")).toBe("r2");
+    expect(await opens("They are below. [r1]", [], "r1", "r2")).toBe("r1");
+    // A plan has no rows to open.
+    expect(await opens("They are below.", [], "r1", "r3")).toBe("r1");
+    expect(await opens("It scans.", [], "r3")).toBeUndefined();
+    expect(await opens("They are below.", [read("r4", 2)], "r1")).toBe("r4");
+    expect((await compose("They are below.", [], { find, readAgain: looked("r1") })).answerFacts).toEqual([
+      { kind: "no-query" },
+    ]);
+  });
+
   test("is the last read that returned rows where it names none, and the last read where none did", async () => {
     expect((await compose("It is so.", events)).answerResult?.resultId).toBe("r2");
     expect((await compose("Nothing.", [read("r1", 0), read("r2", 0)])).answerResult?.resultId).toBe("r2");
