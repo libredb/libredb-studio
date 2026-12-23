@@ -373,8 +373,8 @@ export function inventoryCheckRefusal(detail: string, fenced: string): AgentTool
 }
 
 /** What a completed reach says about the artifact it just produced. */
-export const handoverText = (correlationId: string): string =>
-  `Stored as artifact ${correlationId}. To use it in a claim, cite it as ${citeArtifact(correlationId)}.`;
+export const handoverText = (name: string): string =>
+  `Stored as artifact ${name}. To use it in a claim, cite it as ${citeArtifact(name)}.`;
 
 /**
  * The findings, in the server's own words.

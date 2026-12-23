@@ -163,9 +163,14 @@ import {
   runReadQueryTool,
   runTextScrub,
   offeredTools,
-  schemaToolAnswer,
+  heldResultText,
   presentableArtifact,
+  readResultRequest,
+  readResultTool,
+  schemaToolAnswer,
+  stepContext,
 } from "./tools";
+import { resultNameOf, withCorrelationIds } from "./result-ids";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
@@ -302,7 +307,9 @@ type LedgerOnlyToolName =
   | "profile_table"
   | "present_answer"
   /** They answer from the inventory of this drive and record nothing: a resumed run can ask again at no cost. */
-  | AgentSchemaToolName;
+  | AgentSchemaToolName
+  /** It answers from the results the conversation holds and records nothing, for the same reason. */
+  | "read_result";
 
 // ============================================================================
 // Prompting
@@ -1975,10 +1982,11 @@ function toolsByStep(events: readonly AgentRunEvent[]): ReadonlyMap<string, stri
 function describeSettled(event: AgentSettledStepEvent, toolName: string, connection: EngineConnection): string {
   if (event.kind === "tool-completed") {
     const { correlationId, operationId, summary } = event.artifact;
-    // The citation form, not merely the id (#350): a resumed run is told about work
-    // whose rows it will never see again, so this text IS its only route to citing
-    // that step, and "cite the artifact" left the how unsaid exactly as the rules did.
-    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handoverText(correlationId)} The rows themselves are not delivered again — cite it, or draft a different statement if you need to see them.`;
+    const name = event.resultId ?? correlationId;
+    // The citation form, not merely the id (#350): "cite the artifact" left the how unsaid
+    // exactly as the rules did. The rows are not repeated here, because a resumed run may
+    // need none of them, and it can ask for them by name (#3886).
+    return `Step ${event.stepId} (${toolName}) completed: operation ${operationId}, ${summary.rowCount} row(s). ${handoverText(name)} Its rows are not repeated here. Read them with read_result({ result: "${name}" }).`;
   }
 
   const { refusal } = event;
@@ -2057,6 +2065,35 @@ function describePriorRecommendation(
   }
 }
 
+/** A profile the run already took, from the counts its ledger keeps after the rows they were read from are gone. */
+function describeTakenProfile(
+  events: readonly AgentRunEvent[],
+  event: Extract<AgentRunEvent, { kind: "table-profiled" }>,
+  connection: EngineConnection,
+): string {
+  const summary =
+    event.profile.findings.length === 0
+      ? "nothing stood out"
+      : event.profile.findings.map((finding) => `${finding.column}: ${finding.code}`).join(", ");
+  // The artifact id is named for the same reason it is named when the profile is
+  // first returned: without it a resumed run knows it profiled the table and
+  // cannot cite the profile, so its own workflow's bar becomes unreachable
+  // after any interruption.
+  // The table and column names are DATABASE CONTENT, so they are fenced rather
+  // than narrated in the server's voice. Found by review on #345: the initial
+  // profile fences them and the resume summary did not, which reintroduced the
+  // injection surface after any interruption.
+  return `A table was already profiled at ${event.profile.depth} depth (${event.profile.rowCount} row(s)), artifact ${resultNameOf(events, event.artifact.correlationId)}. That profile is recorded; deepen it only if it left a question.\n${fenceUntrustedContent(
+    `table: ${event.profile.table}\n${summary}`,
+    {
+      label: "profile already taken",
+      operationId: "sql.table.profile",
+      reference: resultNameOf(events, event.artifact.correlationId),
+      relayedBy: runAuthor({ connection }),
+    },
+  )}`;
+}
+
 /**
  * What a run has already established, read off its ledger and nothing else.
  *
@@ -2097,34 +2134,13 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
     } else if (event.kind === "table-profiled") {
       // Same reasoning as the two below: durable, non-terminal, and a resumed run
       // that was not told would spend a statement re-reading what it already has.
-      const summary =
-        event.profile.findings.length === 0
-          ? "nothing stood out"
-          : event.profile.findings.map((finding) => `${finding.column}: ${finding.code}`).join(", ");
-      // The artifact id is named for the same reason it is named when the profile is
-      // first returned: without it a resumed run knows it profiled the table and
-      // cannot cite the profile, so its own workflow's bar becomes unreachable
-      // after any interruption.
-      // The table and column names are DATABASE CONTENT, so they are fenced rather
-      // than narrated in the server's voice. Found by review on #345: the initial
-      // profile fences them and the resume summary did not, which reintroduced the
-      // injection surface after any interruption.
-      lines.push(
-        `A table was already profiled at ${event.profile.depth} depth (${event.profile.rowCount} row(s)), artifact ${event.artifact.correlationId}. That profile is recorded; deepen it only if it left a question.\n${fenceUntrustedContent(
-          `table: ${event.profile.table}\n${summary}`,
-          {
-            label: "profile already taken",
-            operationId: "sql.table.profile",
-            reference: event.artifact.correlationId,
-            relayedBy: runAuthor({ connection }),
-          },
-        )}`,
-      );
+      lines.push(describeTakenProfile(record.events, event, connection));
     } else if (event.kind === "declared-evidence") {
       // Durable and non-terminal like the profile above, for a provider package's curated reading: a resumed run is
       // told in its reading's words, read by the run's own language, or in Studio's sentence naming the stored
       // spelling where the language no longer declares it.
-      lines.push(declaredPriorProgress(record.statementLanguage, event));
+      const name = event.artifact === undefined ? undefined : resultNameOf(record.events, event.artifact.correlationId);
+      lines.push(declaredPriorProgress(record.statementLanguage, event, name));
     } else if (event.kind === "recommendation") {
       lines.push(describePriorRecommendation(event, record.statementLanguage));
     }
@@ -2229,9 +2245,11 @@ const NON_IDENTIFYING_ARGUMENT_KEYS: ReadonlySet<string> = new Set(["rationale"]
  * The name and the arguments are separated by `\0` — written as the escape, never
  * as a raw byte, which would make this file binary to git and grep. A byte that
  * cannot occur in either part is what keeps the two fields from running together,
- * so no pair of (name, arguments) can hash as another pair.
+ * so no pair of (name, arguments) can hash as another pair. A repeated call whose
+ * result is gone is performed as a new step, and `attempt` is what makes it one; the
+ * first attempt has the id it always had, so an older ledger still names its steps.
  */
-function deriveStepId(toolName: string, input: unknown): string {
+function deriveStepId(toolName: string, input: unknown, attempt = 1): string {
   const identifying =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? Object.fromEntries(
@@ -2244,9 +2262,29 @@ function deriveStepId(toolName: string, input: unknown): string {
       : value,
   );
   const digest = createHash("sha256")
-    .update(`${toolName}\0${canonical ?? "undefined"}`)
+    .update(`${toolName}\0${canonical ?? "undefined"}${attempt === 1 ? "" : `\0${attempt}`}`)
     .digest("hex");
   return `step_${digest.slice(0, 32)}`;
+}
+
+/**
+ * The step a call is, and the text of its result where the run already holds one: an identical call then sends
+ * nothing and reads what it read before (#3886). Where the result is gone the call is a new step, charged as any other.
+ * A call that was refused, or whose outcome is unknown, keeps its step, and `runStep` answers it from the ledger.
+ */
+function stepOfCall(
+  context: AgentToolContext,
+  events: readonly AgentRunEvent[],
+  toolName: string,
+  input: unknown,
+): { readonly stepId: string; readonly held: string | null } {
+  for (let attempt = 1; ; attempt += 1) {
+    const stepId = deriveStepId(toolName, input, attempt);
+    const settled = events.find((event) => event.kind === "tool-completed" && event.stepId === stepId);
+    if (settled?.kind !== "tool-completed") return { stepId, held: null };
+    const held = heldResultText(context, settled.artifact, settled.resultId ?? settled.artifact.correlationId);
+    if (held !== null) return { stepId, held };
+  }
 }
 
 /**
@@ -2337,7 +2375,10 @@ function invokeDatabaseTool(
 function settlementOf(
   outcome: AgentToolOutcome | Exclude<AgentTableProfileOutcome, { readonly kind: "profiled" }>,
 ): AgentRunStepSettlement {
-  if (outcome.kind === "completed") return { kind: "completed", artifact: outcome.artifact };
+  if (outcome.kind === "completed") {
+    const { artifact, rowsShown } = outcome;
+    return { kind: "completed", artifact, ...(rowsShown === undefined ? {} : { rowsShown }) };
+  }
   if (outcome.kind === "refused") return { kind: "refused", refusal: outcome.refusal };
   // Refused by the tool before anything was sent. Settled as a refusal of its own class, so the timeline says it was
   // refused and why, a replay is answered from the ledger, and a resumed run is not told the outcome is unknowable;
@@ -4376,7 +4417,11 @@ export async function runInvestigation(
         */
         if (call.toolName === "compose_report" && previewHolds < verdictHoldLimitFor(model.modelId) && !noTimeToHold) {
           const { record: sofar } = await service.resume(context.runId);
-          const would = shortfallsIfReported(record, sofar.events, previewClaims(call.input));
+          const would = shortfallsIfReported(
+            record,
+            sofar.events,
+            previewClaims(withCorrelationIds(sofar.events, call.input)),
+          );
           // A name from the inventory the run was handed, so the notice can point at a real
           // table instead of asking the model to pick one. The snapshot is optional on the
           // event, and a run without one is told the generic form rather than nothing.
@@ -4452,7 +4497,7 @@ export async function runInvestigation(
           // including the one where a hostile row value is the thing being cited. Whenever a
           // citation is present but unresolvable, this stays out of the way and lets the
           // tool speak.
-          const citedRaw = citedArtifactIds(call.input);
+          const citedRaw = citedArtifactIds(withCorrelationIds(sofar.events, call.input));
           const useful = [...held.entries()].flatMap(([id, rows]) => (rows > 0 ? [id] : []));
           const allResolve = citedRaw.every((id) => held.has(id));
           const citedNothing = citedRaw.length === 0 && held.size > 0;
@@ -4464,7 +4509,10 @@ export async function runInvestigation(
             // the verifier only rejects a report resting ENTIRELY on empties.
             const offer = useful.length > 0 ? useful : [...held.keys()];
             citeReminded = true;
-            const text = citeWhatYouReadNotice(offer, citedOnlyEmpty);
+            const text = citeWhatYouReadNotice(
+              offer.map((id) => resultNameOf(sofar.events, id)),
+              citedOnlyEmpty,
+            );
             await holdCall(call.toolName, text, undefined, "cite-what-you-read");
             messages.push(prompted ? promptedResultMessage(call, notice(text)) : toolResultMessage(call, text));
             continue;
@@ -4503,8 +4551,9 @@ export async function runInvestigation(
             );
           // The LAST two, because a run that inspected five is choosing between its most
           // recent readings, and the first plan it took is the one it has moved on from.
-          const before = plans.at(-2);
-          const after = plans.at(-1);
+          const [after, before] = [plans.at(-1), plans.at(-2)].map((id) =>
+            id === undefined ? undefined : resultNameOf(sofar.events, id),
+          );
           // Two plans get asked for the comparison; ONE gets asked for the second plan. A
           // run holding no plan at all is left alone: it is not one call short of the bar,
           // and a notice there would be a lecture rather than a nudge.
@@ -4631,16 +4680,20 @@ async function handleCall(input: {
   readonly offer: readonly AgentToolDefinition[];
   /** The inventory the schema tools answer from. */
   readonly inventory: AgentContextSnapshot | null;
-  /** The most tokens one answer of a schema tool may take. */
+  /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
 }): Promise<CallResult> {
-  const { service, context, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare } = input;
+  const { service, record, call, known, narrowed, narrowedAtEvent, offer, inventory, answerShare } = input;
   const offered = narrowed
     ? narrowedToolNames(record, offer, narrowedAtEvent)
     : new Set(offer.map((definition) => definition.name));
   if (!offered.has(call.toolName as AgentToolName)) {
     return { kind: "answered", text: unknownToolText(call.toolName) };
   }
+  const context: AgentToolContext = {
+    ...input.context,
+    handover: { share: answerShare, readsMore: offered.has("read_result") },
+  };
 
   // The ledger-only tools, before any step identity is derived: they settle no step
   // because they perform no effect, so there is nothing to write ahead of.
@@ -4653,6 +4706,7 @@ async function handleCall(input: {
     if (outcome.kind === "unavailable") return await declined(service, context.runId, call.toolName, outcome);
     return { kind: "answered", text: outcome.modelText };
   }
+  if (call.toolName === "read_result") return readResult(service, context, call.input);
   // Profiling DOES reach a database, but its statement is composed from the run's
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.
@@ -4664,12 +4718,13 @@ async function handleCall(input: {
 
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
-  const stepId = deriveStepId(name, identifyingInput(call.input, language));
   const draft = draftedStatement(call.input, language);
   // The run as its ledger stands NOW. `record` was read before this drive captured its
   // inventory, so the snapshot a statement is checked against is read here,
   // and the same read answers whether the run was paused meanwhile.
   const live = await service.status(record.runId);
+  const { stepId, held } = stepOfCall(context, live?.record.events ?? [], name, identifyingInput(call.input, language));
+  if (held !== null) return { kind: "answered", text: held };
   // The draft is narrated before the invocation it describes, and only for a step
   // the ledger has not seen: a resumed run that replays a call must not write a
   // second draft for it.
@@ -4698,8 +4753,8 @@ async function handleCall(input: {
   const result = await service.runStep(
     record.runId,
     invocation,
-    async () => {
-      const outcome = await invokeDatabaseTool(context, name, call.input, snapshot);
+    async (resultId) => {
+      const outcome = await invokeDatabaseTool(stepContext(context, resultId), name, call.input, snapshot);
       modelText = outcome.modelText;
       return settlementOf(outcome);
     },
@@ -4762,8 +4817,8 @@ export async function profileTable(
   const result = await service.runStep(
     record.runId,
     { stepId, tool: "profile_table", ...(operationId === undefined ? {} : { operationId }) },
-    async () => {
-      const outcome = await arm.run(context, plan);
+    async (resultId) => {
+      const outcome = await arm.run(stepContext(context, resultId), plan);
       modelText = outcome.modelText;
       if (outcome.kind !== "profiled") return settlementOf(outcome);
       // Written inside the settled step, so a reader never sees a profile whose
@@ -4783,10 +4838,20 @@ export async function profileTable(
   if (result.kind === "performed") return { kind: "answered", text: modelText };
   if (result.kind === "replayed") {
     // The profile is already on this run's ledger; re-reading the table would spend
-    // a statement to learn what the run already knows.
+    // a statement to learn what the run already knows. The counts the ledger keeps are
+    // said again, because the rows they were read from may be gone.
+    const { event } = result;
+    const taken = record.events.flatMap((other) =>
+      other.kind === "table-profiled" &&
+      event.kind === "tool-completed" &&
+      other.artifact.correlationId === event.artifact.correlationId
+        ? [describeTakenProfile(record.events, other, context.connection)]
+        : [],
+    );
+    const settled = describeSettled(event, "profile_table", context.connection);
     return {
       kind: "answered",
-      text: `That exact profile was already taken in this run. ${describeSettled(result.event, "profile_table", context.connection)}`,
+      text: ["That exact profile was already taken in this run.", settled, ...taken].join(" "),
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, "profile_table") };
@@ -4814,15 +4879,17 @@ async function readDeclaredReading(
 ): Promise<CallResult> {
   const parsed = tool.input.safeParse(call.input);
   const covered = parsed.success ? parsed.data : undefined;
-  const stepId = deriveStepId(tool.name, covered ?? call.input);
+  const { record } = await service.resume(context.runId);
+  const { stepId, held } = stepOfCall(context, record.events, tool.name, covered ?? call.input);
+  if (held !== null) return { kind: "answered", text: held };
   known.add(stepId);
 
   let modelText = "";
   const result = await service.runStep(
     context.runId,
     { stepId, tool: tool.name, operationId: tool.operationId },
-    async () => {
-      const outcome = await tool.run(context, call.input);
+    async (resultId) => {
+      const outcome = await tool.run(stepContext(context, resultId), call.input);
       modelText = outcome.modelText;
       const event =
         covered === undefined
@@ -4905,6 +4972,18 @@ async function comparePlans(service: AgentRunService, context: AgentToolContext,
     after: outcome.after,
   });
   return { kind: "answered", text: outcome.modelText };
+}
+
+/**
+ * Another part of a result this conversation holds. It reaches no database and records no step, so a resumed run can
+ * ask again at no cost.
+ */
+async function readResult(service: AgentRunService, context: AgentToolContext, input: unknown): Promise<CallResult> {
+  const asked = readResultRequest(context, input);
+  if (asked.kind === "unavailable") return await declined(service, context.runId, "read_result", asked);
+  const { record } = await service.resume(context.runId);
+  const found = await service.findResult(record, asked.request.result);
+  return { kind: "answered", text: readResultTool(context, found, asked.request) };
 }
 
 /** A proposed change, recorded and offered to the user. Nothing here executes it. */

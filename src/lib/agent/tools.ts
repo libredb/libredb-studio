@@ -180,8 +180,6 @@ import {
   INVENTORY_TRUNCATION_REASON,
   PAIR_TRUNCATION_REASON,
 } from "@/lib/db/inventory-bounds";
-import { asBytes, binaryText } from "@/lib/export/binary";
-import { nonFiniteWord } from "@/lib/non-finite";
 import { hasOptimizerHint } from "@/lib/sql/optimizer-hints";
 import {
   type AgentStatementArgument,
@@ -194,10 +192,26 @@ import { offersRefusalExamples } from "./models";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
 import { inventoryNoun } from "./inventory-noun";
+import { contextBudget } from "./context/budget";
 import { describeTables, searchSchema } from "./context/context-tools";
+import {
+  columnCalled,
+  type Digest,
+  type DigestOptions,
+  jsonDigest,
+  resultColumns,
+  rowsDigest,
+  textWithin,
+} from "./context/digest";
+import { weightWithin } from "./context/estimate";
+import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
+import { resultNameOf, withCorrelationIds } from "./result-ids";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
+  READ_RESULT_DEFINITION,
+  readResultInput,
+  type ReadResultRequest,
   SCHEMA_TOOL_DEFINITIONS,
   searchSchemaInput,
 } from "./schema-tools";
@@ -289,6 +303,8 @@ import {
   fenceProviderText,
   fenceUntrustedContent,
   nameForPrompt,
+  neutraliseUntrustedMarkers,
+  oneLineForPrompt,
   quoteIdentifierForPrompt,
 } from "@/lib/ai/untrusted-content";
 
@@ -316,6 +332,8 @@ export type AgentToolName =
   | "present_answer"
   /** Tables of the captured inventory by words, and by name. Reach no database (`schema-tools.ts`). */
   | AgentSchemaToolName
+  /** Another part of a stored result. Reaches no database (`readResultTool`). */
+  | "read_result"
   /** The tool of a curated reading a statement language declares as data, offered in the reading's workflow alone. */
   | AgentDeclaredToolName;
 
@@ -491,8 +509,23 @@ export interface AgentToolContext {
    * drives spent; a context built outside a drive may leave it out, and its reads then carry none.
    */
   readonly readAllowance?: RunReadAllowance;
+  /**
+   * How a stored result is written for this run's model. A context built outside a drive may leave it out: a result is
+   * then named by its correlation id and written for the assumed window.
+   */
+  readonly handover?: AgentResultHandover;
   /** Injected for the audited-execution elapsed measurement, as in `execution.ts`. */
   readonly clock?: () => number;
+}
+
+/** What a tool needs to know to write a result for the model (#3886). */
+export interface AgentResultHandover {
+  /** What the model calls the result of the step being performed: `r7` (`AgentRunService.runStep` gives it). */
+  readonly resultId?: string;
+  /** One result's share of the window, in tokens (`contextBudget`). */
+  readonly share: number;
+  /** Whether the run holds `read_result` at this moment. */
+  readonly readsMore: boolean;
 }
 
 /**
@@ -645,7 +678,13 @@ type AgentToolUnavailable = {
 };
 
 export type AgentToolOutcome =
-  | { readonly kind: "completed"; readonly artifact: AgentArtifactReference; readonly modelText: string }
+  | {
+      readonly kind: "completed";
+      readonly artifact: AgentArtifactReference;
+      readonly modelText: string;
+      /** How many of the stored rows `modelText` shows whole; absent for a read whose rows go to the server alone. */
+      readonly rowsShown?: number;
+    }
   | { readonly kind: "refused"; readonly refusal: AgentToolRefusal; readonly modelText: string }
   | AgentToolUnavailable;
 
@@ -1127,6 +1166,7 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
     inputSchema: reportSchema,
   },
   ...SCHEMA_TOOL_DEFINITIONS,
+  read_result: READ_RESULT_DEFINITION,
 } satisfies Record<AgentToolName, AgentToolDefinition>);
 
 /**
@@ -1261,6 +1301,7 @@ export function selectAgentTools(
  * - `search_schema` and `describe_tables` go to every run whose inventory holds an object. Several engines list no name
  *   to the agent, and there both could only answer that there is nothing. An operations run does not get them, because
  *   it reads only what the server reports about itself.
+ * - `read_result` goes to every run in agent mode, because every one of them can store a result larger than its part.
  * - `inspect_schema` is not offered to any run. Its definition stays, because the SDK's list and older ledgers name it.
  */
 export function offeredTools(
@@ -1268,9 +1309,9 @@ export function offeredTools(
   inventory: AgentInventory | null,
 ): readonly AgentToolDefinition[] {
   const own = selectAgentTools(run).filter((definition) => definition.name !== "inspect_schema");
-  const searches =
-    run.mode === "agent" && run.workflowType !== "operations" && inventory !== null && inventory.objects.length > 0;
-  return searches ? [...own, ...Object.values(SCHEMA_TOOL_DEFINITIONS)] : own;
+  const searches = run.workflowType !== "operations" && inventory !== null && inventory.objects.length > 0;
+  if (run.mode !== "agent") return own;
+  return [...own, ...(searches ? Object.values(SCHEMA_TOOL_DEFINITIONS) : []), READ_RESULT_DEFINITION];
 }
 
 // ============================================================================
@@ -1466,7 +1507,7 @@ function exampleCompareCall(events: readonly AgentRunEvent[]): string | undefine
   const plans: string[] = [];
   for (const event of events) {
     if (event.kind === "tool-completed" && PLAN_ESTIMATE_OPERATIONS.has(event.artifact.operationId))
-      plans.push(event.artifact.correlationId);
+      plans.push(resultNameOf(events, event.artifact.correlationId));
   }
   if (plans.length < 2) return undefined;
   return JSON.stringify({ before: plans.at(-2), after: plans.at(-1) });
@@ -1499,7 +1540,7 @@ export function presentableArtifact(events: readonly AgentRunEvent[]): string | 
 function exampleAnswerCall(events: readonly AgentRunEvent[]): string | undefined {
   const latest = presentableArtifact(events);
   if (latest === undefined) return undefined;
-  return JSON.stringify({ artifact: latest, presentation: { kind: "table" } });
+  return JSON.stringify({ artifact: resultNameOf(events, latest), presentation: { kind: "table" } });
 }
 
 /**
@@ -1513,7 +1554,7 @@ function exampleAnswerCall(events: readonly AgentRunEvent[]): string | undefined
 function exampleReportCall(events: readonly AgentRunEvent[]): string | undefined {
   let latest: string | undefined;
   for (const event of events) {
-    if (event.kind === "tool-completed") latest = event.artifact.correlationId;
+    if (event.kind === "tool-completed") latest = resultNameOf(events, event.artifact.correlationId);
   }
   if (latest === undefined) return undefined;
   return JSON.stringify({
@@ -1521,33 +1562,177 @@ function exampleReportCall(events: readonly AgentRunEvent[]): string | undefined
   });
 }
 
+// ============================================================================
+// A stored result as the model sees it
+// ============================================================================
+
+/** Which part of a stored result to write, and what the server says beside it. */
+interface ResultPart {
+  readonly handover: Required<AgentResultHandover>;
+  readonly operationId: string;
+  /** What the rows are, in the fence's own header. */
+  readonly label: string;
+  /** One more sentence of the server. */
+  readonly note?: string;
+  readonly from?: number;
+  readonly rows?: number;
+  readonly columns?: readonly string[];
+}
+
+/** A result's share where no step said it: the one of the window a run is given when its model states none. */
+const ASSUMED_RESULT_SHARE = contextBudget(ASSUMED_WINDOW_TOKENS).result;
+
+/** How much more than a data read's share a plan or a reading may take: it is one text, and a part of it says little. */
+const JSON_RESULT_SHARES = 2;
+
+/** The most of a result's room its warnings take, so they never leave none for the rows. */
+const WARNINGS_DIVISOR = 4;
+
 /**
- * Renders result rows for a prompt.
+ * One stored result for the model: the rows of a data read as lines under facts over all of them (`rowsDigest`), and
+ * everything else, a plan or a reading, as the JSON it always was (`jsonDigest`). The one place a stored row becomes
+ * text of a prompt, so a first look, a repeated statement and `read_result` cannot differ.
  *
- * `bigint` is replaced rather than left to `JSON.stringify`, which throws on one:
- * `node:sqlite` returns a BigInt for an INTEGER outside the safe range, and an engine's
- * driver can too, so this is a live shape rather than a defensive guess.
- *
- * A binary cell (`asBytes` recognises it — the wire-serialized `{type:"Buffer",…}`
- * shape and a live `Uint8Array` both count) is replaced by `binaryText`, the same
- * hex the grid, the row detail sheet and the CSV read. It is the FULL hex,
- * not the grid's 32-byte `binaryPreview`: that cutoff exists because a compact
- * grid cell has one line to lay out, a constraint the prompt does not share, and
- * a model asked to reason about a value (compare it, quote it back) needs the
- * whole thing rather than a head it cannot complete.
+ * What the provider said about its own answer (an applied tail, a defaulted container) is part of the answer: a model
+ * that cannot see it reads 100 lines as the whole log. Fenced like the rows, because a provider may quote engine text
+ * in one, and paid from the same share. Absent when there is none.
  */
-function renderRows(rows: readonly Record<string, unknown>[]): string {
-  return rows
-    .map((row) =>
-      JSON.stringify(row, (_key, value) => {
-        if (typeof value === "bigint") return value.toString();
-        // NaN and the infinities as words: left to `JSON.stringify` they read as SQL NULL.
-        if (typeof value === "number") return nonFiniteWord(value) ?? value;
-        const bytes = asBytes(value);
-        return bytes === undefined ? value : binaryText(bytes);
-      }),
-    )
-    .join("\n");
+function resultText(context: AgentToolContext, result: QueryResult, part: ResultPart): Digest {
+  const { handover, operationId, label } = part;
+  const fence = (body: string, about: string): string =>
+    fenceUntrustedContent(body, {
+      label: about,
+      operationId,
+      reference: handover.resultId,
+      relayedBy: runAuthor(context),
+    });
+  const dataRead = isStatementReadOperation(operationId);
+  const share = dataRead ? handover.share : JSON_RESULT_SHARES * handover.share;
+  const warnings = neutraliseUntrustedMarkers((result.warnings ?? []).map((warning) => warning.message).join("\n"));
+  const warned =
+    warnings === ""
+      ? ""
+      : `\n${fence(textWithin(warnings, weightWithin(share) / WARNINGS_DIVISOR).text, `${label} warnings`)}`;
+  const options: DigestOptions = {
+    id: handover.resultId,
+    share,
+    readsMore: handover.readsMore,
+    compose: (head, body) => `${head.join("\n")}\n${fence(body, `${label}, ${result.rows.length} row(s)`)}${warned}`,
+    ...(part.note === undefined ? {} : { note: part.note }),
+    ...(part.from === undefined ? {} : { from: part.from }),
+    ...(part.rows === undefined ? {} : { rows: part.rows }),
+    ...(part.columns === undefined ? {} : { columns: part.columns }),
+  };
+  return dataRead
+    ? rowsDigest(result, {
+        ...options,
+        rowLimit: AGENT_WORKFLOW_BUDGETS[context.workflowType].policy.budgets.maxResultRows,
+      })
+    : jsonDigest(result, options);
+}
+
+/** What a stored result is called in its fence when it is shown again: the ledger does not hold the first label. */
+const storedLabel = (operationId: string): string =>
+  isStatementReadOperation(operationId)
+    ? "read result"
+    : PLAN_ESTIMATE_OPERATIONS.has(operationId)
+      ? "query plan"
+      : "stored result";
+
+/**
+ * The result of a step this run already completed, as the model first saw it, or null where its rows are gone. Nothing
+ * is sent, so an identical statement costs the database nothing (#3886).
+ */
+export function heldResultText(
+  context: AgentToolContext,
+  artifact: AgentArtifactReference,
+  name: string,
+): string | null {
+  const stored = context.artifacts.get(artifact.correlationId, (context.clock ?? Date.now)());
+  if (stored === undefined) return null;
+  const handover = { ...handoverOf(context, name), resultId: name };
+  return resultText(context, stored.value, {
+    handover,
+    operationId: artifact.operationId,
+    label: storedLabel(artifact.operationId),
+    note: handoverText(handover.resultId),
+  }).text;
+}
+
+const handoverOf = (context: AgentToolContext, correlationId: string): Required<AgentResultHandover> => ({
+  resultId: correlationId,
+  share: ASSUMED_RESULT_SHARE,
+  readsMore: false,
+  ...context.handover,
+});
+
+/** The context of a step whose result, if it stores one, the model will call `resultId`. */
+export const stepContext = (context: AgentToolContext, resultId: string): AgentToolContext => ({
+  ...context,
+  handover: { ...handoverOf(context, resultId), resultId },
+});
+
+/** What a `read_result` call asks for, or the refusal of arguments that say nothing. */
+export function readResultRequest(
+  context: AgentToolContext,
+  input: unknown,
+): { readonly kind: "asked"; readonly request: ReadResultRequest } | AgentToolUnavailable {
+  if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
+  const parsed = parseToolInput(readResultInput, input);
+  return parsed.ok ? { kind: "asked", request: parsed.value } : unavailable("INVALID_TOOL_INPUT", parsed.problems);
+}
+
+/** The result a `read_result` call names, as the conversation's ledgers know it. */
+export interface AgentReadableResult {
+  readonly runId: string;
+  readonly resultId: string;
+  readonly artifact: AgentArtifactReference;
+  readonly tool: string;
+  readonly statement?: string;
+}
+
+/**
+ * Another part of a stored result. Nothing is sent, so nothing is charged and no step is recorded.
+ *
+ * @param found What `AgentRunService.findResult` answered: a result of this conversation, null for anything else, so a
+ *   result of somebody else reads as one that does not exist.
+ */
+export function readResultTool(
+  context: AgentToolContext,
+  found: AgentReadableResult | null,
+  request: ReadResultRequest,
+): string {
+  if (found === null) return `No result ${oneLineForPrompt(request.result).slice(0, 64)} in this conversation.`;
+  const { artifact, resultId, statement, tool } = found;
+  const handover = { ...handoverOf(context, artifact.correlationId), resultId };
+  const stored = context.artifacts.get(artifact.correlationId, (context.clock ?? Date.now)());
+  if (stored === undefined) {
+    const gone = `The rows of ${resultId} are no longer held.`;
+    if (statement === undefined) return `${gone} They came from ${tool}.`;
+    return `${gone} Run its statement again: ${textWithin(statement, weightWithin(handover.share) / 2).text}`;
+  }
+  const { rows } = stored.value;
+  const { from = 1 } = request;
+  if (rows.length > 0 && from > rows.length) return `${resultId} has ${rows.length} rows, so there is no row ${from}.`;
+  const every = resultColumns(stored.value);
+  const columns = request.columns?.map((asked) => ({ asked, column: columnCalled(every, asked) }));
+  const unknown = columns?.filter(({ column }) => column === undefined).map(({ asked }) => nameForPrompt(asked));
+  if (unknown !== undefined && unknown.length > 0) {
+    return textWithin(
+      `${resultId} has no column ${unknown.join(", ")}. Read it without columns to see their names.`,
+      weightWithin(handover.share),
+    ).text;
+  }
+  return resultText(context, stored.value, {
+    handover,
+    operationId: artifact.operationId,
+    label: storedLabel(artifact.operationId),
+    from,
+    // Evidence is verified against the run that reports, so only a result of its own can be cited.
+    ...(found.runId === context.runId ? { note: handoverText(resultId) } : {}),
+    ...(request.rows === undefined ? {} : { rows: request.rows }),
+    ...(columns === undefined ? {} : { columns: columns.flatMap(({ column }) => column ?? []) }),
+  }).text;
 }
 
 // ============================================================================
@@ -2392,38 +2577,21 @@ export async function runAuditedAgentCall(
       elapsedMs: result.executionTime,
     },
   };
-  const warnings = result.warnings ?? [];
-  // What the provider said about its own answer (an applied tail, a defaulted container) is part of the answer: a
-  // model that cannot see it reads 100 lines as the whole log. Fenced like the rows, because a provider may quote
-  // engine text in one. Absent when there is none, so a result with no warnings reads exactly as it always did.
-  const warned =
-    warnings.length === 0
-      ? ""
-      : `\n${fenceUntrustedContent(warnings.map((warning) => warning.message).join("\n"), {
-          label: `${call.label ?? "result"} warnings`,
-          operationId: artifact.operationId,
-          reference: artifact.correlationId,
-          relayedBy: runAuthor(context),
-        })}`;
-  return {
-    kind: "completed",
-    artifact,
-    // The handover sentence comes FIRST, in the server's own voice, before the
-    // fence (#350). This is the moment the id changes hands, and it is where the
-    // model needs the form: the live runs that failed were HOLDING the correlation
-    // id and still never produced the object, so naming an id is demonstrably not
-    // the same as saying how to cite it. The id is a server-minted UUID, so nothing
-    // untrusted is spliced into this sentence.
-    // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
-    modelText: forServer
-      ? handoverText(artifact.correlationId)
-      : `${handoverText(artifact.correlationId)}\n${fenceUntrustedContent(renderRows(result.rows), {
-          label: `${call.label ?? "result"}, ${result.rowCount} row(s)`,
-          operationId: artifact.operationId,
-          reference: artifact.correlationId,
-          relayedBy: runAuthor(context),
-        })}${warned}`,
-  };
+  const handover = handoverOf(context, artifact.correlationId);
+  // How to cite the result is said in the server's own voice before the fence (#350). This is the moment the name
+  // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
+  // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
+  // server's own, so nothing untrusted is spliced into this sentence.
+  const note = handoverText(handover.resultId);
+  // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
+  if (forServer) return { kind: "completed", artifact, modelText: note };
+  const { text, rowsShown } = resultText(context, result, {
+    handover,
+    operationId: artifact.operationId,
+    label: call.label ?? "result",
+    note,
+  });
+  return { kind: "completed", artifact, modelText: text, rowsShown };
 }
 
 // ============================================================================
@@ -4631,11 +4799,12 @@ export async function profileTableTool(
   // The inventory-derived finding rides along, so one profile is one complete
   // statement about the table rather than two half-statements.
   const findings = [...profile.findings, ...findUnindexedForeignKeys(table)];
+  const name = context.handover?.resultId ?? outcome.artifact.correlationId;
   return {
     kind: "profiled",
     artifact: outcome.artifact,
     profile: { ...profile, findings },
-    // The correlation id is named because a report has to be able to CITE this:
+    // The result is named because a report has to be able to CITE this:
     // without it the assessment template could profile a table and then be unable
     // to compose a cited claim about it, which its own goal verifier requires.
     // Found by the scenario suite before any model saw it.
@@ -4643,7 +4812,7 @@ export async function profileTableTool(
     // into a sentence the model reads as the server speaking. Found by review on
     // #345: an identifier is exactly as untrusted as a row value.
     modelText: [
-      `Profiled a table: ${profile.rowCount} row(s), columns ${plan.from + 1}-${plan.from + columns.length} at ${depth} depth, ${findings.length} finding(s). ${handoverText(outcome.artifact.correlationId)}`,
+      `Profiled a table: ${profile.rowCount} row(s), columns ${plan.from + 1}-${plan.from + columns.length} at ${depth} depth, ${findings.length} finding(s). ${handoverText(name)}`,
       plan.remaining === 0
         ? "Every column of that table is covered."
         : `${plan.remaining} further column(s) are NOT covered by this profile; call profile_table again with fromColumn=${plan.from + columns.length} to reach them.`,
@@ -4651,7 +4820,7 @@ export async function profileTableTool(
       fenceUntrustedContent(`table: ${table.name}`, {
         label: "profiled table name",
         operationId: "sql.table.profile",
-        reference: outcome.artifact.correlationId,
+        reference: name,
         relayedBy: runAuthor(context),
       }),
       describeFindings(findings, "sql.table.profile", runAuthor(context)),
@@ -4701,7 +4870,7 @@ export function comparePlansTool(
     throw new Error("agent tool layer: the comparison's run record does not belong to this run");
   }
 
-  const parsed = parseToolInput(planComparisonSchema, input);
+  const parsed = parseToolInput(planComparisonSchema, withCorrelationIds(run.events, input));
   if (!parsed.ok) {
     // The last id-bearing tool to get a worked call. One model failed the shape of this one
     // three times in a single run while also failing `recommend_change` four times -- both
@@ -4771,7 +4940,7 @@ export function recommendChangeTool(
   const parsed = parseToolInput(
     card.inputSchema,
     readUndiscriminatedEvidence(
-      withoutBlankLocators(card.prepare === undefined ? input : card.prepare(input)),
+      withCorrelationIds(run.events, withoutBlankLocators(card.prepare === undefined ? input : card.prepare(input))),
       run.events,
       context.workflowType,
     ),
@@ -4864,7 +5033,7 @@ function citableEvidence(events: readonly AgentRunEvent[]): string | undefined {
     const { correlationId } = event.artifact;
     if (seen.has(correlationId)) continue;
     seen.add(correlationId);
-    ids.unshift(correlationId);
+    ids.unshift(resultNameOf(events, correlationId));
   }
   const snapshot = events.find((event) => event.kind === "context-captured");
   const offer = ids.slice(0, 5);
@@ -5144,6 +5313,7 @@ function isNumericColumn(rows: readonly Record<string, unknown>[], column: strin
 /** The column-name refusal, listing the real names: engine text, so fenced naming the provider that relayed them. */
 function chartColumnRefusal(
   artifact: AgentArtifactReference,
+  name: string,
   relayedBy: string,
 ): AgentAnswerOutcome & { kind: "unavailable" } {
   const names = artifact.summary.columnNames;
@@ -5151,9 +5321,9 @@ function chartColumnRefusal(
     kind: "unavailable",
     reasonCode: "CHART_COLUMN_NOT_IN_RESULT",
     modelText: `${UNAVAILABLE_TEXT.CHART_COLUMN_NOT_IN_RESULT}\n${fenceUntrustedContent(names.join("\n"), {
-      label: `the ${names.length} column name(s) of result ${artifact.correlationId}`,
+      label: `the ${names.length} column name(s) of result ${name}`,
       operationId: artifact.operationId,
-      reference: artifact.correlationId,
+      reference: name,
       relayedBy,
     })}`,
   };
@@ -5173,12 +5343,13 @@ function chartColumnRefusal(
 function refuseChartSpec(
   context: AgentToolContext,
   artifact: AgentArtifactReference,
+  name: string,
   spec: AgentChartSpec,
 ): (AgentAnswerOutcome & { kind: "unavailable" }) | null {
   const columns = new Set(artifact.summary.columnNames);
   const named = [spec.x, ...spec.y];
   if (named.some((column) => !columns.has(column))) {
-    return chartColumnRefusal(artifact, runAuthor(context));
+    return chartColumnRefusal(artifact, name, runAuthor(context));
   }
   if (artifact.summary.rowCount < 2) return unavailable("CHART_TOO_FEW_ROWS");
   if (spec.type === "pie" && spec.y.length !== 1) return unavailable("CHART_SHAPE_MISMATCH");
@@ -5381,7 +5552,10 @@ export function presentAnswerTool(
 
   const parsed = parseToolInput(
     presentAnswerSchema,
-    readMisrenderedPresentation(readNearMissKeys(readSerializedPresentation(input), ["artifact", "presentation"])),
+    withCorrelationIds(
+      run.events,
+      readMisrenderedPresentation(readNearMissKeys(readSerializedPresentation(input), ["artifact", "presentation"])),
+    ),
   );
   if (!parsed.ok) {
     /*
@@ -5491,7 +5665,8 @@ export function presentAnswerTool(
     // cell to this code 28 times a sweep, and the two readings it could have - nothing readable
     // existed, or the named alternative was ignored - call for opposite fixes. The cited operation
     // and whether an alternative was offered are what tell them apart.
-    const detail = instead === undefined ? undefined : `this run already read ${instead}, present that`;
+    const detail =
+      instead === undefined ? undefined : `this run already read ${resultNameOf(run.events, instead)}, present that`;
     const reason = runServerPack(context.statementLanguage, context.connection.type).answerNotADataRead;
     return {
       ...unavailable("ANSWER_NOT_A_DATA_READ", detail),
@@ -5501,6 +5676,7 @@ export function presentAnswerTool(
   const sql = statementBehind(run.events, artifact.correlationId);
   if (sql === null) return unavailable("ANSWER_STATEMENT_UNKNOWN");
 
+  const name = resultNameOf(run.events, artifact.correlationId);
   const shown = parsed.value.presentation;
   let presentation: AgentAnswerPresentation = { kind: "table" };
   if (shown.kind === "chart") {
@@ -5512,7 +5688,7 @@ export function presentAnswerTool(
       y: shown.spec.y as [string, ...string[]],
       caption: shown.spec.caption,
     };
-    const refusal = refuseChartSpec(context, artifact, spec);
+    const refusal = refuseChartSpec(context, artifact, name, spec);
     if (refusal !== null) return refusal;
     presentation = { kind: "chart", spec };
   }
@@ -5531,7 +5707,7 @@ export function presentAnswerTool(
     // moment it is free to satisfy (#350). The model is holding that id; being told to
     // cite it "somewhere" and being handed the characters are different instructions,
     // and the second is the one a confused model can act on.
-    modelText: `Answer recorded against result ${artifact.correlationId}, shown as a ${presentation.kind}. ${HANDOVER_MODEL_TEXT[handover.handover]}${handover.handoverWarning === undefined ? "" : ` ${handover.handoverWarning}`} Now call compose_report: the presentation shows the result, the claims are the answer. At least one claim must cite ${artifact.correlationId}.`,
+    modelText: `Answer recorded against result ${name}, shown as a ${presentation.kind}. ${HANDOVER_MODEL_TEXT[handover.handover]}${handover.handoverWarning === undefined ? "" : ` ${handover.handoverWarning}`} Now call compose_report: the presentation shows the result, the claims are the answer. At least one claim must cite ${name}.`,
   };
 }
 
@@ -5564,7 +5740,11 @@ export function composeReportTool(
   const parsed = parseToolInput(
     reportSchema,
     readMisfiledEvidence(
-      readUndiscriminatedEvidence(withoutBlankLocators(readSerializedClaims(input)), run.events, context.workflowType),
+      readUndiscriminatedEvidence(
+        withCorrelationIds(run.events, withoutBlankLocators(readSerializedClaims(input))),
+        run.events,
+        context.workflowType,
+      ),
       run.events,
       context.workflowType,
     ),

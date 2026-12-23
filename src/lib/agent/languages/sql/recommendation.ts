@@ -8,6 +8,7 @@ import { z } from "zod";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { PLAN_ESTIMATE_OPERATIONS } from "../../agent-manifest";
 import { offersRefusalExamples } from "../../models";
+import { resultNameOf } from "../../result-ids";
 import { AGENT_EVIDENCE_CONTRACT, evidenceSchema, unavailable } from "../../tool-contracts";
 import type { AgentRecommendChangeDefinition } from "../../tools";
 import type { AgentEvidenceReference, AgentRunEvent } from "../../types";
@@ -278,7 +279,7 @@ function exampleRecommendCall(events: readonly AgentRunEvent[]): string | undefi
   let plan: string | undefined;
   for (const event of events) {
     if (event.kind === "tool-completed" && PLAN_ESTIMATE_OPERATIONS.has(event.artifact.operationId))
-      plan = event.artifact.correlationId;
+      plan = resultNameOf(events, event.artifact.correlationId);
   }
   if (plan === undefined) return undefined;
   return JSON.stringify({

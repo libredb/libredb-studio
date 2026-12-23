@@ -248,7 +248,7 @@ describe("a row that is wider than the share", () => {
     const { body, rowsShown } = digest(stored([row, row]), { share: contextBudget(16_384).result });
     expect(rowsShown).toBe(1);
     const [named, header, cell] = body.slice(-3);
-    expect(named).toBe("Columns not shown: 299.");
+    expect(named).toMatch(/^Columns not shown: 在{100}\[\+21 characters\], and 298 more columns\.$/);
     expect(header).toMatch(/^在{50,}\[\+\d+ characters\]$/);
     expect(cell).toMatch(/^庫{50,}\[\+\d+ characters\]$/);
   });
@@ -282,7 +282,7 @@ test("random results stay within the share, and every row is reached", () => {
 });
 
 describe("another part", () => {
-  test.each([
+  test.each<[string, readonly Row[]]>([
     ["narrow rows", people(200)],
     ["rows of very different width", people(200).map((row, at) => ({ ...row, note: "n".repeat((at * 37) % 400) }))],
   ])("page by page covers every row exactly once: %s", (_name, rows) => {

@@ -17,14 +17,14 @@ import { storedPlanOf } from "@/lib/plan/server-plan";
  * Two things this route refuses to do:
  *
  *  - **It never asks the artifact store first.** That store is process-wide and holds
- *    every live run's results, keyed by an audit correlation id. The run's own ledger
+ *    every run's results, keyed by an audit correlation id. The run's own ledger
  *    is what decides whether an id belongs to it, so a caller naming their own run and
  *    somebody else's correlation id gets the same answer as for an id that never
  *    existed. `accessAgentRun` has already established that the run is this session's.
  *  - **It does not pretend a released result is a missing one.** Results live in
- *    process memory and are released when the run ends (`releaseExecutionRun`), so a
- *    finished run's rows are legitimately gone — and so are the rows of a run driven
- *    by another replica. That is reported as its own outcome, because a user reading a
+ *    process memory, for up to an hour after their run ended (`releaseExecutionRun`), so
+ *    an older run's rows are legitimately gone, and so are the rows of a run driven by
+ *    another replica. That is reported as its own outcome, because a user reading a
  *    report needs to tell "this citation was never real" from "these rows are no
  *    longer held".
  */
@@ -55,7 +55,7 @@ export async function GET(req: Request, { params }: ArtifactParams) {
   if (held === undefined || held.runId !== runId) {
     return NextResponse.json(
       {
-        error: "This result is no longer held: a run's results are released when it ends.",
+        error: "This result is no longer held: a run's results are kept in memory for up to an hour after it ends.",
         reason: "released",
       },
       { status: 410 },

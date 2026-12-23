@@ -4,8 +4,8 @@
  * This is the glue that turns a policy decision into an accountable execution:
  * every attempt — allowed, denied, or held for approval — leaves an entry in
  * the SHIPPED audit layer (`src/lib/audit.ts`, reused rather than rebuilt), and
- * an allowed one leaves a run-scoped artifact that `releaseExecutionRun`
- * deletes when the run ends.
+ * an allowed one leaves an artifact of its run that `releaseExecutionRun`
+ * deletes when the run ends, unless the caller keeps it for a while longer.
  *
  * Three properties are load-bearing:
  *
@@ -31,7 +31,7 @@
 
 import { randomUUID } from "node:crypto";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
-import type { ExecutionArtifactStore } from "./artifacts";
+import type { ExecutionArtifactStore, KeptArtifacts } from "./artifacts";
 import { BudgetAccountingError, type ExecutionBudget, type ExecutionBudgetTracker } from "./budgets";
 import type { ExecutionActor, PolicyDecision, PolicyDenyCode, PolicyEvaluationParams } from "./policy";
 import { evaluateOperation, isValidActor } from "./policy";
@@ -315,15 +315,17 @@ export async function executeAuditedOperation<T>(
 }
 
 /**
- * Ends a run: its artifacts and its budget accounting are released together, so
- * neither outlives the other. This is the deterministic cleanup path — the
- * artifact TTL exists only for runs that never reach it.
+ * Ends a run: its budget accounting is released, and its artifacts with it, except those `kept` names. They stay
+ * readable for the artifact store's whole TTL, counted again from the end (`ExecutionArtifactStore.releaseRun`).
  *
  * The tracker goes first because it is the step that can refuse: `endRun`
  * throws while any execution is still live, and destroying the artifacts before
  * learning that would leave a live run with its results already gone.
  */
-export function releaseExecutionRun(context: Pick<AuditedExecutionContext, "runId" | "tracker" | "artifacts">): void {
+export function releaseExecutionRun(
+  context: Pick<AuditedExecutionContext, "runId" | "tracker" | "artifacts">,
+  kept?: KeptArtifacts,
+): void {
   context.tracker.endRun(context.runId);
-  context.artifacts.releaseRun(context.runId);
+  context.artifacts.releaseRun(context.runId, kept);
 }

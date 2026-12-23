@@ -1647,13 +1647,10 @@ export const AgentRail = React.memo(function AgentRail({
 
     A `data-analysis` run exists to answer with a result, and often that result is a
     chart. Driven live twice on 2026-08-15, both runs reached `answer-composed` with a
-    valid chart spec and NEITHER chart was ever displayed: by the time a user reads the
-    answer the run has ended, its rows are released with it, and the control that would
-    have opened them is gone. The product composed the answer and showed the user a
-    sentence saying it had.
+    valid chart spec and NEITHER chart was ever displayed. The product composed the answer
+    and showed the user a sentence saying it had.
 
-    So the answer is delivered here, at the moment its entry arrives, while the rows
-    the run read still exist. Once per entry that arrived and cleared on the run, which is the
+    So the answer is delivered here, at the moment its entry arrives. Once per entry that arrived and cleared on the run, which is the
     hand-over's own pattern above and for the same two reasons: a fold runs on every
     appended line, and entry ids are positional within one run, so the next run reuses
     them.
@@ -1664,12 +1661,10 @@ export const AgentRail = React.memo(function AgentRail({
     is executed here: the rows are ones this run already read on its own bounded
     read-only path, and showing them is the run delivering what it was asked for.
 
-    It is keyed to the ENTRY, deliberately not to `showArtifact` above, which is
-    withheld once the run is no longer live. A stream chunk can carry `answer-composed`
-    and `run-finished` together, and the fold then reports a finished run in the very
-    render that first sees the answer — so a delivery gated on the status would never
-    fire in exactly the case that was measured. Nothing about retention changes: the
-    rows are not kept a moment longer, they are shown while they are there.
+    It is keyed to the ENTRY and not to the run's status. A stream chunk can carry
+    `answer-composed` and `run-finished` together, and the fold then reports a finished
+    run in the very render that first sees the answer, so a delivery gated on the status
+    would never fire in exactly the case that was measured.
 
     A host with no `onShowArtifact` is left alone and nothing is recorded as delivered,
     so nothing claims a result was shown; a host that gains the callback later still
@@ -1765,18 +1760,14 @@ export const AgentRail = React.memo(function AgentRail({
     scoped to the run that recorded it — so the run id is bound here rather than
     threaded through every item.
 
-    It is offered only while the run is OPEN — queued, running or paused — and that is
-    the same rule the stop control follows rather than a caution: a run's stored rows
-    live in this process and are released the moment the run ends
-    (`releaseExecutionRun`), so on a finished run every one of these controls could only
-    answer "no longer held". A paused run still holds its rows (B83), so the control is
-    still offered. The note in the report section is what explains the absence; applying
-    a drafted statement is unaffected, because the ledger keeps the statement for as long
-    as the timeline.
+    It is offered on a finished run too: its stored rows stay readable for up to an hour
+    after the end (#3886), less where newer results needed the room, and only the server
+    knows which. A result that is gone is answered in the server's own sentence, and the
+    note below the timeline states the bound.
   */
   const activeRunId = run.runId;
   const showArtifact =
-    onShowArtifact === undefined || activeRunId === null || !OPEN_STATUSES.has(run.timeline.status)
+    onShowArtifact === undefined || activeRunId === null
       ? undefined
       : (correlationId: string, chartSpec: AgentChartSpec | undefined) =>
           // The key is absent rather than undefined when there is no chart: the
@@ -3103,9 +3094,8 @@ export const AgentRail = React.memo(function AgentRail({
 
         {/*
           Said where the results are listed, and keyed on this run having stored any
-          plus the HOST's ability to show one — so it appears exactly when it explains
-          something: while the run is live it states the bound in advance, and once the
-          run has ended it says why the controls that were there are gone.
+          plus the HOST's ability to show one, so it appears exactly when it explains
+          something: it states the bound before a control can answer that the rows are gone.
 
           It used to live inside the report section, which meant only a run that
           composed a report ever explained itself. The runs that most need the sentence
@@ -3115,8 +3105,8 @@ export const AgentRail = React.memo(function AgentRail({
         */}
         {onShowArtifact !== undefined && run.timeline.items.some((item) => item.artifactId !== undefined) && (
           <p data-testid="agent-report-retention" className="px-3 pb-2 text-[0.625rem] text-fg-subtle">
-            A run&apos;s stored rows are released when the run ends, so a result can be shown only while its run is
-            still going.
+            A run&apos;s stored rows are kept in memory for up to an hour after the run ends. Newer results can need the
+            room sooner.
           </p>
         )}
 

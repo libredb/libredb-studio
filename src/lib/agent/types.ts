@@ -1474,6 +1474,17 @@ export type AgentRunEvent =
       readonly stepId: string;
       readonly artifact: AgentArtifactReference;
       readonly readsSpent?: AgentRunReadsSpent;
+      /**
+       * What the model calls this result, `r7` (#3886). Absent in a ledger written before the field, where the name
+       * follows from the order of the events (`result-ids.ts`).
+       */
+      readonly resultId?: string;
+      /**
+       * How many of the stored rows the model was shown whole by this step's own answer. What it read later with
+       * `read_result` is not counted here. Absent where the rows are not what the model was shown, as for a profile,
+       * and in a ledger written before the field.
+       */
+      readonly rowsShown?: number;
     })
   | (AgentRunEventBase & {
       readonly kind: "tool-refused";

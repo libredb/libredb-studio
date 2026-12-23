@@ -16,8 +16,8 @@ import { type AgentArtifactHydration, hydrateAgentArtifact } from "./hydration";
  *
  * Two things it deliberately does not do:
  *
- *  - **It does not retry.** A run's results live in process memory and are released
- *    when the run ends, so a refusal is usually final rather than transient, and
+ *  - **It does not retry.** A run's results live in process memory for up to an hour
+ *    after its end, so a refusal is usually final rather than transient, and
  *    asking again would only repeat it.
  *  - **It keeps no history.** One artifact is shown at a time; asking for another
  *    replaces it, and dismissing leaves the tab exactly as it was, because the tab's
