@@ -14,10 +14,10 @@
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;
  * entries expire lazily on access instead.
  *
- * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 7 buckets = 7000 counters total. Each counter is a
+ * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 9 buckets = 9000 counters total. Each counter is a
  * map entry keyed by up to MAX_KEY_LENGTH (200) UTF-16 characters (~400 bytes) plus a small
  * {count, resetAt, notified} object and Map/object overhead, so the realistic bound is roughly
- * 3.5-4.2 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
+ * 4.5-5.4 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
  * changes. Nobody may add a second, unbounded map alongside these.
  *
  * Capacity is partitioned PER BUCKET, not shared across buckets: see pruneIfAtCapacity. A single
@@ -31,7 +31,7 @@
  */
 
 export type RateLimitBucket =
-  "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "import" | "paste" | "anon";
+  "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "upload" | "import" | "paste" | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -243,6 +243,17 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     maxDefault: 120,
     windowDefault: 60,
   },
+  // Uploads per signed-in user: POST /api/db/objects/upload, which reaches this bucket through handleObjectRequest. A
+  // bucket of its own because a file goes up in parts of 8 MiB, one request each: the largest file the default limit
+  // admits is 256 of them, and in the query bucket one upload would spend the budget of the person's browsing twice over.
+  // 600 a minute lets about 80 MB a second through. How many uploads one account runs at once is bounded beside it
+  // (src/lib/api/object-upload-limits.ts).
+  upload: {
+    maxVar: "RATE_LIMIT_UPLOAD_MAX",
+    windowVar: "RATE_LIMIT_UPLOAD_WINDOW_SEC",
+    maxDefault: 600,
+    windowDefault: 60,
+  },
   // Connection imports per signed-in user: POST /api/connections/import, the one route that
   // passes bucket: "import" to guardRoute, which hands a pasted text to a provider package's
   // importer on the server's event loop. A bucket of its own because one import costs up to about
@@ -284,6 +295,7 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   passkey_client: new Map(),
   ai: new Map(),
   query: new Map(),
+  upload: new Map(),
   import: new Map(),
   paste: new Map(),
   anon: new Map(),
@@ -291,7 +303,7 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
 
 /**
  * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of sixteen configurable numbers is one small tested function.
+ * coverage cost of eighteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this

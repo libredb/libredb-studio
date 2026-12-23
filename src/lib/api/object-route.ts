@@ -108,6 +108,11 @@ import { logger } from "@/lib/logger";
  *   refuses from the body and its own bounds is refused before any open. `run` answers the response itself, a file's
  *   bytes being no JSON (`ContentRun`). Its failures are answered as a content read, and one after the response was
  *   answered is logged (`ContentRequestContext.brokeOff`).
+ * - `{ writes: "upload", readBody }`, which the upload route passes: a record whose declared calls do not offer
+ *   `objects.upload` is refused before any open as the source arm refuses `objects.source`, and `run` is handed a function
+ *   that opens the source target of the record's editor session when the route calls it, as the edit arm's is, so what the
+ *   route refuses from the body, its tokens and its own bounds is refused before any open. Its failures are answered as
+ *   an upload's. It alone has a rate limit of its own, since a file goes up in many requests (./rate-limit).
  * - `{ request: "editPlan" | "editApply", readBody? }`, which the edit plan and the edit apply pass: a record that
  *   does not offer the request (`EngineOffers.objectEdit`) is refused before any open as `FacetNotOfferedError` naming
  *   the request, 400, outcome not-sent. A provider package's record whose manifest offers `objects.edit` is handed to
@@ -172,6 +177,12 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
+  run: EditSessionRun,
+  options: { readonly writes: "upload"; readonly readBody: SessionBodyReader },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
   run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
   options: { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> },
 ): Promise<NextResponse>;
@@ -181,6 +192,7 @@ export async function handleObjectRequest(
   run: TreeRun | SourceRun | EditSessionRun | ContentRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" | "content" }
+    | { readonly writes: "upload"; readonly readBody: SessionBodyReader }
     | { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> }
     | {
         readonly request: ProviderRequest;
@@ -190,7 +202,8 @@ export async function handleObjectRequest(
   // Ahead of body parsing: an unauthenticated caller never gets a body parsed on its behalf, and
   // the rate limiter sees the request before any work is done for it. Same ordering, and the same
   // reason, as `src/app/api/db/provider-meta/route.ts`.
-  const guard = await guardRoute({ route: `POST /${route}`, bucket: "query", request: req });
+  const bucket = "writes" in options ? options.writes : "query";
+  const guard = await guardRoute({ route: `POST /${route}`, bucket, request: req });
   if ("response" in guard) return guard.response;
 
   // Core's scrub of the resolved connection, held out here for the `catch` below: before the connection resolves no
@@ -198,7 +211,7 @@ export async function handleObjectRequest(
   const state: RequestState = {};
   try {
     const readBody = "readBody" in options ? options.readBody : undefined;
-    const body = await (readBody === undefined ? readDefaultBody(req) : readBody(req));
+    const body = await (readBody === undefined ? readDefaultBody(req) : readBody(req, guard.session));
 
     // The body goes to the resolve as-is, unlike the schema routes, which also accept a
     // bare connection object AS the whole body. These routes always carry named fields beside the
@@ -219,10 +232,15 @@ export async function handleObjectRequest(
         const tree = () => metadataTreeTarget(guard.session, connection, engine);
         return await readRun("tree read", tree, run as TreeRun, body, resolved, state);
       }
-      assertReadOffered(engine, options.reads);
+      assertFacetOffered(engine, options.reads);
       const source = () => editorSourceTarget(guard.session, connection, engine);
       if (options.reads === "content") return await contentRun(source, run as ContentRun, body, resolved, state);
       return await readRun("source read", source, run as SourceRun, body, resolved, state);
+    }
+    if ("writes" in options) {
+      assertFacetOffered(engine, options.writes);
+      const open = () => editorSourceTarget(guard.session, connection, engine);
+      return await editRun("upload", open, run as EditSessionRun, body, resolved, state);
     }
     assertRequestOffered(engine, options.request);
     if (options.request === "keyScan") {
@@ -276,6 +294,9 @@ type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRe
  * key scan route's `run`, on the session target it walks a provider package's key space on (./key-scan).
  */
 type SourceRun = (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
+
+/** The upload route's reader of a request's body, told whose request it is before a byte of it is read. */
+type SessionBodyReader = (req: NextRequest, session: TreeRequestContext["session"]) => Promise<Record<string, unknown>>;
 
 /**
  * An edit route's `run`, on a provider package's engine: `open` opens the source target of the record's editor
@@ -434,14 +455,14 @@ function openedWhenAsked(
 }
 
 /**
- * Refuses the source read or the content read for `engine` when its record is a provider package's whose declared calls
- * do not offer it, `objects.source` or `objects.content`, before any open: `FacetNotOfferedError` of the object facet
- * naming it, outcome not-sent. A package session's whose open withdrew the facet is read after the open by the route
- * (`requireSourceReader`, `requireContentReader`).
+ * Refuses the source read, the content read or the upload for `engine` when its record is a provider package's whose
+ * declared calls do not offer it, `objects.source`, `objects.content` or `objects.upload`, before any open:
+ * `FacetNotOfferedError` of the object facet naming it, outcome not-sent. A package session's whose open withdrew the
+ * facet is read after the open by the route (`requireSourceReader`, `requireContentReader`, `requireUploader`).
  *
- * @throws {FacetNotOfferedError} Not-sent, when the package does not offer the read.
+ * @throws {FacetNotOfferedError} Not-sent, when the package does not offer the call.
  */
-function assertReadOffered(engine: EngineRecord, facet: "source" | "content"): void {
+function assertFacetOffered(engine: EngineRecord, facet: "source" | "content" | "upload"): void {
   if (checkObjectsFacet(servedPackage(engine).session.calls, facet).length === 0) return;
   const error = new FacetNotOfferedError(
     `This connection's provider package does not offer objects.${facet}, so Studio opened nothing.`,
@@ -983,6 +1004,18 @@ export function requireContentReader(session: ObjectsSession, engine: string, ki
   const offered = checkObjectsFacet(session.calls, "content").length === 0;
   if (offered && session.objectModel?.objectKinds.find(({ id }) => id === kind)?.hasContent === true) return;
   throw new ObjectRouteError(`${engine} hands over no content for kind "${kind}"`, 400, undefined, NOT_SENT);
+}
+
+/**
+ * The most bytes a file put under an object of kind `kind` holds, or a 400, outcome not-sent, where the connection's
+ * session takes none, as `requireSourceReader` refuses a source read: a session whose open withdrew `objects.upload`, or
+ * a kind its object model states takes no file, or does not state.
+ */
+export function requireUploader(session: ObjectsSession, engine: string, kind: string): number {
+  const offered = checkObjectsFacet(session.calls, "upload").length === 0;
+  const takes = session.objectModel?.objectKinds.find(({ id }) => id === kind)?.takesUpload;
+  if (offered && takes) return takes.maxBytes;
+  throw new ObjectRouteError(`${engine} takes no file for kind "${kind}"`, 400, undefined, NOT_SENT);
 }
 
 /**

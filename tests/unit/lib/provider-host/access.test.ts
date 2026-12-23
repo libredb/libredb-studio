@@ -182,7 +182,7 @@ describe("the accessor", () => {
     expect((mixed as HostDefectError).refusals).toEqual([other, source]);
   });
 
-  test("a content request refused by the object model is Studio's model refusal, not-sent, in Studio's words", () => {
+  test("a content or an upload request refused by the object model is Studio's model refusal, not-sent, in Studio's words", () => {
     const view = { caller: callerOf(), deadlineSentence };
     for (const [rule, pointer, message] of [
       [
@@ -194,6 +194,16 @@ describe("the accessor", () => {
         "request-content-version-not-stated",
         "/version",
         "The request names a version of an object kind whose versions this connection's object model does not state, so Studio did not call the provider.",
+      ],
+      [
+        "request-upload-not-stated",
+        "/kind",
+        "The request names an object kind this connection's object model states takes no file, so Studio did not call the provider.",
+      ],
+      [
+        "request-upload-parts-not-stated",
+        "/action",
+        "The request puts a file in parts under an object kind whose files fit one part, so Studio did not call the provider.",
       ],
     ] as const) {
       const error = refusalError(refused([{ rule, pointer }], false), view);
@@ -220,6 +230,8 @@ describe("the accessor", () => {
       "request-source-not-stated",
       "request-content-not-stated",
       "request-content-version-not-stated",
+      "request-upload-not-stated",
+      "request-upload-parts-not-stated",
       "request-path-not-admitted",
     ]);
     const others = CALL_REFUSAL_RULES.filter((rule) => !handled.has(rule));
@@ -314,6 +326,8 @@ describe("the accessor", () => {
       "request-source-not-stated",
       "request-content-not-stated",
       "request-content-version-not-stated",
+      "request-upload-not-stated",
+      "request-upload-parts-not-stated",
       "request-path-not-admitted",
     ]);
     const others = CALL_REFUSAL_RULES.filter((rule) => !handled.has(rule));
@@ -330,7 +344,7 @@ describe("the accessor", () => {
       expect(Object.hasOwn(error, "outcome")).toBe(false);
       expect(errorKind(error)).toBe("internal");
     }
-    expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 11);
+    expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 13);
   });
 
   test("a host defect's message opens with the host's sentence, which names no bridge", () => {

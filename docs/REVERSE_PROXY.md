@@ -22,6 +22,13 @@ With direct client access, set `TRUST_PROXY_HEADERS=false` to ignore forwarded h
 `TRUSTED_PROXY_HOPS` selects the client address from the right of X-Forwarded-For when each trusted proxy appends one entry.
 Its default of zero selects the leftmost entry.
 
+## Request size
+
+A file goes up in requests of at most 9 MiB, so a proxy that bounds the request body must allow that much.
+nginx allows 1 MiB unless `client_max_body_size` says otherwise, and the ingress controller built on it reads the annotation `nginx.ingress.kubernetes.io/proxy-body-size`.
+Where the limit is lower, the proxy answers 413 itself and the page says that the answer came from in front of Studio.
+Caddy, Traefik and HAProxy set no such limit of their own.
+
 ## nginx
 
 Inside the public TLS virtual host, forward the original authority including its port.
@@ -34,6 +41,7 @@ location / {
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $remote_addr;
+    client_max_body_size 10m;
 }
 ```
 

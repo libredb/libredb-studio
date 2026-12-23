@@ -38,6 +38,7 @@ const GROUPS = {
     "PLAN_DECLINED",
   ],
   objectDownload: ["OBJECT_DOWNLOAD_REFUSED", "OBJECT_CONTENT_UNAVAILABLE", "OBJECT_CHANGED"],
+  objectUpload: ["OBJECT_UPLOAD_REFUSED", "OBJECT_UPLOAD_UNCONFIRMED", "UPLOAD_TOKEN_INVALID"],
   llm: ["LLM_SAFETY", "LLM_AUTH", "LLM_RATE_LIMIT", "LLM_CONFIG", "LLM_UNCONFIGURED", "LLM_STREAM", "LLM_ERROR"],
   rateLimit: ["RATE_LIMITED"],
   session: [
@@ -92,6 +93,10 @@ describe("ApiErrorCode", () => {
 
   test("contains the codes a refused download answers", () => {
     for (const code of GROUPS.objectDownload) expect(ApiErrorCode[code]).toBe(code);
+  });
+
+  test("contains the codes an upload that is not carried out answers", () => {
+    for (const code of GROUPS.objectUpload) expect(ApiErrorCode[code]).toBe(code);
   });
 
   test("contains generic error codes", () => {

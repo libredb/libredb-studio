@@ -398,6 +398,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/objects/request/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/search/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/source/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/objects/upload/route.ts": OBJECT_ROUTE,
     "src/app/api/db/sql-writing/route.ts": OBJECT_ROUTE,
   },
   handleMaintenanceRequest: {
