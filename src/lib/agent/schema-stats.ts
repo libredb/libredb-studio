@@ -65,7 +65,7 @@ export type AgentStatisticsUnavailableCode =
    * No verified statistics composition for this engine. The run has no size estimates
    * here; it may still be grounded in a schema — since #414 that is the ORDINARY case
    * on a type-id whose inventory comes from its own provider and that has no reader
-   * in its engine overlay's `statistics` (`languages/sql/engines/`), where `schemaKnown`
+   * in its server dialect's `statistics` (from `engineServerDialect`), where `schemaKnown`
    * is true and `statisticsShown` is false.
    */
   | "DIALECT_HAS_NO_STATISTICS"
@@ -94,8 +94,8 @@ export type AgentSchemaStatistics =
   | { readonly kind: "unavailable"; readonly reasonCode: AgentStatisticsUnavailableCode };
 
 /**
- * How one engine's statistics are read back (#1821): its server dialect's `statistics` member, supplied by the engine
- * overlay that composes the read, or `"unsupported"` there. The SDK's type (`@libredb/provider-sdk/agent`), so a
+ * How one engine's statistics are read back (#1821): its server dialect's `statistics` member, answered by `engineServerDialect` from the
+ * engine's record, or `"unsupported"` there. The SDK's type (`@libredb/provider-sdk/agent`), so a
  * provider package's statistics builder is typed by the same declaration.
  */
 export type { AgentStatisticsReading } from "@libredb/provider-sdk/agent";

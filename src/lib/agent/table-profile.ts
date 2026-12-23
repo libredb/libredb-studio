@@ -128,9 +128,9 @@ const EMAIL_SHAPE = "%_@_%._%";
 export const DIGIT_RUN_LENGTH = 9;
 
 /**
- * How one engine composes a profile: the server dialect member `profileComposition`, which each SQL engine's overlay
- * in `languages/sql/engines/` supplies or declares `"unsupported"`. The core passes the shapes' own constants into the
- * shape tests, so an overlay needs nothing from this module but its types. The SDK's type
+ * How one engine composes a profile: the server dialect member `profileComposition`, which `engineServerDialect` answers from
+ * the engine's record, or `"unsupported"`. The core passes the shapes' own constants into the
+ * shape tests, so a dialect needs nothing from this module but its types. The SDK's type
  * (`@libredb/provider-sdk/agent`), so a provider package's shape tests are typed by the same declaration.
  */
 export type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
