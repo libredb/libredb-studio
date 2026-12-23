@@ -1567,6 +1567,8 @@ export const AgentRail = React.memo(function AgentRail({
    * are asking about a run the server still has open.
    */
   const runOpen = run.runId !== null && OPEN_STATUSES.has(run.timeline.status);
+  /** A change stops this run and opens another, which would not start in a window that is too small. */
+  const canChangeWorkflow = runOpen && !modelWindow.tooSmall;
 
   /** Whether the objective is a box to type in or a line saying what was asked. */
   const objectiveEditable = !runOpen || editingObjective;
@@ -2591,7 +2593,7 @@ export const AgentRail = React.memo(function AgentRail({
           <div data-testid="agent-opened-as" className="mt-2 text-[0.625rem] text-fg-muted">
             <p>
               {OPENED_AS_SENTENCES[run.timeline.workflowReading](WORKFLOW_LABELS[run.timeline.workflowType])}
-              {runOpen && (
+              {canChangeWorkflow && (
                 <button
                   type="button"
                   data-testid="agent-opened-as-change"
@@ -2604,7 +2606,7 @@ export const AgentRail = React.memo(function AgentRail({
                 </button>
               )}
             </p>
-            {runOpen && changeOpen && (
+            {canChangeWorkflow && changeOpen && (
               <div id="agent-change-workflow" className="mt-1">
                 {/*
                   Said before the click, not discovered after it. A run's workflow cannot

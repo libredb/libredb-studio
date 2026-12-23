@@ -260,6 +260,12 @@ A model that cannot be driven either way is refused, and the rail shows *"This m
 
 A bad key, a rate limit or an unavailable provider is not a refusal of the model: the run starts and fails with its own sentence.
 So does a question whose data did not fit the model's context window: ask for fewer rows or columns, or have the model served with a larger window.
+
+A model needs a context window of at least 16,384 tokens, and the agent is tested from 32,768.
+Between the two the rail says so above the question and the agent works.
+Under 16,384 **Start** is disabled: **How to fix it** says what to change, and **Check again** reads the window again without reloading the page.
+Earlier answers stay readable.
+
 To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the models measured to work are listed in [llms/README.md](./llms/README.md).
 
 ## History

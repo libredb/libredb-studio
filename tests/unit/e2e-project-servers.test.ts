@@ -262,3 +262,35 @@ describe("the storage mode spec runs against the store-mode server", () => {
     expect(server?.env?.STORAGE_PROVIDER).toBeDefined();
   });
 });
+
+// The specs that drive an answer of the agent (#3884) need a server whose model is the stand-in they start themselves.
+// No other server may have a model, or the agent's panel would open in every other spec.
+describe("the agent specs run against a server of their own whose model is the stand-in", () => {
+  const SPEC = "agent-window.spec.ts";
+  const AGENT_SERVER = `http://localhost:${Number(process.env.E2E_AGENT_PORT ?? 3016)}`;
+  const MODEL_SERVER = `http://127.0.0.1:${Number(process.env.E2E_AGENT_MODEL_PORT ?? 3017)}/v1`;
+  const projects = config.projects ?? [];
+  const servers = Array.isArray(config.webServer) ? config.webServer : [];
+  const agent = servers.find((server) => server.url === AGENT_SERVER);
+
+  test("the spec is left out of the shared chromium project and runs only on the agent server", () => {
+    expect(matches(projects.find((project) => project.name === "chromium")?.testIgnore, SPEC)).toBe(true);
+    const owners = projects.filter((project) => matches(project.testMatch, SPEC));
+    expect(owners.map((project) => [project.name, project.use?.baseURL, project.workers])).toEqual([
+      ["chromium-agent", AGENT_SERVER, 1],
+    ]);
+  });
+
+  test("that server alone has a model, on the stand-in's loopback port", () => {
+    const setting = servers
+      .filter((server) => server.env?.LLM_API_URL !== undefined)
+      .map((server) => [server.url, server.env?.LLM_API_URL]);
+    expect(setting).toEqual([[AGENT_SERVER, MODEL_SERVER]]);
+  });
+
+  test("it starts with an empty agent state directory of its own", () => {
+    expect(agent?.command).toStartWith("rm -rf data-e2e-agent && ");
+    expect(agent?.env?.WORKFLOW_LOCAL_DATA_DIR).toBe("./data-e2e-agent/agent");
+    expect(agent?.env?.STORAGE_SQLITE_PATH).toStartWith("./data-e2e-agent/");
+  });
+});

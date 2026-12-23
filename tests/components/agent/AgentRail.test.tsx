@@ -6116,6 +6116,23 @@ describe("AgentRail", () => {
         expect(deleteCalls(fetchMock)).toEqual([]);
       });
 
+      // Changing stops the run that is open, and under the minimum window nothing could replace it.
+      test("a run cannot be changed while the window is too small to start another", async () => {
+        const { view } = await inferredRun();
+        expect(view.getByTestId("agent-opened-as-change")).toBeTruthy();
+
+        servedWindow = 16_383;
+        try {
+          // The press is what draws the rail again here; with the real hook the new reading does.
+          fireEvent.click(view.getByTestId("agent-opened-as-change"));
+          expect(view.queryByTestId("agent-opened-as-change")).toBeNull();
+          expect(view.queryByTestId("agent-change-workflow-operations")).toBeNull();
+          expect(view.getByTestId("agent-opened-as")).toBeTruthy();
+        } finally {
+          servedWindow = 32_768;
+        }
+      });
+
       // The change panel closes at the first press, as it does on an operator's connection, and a press while the
       // replacement's flush is out opens nothing more: one stop and one replacement.
       test("a second press while a replacement's flush is out opens no second replacement", async () => {
