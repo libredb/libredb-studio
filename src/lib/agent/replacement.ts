@@ -151,7 +151,12 @@ function fittedSql(before: string, old: string, after: string, block: string, gr
   const oldEnd = endOf(wholeParts.filter(({ start, end }) => start >= from && end <= until));
   const blockEnd = endOf(parts);
   if (oldEnd.separatorsInside !== blockEnd.separatorsInside) return null;
+  // A block with fewer statements than the place would remove what nobody asked about.
+  if (statementsOf(old, partsOf(old, grammar), grammar).length > statementsOf(block, parts, grammar).length)
+    return null;
   const goesOn = statements.some(({ start, end }) => start < until && end > until);
+  // Nothing says to which statement of the block belongs what goes on behind a place of several.
+  if (goesOn && statements.some(({ start, end }) => start >= from && end <= until)) return null;
   const next = wholeParts.find((part) => part.start >= until && !isComment(part))?.kind;
 
   // The block's own ends are left out where the end behind the place is there or the statement goes on.

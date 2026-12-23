@@ -121,6 +121,7 @@ It runs nothing, and one Undo brings the old text back.
 The button is there only while the tab still holds the text you asked about.
 It is not there when you attached two texts of the editor, because nothing says which of them the answer is for.
 In an SQL tab it is also not there when the query would not fit: when you selected a part of a quoted text or of a comment, when the answer leaves one of them open, or when a statement beside it would change.
+Nor is it there when what you asked about holds more statements, or more `GO` or `/` lines, than the answer, or when your selection holds a whole statement and ends inside the next one.
 
 ## Conversations
 

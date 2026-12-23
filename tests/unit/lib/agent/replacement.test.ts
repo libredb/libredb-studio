@@ -62,12 +62,13 @@ describe("what an answer can replace", () => {
   });
 
   test("a whole tab", () => {
-    const attachments = [taken(attachEditorText(TAB, null))];
-    expect(replacementOf(attachments, fenced("SELECT 7;"), [TAB], SQL)).toEqual({
+    const tab = { ...TAB, text: "SELECT nme FROM users;\n" };
+    const attachments = [taken(attachEditorText(tab, null))];
+    expect(replacementOf(attachments, fenced("SELECT 7;"), [tab], SQL)).toEqual({
       button: "Replace my query",
       query: "SELECT 7;",
       tab: { id: "tab-1", name: "Query 1" },
-      range: wholeRange(TEXT),
+      range: wholeRange(tab.text),
       text: "SELECT 7;\n",
     });
   });
@@ -265,7 +266,25 @@ describe("what follows the replaced text stays code", () => {
     const text = "SELECT 1;\nDELETE FROM a\nWHERE id = 1";
     const part = "SELECT 1;\nDELETE FROM a";
     expect(replaced(text, part, "SELECT 1;\nDELETE FROM a;\nSELECT 3")).toBeNull();
-    expect(replaced(text, part, "SELECT 2;\nDELETE FROM b;")).toBe("SELECT 2;\nDELETE FROM b\nWHERE id = 1");
+    // Nothing says which statement of the block the condition is for.
+    expect(replaced(text, part, "DELETE FROM a;\nSELECT 9")).toBeNull();
+    expect(replaced(text, part, "SELECT 2;\nDELETE FROM b;")).toBeNull();
+    expect(replaced(text, "1;\nDELETE FROM a", "2;\nDELETE FROM b")).toBe("SELECT 2;\nDELETE FROM b\nWHERE id = 1");
+  });
+
+  const THREE = "SELECT 1;\nSELECT nme FROM a;\nSELECT 3;";
+  const BODY = "CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1;\n  SELECT 2;\nEND";
+  test.each([
+    ["a tab of three, answered with one", THREE, THREE, "SELECT name FROM a;", null],
+    ["a tab of three, answered with two", THREE, THREE, "SELECT 1;\nSELECT name FROM a;", null],
+    ["a tab of three, answered with three", THREE, THREE, THREE.replace("nme", "name"), THREE.replace("nme", "name")],
+    ["one of three", THREE, "SELECT nme FROM a;", "SELECT name FROM a;", THREE.replace("nme", "name")],
+    ["two of three, answered with one", THREE, "SELECT 1;\nSELECT nme FROM a;", "SELECT name FROM a;", null],
+    ["one, answered with two", "SELECT 1", "SELECT 1", "SELECT 1;\nSELECT 2", "SELECT 1;\nSELECT 2"],
+    ["one between comments", "-- a;\nSELECT 1; -- b;", "-- a;\nSELECT 1; -- b;", "SELECT 2", "SELECT 2;"],
+    ["two of a body, answered with one", BODY, "SELECT 1;\n  SELECT 2;", "SELECT 9;", null],
+  ])("the place holds no more statements than the block: %s", (_what, text, part, block, want) => {
+    expect(replaced(text, part, block, languageOf("mssql"))).toBe(want);
   });
 
   test("what a mark means is the engine's own", () => {
