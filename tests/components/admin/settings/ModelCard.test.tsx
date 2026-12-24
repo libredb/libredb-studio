@@ -117,7 +117,7 @@ describe("the state of the model", () => {
     expect(described(field("Model provider"))).toContain("Default: Google Gemini (gemini)");
   });
 
-  test("a model that is set up is named, and what keeps the agent off is said beside it", async () => {
+  test("a model that is set up is named", async () => {
     const { inside, view } = await card(over(OPENAI));
     expect(inside.getByText("Set up. Studio asks model-a at OpenAI.")).not.toBeNull();
     view.unmount();
@@ -128,10 +128,6 @@ describe("the state of the model", () => {
     const hidden = modelRows(OPENAI).map((row) => (row.name === "LLM_MODEL" ? { ...row, value: null } : row));
     const third = await card(settingsAnswer({ settings: hidden }));
     expect(third.inside.getByText("Set up. Studio asks OpenAI.")).not.toBeNull();
-    third.view.unmount();
-    const agent = { on: false, sentence: "The agent is switched off." };
-    const second = await card(over(OPENAI, { states: { ai: { on: true, sentence: null }, agent, mcp } }));
-    expect(second.inside.getByText("The agent does not run: The agent is switched off.")).not.toBeNull();
   });
 });
 

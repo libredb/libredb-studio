@@ -32,6 +32,8 @@ export interface FieldExtras {
   readonly isSecretGoing?: boolean;
   /** Closes the field although the page can be changed. */
   readonly isClosed?: boolean;
+  /** When a value saved behind a closed field is used. It is then offered to be removed. */
+  readonly savedBehind?: string;
   /** The words for the values of a choice that do not explain themselves. */
   readonly valueLabels?: Readonly<Record<string, string>>;
 }
@@ -134,7 +136,7 @@ export interface SettingFieldProps {
 /** One setting of a card: its field, where its value comes from, what that value means, and what is wrong with it. */
 export function SettingField(props: SettingFieldProps) {
   const { setting, extras = {}, draft, refused, isBusy, onType, onUseDefault, onRemove } = props;
-  const { hints = [], notes = [], warning = null, isClosed = false, goesWithIt } = extras;
+  const { hints = [], notes = [], warning = null, isClosed = false, goesWithIt, savedBehind } = extras;
   const { name, label, help, control, lockedBy, stored, problem, secret } = setting;
   const id = settingFieldId(name);
   const choices = choicesOf(control);
@@ -284,6 +286,16 @@ export function SettingField(props: SettingFieldProps) {
             action="Remove it"
             actionLabel={`Remove it: the saved value of ${label}`}
             isOff={isOff}
+            isBusy={isBusy}
+            onAction={onRemove}
+          />
+        )}
+        {savedBehind !== undefined && !isLocked && stored !== null && (
+          <TextWithButton
+            sentence={savedBehind}
+            action="Remove it"
+            actionLabel={`Remove it: the saved value of ${label}`}
+            isOff={props.isOff}
             isBusy={isBusy}
             onAction={onRemove}
           />

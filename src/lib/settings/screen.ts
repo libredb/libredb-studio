@@ -457,6 +457,15 @@ function windowProblem(): string | null {
   return windowRangeSentence({ total, basis: "setting" });
 }
 
+/**
+ * What GET /api/agent/config tells of the agent, with what stops every question once it is available; nothing where its
+ * switch keeps it off, which the page has itself.
+ */
+function agentState(agent: AgentAvailability, ai: string | null): FeatureState {
+  if (agent.available) return stateOf(ai ?? windowProblem());
+  return agent.reason === "OPERATOR_DISABLED" ? { on: false, sentence: null } : stateOf(agent.detail);
+}
+
 /** What GET /api/mcp/token tells of MCP; nothing where all that keeps it off is its switch. */
 function mcpState(): FeatureState {
   const { state, problems } = mcpChannelStatus();
@@ -493,11 +502,7 @@ function answerFrom(
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
     record: snapshot === null ? NO_RECORD : recordOf(snapshot),
     signedInRecently: signedInRecently(session),
-    states: {
-      ai: stateOf(ai),
-      agent: stateOf(agent.available ? (ai ?? windowProblem()) : agent.detail),
-      mcp: mcpState(),
-    },
+    states: { ai: stateOf(ai), agent: agentState(agent, ai), mcp: mcpState() },
     warnings,
     history: versions && versions.map(historyLine),
     settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],

@@ -7,6 +7,7 @@ import type { SettingsAnswer } from "@/lib/settings/answer";
 import { modelDraftsAfter, modelProvider, removingTakesKey, savingRemovesKey } from "./model-drafts";
 import type { EditedRow, FieldExtras } from "./SettingField";
 import { SettingsCard } from "./SettingsCard";
+import { SeenAfterReload } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 
 /** What a person needs to know to fill the card in for a provider. */
@@ -141,12 +142,9 @@ function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], isOff: bool
   } satisfies Record<string, FieldExtras>;
 }
 
-/**
- * What Studio asks, or what is missing, and what the agent lacks beside it. It does not say that the model works, which
- * the settings alone cannot tell.
- */
+/** What Studio asks, or what is missing. It does not say that the model works, which the settings alone cannot tell. */
 function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean }) {
-  const { ai, agent } = answer.states;
+  const { ai } = answer.states;
   const valueOf = (name: string) => answer.settings.find((setting) => setting.name === name)?.value ?? null;
   const model = valueOf("LLM_MODEL");
   const provider = PROVIDER_TEXTS[providerOf(valueOf("LLM_PROVIDER") ?? undefined)].name;
@@ -160,7 +158,6 @@ function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean 
       ) : (
         <p className="text-warning">{ai.sentence}</p>
       )}
-      {ai.on && !agent.on && <p className="text-warning">{`The agent does not run: ${agent.sentence}`}</p>}
     </div>
   );
 }
@@ -168,9 +165,7 @@ function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean 
 /** What a save of the model leaves to know: that it cannot be asked yet, or who sees the change later. */
 function AfterSave({ ai }: { ai: SettingsAnswer["states"]["ai"] }) {
   return ai.on ? (
-    <p className="text-sm break-words text-fg-secondary">
-      People who have Studio open see the change to the agent after they load the page again.
-    </p>
+    <SeenAfterReload />
   ) : (
     <p className="text-sm break-words text-warning">{`The model cannot be asked yet: ${ai.sentence}`}</p>
   );

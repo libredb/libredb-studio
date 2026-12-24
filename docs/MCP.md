@@ -57,7 +57,7 @@ After the seed file or a ticked connection changes, a client reconnects to read 
 A user who keeps connections in Studio's server storage can expose one to their own MCP tokens.
 The server allows it only while all of these hold, and `/settings/mcp` names each one that does not:
 
-- `LIBREDB_AI_ON_USER_CONNECTIONS` is `true`; it is off by default and takes the spellings `ALLOW_CUSTOM_CONNECTIONS` takes.
+- `LIBREDB_AI_ON_USER_CONNECTIONS` is `true`, in the environment or saved on **Admin, Settings**; it is off by default and takes the spellings `ALLOW_CUSTOM_CONNECTIONS` takes.
   It is off too while Studio does not know its stored value, and the screen says that.
 - `STORAGE_PROVIDER` is `sqlite` or `postgres`, so the server holds the connection ([STORAGE.md](./STORAGE.md)).
 - Custom connections are on (`ALLOW_CUSTOM_CONNECTIONS`, [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#custom-connections)).

@@ -111,6 +111,20 @@ export function limitRows(limits: Limits = {}): SettingRow[] {
   ];
 }
 
+/** The four settings of the agent that the page edits, in another order than the card shows them. */
+export function agentRows(limits: Limits = {}): SettingRow[] {
+  const group = "agent";
+  const time = { kind: "number", min: 1, max: 179_999, zero: null, unit: "ms" } as const;
+  const control = { kind: "switch" } as const;
+  const settings = [
+    { name: "AGENT_MODEL_TURN_TIMEOUT_MS", group, label: "Model call timeout", default: "90000", control: time },
+    { name: "LIBREDB_AGENT_THREAD_CONTEXT", group, label: "Conversation context", default: "true", control },
+    { name: "LIBREDB_AI_ON_USER_CONNECTIONS", group, label: "AI on users' connections", default: "false", control },
+    { name: "LIBREDB_AGENT_ENABLED", group, label: "Agent", default: "true", control },
+  ] as const;
+  return settings.map((setting) => editedRow(setting, limits));
+}
+
 /** What a server holds of the AI model: texts saved on the page, whether a key is saved, and the environment. */
 export interface Model {
   readonly saved?: Readonly<Record<string, string>>;

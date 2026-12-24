@@ -90,6 +90,15 @@ export function RequestNotice({
   );
 }
 
+/** What a saved change of the agent leaves to know: the browser asks for the agent once, when Studio opens. */
+export function SeenAfterReload() {
+  return (
+    <p className="text-sm break-words text-fg-secondary">
+      People who have Studio open see the change to the agent after they load the page again.
+    </p>
+  );
+}
+
 const BOX = "space-y-2 rounded-lg border p-3 text-sm break-words";
 
 /** What holds for every card: why nothing can be saved, that the store does not answer, and the warnings about it. */
