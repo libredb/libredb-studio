@@ -4129,7 +4129,7 @@ export async function runInvestigation(
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
     const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
-      // Asked here too: reading the schema takes its time, and a request that was too large is sent again.
+      // Asked here and not once for a turn: reading the schema takes its time, and a request that was too large goes again.
       await refuseSwitchedOff(record.connectionId);
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
@@ -4334,7 +4334,6 @@ export async function runInvestigation(
 
     /** One turn: the model's move and everything it asked for. `null` = keep going. */
     const driveTurn = async (remainingMs: number): Promise<AgentInvestigationResult | null> => {
-      await refuseSwitchedOff(record.connectionId);
       // Inside the drive rather than before the loop, so a run that is already
       // cancelled or already out of time ends without reading a catalog first.
       if (!contextEstablished) {
