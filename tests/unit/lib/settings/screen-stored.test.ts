@@ -348,6 +348,39 @@ describe("the history", () => {
     expect(read.history?.map(({ version }) => version)).toEqual([2, 1]);
   });
 
+  test("is null from a store whose list never agrees with its newest version, which is asked three times", async () => {
+    store.rows = [settingsRecord(1)];
+    const list = store.listSettingsVersions.bind(store);
+    let asked = 0;
+    store.listSettingsVersions = async (limit) => {
+      asked += 1;
+      if (asked > 20) throw new Error("The list was asked too often.");
+      return (await list(limit)).slice(1);
+    };
+    const read = await answer();
+    expect(read.history).toBeNull();
+    expect(read.record).toMatchObject({ state: "applied", version: 1, sentence: null });
+    expect(asked).toBe(3);
+  });
+
+  test("and the record agree about a version that is changed under its number while the list is on its way", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    const list = store.listSettingsVersions.bind(store);
+    let asked = 0;
+    store.listSettingsVersions = async (limit) => {
+      asked += 1;
+      const listed = await list(limit);
+      if (asked === 1) {
+        store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
+        await installedStoredSettings()?.readNow();
+      }
+      return listed;
+    };
+    const read = await answer();
+    expect(read.record).toMatchObject({ state: "refused", version: 1 });
+    expect(read.history).toMatchObject([{ version: 1, state: "changed" }]);
+  });
+
   test("a store that goes away after its list showed another version leaves the values read last, without a list", async () => {
     store.rows = [settingsRecord(1)];
     const list = store.listSettingsVersions.bind(store);

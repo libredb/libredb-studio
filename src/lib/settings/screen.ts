@@ -409,6 +409,9 @@ const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
 /** How many versions the page lists. */
 const HISTORY_MAX = 20;
 
+/** How often one answer asks for a list that ends in the version this Studio read. */
+const HISTORY_TRIES = 3;
+
 function historyLine(judged: JudgedVersion): HistoryLine {
   const { version, kind: state } = judged;
   if (judged.kind !== "genuine") {
@@ -500,25 +503,27 @@ function hasSameRows(a: SettingsSnapshot, b: SettingsSnapshot): boolean {
  * The answer from what the service holds once everything else is known, for a store that `answered` or did not. The
  * agent's availability waits for a directory and reads the settings before that, and the versions are a read of their
  * own, so both are asked again where another request read the store meanwhile. Where another replica saved meanwhile, the
- * store is read again first: one answer never holds two versions. A directory that did not answer in time is not asked
- * again, and what is known without it is read together with the rows.
+ * store is read again first, and a list that never agrees is left out: one answer never holds two versions. A directory
+ * that did not answer in time is not asked again, and what is known without it is read together with the rows.
  */
 async function answerAsHeld(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
   const service = storedSettings();
   const warnings = await settingsWarnings(answered ? STORE : null);
   let answers = answered;
+  let disagreed = 0;
   let isLedgerSilent = false;
   for (;;) {
     const before = service.snapshot();
     // oxlint-disable-next-line no-await-in-loop -- asked again only where the rows changed under the answer.
     const [agent, versions]: [AgentAvailability | null, readonly JudgedVersion[] | null] = await Promise.all([
       isLedgerSilent ? null : agentInTime(),
-      answers ? service.versions(HISTORY_MAX) : null,
+      answers && disagreed < HISTORY_TRIES ? service.versions(HISTORY_MAX) : null,
     ]);
     isLedgerSilent = agent === null;
     const snapshot = service.snapshot();
     if (!hasSameRows(before, snapshot)) continue;
     if (versions !== null && (versions[0]?.version ?? 0) !== snapshot.storeVersion) {
+      disagreed += 1;
       // oxlint-disable-next-line no-await-in-loop -- as above.
       answers = await service.readNow();
       continue;
