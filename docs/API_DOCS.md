@@ -224,7 +224,8 @@ While the store does not answer, GET still answers 200, with the values read las
 - `baseVersion` is the `record.version` the change was made on, 0 for a store without one.
 - `set` maps names to texts, without the space around them, and `unset` lists the stored values to remove; both are optional.
   Together they name at most as many settings as have a `control`.
-- `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards everything.
+- `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards every value.
+  A stored key stays only where this Studio held it before and it was typed for the provider and the address of that record; `LLM_API_KEY` in `unset` removes it.
 
 A key is taken and never answered: its row says only whether one is set and whether the stored one is in force.
 It is stored for the provider and the address it is saved with.

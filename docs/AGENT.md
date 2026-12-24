@@ -12,7 +12,7 @@ The *ledger* is where each run is recorded while it works.
 ## Turning it on
 
 There is no switch to turn the agent on.
-Studio derives it from two facts at run time: a model is configured through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
+Studio derives it from two facts at run time: a model is configured, on **Admin, Settings** or through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
 Configuring a model is the opt-in.
 
 `LIBREDB_AGENT_ENABLED` is the off-switch.
@@ -630,7 +630,7 @@ What a user lost:
 | --- | --- | --- |
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
 | `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether the model is sent the earlier questions of a conversation. |
-| `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on. |
+| `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on; also a field on **Admin, Settings**. |
 | `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
