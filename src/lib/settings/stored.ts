@@ -318,6 +318,8 @@ export function createStoredSettings({
   return {
     read(name): SettingReading {
       if (held === null) return { from: "unknown", reason: refused === null ? "unread" : "refused" };
+      // A stored secret is never "not set", also where this version cannot open it.
+      if (Object.hasOwn(held.secrets, name)) return { from: "unknown", reason: "invalid" };
       const text = held.values[name];
       if (text === undefined) return { from: "default" };
       const usable = isEditableSetting(name) && !("problem" in acceptedText(name, text));

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createLLMProvider } from "@/lib/llm/factory";
 import { logger } from "@/lib/logger";
 import type { SettingsDocument } from "@/lib/settings/document";
 import {
@@ -17,12 +18,14 @@ import {
   startStoredSettings,
   type StoredSettingsService,
 } from "@/lib/settings/stored";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { readSetting } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import { signDocument } from "@/lib/storage/settings-record";
 import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow } from "@/lib/storage/types";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
+import { NOTHING_FOR_THE_MODEL } from "../../../helpers/stored-settings";
 
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
@@ -600,6 +603,29 @@ describe("what is in force", () => {
     await service.upToDate();
     expect(service.read("LLM_MODEL")).toEqual({ from: "unknown", reason: "invalid" });
     expect(service.read("LLM_API_URL")).toEqual({ from: "default" });
+  });
+
+  test("a secret the record names is unknown, and no request leaves without it", async () => {
+    store.rows = [genuine(1, { secrets: { LLM_API_KEY: randomUUID() } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read("LLM_API_KEY")).toEqual({ from: "unknown", reason: "invalid" });
+
+    installStoredSettings(service);
+    for (const name of Object.keys(NOTHING_FOR_THE_MODEL)) delete process.env[name];
+    process.env.LLM_PROVIDER = "custom";
+    process.env.LLM_API_URL = "http://llm.test/v1";
+    process.env.LLM_MODEL = "a-model";
+    const asked = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("")) as never);
+    try {
+      const question = createLLMProvider().then((provider) =>
+        provider.stream({ messages: [{ role: "user", content: "How many?" }] }),
+      );
+      await expect(question).rejects.toThrow(unknownSettingSentence("LLM_API_KEY", "invalid"));
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      asked.mockRestore();
+    }
   });
 
   test("the sealed rows are those of the last read, also beside a record that did not change", async () => {
