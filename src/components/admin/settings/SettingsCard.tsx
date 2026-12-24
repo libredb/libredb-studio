@@ -74,7 +74,7 @@ export function SettingsCard({
           aria-disabled={!canSave}
           className="self-start bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:cursor-default aria-disabled:opacity-50 sm:self-center"
         >
-          {edit.saving && <Spinner role={undefined} aria-label={undefined} aria-hidden />}
+          {edit.saving && <Spinner aria-hidden />}
           Save
         </Button>
         <RequestNotice edit={edit} isHere={(notice) => notice.names.some((name) => names.includes(name))} />

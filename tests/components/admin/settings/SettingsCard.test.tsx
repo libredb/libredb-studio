@@ -34,7 +34,9 @@ async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: a
   const field = (label: string) => within(form).getByLabelText(label) as HTMLInputElement;
   const type = (label: string, text: string) => fireEvent.change(field(label), { target: { value: text } });
   const save = within(form).getByRole("button", { name: "Save File limits" });
-  return { view, form, field, type, save, sent, notice: within(form).getByRole("status", { hidden: true }) };
+  const notice = form.querySelector<HTMLElement>('[aria-live="polite"]');
+  if (notice === null) throw new Error("The card has no live region.");
+  return { view, form, field, type, save, sent, notice };
 }
 
 /** What a screen reader reads after the name of the field. */

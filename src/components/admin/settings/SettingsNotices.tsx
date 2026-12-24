@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 
-export function LoadAgain({ edit }: { edit: Pick<AdminSettings, "saving" | "readAgain"> }) {
+function LoadAgain({ edit }: { edit: Pick<AdminSettings, "saving" | "readAgain"> }) {
   return (
     <Button
       type="button"
@@ -38,7 +38,7 @@ const NOTICE_TEXT: Record<SettingsNotice["kind"], string> = {
 export function RequestNotice({ edit, isHere }: { edit: AdminSettings; isHere: (notice: SettingsNotice) => boolean }) {
   const notice = edit.notice !== null && isHere(edit.notice) ? edit.notice : null;
   return (
-    <div role="status" className="min-w-0 flex-1 space-y-2 empty:hidden">
+    <div aria-live="polite" className="min-w-0 flex-1 space-y-2 empty:hidden">
       {notice !== null && <p className={cn("text-sm break-words", NOTICE_TEXT[notice.kind])}>{notice.sentence}</p>}
       {notice?.next === "read-again" && <LoadAgain edit={edit} />}
       {notice?.next === "sign-in" && (

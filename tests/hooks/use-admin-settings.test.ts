@@ -6,7 +6,7 @@ import "../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { useAdminSettings } from "@/hooks/use-admin-settings";
+import { type SettingsNotice, useAdminSettings } from "@/hooks/use-admin-settings";
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
@@ -275,7 +275,7 @@ describe("a save nobody confirmed is looked up", () => {
 
   test("while the store does not answer, the text stays and the page can be read again until it does", async () => {
     const { result } = await saveFive(answers[0]![1], ok(fromMemory));
-    const open = {
+    const open: SettingsNotice = {
       kind: "failed",
       sentence: `${UNCONFIRMED} Your text is still here.`,
       next: "read-again",
@@ -330,7 +330,7 @@ describe("a session that has ended", () => {
   });
   afterEach(() => unregister());
 
-  const SIGN_IN = {
+  const SIGN_IN: SettingsNotice = {
     kind: "failed",
     sentence:
       "Session expired. Sign in again. Your text is still here: sign in in a new tab, then come back and save it.",

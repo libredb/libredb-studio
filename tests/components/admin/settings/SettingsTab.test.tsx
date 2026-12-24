@@ -299,7 +299,7 @@ describe("Admin, Settings", () => {
     mockGlobalFetch({ [PATH]: { status: 502, text: "<html></html>" } });
     fireEvent.click(view.getByRole("button", { name: "Load again" }));
     expect(
-      (await view.findByText(/^The settings could not be read\. HTTP 502/)).closest('[role="status"]'),
+      (await view.findByText(/^The settings could not be read\. HTTP 502/)).closest('[aria-live="polite"]'),
     ).not.toBeNull();
 
     mockGlobalFetch({ [PATH]: { json: settingsAnswer() } });
