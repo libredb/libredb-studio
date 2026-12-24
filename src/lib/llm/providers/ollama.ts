@@ -79,8 +79,8 @@ export class OllamaProvider extends BaseLLMProvider {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        // Ollama accepts 'ollama' or empty string as API key
-        Authorization: "Bearer ollama",
+        // Ollama itself asks for no key and accepts any; a proxy in front of it may ask for the configured one
+        Authorization: `Bearer ${this.config.apiKey || "ollama"}`,
       },
       body: JSON.stringify({
         model,
