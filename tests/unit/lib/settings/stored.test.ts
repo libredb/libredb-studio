@@ -394,6 +394,23 @@ describe("a save", () => {
     expect(service.read(UPLOAD)).toEqual({ from: "default" });
   });
 
+  test.each([
+    ["over an earlier version", 1, stored("5")],
+    ["over an empty store", 0, { from: "default" }],
+  ] as const)("a save deleted before it was read back is saved and not in force, %s", async (_, base, reading) => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })].slice(0, base);
+    const { service } = studio();
+    await service.upToDate();
+    const save = store.saveSettings.bind(store);
+    store.saveSettings = async (write) => {
+      await save(write);
+      store.rows.pop();
+    };
+    const outcome = await service.write(change(base, { values: { [UPLOAD]: "7" } }));
+    expect(outcome).toEqual({ kind: "saved", version: base + 1, inForce: false });
+    expect(service.read(UPLOAD)).toEqual(reading);
+  });
+
   test("times rise along the versions whatever the clocks say", async () => {
     const studios = [0, HOUR, -HOUR].map((off) => studio({ wall: START + off, running: 0 }));
     for (let round = 0; round < 6; round += 1) {

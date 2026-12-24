@@ -84,7 +84,10 @@ export interface SettingsChange {
 }
 
 export type WriteOutcome =
-  /** Written. `inForce` is false when this process has not read it back. */
+  /**
+   * Written. `inForce` is false when this process did not read it back: the store did not answer, or it holds something
+   * else in its place.
+   */
   | { readonly kind: "saved"; readonly version: number; readonly inForce: boolean }
   /** Nothing was written: the store is at `version`. */
   | { readonly kind: "conflict"; readonly version: number }
@@ -281,7 +284,8 @@ export function createStoredSettings({
       return { kind: "unconfirmed" };
     }
     const readBack = await readNow();
-    return { kind: "saved", version, inForce: readBack && refused === null };
+    const inForce = readBack && refused === null && held !== null && held.version >= version;
+    return { kind: "saved", version, inForce };
   }
 
   return {
