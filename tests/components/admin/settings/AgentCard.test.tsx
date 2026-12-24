@@ -253,6 +253,13 @@ describe("the first line", () => {
     expect(state()).toBe("The agent does not run: the agent's durable ledger cannot be written at /x.");
   });
 
+  test("a setting of another card's group is no reason to go to the AI model", async () => {
+    const { state, inside } = await card(await served({ WORKFLOW_TARGET_WORLD: "elsewhere" }));
+    expect(state()).toStartWith("The agent does not run: ");
+    expect(state()).toContain("WORKFLOW_TARGET_WORLD");
+    expect(inside.queryByRole("link", { name: "Go to AI model" })).toBeNull();
+  });
+
   test("a switch whose stored value cannot be used says it at its field alone", async () => {
     const { state, field, form, choose, submit } = await card(await served({}, { [AGENT]: "maybe" }));
     expect(state()).toBe("The agent does not run. Its switch below says why.");

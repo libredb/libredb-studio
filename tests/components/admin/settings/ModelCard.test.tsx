@@ -597,6 +597,15 @@ describe("a variable in the environment", () => {
     expect(field("Model").disabled).toBe(false);
   });
 
+  test("the key's leaves the default in the closed field of an address that is not set", async () => {
+    const answer = over({ environment: { LLM_API_KEY: "" } });
+    const byDefault = answer.settings.find(({ name }) => name === "LLM_API_URL")?.default;
+    const { field } = await card(answer);
+    expect(field("API address").disabled).toBe(true);
+    expect(byDefault).toStartWith("https://");
+    expect(field("API address").value).toBe(byDefault as string);
+  });
+
   test("with the key's, a provider without an address of its own needs the address there", async () => {
     const { field } = await card(over({ environment: { LLM_PROVIDER: "custom", LLM_API_KEY: "" } }));
     expect(described(field("Model provider"))).toContain("Set by LLM_PROVIDER in the environment.");
