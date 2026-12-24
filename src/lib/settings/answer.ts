@@ -103,6 +103,8 @@ export interface SettingRow {
   readonly fixedAtBuild: boolean;
   /** How the page edits it; null for a setting that is changed only in the environment. */
   readonly control: SettingControl | null;
+  /** Whether a change of it on the page needs a sign-in from the last 10 minutes. */
+  readonly needsRecentSignIn: boolean;
   /** The variable that keeps a value saved on the page out of force, or null. */
   readonly lockedBy: string | null;
   /**
@@ -254,7 +256,10 @@ export interface RevertChange {
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
-  /** Only on the MCP token label, where the write makes a new one in place of the version's; `then` is null, as no text is known yet. */
+  /**
+   * Only on the MCP token label, where the write makes a new one in place of the version's; `then` is null, as no text is
+   * known yet. With `lockedBy` the label in force does not change, so this ends no token.
+   */
   readonly renewed?: true;
 }
 

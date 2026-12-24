@@ -92,6 +92,7 @@ describe("the settings of the server", () => {
       defaultsByProvider: null,
       fixedAtBuild: false,
       control: null,
+      needsRecentSignIn: false,
       lockedBy: null,
       stored: null,
       copy: null,

@@ -147,9 +147,40 @@ describe("what a save takes", () => {
     expect(all.states.mcp).toEqual({ on: true, sentence: null });
   });
 
-  test("none of them needs a recent sign-in, and starting over does", async () => {
-    signIn();
-    await save({ set: { [ENABLED]: "true", [ADDRESS]: ONE, [LABEL]: "team-a", [TTL]: "7" } });
+  const AGAIN: SettingsRefusal = {
+    error: "Nothing was saved: this needs a sign-in from the last 10 minutes.",
+    reason: "settings-sign-in-again",
+  };
+
+  test("the address and the label need a sign-in from the last ten minutes", async () => {
+    await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+    for (const at of [seconds() - 601, undefined]) {
+      signIn(at);
+      for (const [name, text] of [
+        [ADDRESS, "https://two.test/api/mcp"],
+        [LABEL, "team-b"],
+      ]) {
+        await refused({ set: { [name]: text } }, 403, AGAIN);
+        await refused({ set: { [ENABLED]: "true", [name]: text } }, 403, AGAIN);
+        await refused({ unset: [name] }, 403, AGAIN);
+      }
+    }
+    signIn(seconds() - 590);
+    await save({ set: { [ADDRESS]: "https://two.test/api/mcp", [LABEL]: "team-b" } });
+  });
+
+  test("each row says whether a change of it needs one", async () => {
+    const { settings } = await save({ set: { [ENABLED]: "true" } });
+    const needing = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn).map(({ name }) => name);
+    expect(needing.sort()).toEqual([ADDRESS, LABEL, "LLM_API_KEY", "LLM_API_URL", "LLM_PROVIDER"].sort());
+  });
+
+  test("the switch and the lifetime need none, and starting over does", async () => {
+    await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+    signIn(seconds() - 601);
+    await save({ set: { [ENABLED]: "true" } });
+    await save({ set: { [ENABLED]: "false", [TTL]: "7" } });
+    await save({ unset: [ENABLED, TTL] });
     changeOutside();
     restart();
     expect((await post({ startOver: true, set: { [ENABLED]: "true" } })).status).toBe(403);

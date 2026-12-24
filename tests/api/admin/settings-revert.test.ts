@@ -690,6 +690,29 @@ describe("a refusal of going back", () => {
     await refused(wanted(1, 2), 503, expected);
   });
 
+  test("without a recent sign-in: another address or label of MCP, but not its switch and lifetime alone", async () => {
+    const [address, label] = ["LIBREDB_MCP_URL", "LIBREDB_MCP_TOKEN_LABEL"];
+    const now = { [address]: "https://one.test/api/mcp", [label]: "team-a", LIBREDB_MCP_ENABLED: "true" };
+    store.rows = [
+      settingsRecord(1, { values: { ...now, [address]: "https://two.test/api/mcp" } }),
+      settingsRecord(2, { values: { ...now, [label]: "team-b" } }),
+      settingsRecord(3, { values: { ...now, LIBREDB_MCP_ENABLED: "false", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" } }),
+      settingsRecord(4, { values: now }),
+    ];
+    mockGetSession.mockImplementation(async () => admin(seconds() - 601));
+    for (const older of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one refusal after the other.
+      expect((await previewOf(older)).needsRecentSignIn).toBe(true);
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await refused(wanted(older, 4), 403, {
+        error: "Nothing was saved: this needs a sign-in from the last 10 minutes.",
+        reason: "settings-sign-in-again",
+      });
+    }
+    expect((await previewOf(3)).needsRecentSignIn).toBe(false);
+    await goBack(3);
+  });
+
   test("without a recent sign-in: another provider or address, a key that goes and a refused record, before any problem", async () => {
     store.rows = [
       settingsRecord(1, { values: { [P]: "openai" } }),

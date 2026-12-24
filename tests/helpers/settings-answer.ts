@@ -16,6 +16,7 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
     defaultsByProvider: null,
     fixedAtBuild: false,
     control: null,
+    needsRecentSignIn: false,
     lockedBy: null,
     stored: null,
     copy: null,

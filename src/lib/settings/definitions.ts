@@ -12,7 +12,7 @@ import type { SettingControl, SettingGroup } from "./answer";
 /**
  * What may be shown of a setting, stated for each by hand and never guessed from its name:
  * - `secret`: its value never leaves the server;
- * - `identity`: shown; it decides where a secret is sent;
+ * - `identity`: shown; it decides where a secret is sent, or which one is accepted;
  * - `public`: shown.
  */
 export type SettingClass = "secret" | "identity" | "public";
@@ -157,14 +157,14 @@ const DEFINITIONS = {
     group: "mcp",
     label: "MCP address",
     help: "Address that MCP clients use and every MCP token is bound to.",
-    class: "public",
+    class: "identity",
     control: { kind: "address" },
   },
   LIBREDB_MCP_TOKEN_LABEL: {
     group: "mcp",
     label: "Token label",
     help: "Text every MCP token is bound to; changing it ends all of them.",
-    class: "public",
+    class: "identity",
     control: { kind: "text" },
   },
   LIBREDB_MCP_TOKEN_TTL_DAYS: {
@@ -934,3 +934,13 @@ export function controlOf(name: EditableSettingName): SettingControl {
 export function isEditableSetting(name: string): name is EditableSettingName {
   return EDITABLE_SETTINGS.has(name as EditableSettingName);
 }
+
+const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
+  SETTINGS.filter((setting) => setting.class === "public").map(({ name }) => name),
+);
+
+/**
+ * Whether `name` is a secret, or decides where one is sent or which one is accepted; a name this Studio does not know
+ * may be either. A change of such a setting needs a recent sign-in.
+ */
+export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);

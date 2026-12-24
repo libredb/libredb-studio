@@ -104,6 +104,11 @@ describe("the list of settings", () => {
     ]);
   });
 
+  test("names by hand each setting that decides where a secret is sent, or which one is accepted", () => {
+    const named = SETTINGS.filter((setting) => setting.class === "identity").map(({ name }) => name);
+    expect(named.sort()).toEqual(["LIBREDB_MCP_TOKEN_LABEL", "LIBREDB_MCP_URL", "LLM_API_URL", "LLM_PROVIDER"]);
+  });
+
   test("a setting without a class does not compile", () => {
     // @ts-expect-error -- `class` is required: a new setting states whether it holds a secret
     const unclassed: SettingDefinition = { group: "ai", label: "Model", help: "The model Studio asks." };

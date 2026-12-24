@@ -16,7 +16,13 @@ import { newMcpTokenLabel } from "@/lib/mcp/token-label";
 import { HIGHEST_SETTINGS_VERSION, type SettingsWrite } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import type { SettingsRefusal } from "./answer";
-import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTINGS } from "./definitions";
+import {
+  decidesAboutASecret,
+  EDITABLE_SETTINGS,
+  type EditableSettingName,
+  isEditableSetting,
+  SETTINGS,
+} from "./definitions";
 import { isSettingName } from "./document";
 import { lockFor, lockOf } from "./locks";
 import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
@@ -166,13 +172,6 @@ function locked(names: readonly EditableSettingName[], purpose: ChangePurpose): 
     names: names.filter((name) => lockOf(name) !== null),
   });
 }
-
-const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
-  SETTINGS.filter((setting) => setting.class === "public").map(({ name }) => name),
-);
-
-/** Whether `name` is a secret or decides where one is sent, which one this Studio does not know may do. */
-export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);
 
 export const signInAgain = (purpose: ChangePurpose = "saved"): RefusedChange =>
   refuse(

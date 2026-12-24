@@ -17,7 +17,6 @@ import {
   type ChangedSettings,
   changedSettings,
   conflict,
-  decidesAboutASecret,
   differing,
   invalid,
   type PlannedChange,
@@ -32,7 +31,7 @@ import {
   startingRecord,
   unavailable,
 } from "./change";
-import { isEditableSetting, SETTINGS } from "./definitions";
+import { decidesAboutASecret, isEditableSetting, SETTINGS } from "./definitions";
 import type { SettingsDocument } from "./document";
 import { lockOf } from "./locks";
 import { MODEL_KEY } from "./model-key";

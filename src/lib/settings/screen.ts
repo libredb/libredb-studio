@@ -45,6 +45,7 @@ import type {
   StoredValue,
 } from "./answer";
 import {
+  decidesAboutASecret,
   type EditableSettingName,
   isEditableSetting,
   type ListedSetting,
@@ -262,6 +263,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
     defaultsByProvider,
     fixedAtBuild: setting.fixedAtBuild ?? false,
     control: setting.control ?? null,
+    needsRecentSignIn: setting.control !== undefined && decidesAboutASecret(name),
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
   const set = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
@@ -291,6 +293,7 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
     defaultsByProvider: null,
     fixedAtBuild: false,
     control: null,
+    needsRecentSignIn: false,
     lockedBy: null,
     stored: null,
     copy: null,
