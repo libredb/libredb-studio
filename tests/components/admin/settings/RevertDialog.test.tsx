@@ -181,7 +181,7 @@ describe("the preview", () => {
       `Largest download${DOWNLOAD}Now1048576 bytes, 1 MBVersion 1Default: 2147483648 bytes, 2 GB`,
     );
     expect(model.textContent).toBe(
-      "ModelLLM_MODELNowDefaultVersion 1model-aStays out of force while LLM_MODEL is in the environment of the server.",
+      "ModelLLM_MODELStored nowDefaultVersion 1model-aStays out of force while LLM_MODEL is in the environment of the server.",
     );
   });
 
@@ -505,7 +505,7 @@ describe("the preview", () => {
     });
     const { dialog } = await opened({ changes: [change] });
     expect(within(dialog).getByRole("listitem").textContent).toBe(
-      "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aAfter going backA new labelStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server, so no MCP token stops working.",
+      "Token labelLIBREDB_MCP_TOKEN_LABELStored nowteam-aAfter going backA new labelStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server, so no MCP token stops working.",
     );
   });
 
@@ -1218,6 +1218,24 @@ describe("over a record that is not in force", () => {
     cleanup();
     const closed = await opened({ problems: { [UPLOAD]: "Too much." } }, refused(null));
     expect(within(closed.dialog).queryByText(SENTENCE)).toBeNull();
+  });
+
+  test("a value behind a variable is not called the one of now, unless nothing is held at all", async () => {
+    const changes = [
+      revertChange({ name: UPLOAD, now: "7", then: "5", lockedBy: UPLOAD }),
+      revertChange({ name: "LLM_MODEL", label: "Model", now: "model-b", then: "model-a" }),
+    ];
+    const sides = (dialog: HTMLElement) => [...dialog.querySelectorAll("dt")].map((side) => side.textContent);
+    for (const [answer, titles] of [
+      [NOW, ["Stored now", "Version 1", "Now", "Version 1"]],
+      [refused(2), ["Stored now", "Version 1", "Now", "Version 1"]],
+      [refused(null), ["In the store", "Version 1", "In the store", "Version 1"]],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after the other.
+      const { dialog } = await opened({ changes }, answer);
+      expect(sides(dialog)).toEqual([...titles]);
+      cleanup();
+    }
   });
 
   test("a version without values says what applies then", async () => {

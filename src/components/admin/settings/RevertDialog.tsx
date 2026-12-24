@@ -188,13 +188,19 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
               change={change}
               row={rowOf(change.name)}
               version={version}
-              before={nowKnown ? (isNoneInForce ? "In the store" : "Now") : null}
+              before={nowKnown ? titleBefore(change, isNoneInForce) : null}
             />
           ))}
         </ul>
       )}
     </>
   );
+}
+
+/** What the value before is called: only one in force is that of now, which one behind a variable is not. */
+function titleBefore({ lockedBy }: RevertChange, isNoneInForce: boolean): string {
+  if (isNoneInForce) return "In the store";
+  return lockedBy === null ? "Now" : "Stored now";
 }
 
 /** What the AI model has for a key afterwards, or null where that is no question of this version. */
