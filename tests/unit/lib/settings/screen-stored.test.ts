@@ -279,12 +279,29 @@ describe("a row", () => {
   });
 
   test("a spelling a save would not have stored is not in force, and its row says so", async () => {
+    const again = "its value cannot be used. Type it as 5.";
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: "05" } })];
     expect(rowOf(await answer(), UPLOAD)).toMatchObject({
       source: "store",
-      stored: { inForce: false },
+      stored: { inForce: false, value: "05", valueLeftOut: again, heldLeftOut: again },
       problem: `The stored value of ${UPLOAD} cannot be used. An administrator can change it on Admin, Settings.`,
     });
+  });
+
+  test("each side says why it cannot be saved again as it stands, also behind a variable", async () => {
+    const unusable = "its value cannot be used. Type a whole number of bytes, or 0: uploads are off.";
+    const sides = async () => rowOf(await answer(), UPLOAD).stored;
+    const row = settingsRecord(1, { values: { [UPLOAD]: "5" } });
+    store.rows = [row];
+    expect(await sides()).toMatchObject({ valueLeftOut: null, heldLeftOut: null });
+    store.rows = [changedOutsideStudio(row, '"5"', '"9 GB"')];
+    expect(await sides()).toMatchObject({ value: "9 GB", valueLeftOut: unusable, held: "5", heldLeftOut: null });
+    process.env[UPLOAD] = "7";
+    expect(await sides()).toMatchObject({ valueLeftOut: unusable, heldLeftOut: null });
+    store.rows = [changedOutsideStudio(row, '"5"', '"https://ada:pw@example.com"')];
+    expect(await sides()).toMatchObject({ value: null, valueLeftOut: "its value is not shown here.", held: "5" });
+    restart();
+    expect(await sides()).toMatchObject({ held: null, heldLeftOut: null });
   });
 
   test("a stored text that may hold a password is not shown", async () => {

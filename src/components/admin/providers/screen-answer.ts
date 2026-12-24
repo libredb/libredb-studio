@@ -1,6 +1,6 @@
 /**
- * How the provider install screen reads an answer of its routes: the one place a status, a reason code and a sentence
- * are read. Studio's refusals carry an `error` sentence and, from the screen's routes, a `reason` code
+ * How the provider install screen and Admin, Settings read an answer of their routes: the one place a status, a reason
+ * code and a sentence are read. Studio's refusals carry an `error` sentence and, from the screen's routes, a `reason` code
  * (src/lib/provider-install/screen.ts); the screen shows that sentence as written and adds only what to do next.
  *
  * An answer that is not Studio's JSON, such as a proxy's timeout page, is said to come from in front of Studio: a plan
@@ -29,6 +29,10 @@ export interface ScreenFailure {
   readonly packages: readonly string[];
   /** The installer's last stderr lines, server paths named, on a `trial-no-report` refusal. */
   readonly installerOutput: readonly string[];
+  /** What is wrong with single settings, by name, on a `settings-invalid` refusal. */
+  readonly problems?: Readonly<Record<string, string>>;
+  /** Whether a `settings-store-unavailable` refusal is certain that nothing was saved. */
+  readonly nothingSaved?: boolean;
 }
 
 export type ScreenRead<T> =
@@ -68,6 +72,8 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     reasons?: CatalogRowReason[];
     packages?: string[];
     installerOutput?: string[];
+    problems?: Record<string, string>;
+    nothingSaved?: boolean;
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
   return {
@@ -78,8 +84,15 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
       reasons: answer.reasons ?? [],
       packages: answer.packages ?? [],
       installerOutput: answer.installerOutput ?? [],
+      problems: answer.problems,
+      nothingSaved: answer.nothingSaved,
     }),
   };
+}
+
+/** The failure of an answer that is JSON and yet not one of the route. */
+export function unexpected(status: number): ScreenFailure {
+  return failure(status, "Studio's server did not answer as expected.");
 }
 
 /** The failure of a request that never reached Studio. */

@@ -63,6 +63,13 @@ describe("readScreenAnswer", () => {
     });
   });
 
+  test("a refused save of the settings names what is wrong with each", async () => {
+    const problems = { OBJECT_UPLOAD_MAX_BYTES: "Type a whole number of bytes, or 0: uploads are off." };
+    const error = "Nothing was saved: some values cannot be used.";
+    const read = await readScreenAnswer(json(400, { error, reason: "settings-invalid", problems }));
+    expect(read.ok ? null : read.failure).toMatchObject({ reason: "settings-invalid", sentence: error, problems });
+  });
+
   test("a 429 answers Studio's sentence, which names the wait once", async () => {
     const response = createErrorResponse(new RateLimitError(12), { route: "GET /api/admin/providers/catalog" });
     expect(response.headers.get("retry-after")).toBe("12");

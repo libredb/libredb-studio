@@ -139,14 +139,23 @@ function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<stri
   return (refused === null ? held?.values : refused.shown) ?? {};
 }
 
+/** One side of a stored setting as the page gets it, and why a save cannot take it over as it stands. */
+function sideOf(name: EditableSettingName, text: string | undefined): readonly [string | null, string | null] {
+  if (text === undefined) return [null, null];
+  if (!mayBeShown(text) || UNSEEN_CHARACTER.test(text)) return [null, "its value is not shown here."];
+  const judged = judgeStoredText(name, text);
+  if (judged.problem === null) return [text, null];
+  return [text, `its value cannot be used. ${judged.text === null ? judged.problem : `Type it as ${judged.text}.`}`];
+}
+
 function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
   const newest = newestValues(snapshot)[name];
   const held = snapshot.held?.values[name];
   if (newest === undefined && held === undefined) return null;
-  const shown = (text: string | undefined): string | null =>
-    text !== undefined && mayBeShown(text) && !UNSEEN_CHARACTER.test(text) ? text : null;
+  const [value, valueLeftOut] = sideOf(name, newest);
+  const [heldText, heldLeftOut] = sideOf(name, held);
   const usable = held !== undefined && judgeStoredText(name, held).problem === null;
-  return { value: shown(newest), held: shown(held), inForce: usable && lockedBy(name) === null };
+  return { value, valueLeftOut, held: heldText, heldLeftOut, inForce: usable && lockedBy(name) === null };
 }
 
 /** What the rows of one answer share. */

@@ -11,7 +11,7 @@ const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset" | "unknown">, 
 };
 
 /** Where the value comes from, or null for a setting without one. */
-function sourceText(setting: SettingRow): string | null {
+export function sourceText(setting: SettingRow): string | null {
   if (setting.source === "unset" || setting.source === "unknown") return null;
   return setting.fixedAtBuild ? "Built in" : SOURCE_LABELS[setting.source];
 }
@@ -19,11 +19,22 @@ function sourceText(setting: SettingRow): string | null {
 function SettingValue({ setting }: { setting: SettingRow }) {
   if (setting.value !== null) return <code className="font-mono text-xs break-all text-fg">{setting.value}</code>;
   if (setting.isSet) return <span className="text-fg">Set</span>;
-  return <span className="text-fg-muted">{setting.source === "unknown" ? "Not known" : "Not set"}</span>;
+  return <span className="text-fg-tertiary">{setting.source === "unknown" ? "Not known" : "Not set"}</span>;
 }
 
-/** The settings of one group: each with its label, name and help, and beside them its value and source. */
-export function SettingsTable({ labelledBy, settings }: { labelledBy: string; settings: readonly SettingRow[] }) {
+/**
+ * The settings of one group: each with its label, name and help, and beside them its value and source. One that a card
+ * of the page changes points to it, where `changedIn` names the card.
+ */
+export function SettingsTable({
+  labelledBy,
+  settings,
+  changedIn,
+}: {
+  labelledBy: string;
+  settings: readonly SettingRow[];
+  changedIn: { readonly id: string; readonly label: string } | null;
+}) {
   return (
     <div className="rounded-xl border border-hairline bg-panel">
       {/* Fixed columns, so that a search which leaves other rows moves none of them. */}
@@ -42,7 +53,7 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                 <TableHead scope="row" className="h-auto w-1/2 space-y-1 p-3 align-top font-normal whitespace-normal">
                   <div className="font-medium break-words text-fg">{setting.label}</div>
                   <code className="block font-mono text-xs break-all text-fg-tertiary">{setting.name}</code>
-                  <p className="text-xs break-words text-fg-muted">{setting.help}</p>
+                  <p className="text-xs break-words text-fg-tertiary">{setting.help}</p>
                 </TableHead>
                 <TableCell className="space-y-1 p-3 align-top whitespace-normal">
                   <div className="flex flex-wrap items-center gap-2">
@@ -54,13 +65,18 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                     )}
                   </div>
                   {setting.isSet && !setting.secret && setting.value === null && (
-                    <p className="text-xs text-fg-muted">Not shown, because it may hold a password or a key.</p>
+                    <p className="text-xs text-fg-tertiary">Not shown, because it may hold a password or a key.</p>
                   )}
                   {setting.isSet && setting.default !== null && (
-                    <p className="text-xs break-all text-fg-muted">{`Default: ${setting.default}`}</p>
+                    <p className="text-xs break-all text-fg-tertiary">{`Default: ${setting.default}`}</p>
                   )}
                   {setting.problem !== null && <p className="text-xs break-words text-warning">{setting.problem}</p>}
-                  {setting.fixedAtBuild && <p className="text-xs text-fg-muted">Fixed when Studio is built.</p>}
+                  {setting.fixedAtBuild && <p className="text-xs text-fg-tertiary">Fixed when Studio is built.</p>}
+                  {setting.control !== null && changedIn !== null && (
+                    <a href={`#${changedIn.id}`} className="inline-block text-xs text-brand hover:underline">
+                      {`Change it under ${changedIn.label}`}
+                    </a>
+                  )}
                 </TableCell>
               </TableRow>
             );

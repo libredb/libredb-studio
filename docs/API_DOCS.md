@@ -234,7 +234,7 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | 409 | `settings-locked` | A new value for a setting that a variable of the environment holds; removing the stored one is allowed | `names` |
 | 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
-| 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet | `version` |
+| 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |
 
 Each save and each refusal in this table is one `settings` audit event, also as a line on stdout.
 Its action is `save`, `start-over` or `discard`, its target `version <n>`, or `version unknown` for a body that cannot be read.

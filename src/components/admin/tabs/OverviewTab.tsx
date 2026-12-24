@@ -1,7 +1,7 @@
 "use client";
 
 import { appFetch, withBasePath } from "@/lib/config/base-path";
-import { adminSectionPath } from "@/lib/admin-sections";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,6 @@ import {
   Gauge,
 } from "lucide-react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
-import Link from "next/link";
 import type { FleetHealthItem } from "@/app/api/admin/fleet-health/route";
 import type { AuditEvent } from "@/lib/audit";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
@@ -204,7 +203,10 @@ export function OverviewTab({ user }: OverviewTabProps) {
   // Each refresh with how it reads (#3534): the first load and the Refresh button open what is not open (`open`); the
   // 60 s auto-refresh reads only sessions already open and leaves their idle clocks alone (`open-only`), so a page left
   // open never keeps a session from the server's idle sweep.
-  const [refresh, setRefresh] = useState<{ readonly count: number; readonly mode: "open" | "open-only" }>({
+  const [refresh, setRefresh] = useState<{
+    readonly count: number;
+    readonly mode: "open" | "open-only";
+  }>({
     count: 0,
     mode: "open",
   });
@@ -1091,14 +1093,14 @@ function AnalyticsSection({
             </h3>
             {/* Unconditional: the preview cannot show proxy-recorded boundary denials, so the
                 Audit tab's scope disclosure must stay one click away in every feed state. */}
-            <Link
-              href={adminSectionPath("audit")}
+            <AdminLink
+              to="audit"
               data-testid="overview-audit-link"
               className="inline-flex items-center gap-1 text-xs text-fg-subtle hover:text-fg-tertiary transition-colors"
             >
               Audit
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
+            </AdminLink>
           </div>
           {activityFeed.length === 0 ? (
             <div
@@ -1338,7 +1340,7 @@ function EmptyState() {
             asChild
             className="bg-brand-solid hover:bg-brand-solid-hover text-white px-6 py-2.5 shadow-[0_0_30px_rgba(59,130,246,0.3)] hover:shadow-[0_0_40px_rgba(59,130,246,0.4)] transition-all"
           >
-            <Link href="/">Connect Your First Database</Link>
+            <AdminLink to="editor">Connect Your First Database</AdminLink>
           </Button>
         </motion.div>
       </motion.div>

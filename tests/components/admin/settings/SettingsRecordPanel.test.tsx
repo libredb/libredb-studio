@@ -1,0 +1,269 @@
+/**
+ * The decision about stored settings that are not in force (src/components/admin/settings/SettingsRecordPanel.tsx), on
+ * the page that holds it: which ways are offered for each reason, what each sends, and the sign-in they need.
+ */
+import "../../../setup-dom";
+
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
+import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
+import type { SettingsAnswer, SettingsRecord, SettingsSave, StoredValue } from "@/lib/settings/answer";
+import { withBasePathEnv } from "../../../helpers/base-path";
+import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
+import {
+  DOWNLOAD,
+  limitRows,
+  SETTINGS_PATH,
+  settingRow,
+  settingsAnswer,
+  settingsRecord,
+  storedValue,
+  UPLOAD,
+} from "../../../helpers/settings-answer";
+
+const KEEP = "Keep the values in force";
+const PUT = "Put the values in the store in force";
+const DISCARD = "Discard them";
+const SENTENCE = "The stored settings were changed outside Studio.";
+
+type Sides = Readonly<Record<string, Partial<StoredValue>>>;
+
+/** A record that is not in force, over the texts of each limit in the store and in this Studio. */
+function refused(sides: Sides, record: Partial<SettingsRecord> = {}, more: Partial<SettingsAnswer> = {}) {
+  return settingsAnswer({
+    record: settingsRecord({
+      state: "refused",
+      reason: "changed",
+      version: 8,
+      heldVersion: 7,
+      at: null,
+      by: null,
+      sentence: SENTENCE,
+      ...record,
+    }),
+    settings: [...limitRows(), settingRow({ name: "THIRD", group: "file-limits", label: "Third" })].map((row) => {
+      const side = sides[row.name];
+      return side === undefined ? row : { ...row, stored: storedValue(side) };
+    }),
+    ...more,
+  });
+}
+
+const BOTH: Sides = { [UPLOAD]: { value: "9", held: "5" }, [DOWNLOAD]: { value: "3", held: null } };
+/** After a restart: this Studio holds nothing. */
+const RESTARTED: Sides = { [UPLOAD]: { value: "9", held: null } };
+
+let sent: SettingsSave[];
+
+async function panel(answer: SettingsAnswer, reply: MockFetchResponse = { json: settingsAnswer() }) {
+  sent = [];
+  mockGlobalFetch({
+    [SETTINGS_PATH]: async (request) => {
+      if (request.method !== "POST") return { json: answer };
+      sent.push((await request.json()) as SettingsSave);
+      return reply;
+    },
+    "/api/auth/logout": { json: { success: true } },
+    "/api/storage/config": { json: { provider: "local", serverMode: false } },
+  });
+  const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
+  const region = await view.findByRole("region", { name: "The stored settings need your decision" });
+  return { view, region };
+}
+
+const ways = (region: HTMLElement) =>
+  within(within(region).getByRole("list"))
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+
+afterEach(() => {
+  cleanup();
+  restoreGlobalFetch();
+});
+
+describe("what is offered", () => {
+  test("a Studio that holds a record shows both sides and every way out, and the cards are closed", async () => {
+    const { view, region } = await panel(refused(BOTH));
+    expect(ways(region)).toEqual([KEEP, PUT, DISCARD]);
+    expect(within(region).getAllByText(SENTENCE)).toHaveLength(1);
+    expect(view.getAllByText(SENTENCE)).toHaveLength(1);
+    expect(within(region).getByText("They are not in force.")).not.toBeNull();
+    expect(within(region).getByText(/Studio cannot tell who changed them/)).not.toBeNull();
+    expect(within(region).getByText(/this Studio goes on with the values of version 7/)).not.toBeNull();
+    const cells = within(region)
+      .getAllByRole("row")
+      .map((row) => [...row.children].map((cell) => cell.textContent));
+    expect(cells).toEqual([
+      ["Setting", "In the store", "In force now"],
+      [`Largest download${DOWNLOAD}`, "3", ""],
+      [`Largest upload${UPLOAD}`, "9", "5"],
+    ]);
+    expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(true);
+    expect(view.container.textContent).not.toMatch(/going back|go back/i);
+  });
+
+  test("a restarted Studio has nothing to keep", async () => {
+    const { region } = await panel(refused(RESTARTED, { heldVersion: null }));
+    expect(ways(region)).toEqual([PUT, DISCARD]);
+    expect(within(region).queryByText("In force now")).toBeNull();
+    expect(within(region).getByText(/a feature whose settings are not in the environment may be off/)).not.toBeNull();
+  });
+
+  test("over an empty store there is nothing to keep either", async () => {
+    const { region } = await panel(refused(RESTARTED, { heldVersion: 0 }));
+    expect(ways(region)).toEqual([PUT, DISCARD]);
+    expect(within(region).getByText(/goes on without stored settings, as before/)).not.toBeNull();
+  });
+
+  test("deleted versions leave the values held here", async () => {
+    const { region } = await panel(
+      refused({ [UPLOAD]: { value: null, held: "5" } }, { reason: "deleted", version: 0 }),
+    );
+    expect(ways(region)).toEqual([KEEP, DISCARD]);
+    expect(within(region).queryByText("In the store")).toBeNull();
+    expect(within(region).queryByText(/Check the values below/)).toBeNull();
+  });
+
+  test("a record of a newer Studio says itself that it is not in force", async () => {
+    const sentence = "Saved by a newer Studio. They are not in force.";
+    const { region } = await panel(refused({}, { reason: "newer", heldVersion: null, sentence }));
+    expect(ways(region)).toEqual([DISCARD]);
+    expect(within(region).queryByText("They are not in force.")).toBeNull();
+    expect(within(region).queryByRole("table")).toBeNull();
+  });
+
+  test("a value that cannot be saved again is left out, and each button says so with the reason", async () => {
+    const hidden = "its value is not shown here.";
+    const unusable = "its value cannot be used. Type a whole number of bytes, or 0: downloads are off.";
+    const { view, region } = await panel(
+      refused({
+        [UPLOAD]: { valueLeftOut: hidden, held: "5" },
+        [DOWNLOAD]: { value: "9 GB", valueLeftOut: unusable, held: "3" },
+        THIRD: { value: "1" },
+      }),
+    );
+    const said = (way: string) => {
+      const button = within(region).getByRole("button", { name: way });
+      return document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent;
+    };
+    expect(said(KEEP)).toBe("Saves the values of version 7, which this Studio still holds, as a new version.");
+    expect(said(PUT)).toBe(
+      `Saves the values in the store, as shown here, as a new version. Leaves out Largest download: ${unusable} Leaves out Largest upload: ${hidden}`,
+    );
+    expect(said(DISCARD)).toBe("Removes every saved value: only the environment and the defaults apply then.");
+    expect(within(region).getAllByText("None to show")).toHaveLength(1);
+    fireEvent.click(within(region).getByRole("button", { name: PUT }));
+    expect(await view.findByText("Saved. Version 3 is in force.")).not.toBeNull();
+    expect(sent).toEqual([{ baseVersion: 8, set: { THIRD: "1" }, startOver: true }]);
+  });
+
+  test("a button with nothing to send is not offered, and the panel says why", async () => {
+    const hidden = "its value is not shown here.";
+    const { region } = await panel(refused({ [UPLOAD]: { valueLeftOut: hidden, heldLeftOut: hidden } }));
+    expect(ways(region)).toEqual([DISCARD]);
+    expect(within(region).getAllByText("None to show")).toHaveLength(2);
+    const why = (start: RegExp) => within(region).getByText(start).textContent;
+    expect(why(/^Nothing of the store/)).toBe(`Nothing of the store can be put in force. Largest upload: ${hidden}`);
+    expect(why(/^Nothing in force/)).toBe(`Nothing in force can be saved again. Largest upload: ${hidden}`);
+  });
+
+  test("names what else a decision drops, without a reason that is not true of all", async () => {
+    const { region } = await panel(refused(BOTH, { unknownNames: ["A_NEW_LIMIT", "ANOTHER"] }));
+    expect(within(region).getByText(/^These settings are dropped/).textContent).toBe(
+      "These settings are dropped too: A_NEW_LIMIT, ANOTHER",
+    );
+  });
+});
+
+describe("what is sent", () => {
+  for (const [way, set] of [
+    [KEEP, { [UPLOAD]: "5" }],
+    [PUT, { [DOWNLOAD]: "3", [UPLOAD]: "9" }],
+    [DISCARD, {}],
+  ] as const) {
+    test(`${way} replaces the record as a whole`, async () => {
+      const { view, region } = await panel(refused(BOTH));
+      const button = within(region).getByRole("button", { name: way });
+      button.focus();
+      fireEvent.click(button);
+      expect(await view.findByText("Saved. Version 3 is in force.")).not.toBeNull();
+      expect(sent).toEqual([{ baseVersion: 8, set, startOver: true }]);
+      expect(view.queryByRole("region", { name: "The stored settings need your decision" })).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(view.getByRole("heading", { level: 2, name: "Settings" })),
+      );
+    });
+  }
+
+  test("a value that is not accepted is named in the panel", async () => {
+    const problem = "Type a whole number of bytes, or 0: uploads are off.";
+    const error = "Nothing was saved: some values cannot be used.";
+    const json = { error, reason: "settings-invalid", problems: { [UPLOAD]: problem } };
+    const { view, region } = await panel(refused(BOTH), { status: 400, json });
+    fireEvent.click(within(region).getByRole("button", { name: PUT }));
+    // Beside the button that was pressed, and only there.
+    expect(await within(region).findByText(error)).not.toBeNull();
+    expect(view.getAllByText(error)).toHaveLength(1);
+    const row = within(region).getByText(problem).closest("tr");
+    expect(row?.textContent).toContain(UPLOAD);
+  });
+});
+
+describe("the sign-in a decision needs", () => {
+  const locationOf = Object.getOwnPropertyDescriptor(window, "location");
+  const visited = { href: "", pathname: "/admin/settings", search: "" };
+  beforeEach(() => {
+    visited.href = "";
+    Object.defineProperty(window, "location", { value: visited, writable: true, configurable: true });
+  });
+  afterEach(() => {
+    if (locationOf) Object.defineProperty(window, "location", locationOf);
+  });
+
+  const OLD = refused(BOTH, {}, { signedInRecently: false });
+  const LOGOUT = "/api/auth/logout";
+  const LOCAL = { "/api/storage/config": { json: { provider: "local", serverMode: false } } };
+
+  function isClosed(region: HTMLElement): boolean[] {
+    return [KEEP, PUT, DISCARD].map(
+      (name) => (within(region).getByRole("button", { name }) as HTMLButtonElement).disabled,
+    );
+  }
+
+  test("an old sign-in closes the ways, and Sign in again ends the session and comes back", async () => {
+    await withBasePathEnv("/tools", async () => {
+      const { region } = await panel(OLD);
+      expect(isClosed(region)).toEqual([true, true, true]);
+      expect(within(region).getByText("This needs a sign-in from the last 10 minutes.")).not.toBeNull();
+      const signIn = within(region).getByRole("button", { name: "Sign in again" });
+      fireEvent.click(signIn);
+      fireEvent.click(signIn);
+      await waitFor(() => expect(visited.href).toBe("/tools/login?next=%2Fadmin%2Fsettings"));
+    });
+  });
+
+  test("with an identity provider the browser goes to its sign-out address", async () => {
+    const { region } = await panel(OLD);
+    mockGlobalFetch({ [LOGOUT]: { json: { redirectUrl: "https://idp.example.com/logout" } }, ...LOCAL });
+    fireEvent.click(within(region).getByRole("button", { name: "Sign in again" }));
+    await waitFor(() => expect(visited.href).toBe("https://idp.example.com/logout"));
+  });
+
+  test("a sign-out that fails says so and stays", async () => {
+    const { region } = await panel(OLD);
+    mockGlobalFetch({ [LOGOUT]: { status: 500, json: { error: "down" } }, "/api/auth/me": { json: {} }, ...LOCAL });
+    fireEvent.click(within(region).getByRole("button", { name: "Sign in again" }));
+    expect((await within(region).findByText(/^Studio could not sign you out/)).getAttribute("role")).toBe("alert");
+    expect(visited.href).toBe("");
+  });
+
+  test("a page that grew old shows the same once Studio refuses it", async () => {
+    const error = "Nothing was saved: this needs a sign-in from the last 10 minutes.";
+    const { region } = await panel(refused(BOTH), { status: 403, json: { error, reason: "settings-sign-in-again" } });
+    expect(isClosed(region)).toEqual([false, false, false]);
+    fireEvent.click(within(region).getByRole("button", { name: KEEP }));
+    expect(await within(region).findByRole("button", { name: "Sign in again" })).not.toBeNull();
+    expect(isClosed(region)).toEqual([true, true, true]);
+  });
+});

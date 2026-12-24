@@ -435,6 +435,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
       {
         error: "Nothing was saved: the settings store did not answer.",
         reason: "settings-store-unavailable",
+        nothingSaved: true,
       },
       { reason: "settings_unavailable", target: "version 0", settings: UPLOAD },
     );

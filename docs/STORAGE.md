@@ -655,6 +655,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
   When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
+  The same holds for **Sign in again** on Admin, Settings while something typed there is not saved, because that page stays open.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 A copy written by Studio 2.5.0 or earlier pulls first once.
@@ -981,6 +982,15 @@ Routes that check the session themselves, such as `GET /api/connections/managed`
 ### SQLite: `SQLITE_CANTOPEN`
 
 The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by the Studio process.
+
+### Admin, Settings says that the stored settings are not in force
+
+The record was changed or deleted outside Studio, a newer Studio wrote it, or the encryption key changed ([The settings tables](#the-settings-tables)).
+The page shows what the store holds and, on a Studio that was running at the time, what that Studio still holds.
+**Keep the values in force** saves the second as a new version, **Put the values in the store in force** saves the first, and **Discard them** removes every saved value.
+Each needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
+
+When the page itself cannot help, start Studio with `LIBREDB_STORED_SETTINGS=false`: it then uses the environment and the defaults alone.
 
 ### PostgreSQL: `schema studio does not exist`
 
