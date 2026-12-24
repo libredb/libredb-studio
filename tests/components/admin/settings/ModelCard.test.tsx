@@ -97,7 +97,7 @@ describe("the state of the model", () => {
     const { view, form } = await card(over({}, { states: { ai: off, agent: off, mcp } }));
     expect(view.getAllByRole("form")[0]).toBe(form);
     expect(within(form).getAllByText(sentence)).toHaveLength(1);
-    expect(within(form).queryByText(/^Ready/)).toBeNull();
+    expect(within(form).queryByText(/^Set up/)).toBeNull();
   });
 
   test("a saved value without a default behind it is cleared, not put on a default", async () => {
@@ -119,15 +119,15 @@ describe("the state of the model", () => {
 
   test("a model that is set up is named, and what keeps the agent off is said beside it", async () => {
     const { inside, view } = await card(over(OPENAI));
-    expect(inside.getByText("Ready. Studio asks model-a at OpenAI.")).not.toBeNull();
+    expect(inside.getByText("Set up. Studio asks model-a at OpenAI.")).not.toBeNull();
     view.unmount();
     const own = await card(over({ saved: { LLM_PROVIDER: "custom", LLM_MODEL: "m" } }));
-    expect(own.inside.getByText("Ready. Studio asks m at an OpenAI-compatible server.")).not.toBeNull();
+    expect(own.inside.getByText("Set up. Studio asks m at an OpenAI-compatible server.")).not.toBeNull();
     own.view.unmount();
     // A name that may hold a password is not shown.
     const hidden = modelRows(OPENAI).map((row) => (row.name === "LLM_MODEL" ? { ...row, value: null } : row));
     const third = await card(settingsAnswer({ settings: hidden }));
-    expect(third.inside.getByText("Ready. Studio asks OpenAI.")).not.toBeNull();
+    expect(third.inside.getByText("Set up. Studio asks OpenAI.")).not.toBeNull();
     third.view.unmount();
     const agent = { on: false, sentence: "The agent is switched off." };
     const second = await card(over(OPENAI, { states: { ai: { on: true, sentence: null }, agent, mcp } }));
@@ -286,7 +286,7 @@ describe("the saved key", () => {
     await choose("Model provider", "Google Gemini (gemini)");
     expect(field("API key").value).toBe("");
     expect(described(field("API key"))).toContain(
-      "The key you typed was taken out when the provider changed. Type it again.",
+      "The key you typed was taken out, because the provider or the address changed. Type it again.",
     );
     expect(described(field("API key"))).toContain(`The saved key was typed for another provider. ${GONE}`);
     expect(described(field("Model provider"))).toContain(
@@ -573,10 +573,22 @@ describe("a sign-in that is too old", () => {
   });
 });
 
+describe("the context window", () => {
+  const HINT = "The agent starts at 16,384 tokens.";
+
+  test("says what the agent needs, unless the variable closes the field", async () => {
+    const open = await card(over(OPENAI));
+    expect(described(open.field("Context window"))).toContain(HINT);
+    open.view.unmount();
+    const { field } = await card(over({ ...OPENAI, environment: { LLM_CONTEXT_WINDOW: "12" } }));
+    expect(described(field("Context window"))).not.toContain(HINT);
+  });
+});
+
 describe("a variable in the environment", () => {
   test("the key's leaves a saved provider and address unused, and the fields say what is used", async () => {
     const { field, inside } = await card(over({ ...OPENAI, environment: { LLM_API_KEY: "" } }));
-    expect(inside.getByText("Ready. Studio asks model-a at Google Gemini.")).not.toBeNull();
+    expect(inside.getByText("Set up. Studio asks model-a at Google Gemini.")).not.toBeNull();
     expect(field("Model provider").disabled).toBe(true);
     expect(described(field("Model provider"))).toContain(
       "LLM_API_KEY is set in the environment, so a provider saved here is not used. Studio uses Google Gemini. Set LLM_PROVIDER there for another one.",

@@ -5,13 +5,13 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  type Drafts,
   modelDraftsAfter,
   modelProvider,
   removingTakesKey,
   savingRemovesKey,
 } from "@/components/admin/settings/model-drafts";
 import { changesOf } from "@/hooks/use-admin-settings";
+import type { SettingTexts } from "@/components/admin/settings/setting-texts";
 import type { SettingRow } from "@/lib/settings/answer";
 import { type Model, modelRows } from "../../helpers/settings-answer";
 
@@ -25,7 +25,7 @@ const WINDOW = "LLM_CONTEXT_WINDOW";
 const typedKey = randomUUID();
 
 /** The drafts after an edit while no request runs. */
-const edited = (edit: { name: string; text: string | null }, drafts: Drafts, rows: readonly SettingRow[]) =>
+const edited = (edit: { name: string; text: string | null }, drafts: SettingTexts, rows: readonly SettingRow[]) =>
   modelDraftsAfter(edit, drafts, rows, false);
 
 const WHOLE: Model = {

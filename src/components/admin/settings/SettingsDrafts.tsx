@@ -4,9 +4,8 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { onSessionEnded } from "@/lib/config/base-path";
-
-/** Texts of settings, by the name of the setting. */
-export type SettingTexts = Readonly<Record<string, string>>;
+import type { SettingsAnswer } from "@/lib/settings/answer";
+import type { SettingTexts } from "./setting-texts";
 
 export interface SettingsDrafts {
   /** What was typed on Admin, Settings and is not saved. */
@@ -14,6 +13,12 @@ export interface SettingsDrafts {
   /** The same at this moment, for a function that has waited for an answer. */
   readonly latest: () => SettingTexts;
   readonly change: (next: (typed: SettingTexts) => SettingTexts) => void;
+  /** The answer the texts stand over, also while another section is shown; null before the first one. */
+  readonly answered: () => SettingsAnswer | null;
+  readonly keepAnswer: (answer: SettingsAnswer) => void;
+  /** Whether a typed key was taken out of its field and none was typed or saved since. */
+  readonly isKeyTakenOut: boolean;
+  readonly tellKeyTakenOut: (isTakenOut: boolean) => void;
   /** Lets go of all of it at once, when the page is left: the browser asks about it no more and cannot bring it back. */
   readonly discard: () => void;
   /** Keeps `request` until it has ended: it goes on when the section is left. */
@@ -37,7 +42,9 @@ const SettingsDraftsContext = createContext<SettingsDrafts | null>(null);
  */
 export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
   const [drafts, setDrafts] = useState<SettingTexts>({});
+  const [isKeyTakenOut, tellKeyTakenOut] = useState(false);
   const typed = useRef<SettingTexts>({});
+  const answered = useRef<SettingsAnswer | null>(null);
   const request = useRef<Promise<void> | null>(null);
   const section = useRef<(() => void) | null>(null);
 
@@ -49,7 +56,16 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
     return {
       latest: () => typed.current,
       change,
-      discard: () => flushSync(() => change(() => ({}))),
+      answered: () => answered.current,
+      keepAnswer: (answer: SettingsAnswer) => {
+        answered.current = answer;
+      },
+      tellKeyTakenOut,
+      discard: () =>
+        flushSync(() => {
+          change(() => ({}));
+          tellKeyTakenOut(false);
+        }),
       hold: (running: Promise<void>) => {
         request.current = running;
         void running.finally(() => {
@@ -88,7 +104,7 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
     };
   }, [hasDrafts, actions]);
 
-  const value = useMemo(() => ({ drafts, ...actions }), [drafts, actions]);
+  const value = useMemo(() => ({ drafts, isKeyTakenOut, ...actions }), [drafts, isKeyTakenOut, actions]);
   return <SettingsDraftsContext.Provider value={value}>{children}</SettingsDraftsContext.Provider>;
 }
 

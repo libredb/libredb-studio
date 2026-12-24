@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
+import { AGENT_MINIMUM_WINDOW } from "@/lib/agent/context/window/ranges";
 import { providerOf } from "@/lib/llm/model-defaults";
 import type { LLMProviderType } from "@/lib/llm/types";
 import type { SettingsAnswer } from "@/lib/settings/answer";
@@ -73,7 +74,7 @@ function lockedByKey(name: string, saved: string, used: string | null): string {
 }
 
 /** What the fields say because of the others: the hints of the provider, and what a save would do to saved values. */
-function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], keyWasDropped: boolean, isOff: boolean) {
+function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], isOff: boolean) {
   const { drafts } = edit;
   const rowOf = (name: string) => rows.find((row) => row.name === name);
   const isOpen = (name: string) => !isOff && rowOf(name)?.lockedBy === null;
@@ -94,8 +95,8 @@ function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], keyWasDropp
       ? [`Saving also clears what was saved for the other provider: ${cleared.map(({ label }) => label).join(", ")}.`]
       : [];
   const keyNotes: string[] = [];
-  if (keyWasDropped) {
-    keyNotes.push("The key you typed was taken out when the provider changed. Type it again.");
+  if (edit.isKeyTakenOut) {
+    keyNotes.push("The key you typed was taken out, because the provider or the address changed. Type it again.");
   }
   const isKeyGoing = savingRemovesKey(drafts, rows);
   if (isKeyGoing) {
@@ -133,11 +134,17 @@ function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], keyWasDropp
       ...told("LLM_MODEL_EFFORT"),
       hints: hint("LLM_MODEL_EFFORT", provider === "openai" ? null : "Only OpenAI models take an effort."),
     },
-    LLM_CONTEXT_WINDOW: told("LLM_CONTEXT_WINDOW"),
+    LLM_CONTEXT_WINDOW: {
+      ...told("LLM_CONTEXT_WINDOW"),
+      hints: hint("LLM_CONTEXT_WINDOW", `The agent starts at ${AGENT_MINIMUM_WINDOW.toLocaleString("en-US")} tokens.`),
+    },
   } satisfies Record<string, FieldExtras>;
 }
 
-/** Whether the model works, and what the agent lacks beside it. */
+/**
+ * What Studio asks, or what is missing, and what the agent lacks beside it. It does not say that the model works, which
+ * the settings alone cannot tell.
+ */
 function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean }) {
   const { ai, agent } = answer.states;
   const valueOf = (name: string) => answer.settings.find((setting) => setting.name === name)?.value ?? null;
@@ -149,7 +156,7 @@ function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean 
         The model the agent and the AI features ask.{!isOff && " Choose a provider, fill in what it needs and save."}
       </p>
       {ai.on ? (
-        <p className="text-success">{`Ready. Studio asks ${model === null ? provider : `${model} at ${provider}`}.`}</p>
+        <p className="text-fg-secondary">{`Set up. Studio asks ${model === null ? provider : `${model} at ${provider}`}.`}</p>
       ) : (
         <p className="text-warning">{ai.sentence}</p>
       )}
@@ -188,7 +195,7 @@ export function ModelCard({
   onReadAgain: () => void;
 }) {
   const { edit, isOff } = card;
-  const { record, signedInRecently, warnings } = answer;
+  const { signedInRecently, warnings } = answer;
   // The key, the provider and the address.
   const guarded = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn);
   // The fields are closed only for a sign-in that was too old before anybody typed. One that grows old meanwhile leaves
@@ -197,8 +204,6 @@ export function ModelCard({
     signedInRecently || guarded.some(({ name }) => edit.drafts[name] !== undefined),
   );
   if (signedInRecently && !wasRecent) setWasRecent(true);
-  // The version a typed key was dropped on: what is said of it goes with the next save.
-  const [droppedOn, setDroppedOn] = useState<number | null>(null);
 
   const rows = FIELD_ORDER.flatMap((name) => settings.filter((setting) => setting.name === name));
   const names = rows.map(({ name }) => name);
@@ -216,14 +221,14 @@ export function ModelCard({
   function type(name: string, text: string | null) {
     const after = modelDraftsAfter({ name, text }, edit.drafts, rows, edit.saving);
     const hadKey = edit.drafts.LLM_API_KEY !== undefined;
-    if (name === "LLM_API_KEY") setDroppedOn(null);
-    else if (hadKey && after.LLM_API_KEY === undefined) setDroppedOn(record.version);
+    if (name === "LLM_API_KEY") edit.tellKeyTakenOut(false);
+    else if (hadKey && after.LLM_API_KEY === undefined) edit.tellKeyTakenOut(true);
     edit.changeTexts(name === "LLM_PROVIDER" ? names : [name], (drafts, isRunning) =>
       modelDraftsAfter({ name, text }, drafts, rows, isRunning),
     );
   }
 
-  const texts = fieldTexts(edit, shown, droppedOn === record.version, isOff);
+  const texts = fieldTexts(edit, shown, isOff);
   const canChangeKey = guarded.some(({ lockedBy, stored }) => lockedBy === null || stored !== null);
   const needsSignIn = !signedInRecently && !isOff && canChangeKey && edit.notice?.next !== "sign-in";
   const isClosed = !signedInRecently && !wasRecent;

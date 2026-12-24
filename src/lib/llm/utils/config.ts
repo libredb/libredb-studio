@@ -4,7 +4,7 @@
  */
 
 import type { EditableSettingName } from "@/lib/settings/definitions";
-import { ADDRESS_BEHIND_GUARD, unknownSettingSentence } from "@/lib/settings/unknown";
+import { ADDRESS_BEHIND_GUARD, unknownOnThePage, unknownSettingSentence } from "@/lib/settings/unknown";
 import { lockedBy, lockOnThePage, readSetting, type SettingSource } from "@/lib/settings/values";
 import {
   DEFAULT_API_URLS,
@@ -31,7 +31,9 @@ export { DEFAULT_API_URLS, DEFAULT_MODELS, DEFAULT_PROVIDER, httpAddress };
 function settingText(source: SettingSource, name: EditableSettingName): string | undefined {
   const reading = source(name);
   if (reading.from === "unknown") {
-    throw new LLMConfigError(unknownSettingSentence(name, reading.reason), undefined, "settings_unknown");
+    const { reason } = reading;
+    const sentence = unknownSettingSentence(name, reason);
+    throw new LLMConfigError(sentence, undefined, "settings_unknown", unknownOnThePage(name, reason));
   }
   return reading.from === "default" ? undefined : reading.text;
 }

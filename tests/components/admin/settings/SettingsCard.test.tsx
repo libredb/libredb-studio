@@ -212,6 +212,21 @@ describe("saving", () => {
     expect(field("Largest download").getAttribute("aria-invalid")).toBe("false");
   });
 
+  test("the sentence about refused values goes with the last mark, and not before", async () => {
+    const error = "Nothing was saved: some values cannot be used.";
+    const problems = { [DOWNLOAD]: "Type a number.", [UPLOAD]: "Type a number." };
+    const json = { error, reason: "settings-invalid", problems };
+    const { form, type, notice } = await card(over(limitRows()), { status: 400, json });
+    type("Largest download", "x");
+    type("Largest upload", "y");
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe(error));
+    type("Largest download", "7");
+    expect(notice.textContent).toBe(error);
+    type("Largest upload", "8");
+    expect(notice.textContent).toBe("");
+  });
+
   test("a refusal does not take the keyboard from where the person went meanwhile", async () => {
     const json = {
       error: "No.",

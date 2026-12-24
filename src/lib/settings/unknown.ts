@@ -6,10 +6,11 @@ import type { UnknownReason } from "./values";
 export const ADDRESS_BEHIND_GUARD =
   "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL.";
 
+const NOT_IN_FORCE = (names: string) => `The stored settings are not in force, so Studio does not know ${names}.`;
+
 const SENTENCES: Readonly<Record<UnknownReason, (names: string, several: boolean) => string>> = {
   unread: (names) => `Studio could not read its stored settings, so it does not know ${names}. Try again in a moment.`,
-  refused: (names) =>
-    `The stored settings are not in force, so Studio does not know ${names}. An administrator decides about them on Admin, Settings.`,
+  refused: (names) => `${NOT_IN_FORCE(names)} An administrator decides about them on Admin, Settings.`,
   invalid: (names, several) =>
     several
       ? `The stored values of ${names} cannot be used. An administrator can change them on Admin, Settings.`
@@ -27,4 +28,9 @@ export function unknownSettingSentence(name: SettingName | readonly SettingName[
   const names = [name].flat();
   const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join();
   return SENTENCES[reason](listed, names.length > 1);
+}
+
+/** The same for Admin, Settings itself, where it is shorter there: the decision stands on that page. */
+export function unknownOnThePage(name: SettingName, reason: UnknownReason): string | undefined {
+  return reason === "refused" ? NOT_IN_FORCE(name) : undefined;
 }

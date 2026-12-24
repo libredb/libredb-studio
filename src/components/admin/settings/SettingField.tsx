@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { savedText } from "@/hooks/use-admin-settings";
 import type { NumberControl, SettingControl, SettingRow } from "@/lib/settings/answer";
 import { cn } from "@/lib/utils";
+import { savedText } from "./setting-texts";
 import { sourceText } from "./SettingsTable";
 
 export const settingFieldId = (name: string) => `setting-${name}`;

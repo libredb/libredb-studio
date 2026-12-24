@@ -427,8 +427,8 @@ function stateOf(sentence: string | null): FeatureState {
 }
 
 /**
- * The sentence a question with `config` is refused with before it is sent, or null. A missing part that the page can set
- * is only named.
+ * The sentence a question with `config` is refused with before it is sent, or null. Of what is
+ * settled on the page itself it says only what is wrong.
  */
 function refusalOf(config: () => LLMConfig): string | null {
   try {

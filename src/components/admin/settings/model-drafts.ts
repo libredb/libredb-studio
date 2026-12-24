@@ -3,11 +3,11 @@
  * model of one provider, and the key was typed for one provider and one address. The server decides what becomes of a
  * saved key (src/lib/settings/model-key.ts); this only says it before the save.
  */
-import { comparedText, savedText, withText } from "@/hooks/use-admin-settings";
 import { addressIdentity, DEFAULT_PROVIDER, providerOf } from "@/lib/llm/model-defaults";
 import type { SettingRow } from "@/lib/settings/answer";
+import { comparedText, savedText, type SettingTexts, withText } from "./setting-texts";
 
-export type Drafts = Readonly<Record<string, string>>;
+export const MODEL_KEY = "LLM_API_KEY";
 
 /** What describes a model of one provider, and so goes with the provider. */
 const OF_ONE_PROVIDER = ["LLM_API_URL", "LLM_MODEL", "LLM_MODEL_EFFORT", "LLM_CONTEXT_WINDOW"];
@@ -15,13 +15,13 @@ const OF_ONE_PROVIDER = ["LLM_API_URL", "LLM_MODEL", "LLM_MODEL_EFFORT", "LLM_CO
 const rowOf = (rows: readonly SettingRow[], name: string) => rows.find((row) => row.name === name);
 
 /** The text of a field as the card shows it, a locked one as the server has it. */
-function shownText(name: string, drafts: Drafts, rows: readonly SettingRow[]): string {
+function shownText(name: string, drafts: SettingTexts, rows: readonly SettingRow[]): string {
   const row = rowOf(rows, name);
   return row !== undefined && row.lockedBy !== null ? (row.value ?? "") : (drafts[name] ?? savedText(row));
 }
 
 /** The provider the card is about: the variable's, else the chosen one, else the saved one, else the default. */
-export function modelProvider(drafts: Drafts, rows: readonly SettingRow[]): string {
+export function modelProvider(drafts: SettingTexts, rows: readonly SettingRow[]): string {
   const row = rowOf(rows, "LLM_PROVIDER");
   const text = shownText("LLM_PROVIDER", drafts, rows);
   // The server reads a variable as it stands, so spaces around a name make it another one.
@@ -29,15 +29,33 @@ export function modelProvider(drafts: Drafts, rows: readonly SettingRow[]): stri
   return text.trim() === "" ? DEFAULT_PROVIDER : text.trim();
 }
 
+/** Whom a key typed or saved over these drafts goes to: the provider and the address the card shows. */
+function shownDestination(drafts: SettingTexts, rows: readonly SettingRow[]): string {
+  const provider = modelProvider(drafts, rows);
+  return `${provider} ${addressIdentity(shownText("LLM_API_URL", drafts, rows), provider)}`;
+}
+
+/** Whether a key is typed; spaces are none. */
+const isKeyTyped = (drafts: SettingTexts): boolean => (drafts[MODEL_KEY] ?? "").trim() !== "";
+
+/**
+ * The drafts once an answer with the rows `after` takes the place of the one with `before`: without a typed key that
+ * would now go to another provider or address than the card showed. The same drafts where nothing has to go.
+ */
+export function withoutKeyForAnother(
+  drafts: SettingTexts,
+  before: readonly SettingRow[],
+  after: readonly SettingRow[],
+): SettingTexts {
+  if (!isKeyTyped(drafts) || shownDestination(drafts, before) === shownDestination(drafts, after)) return drafts;
+  const { [MODEL_KEY]: _key, ...others } = drafts;
+  return others;
+}
+
 /** Whether a save of these drafts would leave the saved key without the provider or the address it was typed for. */
-export function savingRemovesKey(drafts: Drafts, rows: readonly SettingRow[]): boolean {
-  const isKeyTyped = (drafts.LLM_API_KEY ?? "").trim() !== "";
-  if ((rowOf(rows, "LLM_API_KEY")?.stored ?? null) === null || isKeyTyped) return false;
-  const [now, after] = [{}, drafts].map((typed) => {
-    const provider = modelProvider(typed, rows);
-    return `${provider} ${addressIdentity(shownText("LLM_API_URL", typed, rows), provider)}`;
-  });
-  return now !== after;
+export function savingRemovesKey(drafts: SettingTexts, rows: readonly SettingRow[]): boolean {
+  if ((rowOf(rows, MODEL_KEY)?.stored ?? null) === null || isKeyTyped(drafts)) return false;
+  return shownDestination({}, rows) !== shownDestination(drafts, rows);
 }
 
 /** Whom a saved key was typed for, by what is saved without `gone`: a variable counts only for its own setting. */
@@ -66,10 +84,10 @@ export function removingTakesKey(name: string, rows: readonly SettingRow[]): boo
  */
 export function modelDraftsAfter(
   edit: { readonly name: string; readonly text: string | null },
-  drafts: Drafts,
+  drafts: SettingTexts,
   rows: readonly SettingRow[],
   isRunning: boolean,
-): Drafts {
+): SettingTexts {
   const after = withText(drafts, { ...edit, saved: comparedText(rowOf(rows, edit.name)), isRunning });
   const provider = modelProvider(after, rows);
   if (provider === modelProvider(drafts, rows)) return after;

@@ -130,9 +130,11 @@ describe("the states of the AI model and the agent", () => {
       on: false,
       sentence: unknownSettingSentence(name, "refused"),
     });
-    expect(await states()).toEqual({ ai: unknown("LLM_PROVIDER"), agent: unknown("LIBREDB_AGENT_ENABLED") });
+    // The decision stands on the page that says this.
+    const ai = { on: false, sentence: "The stored settings are not in force, so Studio does not know LLM_PROVIDER." };
+    expect(await states()).toEqual({ ai, agent: unknown("LIBREDB_AGENT_ENABLED") });
     process.env.LIBREDB_AGENT_ENABLED = "true";
-    expect(await states()).toEqual({ ai: unknown("LLM_PROVIDER"), agent: unknown("LLM_PROVIDER") });
+    expect(await states()).toEqual({ ai, agent: unknown("LLM_PROVIDER") });
   });
 
   test("the agent's switch stored as off", async () => {

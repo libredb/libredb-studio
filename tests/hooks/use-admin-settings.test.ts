@@ -222,10 +222,17 @@ describe("a refusal keeps what was typed", () => {
     const error = "Nothing was saved: some values cannot be used.";
     const { result } = await saveFive(refusal(400, "settings-invalid", error, { problems }), ok(EMPTY));
     expect(result.current.problems).toEqual(problems);
-    expect(result.current.notice).toEqual({ kind: "failed", sentence: error, next: null, names: [UPLOAD] });
+    expect(result.current.notice).toEqual({
+      kind: "failed",
+      sentence: error,
+      next: null,
+      names: [UPLOAD],
+      isAboutMarks: true,
+    });
     expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
     act(() => result.current.setDraft(UPLOAD, "50"));
     expect(result.current.problems).toEqual({});
+    expect(result.current.notice).toBeNull();
   });
 
   test("a problem of a setting without a field in the card is named in the notice", async () => {
@@ -249,10 +256,7 @@ describe("a refusal keeps what was typed", () => {
   });
 
   test("a notice about a refusal goes with the last text it was about", async () => {
-    const refused = refusal(400, "settings-invalid", "Nothing was saved.", {
-      problems: { [UPLOAD]: "Type a number." },
-    });
-    posts = [refused];
+    posts = [refusal(429, "rate-limited", "Too many requests.")];
     const { result } = await page(ok(EMPTY));
     act(() => result.current.setDraft(UPLOAD, "x"));
     act(() => result.current.setDraft(DOWNLOAD, "y"));
