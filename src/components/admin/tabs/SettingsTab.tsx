@@ -2,21 +2,36 @@
 
 import { RefreshCw, Search } from "lucide-react";
 import { useRef, useState } from "react";
+import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
+import { SettingsCard } from "@/components/admin/settings/SettingsCard";
+import { RequestNotice, StoreNotices } from "@/components/admin/settings/SettingsNotices";
+import { SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
 import { SettingsTable } from "@/components/admin/settings/SettingsTable";
+import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type AdminSettingsView, useAdminSettings } from "@/hooks/use-admin-settings";
-import type { SettingRow } from "@/lib/settings/answer";
+import { type AdminSettings, useAdminSettings } from "@/hooks/use-admin-settings";
+import type { SettingGroup, SettingRow, SettingsRecord } from "@/lib/settings/answer";
+
+const HEADING = "settings-heading";
+const cardId = (group: SettingGroup) => `settings-card-${group}`;
+
+const EVERY_SETTING = "Every setting of this server: what it was given, or what applies without it.";
+const IN_ENVIRONMENT = "set its variable in the environment of the server and restart Studio.";
 
 /**
- * Every setting of the server (GET /api/admin/settings), by group and with a search: its value or that it is set, where
- * the value comes from and how to change it. The page changes nothing itself.
+ * Every setting of the server (GET /api/admin/settings): cards for those that are changed here, and below them all of
+ * them by group and with a search, each with its value or that it is set and where the value comes from. Above the cards
+ * stands what holds for every one: why nothing can be saved, what is the matter with the store, and the decision about
+ * stored settings that are not in force.
  */
 export function SettingsTab() {
-  const { view, refresh } = useAdminSettings();
+  const edit = useAdminSettings();
+  const { view, refresh } = edit;
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const canEdit = view.kind === "ready" && view.answer.readOnly === null;
 
   function retry() {
     refresh();
@@ -27,20 +42,36 @@ export function SettingsTab() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
+        <h2 id={HEADING} ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
           Settings
         </h2>
         <p className="text-xs text-fg-muted">
-          Every setting of this server: what it was given, or what applies without it. To change one, set its variable
-          in the environment of the server and restart Studio.
+          {canEdit
+            ? `${EVERY_SETTING} A change saved in a card is in force at once. To change any other setting, ${IN_ENVIRONMENT}`
+            : `${EVERY_SETTING} To change one, ${IN_ENVIRONMENT}`}
         </p>
+        {view.kind === "ready" && <SavedLast record={view.answer.record} />}
       </div>
-      <SettingsBody view={view} onRetry={retry} />
+      <SettingsBody edit={edit} onRetry={retry} />
     </div>
   );
 }
 
-function SettingsBody({ view, onRetry }: { view: AdminSettingsView; onRetry: () => void }) {
+/** The version of the stored settings in force, and who saved it. */
+function SavedLast({ record }: { record: SettingsRecord }) {
+  if (record.state !== "applied" || record.at === null) return null;
+  return (
+    <p className="text-xs text-fg-muted">
+      {`Version ${record.version}, saved by ${record.by} on `}
+      <Time iso={record.at} />
+    </p>
+  );
+}
+
+function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => void }) {
+  const { view } = edit;
+  const keepFocus = useKeptFocus(edit.saving);
+
   if (view.kind === "loading") {
     return (
       <div aria-busy="true" className="space-y-3">
@@ -64,10 +95,32 @@ function SettingsBody({ view, onRetry }: { view: AdminSettingsView; onRetry: () 
     );
   }
 
-  return <SettingsList settings={view.settings} />;
+  const { answer } = view;
+  const { readOnly, record, settings } = answer;
+  // Over a record nobody has read or decided about, a save would be refused.
+  const isOff = readOnly !== null || record.state === "refused" || record.state === "unread";
+
+  function decide(set: Readonly<Record<string, string>>) {
+    keepFocus(HEADING);
+    void edit.startOver(set);
+  }
+
+  const cards = bySettingGroup(settings.filter(({ control }) => control !== null));
+  return (
+    <>
+      <StoreNotices answer={answer} edit={edit} />
+      <RequestNotice edit={edit} isHere={({ names }) => names.length === 0} />
+      {record.state === "refused" && <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} />}
+      {cards.map(({ group, label, settings: rows }) => (
+        <SettingsCard key={group} id={cardId(group)} label={label} settings={rows} edit={edit} isOff={isOff} />
+      ))}
+      <h3 className="text-base font-semibold text-fg">All settings</h3>
+      <SettingsList settings={settings} canEdit={readOnly === null} />
+    </>
+  );
 }
 
-function SettingsList({ settings }: { settings: readonly SettingRow[] }) {
+function SettingsList({ settings, canEdit }: { settings: readonly SettingRow[]; canEdit: boolean }) {
   const [query, setQuery] = useState("");
   const found = matchingSettings(settings, query);
 
@@ -99,10 +152,14 @@ function SettingsList({ settings }: { settings: readonly SettingRow[] }) {
       )}
       {bySettingGroup(found).map(({ group, label, settings: rows }) => (
         <section key={group} className="space-y-2">
-          <h3 id={`settings-${group}`} className="text-sm font-semibold text-fg">
+          <h4 id={`settings-${group}`} className="text-sm font-semibold text-fg">
             {label}
-          </h3>
-          <SettingsTable labelledBy={`settings-${group}`} settings={rows} />
+          </h4>
+          <SettingsTable
+            labelledBy={`settings-${group}`}
+            settings={rows}
+            changedIn={canEdit ? { id: cardId(group), label } : null}
+          />
         </section>
       ))}
     </>

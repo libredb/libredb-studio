@@ -1,0 +1,214 @@
+/**
+ * A card of Admin, Settings (src/components/admin/settings/SettingsCard.tsx) on the page that holds it: what each field
+ * says of its setting, what a save, a refusal and a lock look like, and where the keyboard is afterwards. What is sent
+ * and what each answer comes to is tests/hooks/use-admin-settings.test.ts.
+ */
+import "../../../setup-dom";
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
+import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
+import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
+import {
+  DOWNLOAD,
+  limitRows,
+  SETTINGS_PATH,
+  settingsAnswer,
+  settingsRecord,
+  UPLOAD,
+} from "../../../helpers/settings-answer";
+
+/** The card over `answer`; every save is recorded and answered by `reply`. */
+async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: answer }) {
+  const sent: SettingsSave[] = [];
+  mockGlobalFetch({
+    [SETTINGS_PATH]: async (request) => {
+      if (request.method !== "POST") return { json: answer };
+      sent.push((await request.json()) as SettingsSave);
+      return reply;
+    },
+  });
+  const view = render(<SettingsTab />);
+  const form = await view.findByRole("form", { name: "File limits" });
+  const field = (label: string) => within(form).getByLabelText(label) as HTMLInputElement;
+  const type = (label: string, text: string) => fireEvent.change(field(label), { target: { value: text } });
+  const save = within(form).getByRole("button", { name: "Save File limits" });
+  return { view, form, field, type, save, sent, notice: within(form).getByRole("status", { hidden: true }) };
+}
+
+/** What a screen reader reads after the name of the field. */
+function described(field: HTMLElement): string[] {
+  const ids = field.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.map((id) => document.getElementById(id)?.textContent ?? `(no element ${id})`);
+}
+
+const over = (settings: readonly SettingRow[], version = 3) =>
+  settingsAnswer({ settings, record: settingsRecord({ version }) });
+
+afterEach(() => {
+  cleanup();
+  restoreGlobalFetch();
+});
+
+describe("a field", () => {
+  test("shows the default as its placeholder, and in words", async () => {
+    const { field, form } = await card(over(limitRows()));
+    expect(field("Largest upload").value).toBe("");
+    expect(field("Largest upload").placeholder).toBe("2147483648");
+    expect(described(field("Largest upload"))).toEqual([
+      "What Largest upload does.",
+      "Default: 2147483648 bytes, 2 GB",
+    ]);
+    expect(within(form).getAllByText("Default")).toHaveLength(2);
+    expect(within(form).queryByRole("button", { name: /Use default/ })).toBeNull();
+  });
+
+  test("says what a number means while it is typed, and nothing of a text that is none", async () => {
+    const { field, type } = await card(over(limitRows({ saved: { [UPLOAD]: "5" } })));
+    const meaning = () => described(field("Largest upload"))[1];
+    expect(field("Largest upload").value).toBe("5");
+    expect(meaning()).toBe("5 bytes");
+    type("Largest upload", " 1048576 ");
+    expect(meaning()).toBe("1048576 bytes, 1 MB");
+    type("Largest upload", "0");
+    expect(meaning()).toBe("0: uploads are off");
+    type("Largest upload", "2 GB");
+    expect(meaning()).toBe("Default: 2147483648 bytes, 2 GB");
+  });
+
+  test("a stored value this version cannot use is shown with the reason", async () => {
+    const problem = "The stored value of OBJECT_UPLOAD_MAX_BYTES cannot be used.";
+    const rows = limitRows({ saved: { [UPLOAD]: "2 GiB" } }).map((row) =>
+      row.name === UPLOAD ? { ...row, problem } : row,
+    );
+    const { field } = await card(over(rows));
+    expect(field("Largest upload").value).toBe("2 GiB");
+    expect(described(field("Largest upload"))).toContain(problem);
+  });
+});
+
+describe("saving", () => {
+  test("a save sends the typed text, says so, and leaves the keyboard on its button", async () => {
+    const after = over(limitRows({ saved: { [UPLOAD]: "5" } }), 4);
+    const { view, form, field, type, save, sent, notice } = await card(over(limitRows()), { json: after });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.submit(form);
+    expect(sent).toEqual([]);
+
+    type("Largest upload", "5");
+    expect(save.getAttribute("aria-disabled")).toBe("false");
+    save.focus();
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: { [UPLOAD]: "5" }, unset: [] }]);
+    expect(field("Largest upload").value).toBe("5");
+    expect(within(form).getByText("Saved here")).not.toBeNull();
+    expect(document.activeElement).toBe(save);
+    expect(view.getByText(/^Version 4, saved by/)).not.toBeNull();
+  });
+
+  test("a refused value is marked on its field with the reason, and stays", async () => {
+    const problem = "Type a whole number of bytes, or 0: uploads are off.";
+    const error = "Nothing was saved: some values cannot be used.";
+    const json = { error, reason: "settings-invalid", problems: { [UPLOAD]: problem } };
+    const { field, form, type, notice } = await card(over(limitRows()), { status: 400, json });
+    type("Largest upload", "2 GiB");
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe(error));
+    expect(field("Largest upload").value).toBe("2 GiB");
+    expect(field("Largest upload").getAttribute("aria-invalid")).toBe("true");
+    expect(described(field("Largest upload"))).toContain(problem);
+    expect(field("Largest download").getAttribute("aria-invalid")).toBe("false");
+  });
+
+  test("Use default clears the stored value and gives the keyboard to the field", async () => {
+    const { form, field, sent, notice } = await card(over(limitRows({ saved: { [UPLOAD]: "5" } })), {
+      json: over(limitRows(), 4),
+    });
+    const button = within(form).getByRole("button", { name: "Use default for Largest upload" });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [UPLOAD] }]);
+    expect(field("Largest upload").value).toBe("");
+    await waitFor(() => expect(document.activeElement).toBe(field("Largest upload")));
+  });
+
+  test("an ended session offers to sign in beside the text, in a new tab", async () => {
+    const json = { error: "Session expired. Sign in again.", code: "AUTH_REQUIRED" };
+    const { form, field, type, notice } = await card(over(limitRows()), { status: 401, json });
+    type("Largest upload", "5");
+    fireEvent.submit(form);
+    const link = await within(notice).findByRole("link", { name: "Sign in in a new tab" });
+    expect(link.getAttribute("href")).toBe("/login?next=%2Fadmin%2Fsettings");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(field("Largest upload").value).toBe("5");
+  });
+
+  test("a save with no known outcome offers to load the settings again", async () => {
+    const silent = settingsAnswer({ record: settingsRecord({ sentence: "The settings store did not answer." }) });
+    const json = { error: "Nobody knows.", reason: "settings-store-unavailable" };
+    const { form, type, notice } = await card(silent, { status: 503, json });
+    type("Largest upload", "5");
+    fireEvent.submit(form);
+    expect(await within(notice).findByRole("button", { name: "Load again" })).not.toBeNull();
+  });
+});
+
+describe("a field the environment locks", () => {
+  const both = { environment: { [UPLOAD]: "9" }, saved: { [UPLOAD]: "5" } };
+
+  test("shows the value in force and the variable, and cannot be typed in", async () => {
+    const { form, field, type, sent, save } = await card(over(limitRows({ environment: { [UPLOAD]: "9" } })));
+    expect(field("Largest upload").disabled).toBe(true);
+    expect(field("Largest upload").value).toBe("9");
+    expect(described(field("Largest upload"))).toContain("Set by OBJECT_UPLOAD_MAX_BYTES in the environment.");
+    expect(within(form).queryByText(/Studio holds another value/)).toBeNull();
+    // The other field of the card is saved alone.
+    type("Largest download", "7");
+    fireEvent.click(save);
+    await waitFor(() => expect(sent).toEqual([{ baseVersion: 3, set: { [DOWNLOAD]: "7" }, unset: [] }]));
+  });
+
+  test("names a value Studio holds behind it, which can be removed", async () => {
+    const after = over(limitRows({ environment: { [UPLOAD]: "9" } }), 4);
+    const { form, sent, notice } = await card(over(limitRows(both)), { json: after });
+    const sentence =
+      "Studio holds another value. It is used once OBJECT_UPLOAD_MAX_BYTES is gone from the environment.";
+    expect(within(form).getByText(sentence)).not.toBeNull();
+    const button = within(form).getByRole("button", { name: /^Remove it/ });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [UPLOAD] }]);
+    expect(within(form).queryByText(sentence)).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("File limits"));
+  });
+
+  test("keeps what was typed before the lock was known, until it is dropped", async () => {
+    const { form, type, save, notice, sent } = await card(over(limitRows()), {
+      status: 409,
+      json: { error: "Nothing was saved: it is set in the environment.", reason: "settings-locked", names: [UPLOAD] },
+    });
+    type("Largest upload", "5");
+    const locked = over(limitRows({ environment: { [UPLOAD]: "9" } }));
+    const refuse = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "POST" ? refuse(input, init) : Response.json(locked)) as typeof fetch;
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toContain("Your text is still here."));
+    expect(within(form).getByText('You typed "5". It was not saved.')).not.toBeNull();
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(save);
+    expect(sent).toHaveLength(1);
+    fireEvent.click(within(form).getByRole("button", { name: /^Drop it/ }));
+    expect(within(form).queryByText(/You typed/)).toBeNull();
+  });
+
+  test("says why a value is not shown", async () => {
+    const rows = limitRows({ environment: { [UPLOAD]: "9" } }).map((row) => ({ ...row, value: null }));
+    const { field } = await card(over(rows));
+    expect(described(field("Largest upload"))).toContain("Not shown, because it may hold a password or a key.");
+  });
+});

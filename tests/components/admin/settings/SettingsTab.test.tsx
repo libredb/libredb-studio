@@ -5,35 +5,23 @@
 import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { createErrorResponse } from "@/lib/api/errors";
 import { RateLimitError } from "@/lib/api/rate-limit";
-import type { SettingRow } from "@/lib/settings/answer";
+import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
-
-const PATH = "/api/admin/settings";
-
-function setting(row: Partial<SettingRow> & Pick<SettingRow, "name" | "group" | "label">): SettingRow {
-  return {
-    help: `What ${row.label} does.`,
-    secret: false,
-    source: "unset",
-    value: null,
-    isSet: false,
-    default: null,
-    defaultsByProvider: null,
-    fixedAtBuild: false,
-    control: null,
-    lockedBy: null,
-    stored: null,
-    problem: null,
-    ...row,
-  };
-}
+import {
+  limitRows,
+  SETTINGS_PATH as PATH,
+  settingRow,
+  settingsAnswer,
+  settingsRecord,
+  UPLOAD,
+} from "../../../helpers/settings-answer";
 
 const ROWS: readonly SettingRow[] = [
-  setting({
+  settingRow({
     name: "LLM_MODEL",
     group: "ai",
     label: "Model",
@@ -42,9 +30,9 @@ const ROWS: readonly SettingRow[] = [
     isSet: true,
     default: "model-b",
   }),
-  setting({ name: "LLM_API_KEY", group: "ai", label: "API key", secret: true, source: "environment", isSet: true }),
-  setting({ name: "LLM_API_URL", group: "ai", label: "API address", source: "environment", isSet: true }),
-  setting({
+  settingRow({ name: "LLM_API_KEY", group: "ai", label: "API key", secret: true, source: "environment", isSet: true }),
+  settingRow({ name: "LLM_API_URL", group: "ai", label: "API address", source: "environment", isSet: true }),
+  settingRow({
     name: "LIBREDB_MCP_ENABLED",
     group: "mcp",
     label: "MCP server",
@@ -53,7 +41,7 @@ const ROWS: readonly SettingRow[] = [
     default: "false",
     problem: "Governance holds MCP off.",
   }),
-  setting({
+  settingRow({
     name: "JWT_SECRET",
     group: "sign-in",
     label: "Session secret",
@@ -61,8 +49,8 @@ const ROWS: readonly SettingRow[] = [
     source: "generated",
     isSet: true,
   }),
-  setting({ name: "OIDC_ISSUER", group: "sign-in", label: "Identity provider", help: "Where people sign in." }),
-  setting({
+  settingRow({ name: "OIDC_ISSUER", group: "sign-in", label: "Identity provider", help: "Where people sign in." }),
+  settingRow({
     name: "BASE_PATH",
     group: "network",
     label: "Base path",
@@ -76,8 +64,19 @@ const ROWS: readonly SettingRow[] = [
 const CHANGE =
   "Every setting of this server: what it was given, or what applies without it. To change one, set its variable in the environment of the server and restart Studio.";
 
-async function shown(rows = ROWS) {
-  mockGlobalFetch({ [PATH]: { json: { settings: rows } } });
+const LOCAL = {
+  reason: "settings-local-storage",
+  sentence: "Settings are read-only here because Studio keeps no data on the server.",
+} as const;
+
+/** What a server without a settings store answers. */
+function readOnly(rows: readonly SettingRow[]): SettingsAnswer {
+  const record = settingsRecord({ state: "none", version: 0, heldVersion: null, at: null, by: null });
+  return settingsAnswer({ readOnly: LOCAL, record, settings: rows });
+}
+
+async function shown(rows = ROWS, answer = readOnly(rows)) {
+  mockGlobalFetch({ [PATH]: { json: answer } });
   const view = render(<SettingsTab />);
   await view.findByRole("searchbox");
   return view;
@@ -96,7 +95,7 @@ afterEach(() => {
 
 describe("Admin, Settings", () => {
   test("says that it is loading until the answer is here", async () => {
-    mockGlobalFetch({ [PATH]: { json: { settings: ROWS } } });
+    mockGlobalFetch({ [PATH]: { json: readOnly(ROWS) } });
     const view = render(<SettingsTab />);
     expect(view.getByText("Loading settings")).not.toBeNull();
     expect(view.container.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -106,7 +105,7 @@ describe("Admin, Settings", () => {
 
   test("lists the settings under their groups, in the page's order, and no group without one", async () => {
     const view = await shown([...ROWS].reverse());
-    expect(view.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
+    expect(view.getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent)).toEqual([
       "AI model",
       "MCP",
       "Sign-in",
@@ -150,8 +149,8 @@ describe("Admin, Settings", () => {
   test("shows where a saved value comes from, and that one Studio cannot tell is not known", async () => {
     const limit = { group: "file-limits", default: "9" } as const;
     const view = await shown([
-      setting({ ...limit, name: "SAVED", label: "Saved", source: "store", value: "5", isSet: true }),
-      setting({ ...limit, name: "UNREAD", label: "Unread", source: "unknown", problem: "Try again in a moment." }),
+      settingRow({ ...limit, name: "SAVED", label: "Saved", source: "store", value: "5", isSet: true }),
+      settingRow({ ...limit, name: "UNREAD", label: "Unread", source: "unknown", problem: "Try again in a moment." }),
     ]);
     expect(valueCell(view, "SAVED")).toBe("5Saved hereDefault: 9");
     expect(valueCell(view, "UNREAD")).toBe("Not knownTry again in a moment.");
@@ -210,7 +209,7 @@ describe("Admin, Settings", () => {
     expect(second).not.toBe(first);
     expect(document.activeElement).toBe(heading);
 
-    mockGlobalFetch({ [PATH]: { json: { settings: ROWS } } });
+    mockGlobalFetch({ [PATH]: { json: readOnly(ROWS) } });
     fireEvent.click(view.getByRole("button", { name: "Try again" }));
     expect((await view.findByText("7 settings")).getAttribute("aria-live")).toBe("polite");
     expect(view.queryByRole("alert")).toBeNull();
@@ -235,8 +234,78 @@ describe("Admin, Settings", () => {
     globalThis.fetch = (() => new Promise<Response>((resolve) => (answer = resolve))) as unknown as typeof fetch;
     const view = render(<SettingsTab />);
     view.unmount();
-    answer(Response.json({ settings: ROWS }));
+    answer(Response.json(readOnly(ROWS)));
     await Promise.resolve();
     expect(view.container.textContent).toBe("");
+  });
+
+  test("above the settings stand the cards, the version in force and how to change the others", async () => {
+    const rows = [...ROWS, ...limitRows({ saved: { [UPLOAD]: "5" } })];
+    const view = await shown(rows, settingsAnswer({ settings: rows }));
+    expect(view.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      "File limits",
+      "All settings",
+    ]);
+    expect(view.getByText(/^Version 3, saved by admin@example\.com on$/)).not.toBeNull();
+    expect(view.getAllByText(/restart Studio/).map((sentence) => sentence.textContent)).toEqual([
+      "Every setting of this server: what it was given, or what applies without it. A change saved in a card is in force at once. To change any other setting, set its variable in the environment of the server and restart Studio.",
+    ]);
+  });
+
+  test("a setting that a card changes points to it in the table, and no other does", async () => {
+    const rows = [...ROWS, ...limitRows()];
+    const view = await shown(rows, settingsAnswer({ settings: rows }));
+    const links = view.getAllByRole("link", { name: "Change it under File limits" });
+    expect(links).toHaveLength(2);
+    const target = view.container.querySelector(links[0]?.getAttribute("href") ?? "");
+    expect(target?.textContent).toBe("File limits");
+  });
+
+  test("a read-only page says why above the cards, and nothing on it can be used or points there", async () => {
+    const rows = limitRows();
+    const view = await shown(rows, { ...readOnly(rows), warnings: [] });
+    const why = view.getByText(LOCAL.sentence);
+    const card = view.getByRole("form", { name: "File limits" });
+    expect(why.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const control of [...within(card).getAllByRole("textbox"), ...within(card).getAllByRole("button")]) {
+      expect((control as HTMLInputElement).disabled).toBe(true);
+    }
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.queryByText(/^Version/)).toBeNull();
+  });
+
+  test("the warnings about the store are listed and hold up no card", async () => {
+    const sentence = "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral.";
+    const rows = limitRows();
+    const view = await shown(rows, settingsAnswer({ settings: rows, warnings: [{ id: "not-persistent", sentence }] }));
+    const list = view.getByRole("list", { name: "Warnings about the settings store" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([sentence]);
+    expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test("a store that has not answered closes the cards until Load again reads it", async () => {
+    const sentence = "The settings store has not answered since Studio started.";
+    const rows = limitRows().map((row) => ({ ...row, source: "unknown" as const, value: null }));
+    const record = settingsRecord({ state: "unread", version: 0, heldVersion: null, at: null, by: null, sentence });
+    const view = await shown(rows, settingsAnswer({ settings: rows, record }));
+    expect(view.getByText(sentence)).not.toBeNull();
+    expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(true);
+    expect(within(view.getByRole("form")).getAllByText("Not known")).toHaveLength(2);
+
+    mockGlobalFetch({ [PATH]: { status: 502, text: "<html></html>" } });
+    fireEvent.click(view.getByRole("button", { name: "Load again" }));
+    expect(
+      (await view.findByText(/^The settings could not be read\. HTTP 502/)).closest('[role="status"]'),
+    ).not.toBeNull();
+
+    mockGlobalFetch({ [PATH]: { json: settingsAnswer() } });
+    fireEvent.click(view.getAllByRole("button", { name: "Load again" })[0]!);
+    await waitFor(() => expect(view.queryByText(sentence)).toBeNull());
+    expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(false);
+    expect(view.queryByText(/could not be read/)).toBeNull();
   });
 });

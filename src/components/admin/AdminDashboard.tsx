@@ -1,10 +1,10 @@
 "use client";
 
-import { appFetch } from "@/lib/config/base-path";
-import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
+import { CHANGES_KEPT } from "@/lib/storage/sign-out";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { type EndedSession, endSession } from "@/components/admin/end-session";
 import { useStorageOwners } from "@/components/admin/storage-owners/use-storage-owners";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,29 +50,17 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
   const handleLogout = async () => {
-    // In server storage mode the browser copy belongs to the signed-in account: once the session ended it is
-    // cleared, or kept when it holds changes the server has not taken, which the message says.
-    let data: { redirectUrl?: string };
-    let kept: boolean;
+    let ended: EndedSession;
     try {
-      const { signedOut, response, changesKept } = await releaseAccountWorkspace(() =>
-        appFetch("/api/auth/logout", { method: "POST" }),
-      );
-      if (!signedOut) throw new Error("Sign-out did not complete");
-      data = response ? await response.json() : {};
-      kept = changesKept;
+      ended = await endSession();
     } catch {
       toast.error("Failed to logout");
       return;
     }
-    toast.success("Logged out successfully", kept ? { description: CHANGES_KEPT } : undefined);
+    toast.success("Logged out successfully", ended.changesKept ? { description: CHANGES_KEPT } : undefined);
 
-    // In OIDC mode the route answers with the provider's end_session URL. The local cookie is gone
-    // either way, but the provider session only ends if the browser visits that URL, so dropping it
-    // here left an admin signed in at the IdP while the app looked signed out. Same handling as
-    // src/hooks/use-auth.ts, which is the other caller of this route.
-    if (data.redirectUrl) {
-      window.location.href = data.redirectUrl;
+    if (ended.redirectUrl !== null) {
+      window.location.href = ended.redirectUrl;
     } else {
       router.push("/login");
       router.refresh();

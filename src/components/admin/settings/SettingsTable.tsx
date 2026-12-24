@@ -11,7 +11,7 @@ const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset" | "unknown">, 
 };
 
 /** Where the value comes from, or null for a setting without one. */
-function sourceText(setting: SettingRow): string | null {
+export function sourceText(setting: SettingRow): string | null {
   if (setting.source === "unset" || setting.source === "unknown") return null;
   return setting.fixedAtBuild ? "Built in" : SOURCE_LABELS[setting.source];
 }
@@ -22,8 +22,19 @@ function SettingValue({ setting }: { setting: SettingRow }) {
   return <span className="text-fg-muted">{setting.source === "unknown" ? "Not known" : "Not set"}</span>;
 }
 
-/** The settings of one group: each with its label, name and help, and beside them its value and source. */
-export function SettingsTable({ labelledBy, settings }: { labelledBy: string; settings: readonly SettingRow[] }) {
+/**
+ * The settings of one group: each with its label, name and help, and beside them its value and source. One that a card
+ * of the page changes points to it, where `changedIn` names the card.
+ */
+export function SettingsTable({
+  labelledBy,
+  settings,
+  changedIn,
+}: {
+  labelledBy: string;
+  settings: readonly SettingRow[];
+  changedIn: { readonly id: string; readonly label: string } | null;
+}) {
   return (
     <div className="rounded-xl border border-hairline bg-panel">
       {/* Fixed columns, so that a search which leaves other rows moves none of them. */}
@@ -61,6 +72,11 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                   )}
                   {setting.problem !== null && <p className="text-xs break-words text-warning">{setting.problem}</p>}
                   {setting.fixedAtBuild && <p className="text-xs text-fg-muted">Fixed when Studio is built.</p>}
+                  {setting.control !== null && changedIn !== null && (
+                    <a href={`#${changedIn.id}`} className="inline-block text-xs text-brand hover:underline">
+                      {`Change it under ${changedIn.label}`}
+                    </a>
+                  )}
                 </TableCell>
               </TableRow>
             );
