@@ -566,7 +566,7 @@ describe("control 3.52: the setup as a whole", () => {
   });
 
   describe.each([
-    ["while Studio runs", () => undefined],
+    ["while Studio runs", (): void => undefined],
     ["after a restart", () => restart()],
   ] as const)("an effort that does not fit holds nothing up, %s", (when, before) => {
     test("one in the environment, when the provider is cleared", async () => {
