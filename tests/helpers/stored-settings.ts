@@ -8,7 +8,7 @@
  * `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of the event loop later, before it resolves:
  * what a test changes there reaches only a caller that waited for the check.
  */
-import type { McpSettingName, StoredSettingName } from "@/lib/settings/definitions";
+import type { EditableSettingName, McpSettingName } from "@/lib/settings/definitions";
 import {
   type SettingReading,
   STORED_SETTINGS_KEY,
@@ -17,7 +17,7 @@ import {
 } from "@/lib/settings/values";
 
 export type StoredTexts = Readonly<
-  Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>
+  Partial<Record<EditableSettingName, string | null | { readonly unknown: UnknownReason }>>
 >;
 
 /** A store that holds nothing for the AI model, for code that reads the model's settings on its way. */

@@ -27,6 +27,7 @@ import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { captureConsole } from "../../../helpers/console-lines";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
+import { MCP_READERS } from "../../../helpers/mcp-setting-texts";
 import { changedOutsideStudio, settingsRecord } from "../../../helpers/settings-record";
 
 const K = "LLM_API_KEY";
@@ -41,6 +42,8 @@ const AGENT = "LIBREDB_AGENT_ENABLED";
 const CONTEXT = "LIBREDB_AGENT_THREAD_CONTEXT";
 const OWN = "LIBREDB_AI_ON_USER_CONNECTIONS";
 const TIMEOUT = "AGENT_MODEL_TURN_TIMEOUT_MS";
+const ADDRESS = "LIBREDB_MCP_URL";
+const LABEL = "LIBREDB_MCP_TOKEN_LABEL";
 
 type Texts = Readonly<Partial<Record<EditableSettingName, string>>>;
 
@@ -148,6 +151,7 @@ const READ_AS: Readonly<Record<EditableSettingName, () => unknown>> = {
   RATE_LIMIT_IMPORT_WINDOW_SEC: windowOf("import"),
   RATE_LIMIT_PASTE_MAX: most("paste"),
   RATE_LIMIT_PASTE_WINDOW_SEC: windowOf("paste"),
+  ...MCP_READERS,
 };
 
 describe("copyOf", () => {
@@ -241,6 +245,22 @@ describe("copyOf", () => {
     RATE_LIMIT_IMPORT_WINDOW_SEC: WINDOW,
     RATE_LIMIT_PASTE_MAX: MOST,
     RATE_LIMIT_PASTE_WINDOW_SEC: WINDOW,
+    LIBREDB_MCP_ENABLED: SWITCH,
+    [ADDRESS]: [
+      ["https://studio.test/api/mcp", "https://studio.test/api/mcp"],
+      [" HTTPS://Studio.TEST:443/x/../api/mcp\n", "https://studio.test/api/mcp"],
+      ["https://studio.test/a b/api/mcp", "https://studio.test/a%20b/api/mcp"],
+    ],
+    [LABEL]: [
+      ["Team a, 2026", "Team a, 2026"],
+      // Its reader leaves the space out, so the tokens are bound to the same label.
+      [" team-a \n", "team-a"],
+    ],
+    LIBREDB_MCP_TOKEN_TTL_DAYS: [
+      ["1", "1"],
+      [" 007\n", "7"],
+      ["365", "365"],
+    ],
   };
 
   const cases = Object.entries(COPIED).flatMap(([name, texts]) =>
@@ -333,6 +353,14 @@ describe("copyOf", () => {
     [OWN, "yes", "Choose true or false."],
     [OWN, '"true"', "Choose true or false."],
     [AGENT, "no", "Choose true or false."],
+    ["LIBREDB_MCP_ENABLED", "yes", "Choose true or false."],
+    [ADDRESS, "https://studio.test/api/mcp/", "Type an address that ends in /api/mcp, with nothing behind it."],
+    [ADDRESS, "studio.test/api/mcp", "Type an address that begins with http:// or https://."],
+    [ADDRESS, "https://studio.test/api/mcp?x=a", HIDDEN],
+    [ADDRESS, "https://ada:b@studio.test/api/mcp", HIDDEN],
+    [LABEL, "team\u200B", "This text holds a character that cannot be seen. Type it instead of pasting it."],
+    [LABEL, "ada:b@team/a", HIDDEN],
+    ["LIBREDB_MCP_TOKEN_TTL_DAYS", "366", "Type a whole number of days from 1 to 365."],
   ])("%s=%j is not copied", (name, written, problem) => {
     process.env[name] = written;
     expect(copied(name)).toEqual({ problem });
@@ -370,7 +398,7 @@ describe("copyOf", () => {
       for (const name of EDITABLE_SETTINGS.keys()) {
         process.env[name] = `${text}\u200B`;
         expect(JSON.stringify(copied(name)), name).not.toContain(marker);
-        if (name === M || name === K) continue;
+        if (name === M || name === K || name === LABEL) continue;
         process.env[name] = text;
         expect(copied(name), name).toHaveProperty("problem");
         expect(JSON.stringify(copied(name)), name).not.toContain(marker);
@@ -411,17 +439,6 @@ describe("copyOf", () => {
 });
 
 describe("environmentCopies", () => {
-  // Whoever gives them controls has to say here how each of their texts is copied.
-  test("the settings of MCP have no control yet, so nothing is copied for them", async () => {
-    Object.assign(process.env, {
-      LIBREDB_MCP_ENABLED: "true",
-      LIBREDB_MCP_URL: "https://studio.test/api/mcp",
-      LIBREDB_MCP_TOKEN_LABEL: "a label",
-      LIBREDB_MCP_TOKEN_TTL_DAYS: "7",
-    });
-    expect([...(await copies()).keys()]).toEqual([]);
-  });
-
   /** What is in force, as every reader of the model has it: the address by where a call goes. */
   function inForce(): unknown {
     try {

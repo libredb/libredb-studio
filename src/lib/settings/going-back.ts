@@ -33,11 +33,12 @@ import {
 } from "./change";
 import { isEditableSetting, SETTINGS } from "./definitions";
 import type { SettingsDocument } from "./document";
+import { lockOf } from "./locks";
 import { MODEL_KEY } from "./model-key";
 import { newestValues, storedSettings, storesSecret } from "./screen";
 import { versionSentence } from "./screen-sentences";
 import type { SettingsSnapshot } from "./stored";
-import { judgeStoredText, lockOf } from "./stored-source";
+import { judgeStoredText } from "./stored-source";
 
 type Texts = Readonly<Record<string, string>>;
 

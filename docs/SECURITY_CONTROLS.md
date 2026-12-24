@@ -129,7 +129,7 @@ Each is a decision with a reason, not an oversight.
 - **An account with a passkey but no TOTP binds another passkey with its password,** where NIST SP 800-63B-4 4.1.2.1 would ask for an existing passkey ([PASSKEYS.md](PASSKEYS.md)).
 - **While passkeys are ready, injected script can request assertions for a parent domain,** because WebAuthn lets `studio.example.com` ask for an RP ID such as `example.com`; Studio's own RP ID is always its full hostname.
 - **Over plain HTTP, Studio's cookies carry no `__Host-` prefix** and get none of the guarantees of control 1.13, so serve Studio over HTTPS.
-- **An MCP token of an env or OIDC account is revoked only by rotating `LIBREDB_MCP_TOKEN_LABEL` or `JWT_SECRET`.**
+- **An MCP token of an env or OIDC account is revoked only by changing `LIBREDB_MCP_TOKEN_LABEL`, `LIBREDB_MCP_URL` or `JWT_SECRET`,** in the environment or, for the first two, saved on the server.
 - **A governance revocation takes effect once a snapshot that holds it is served.**
 - **The Admin Audit tab does not show the proxy's denials;** stdout is the authoritative record.
 - **A declared test is checked to run, not to be true.**

@@ -1,25 +1,19 @@
 /**
- * What the stored settings answer for each name, and what keeps a stored value out of force. The service (./stored.ts)
- * answers its readers from here, and whoever judges a change before it is saved can ask the same of a record of its own.
+ * What the stored settings answer for each name. The service (./stored.ts) answers its readers from here, and whoever judges a change before it is saved can ask the same of a record of its own.
  *
  * The environment comes before all of this (`settingSource` in ./values.ts), and that module knows its own variables.
  * The private network guard is added here, because the npm library reaches ./values.ts and never this module.
  */
-import { EGRESS_VARIABLE, egressDecision } from "@/lib/db/egress-decision";
+import { egressDecision } from "@/lib/db/egress-decision";
 import { acceptedText } from "./accepted";
-import { type EditableSettingName, isMcpSetting, type StoredSettingName } from "./definitions";
+import type { EditableSettingName } from "./definitions";
 import { readModelKey, type StoredRecord } from "./model-key";
 import { unknownSettingSentence } from "./unknown";
-import { environmentText, lockedBy, type SettingReading, type SettingSource } from "./values";
+import { environmentText, type SettingReading, type SettingSource } from "./values";
 
 /** Whether the private network guard is on, which leaves the address of the model to the environment. */
 export function guardHoldsAddresses(): boolean {
   return egressDecision().blocksPrivateHosts;
-}
-
-/** The variable that keeps a stored value of `name` out of force, or null. */
-export function lockOf(name: EditableSettingName): string | null {
-  return lockedBy(name) ?? (name === "LLM_API_URL" && guardHoldsAddresses() ? EGRESS_VARIABLE : null);
 }
 
 /** Whether a provider is on the own network (`ollama`) or has no address of its own (`custom`). */
@@ -55,7 +49,7 @@ export function judgeStoredText(name: EditableSettingName, text: string): Stored
   return { text: accepted.text, problem: accepted.text === text ? null : unknownSettingSentence(name, "invalid") };
 }
 
-function storedReading(record: StoredRecord, name: StoredSettingName): SettingReading {
+function storedReading(record: StoredRecord, name: EditableSettingName): SettingReading {
   if (name === "LLM_API_KEY") return readModelKey(record);
   // A stored secret is never "not set", also where this version has no use for it.
   if (Object.hasOwn(record.secrets, name)) return { from: "unknown", reason: "invalid" };
@@ -69,7 +63,6 @@ export function storedSource(record: StoredRecord): SettingSource {
   return (name) => {
     const reading = storedReading(record, name);
     if (reading.from !== "store") return reading;
-    const usable = !isMcpSetting(name) && judgeStoredText(name, reading.text).problem === null;
-    return usable ? reading : { from: "unknown", reason: "invalid" };
+    return judgeStoredText(name, reading.text).problem === null ? reading : { from: "unknown", reason: "invalid" };
   };
 }

@@ -30,6 +30,8 @@ import { changedOutsideStudio, settingsRecord } from "../../../helpers/settings-
 const P = "LLM_PROVIDER";
 const U = "LLM_API_URL";
 const M = "LLM_MODEL";
+const LABEL = "LIBREDB_MCP_TOKEN_LABEL";
+const ADDRESS = "LIBREDB_MCP_URL";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
 const PROXY = "https://proxy.test/v1";
 const SESSION: UserPayload = { role: "admin", username: "admin" };
@@ -306,5 +308,28 @@ describe("carryOut", () => {
     expect(getServerAuditBuffer().getAll()).toMatchObject(
       Array.from({ length: 2 }, () => ({ action: "revert", target: "version 1", reason: "settings_invalid" })),
     );
+  });
+});
+
+describe("the MCP token label of a result", () => {
+  const values = { [ADDRESS]: "https://one.test/api/mcp", [LABEL]: "team-a" };
+  const state = {
+    held: { values, secrets: {}, sealed: {} },
+    sealed: {},
+  } as unknown as SettingsSnapshot;
+  /** The label written for a result of a change that does not say who wrote the label, as one that takes a whole record. */
+  const labelOf = (result: Readonly<Record<string, string>>) =>
+    plannedChange(state, {
+      record: { values: result, secrets: {}, sealed: {} },
+      typedKey: undefined,
+      problems: {},
+      startOver: false,
+    }).values[LABEL];
+
+  test("a change that does not say a person typed it keeps only the held one with its address", () => {
+    expect(labelOf({ ...values, [UPLOAD]: "1" })).toBe("team-a");
+    expect(labelOf({ ...values, [LABEL]: "team-b" })).toStartWith("studio-");
+    expect(labelOf({ ...values, [ADDRESS]: "https://two.test/api/mcp" })).toStartWith("studio-");
+    expect(labelOf({ [ADDRESS]: "https://two.test/api/mcp" })).toBeUndefined();
   });
 });

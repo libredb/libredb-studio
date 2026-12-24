@@ -508,10 +508,10 @@ describe("a row", () => {
   });
 });
 
-describe("a row of MCP, which the page does not edit", () => {
+describe("the row of the MCP address", () => {
   const ADDRESS = "LIBREDB_MCP_URL";
   const LAUNCHER_URL = "http://127.0.0.1:3000/api/mcp";
-  const unknown = (reason: "unread" | "refused" | "invalid") => ({
+  const unknown = (reason: "unread" | "refused") => ({
     source: "unknown",
     value: null,
     isSet: false,
@@ -530,12 +530,9 @@ describe("a row of MCP, which the page does not edit", () => {
     expect(rowOf(read, "LIBREDB_MCP_TOKEN_TTL_DAYS")).toMatchObject({ source: "unknown", value: null, default: "30" });
   });
 
-  test("so does a refused record, and a stored text this version cannot judge", async () => {
+  test("so does a refused record", async () => {
     store.rows = [changedOutsideStudio(settingsRecord(1, { values: { [UPLOAD]: "5" } }), '"5"', '"6"')];
     expect(rowOf(await answer(), ADDRESS)).toMatchObject(unknown("refused"));
-    store.rows = [settingsRecord(1, { values: { [ADDRESS]: "https://stored.test/api/mcp" } })];
-    restart();
-    expect(rowOf(await answer(), ADDRESS)).toMatchObject(unknown("invalid"));
   });
 
   test("a store that holds none leaves the launcher's address, and a variable comes before all", async () => {
@@ -546,23 +543,77 @@ describe("a row of MCP, which the page does not edit", () => {
     expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "environment", value: process.env[ADDRESS] });
   });
 
-  test("a stored address is shown as the store's, and one that may hold a password is not", async () => {
-    const service = createStoredSettings({ open: async () => store, waitMs: WAIT });
-    const holding = (text: string): void =>
-      installStoredSettings({
-        ...service,
-        read: (name) => (name === ADDRESS ? { from: "store", text } : service.read(name)),
-      });
-    holding("https://stored.test/api/mcp");
+  test("a stored address comes before the launcher's, which stays the default", async () => {
+    store.rows = [settingsRecord(1, { values: { [ADDRESS]: "https://stored.test/api/mcp" } })];
     expect(rowOf(await answer(), ADDRESS)).toMatchObject({
       source: "store",
       value: "https://stored.test/api/mcp",
       isSet: true,
+      default: LAUNCHER_URL,
+      control: { kind: "address" },
       problem: null,
     });
-    holding(`https://ada:${randomUUID()}@stored.test/api/mcp`);
-    expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "store", value: null, isSet: true });
   });
+
+  test("a stored address that is not used is not shown, and nothing takes its place", async () => {
+    const secret = randomUUID();
+    store.rows = [settingsRecord(1, { values: { [ADDRESS]: `https://ada:${secret}@stored.test/api/mcp` } })];
+    const read = await answer();
+    expect(rowOf(read, ADDRESS)).toMatchObject({
+      source: "store",
+      value: null,
+      isSet: true,
+      stored: { inForce: false },
+    });
+    expect(rowOf(read, ADDRESS).problem).toEndWith("An address cannot hold a user name or a password.");
+    expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
+  test("a launcher's address that may hold a password is not shown, also as the default", async () => {
+    const secret = randomUUID();
+    process.env[MCP_DEFAULT_URL_ENV] = `http://ada:${secret}@127.0.0.1:3000/api/mcp`;
+    const read = await answer();
+    expect(rowOf(read, ADDRESS)).toMatchObject({ source: "launcher", value: null, isSet: true, default: null });
+    expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
+  test("a stored switch behind a hold is not in force, and its row names the variable", async () => {
+    store.rows = [settingsRecord(1, { values: { LIBREDB_MCP_ENABLED: "true", LIBREDB_AGENT_ENABLED: "true" } })];
+    process.env.KUBERNETES_ACCESS_REVIEW = "on";
+    const read = await answer();
+    for (const name of ["LIBREDB_MCP_ENABLED", "LIBREDB_AGENT_ENABLED"]) {
+      expect(rowOf(read, name)).toMatchObject({
+        lockedBy: "KUBERNETES_ACCESS_REVIEW",
+        stored: { value: "true", held: "true", inForce: false },
+      });
+      expect(rowOf(read, name).problem).toStartWith("KUBERNETES_ACCESS_REVIEW is on");
+    }
+  });
+
+  test.each([
+    ["KUBERNETES_ACCESS_REVIEW", "on"],
+    ["NEXT_PUBLIC_AUTH_PROVIDER", "openshift"],
+  ])(
+    "while %s=%s holds the features off, a stored switch that is not known says that first",
+    async (variable, value) => {
+      const texts = { LIBREDB_MCP_ENABLED: "maybe", LIBREDB_AGENT_ENABLED: "maybe" };
+      const unusable = settingsRecord(1, { values: texts });
+      for (const row of [unusable, changedOutsideStudio(unusable, '"by":"', '"by":"x')]) {
+        store.rows = [row];
+        delete process.env[variable];
+        restart();
+        const free = await answer();
+        process.env[variable] = value;
+        const held = await answer();
+        for (const name of Object.keys(texts)) {
+          // The control: without the hold the row speaks of the stored settings.
+          expect(rowOf(free, name).problem).toContain("stored");
+          expect(rowOf(held, name).problem).toStartWith(variable);
+          expect(rowOf(held, name).problem).not.toContain("stored");
+        }
+      }
+    },
+  );
 });
 
 describe("the rows of the model", () => {

@@ -348,10 +348,18 @@ function isAgentHeldByAccessReview(): boolean {
   return accessReviewEnabled() || heldBySignInMode();
 }
 
-/** Why the agent stays off whatever its switch says, or null when nothing holds it. */
-export function agentHoldSentence(): string | null {
-  if (isAgentHeldByGovernance()) return governanceHoldMessage();
-  return isAgentHeldByAccessReview() ? accessReviewHoldMessage() : null;
+/** What keeps the agent off whatever its switch says. */
+export interface AgentHold {
+  readonly variable: "GOVERNANCE_SOURCE" | "KUBERNETES_ACCESS_REVIEW" | "NEXT_PUBLIC_AUTH_PROVIDER";
+  readonly problem: string;
+}
+
+/** What keeps the agent off whatever its switch says, or null when nothing holds it. */
+export function agentHold(): AgentHold | null {
+  if (isAgentHeldByGovernance()) return { variable: "GOVERNANCE_SOURCE", problem: governanceHoldMessage() };
+  if (!isAgentHeldByAccessReview()) return null;
+  const variable = accessReviewSwitch() !== "off" ? "KUBERNETES_ACCESS_REVIEW" : "NEXT_PUBLIC_AUTH_PROVIDER";
+  return { variable, problem: accessReviewHoldMessage() };
 }
 
 /**

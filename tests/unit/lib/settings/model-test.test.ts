@@ -13,7 +13,7 @@ import * as probe from "@/lib/agent/capability-probe";
 import { PROBE_TOOL_NAME } from "@/lib/agent/capability-probe";
 import { LLMConfigError, type LLMProviderType } from "@/lib/llm/types";
 import type { ModelTestAnswer } from "@/lib/settings/answer";
-import type { StoredSettingName } from "@/lib/settings/definitions";
+import type { EditableSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
 import { draftSource, modelTestTransport, testModel } from "@/lib/settings/model-test";
 import type { SettingSource, UnknownReason } from "@/lib/settings/values";
@@ -38,7 +38,7 @@ import {
   responsesToolCallStream,
 } from "../../../isolated/fixtures/agent-transport";
 
-type Texts = Partial<Record<StoredSettingName, string>>;
+type Texts = Partial<Record<EditableSettingName, string>>;
 
 const PROVIDERS = ["gemini", "openai", "ollama", "custom"] as const satisfies readonly LLMProviderType[];
 const EACH = PROVIDERS.map((provider) => [provider] as const);
@@ -386,7 +386,7 @@ describe("a server that asks for a key when none is set", () => {
 });
 
 describe("a configuration is judged before anything is sent", () => {
-  const unknown = (texts: Texts, name: StoredSettingName, reason: UnknownReason): SettingSource => {
+  const unknown = (texts: Texts, name: EditableSettingName, reason: UnknownReason): SettingSource => {
     const known = from(texts);
     return (asked) => (asked === name ? { from: "unknown", reason } : known(asked));
   };

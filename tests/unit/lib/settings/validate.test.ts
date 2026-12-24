@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto";
 import { agentModelTurnTimeoutMs, isAgentSwitchedOff, isThreadContextEnabled } from "@/lib/agent/config";
 import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
 import { LLM_MODEL_EFFORTS } from "@/lib/llm/types";
+import { MCP_ENABLED_INVALID_MESSAGE } from "@/lib/mcp/config";
 import { EDITABLE_SETTINGS, type EditableSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { problemsOf } from "@/lib/settings/validate";
-import type { SettingSource } from "@/lib/settings/values";
+import { MCP_DEFAULT_URL_ENV, type SettingSource } from "@/lib/settings/values";
 import { captureConsole } from "../../../helpers/console-lines";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 
@@ -18,6 +19,7 @@ const environment = { ...process.env };
 
 beforeEach(() => {
   for (const name of EDITABLE_SETTINGS.keys()) delete process.env[name];
+  delete process.env[MCP_DEFAULT_URL_ENV];
   setEgressFlag(undefined);
   process.env.STORAGE_PROVIDER = "sqlite";
   process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
@@ -85,6 +87,27 @@ describe("a reader that refuses nothing takes each accepted text for what it say
       }
     },
   );
+});
+
+describe("problemsOf the settings of MCP", () => {
+  test("what is missing is no problem, and neither is a value of the launcher", () => {
+    expect(problemsOf({ LIBREDB_MCP_ENABLED: "true" })).toEqual({});
+    process.env[MCP_DEFAULT_URL_ENV] = "http://127.0.0.1:3000/api/mcp";
+    expect(problemsOf({ LIBREDB_MCP_ENABLED: "true", LIBREDB_MCP_TOKEN_LABEL: "team-a" })).toEqual({});
+  });
+
+  test("a variable its reader refuses has the reader's sentence, whatever is stored beside it", () => {
+    process.env.LIBREDB_MCP_ENABLED = "maybe";
+    process.env.LIBREDB_MCP_URL = "https://studio.test/api/mcp/";
+    process.env.LIBREDB_MCP_TOKEN_TTL_DAYS = "366";
+    const problems = {
+      LIBREDB_MCP_ENABLED: `${MCP_ENABLED_INVALID_MESSAGE}.`,
+      LIBREDB_MCP_URL: "LIBREDB_MCP_URL must end in /api/mcp, with no trailing slash.",
+      LIBREDB_MCP_TOKEN_TTL_DAYS: "LIBREDB_MCP_TOKEN_TTL_DAYS must be a whole number of days from 1 to 365.",
+    };
+    expect(problemsOf({})).toEqual(problems);
+    expect(problemsOf({ LIBREDB_MCP_URL: "https://studio.test/api/mcp" })).toEqual(problems);
+  });
 });
 
 describe("problemsOf the settings of the model", () => {

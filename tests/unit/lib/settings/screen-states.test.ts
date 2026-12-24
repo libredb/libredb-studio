@@ -1,5 +1,5 @@
 /**
- * Whether the AI model and the agent work, as Admin, Settings says it (`states` in src/lib/settings/screen.ts): held to
+ * Whether the AI model, the agent and MCP work, as Admin, Settings says it (`states` in src/lib/settings/screen.ts): held to
  * what GET /api/agent/config tells an administrator and to what a call to the model is refused with.
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -66,8 +66,8 @@ afterEach(() => {
 });
 
 /** The states, held to the agent's own answer and to the refusal of a call. */
-async function states(): Promise<SettingsAnswer["states"]> {
-  const answer = (await settingsAnswer(SESSION)).states;
+async function states(): Promise<Omit<SettingsAnswer["states"], "mcp">> {
+  const { mcp: _mcp, ...answer } = (await settingsAnswer(SESSION)).states;
   const agent = (await (await agentConfig()).json()) as { enabled: boolean; detail?: string };
   expect(answer.agent).toEqual({ on: agent.enabled, sentence: agent.detail ?? null });
   let refusal: string | null = null;
@@ -241,10 +241,10 @@ describe("the states of the AI model and the agent", () => {
     process.env.LLM_PROVIDER = "ollama";
     process.env.LLM_CONTEXT_WINDOW = `https://ada:${secret}@h.test/v1`;
     const hidden = await settingsAnswer(SESSION);
-    expect(hidden.states).toEqual({ ai: READY, agent: { on: false, sentence: HIDDEN("LLM_CONTEXT_WINDOW") } });
+    expect(hidden.states).toMatchObject({ ai: READY, agent: { on: false, sentence: HIDDEN("LLM_CONTEXT_WINDOW") } });
     process.env.LLM_MODEL_EFFORT = `https://ada:${secret}@h.test/v1`;
     const effort = await settingsAnswer(SESSION);
-    expect(effort.states).toEqual(both(HIDDEN("LLM_MODEL_EFFORT")));
+    expect(effort.states).toMatchObject(both(HIDDEN("LLM_MODEL_EFFORT")));
     expect(JSON.stringify([hidden, effort])).not.toContain(secret);
   });
 
@@ -263,7 +263,7 @@ describe("the states of the AI model and the agent", () => {
     ];
     const answer = await settingsAnswer(SESSION);
     for (const reader of readers) reader.mockRestore();
-    expect(answer.states).toEqual(both(HIDDEN("LLM_MODEL")));
+    expect(answer.states).toMatchObject(both(HIDDEN("LLM_MODEL")));
     expect(answer.settings.find(({ name }) => name === "LLM_MODEL_EFFORT")?.problem).toBe(HIDDEN("LLM_MODEL"));
     expect(JSON.stringify(answer)).not.toContain(secret);
   });
@@ -285,7 +285,7 @@ describe("the states of the AI model and the agent", () => {
     for (const address of ["localhost:11434/v1", "ftp://x/v1"]) {
       process.env.LLM_API_URL = address;
       // oxlint-disable-next-line no-await-in-loop -- one environment after the other.
-      expect((await settingsAnswer(SESSION)).states).toEqual(
+      expect((await settingsAnswer(SESSION)).states).toMatchObject(
         both(
           "LLM_API_URL has to be an address that begins with http:// or https:// and holds no user name and no password.",
         ),
@@ -294,7 +294,7 @@ describe("the states of the AI model and the agent", () => {
     const secret = randomUUID();
     process.env.LLM_API_URL = `https://ada:${secret}@h.test/v1`;
     const hidden = await settingsAnswer(SESSION);
-    expect(hidden.states).toEqual(both(HIDDEN("LLM_API_URL")));
+    expect(hidden.states).toMatchObject(both(HIDDEN("LLM_API_URL")));
     expect(JSON.stringify(hidden)).not.toContain(secret);
   });
 
@@ -302,7 +302,7 @@ describe("the states of the AI model and the agent", () => {
     process.env.LLM_API_KEY = "your_api_key_here";
     const { states: missing, settings } = await settingsAnswer(SESSION);
     const row = settings.find(({ name }) => name === "LLM_API_KEY");
-    expect(missing).toEqual(both(row?.problem as string));
+    expect(missing).toMatchObject(both(row?.problem as string));
     process.env.LLM_PROVIDER = "ollama";
     expect(await states()).toEqual({ ai: READY, agent: READY });
   });
@@ -323,5 +323,59 @@ describe("the states of the AI model and the agent", () => {
     process.env.LLM_API_KEY = randomUUID();
     await settingsAnswer(SESSION);
     expect(log.text().split("LLM_PROVIDER names no provider")).toHaveLength(2);
+  });
+});
+
+describe("the state of MCP", () => {
+  const ADDRESS = "LIBREDB_MCP_URL";
+  const READY_VALUES = {
+    LIBREDB_MCP_ENABLED: "true",
+    [ADDRESS]: "https://studio.test/api/mcp",
+    LIBREDB_MCP_TOKEN_LABEL: "team-a",
+  };
+  const mcp = async (values: Readonly<Record<string, string>>) => {
+    store.rows = [settingsRecord((store.rows.at(-1)?.version ?? 0) + 1, { values })];
+    return (await settingsAnswer(SESSION)).states.mcp;
+  };
+
+  test("on, and off by its switch alone", async () => {
+    expect(await mcp(READY_VALUES)).toEqual(READY);
+    expect(await mcp({ ...READY_VALUES, LIBREDB_MCP_ENABLED: "false" })).toEqual({ on: false, sentence: null });
+  });
+
+  test("off with a part missing says both, and on with a part missing says that one", async () => {
+    const { [ADDRESS]: _address, ...without } = READY_VALUES;
+    const missing =
+      "LIBREDB_MCP_URL is not set: set it to the address clients use, such as https://studio.example.com/api/mcp.";
+    expect(await mcp(without)).toEqual({ on: false, sentence: missing });
+    expect(await mcp({ ...without, LIBREDB_MCP_ENABLED: "false" })).toEqual({
+      on: false,
+      sentence: `LIBREDB_MCP_ENABLED is off: set it to true, on or 1 to enable MCP; ${missing}`,
+    });
+  });
+
+  test("a hold says its reason alone", async () => {
+    process.env.KUBERNETES_ACCESS_REVIEW = "on";
+    const { sentence } = await mcp({});
+    expect(sentence).toStartWith("KUBERNETES_ACCESS_REVIEW is on");
+    expect(sentence).toEndWith("whatever LIBREDB_MCP_ENABLED says.");
+  });
+
+  test("an address of the environment that cannot be used, and one that may hold a password", async () => {
+    process.env[ADDRESS] = "https://studio.test/api/mcp/";
+    expect((await mcp(READY_VALUES)).sentence).toBe("LIBREDB_MCP_URL must end in /api/mcp, with no trailing slash.");
+    process.env[ADDRESS] = `https://ada:${randomUUID()}@studio.test/api/mcp`;
+    expect((await mcp(READY_VALUES)).sentence).toBe(HIDDEN(ADDRESS));
+  });
+
+  test("settings that are not known are named in one sentence", async () => {
+    store.rows = [changedOutsideStudio(settingsRecord(1, { values: READY_VALUES }), "team-a", "team-b")];
+    expect((await settingsAnswer(SESSION)).states.mcp).toEqual({
+      on: false,
+      sentence: unknownSettingSentence(
+        ["LIBREDB_MCP_ENABLED", ADDRESS, "LIBREDB_MCP_TOKEN_LABEL", "LIBREDB_MCP_TOKEN_TTL_DAYS"],
+        "refused",
+      ),
+    });
   });
 });

@@ -20,6 +20,7 @@ import {
   settingsRecord,
   settingRow,
   signInLimitRow,
+  tokenLifetimeRow,
   storedValue,
   UPLOAD,
 } from "../../../helpers/settings-answer";
@@ -436,6 +437,13 @@ describe("a limit and its window", () => {
     expect(described(field("Failed sign-ins"))[1]).toBe("Default: 5 attempts");
     type("Failed sign-ins", "1");
     expect(described(field("Failed sign-ins"))).toContain("1 attempt");
+  });
+
+  test("the lifetime of a token is counted in days", async () => {
+    const { field, type } = await card(over([tokenLifetimeRow()]), undefined, "MCP");
+    expect(described(field("Token lifetime"))[1]).toBe("Default: 30 days");
+    type("Token lifetime", "1");
+    expect(described(field("Token lifetime"))).toContain("1 day");
   });
 
   test("a number of the environment that is not in use is not put in words", async () => {

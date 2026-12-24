@@ -33,7 +33,7 @@ export interface NumberControl {
   readonly max: number | null;
   /** What 0 does where it is accepted beside the range, or null where it is not. */
   readonly zero: string | null;
-  readonly unit: "bytes" | "tokens" | "ms" | "s" | "requests" | "attempts";
+  readonly unit: "bytes" | "tokens" | "ms" | "s" | "days" | "requests" | "attempts";
   /** Why the page takes no number below `min` or above `max`, each as a sentence, where the variable takes one. */
   readonly reason?: { readonly below?: string; readonly above?: string };
 }
@@ -150,7 +150,7 @@ export interface SettingsRecord {
 /** Whether a feature works on this server, asked of the code the feature itself asks. */
 export interface FeatureState {
   readonly on: boolean;
-  /** What is missing or keeps it off, or null while it is on. */
+  /** What is missing or keeps it off; null while it is on, and for MCP also while only its switch is off. */
   readonly sentence: string | null;
 }
 
@@ -191,10 +191,11 @@ export interface SettingsAnswer {
    */
   readonly signedInRecently: boolean;
   /**
-   * The AI model, as a question asks it, and the agent, as GET /api/agent/config tells an administrator. Both also name a
-   * variable no call can succeed with, and the agent a context window it does not start with.
+   * The AI model, as a question asks it, the agent, as GET /api/agent/config tells an administrator, and MCP, as GET
+   * /api/mcp/token does. The first two also name a variable no call can succeed with, and the agent a context window it
+   * does not start with.
    */
-  readonly states: { readonly ai: FeatureState; readonly agent: FeatureState };
+  readonly states: { readonly ai: FeatureState; readonly agent: FeatureState; readonly mcp: FeatureState };
   /** Empty on a server where nothing can be saved. */
   readonly warnings: readonly SettingsWarning[];
   /**

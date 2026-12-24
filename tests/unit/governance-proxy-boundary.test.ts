@@ -98,6 +98,7 @@ const FORBIDDEN_MODULES = [
 const SETTINGS_MODULES = [
   "src/lib/settings/screen.ts",
   "src/lib/settings/change.ts",
+  "src/lib/settings/locks.ts",
   "src/lib/settings/save.ts",
   "src/lib/settings/validate.ts",
   "src/lib/settings/warnings.ts",
@@ -106,7 +107,7 @@ const SETTINGS_MODULES = [
 /** What asks the AI model for Admin, Settings, which loads the agent's model client. */
 const MODEL_TEST_MODULES = ["src/lib/settings/model-test.ts", "src/lib/settings/model-test-answer.ts"];
 
-/** What the service answers its readers from: the rule of each value, the model's key and the locks. */
+/** What the service answers its readers from: the rule of each value and the model's key. */
 const SETTINGS_ANSWERS = [
   "src/lib/settings/accepted.ts",
   "src/lib/settings/model-key.ts",

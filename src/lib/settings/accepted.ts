@@ -7,6 +7,7 @@
  */
 import { isLinkLocalLiteral } from "@/lib/db/http/egress-policy";
 import { httpAddress, withoutTrailingSlashes } from "@/lib/llm/model-defaults";
+import { mcpAddress, type McpAddressFault } from "@/lib/mcp/setting-rules";
 import type { NumberControl } from "./answer";
 import { controlOf, type EditableSettingName } from "./definitions";
 import { SETTING_TEXT_MAX } from "./document";
@@ -31,6 +32,7 @@ const UNITS: Readonly<Record<NumberControl["unit"], string>> = {
   tokens: "tokens",
   ms: "milliseconds",
   s: "seconds",
+  days: "days",
   requests: "requests",
   attempts: "attempts",
 };
@@ -62,6 +64,14 @@ function acceptedChoice(values: readonly string[], typed: string): Accepted {
   return values.includes(text) ? { text } : { problem: `Choose one of: ${values.join(", ")}.` };
 }
 
+const NO_ADDRESS = "Type an address that begins with http:// or https://.";
+const UNREADABLE_ADDRESS = "Studio cannot read this address. Check the host and the port.";
+const QUERY_IN_ADDRESS = "An address cannot hold a query or a fragment.";
+const LONG_ADDRESS = `This address is longer than ${SETTING_TEXT_MAX} characters once it is written out in full.`;
+
+/** What is wrong with a text no address can be read from. */
+const unreadable = (typed: string) => (/^https?:\/\//i.test(typed) ? UNREADABLE_ADDRESS : NO_ADDRESS);
+
 /**
  * The address of the model as it is called, so that the page shows where Studio really goes. A name is not looked up,
  * so only an address written as a number is known to be link-local.
@@ -69,14 +79,12 @@ function acceptedChoice(values: readonly string[], typed: string): Accepted {
 function acceptedAddress(typed: string): Accepted {
   const url = httpAddress(typed);
   if (url === null) {
-    return /^https?:\/\//i.test(typed)
-      ? { problem: "Studio cannot read this address. Check the host and the port." }
-      : { problem: "Type an address that begins with http:// or https://." };
+    return { problem: unreadable(typed) };
   }
   if (url.username !== "" || url.password !== "") {
     return { problem: "An address cannot hold a user name or a password. A key goes into the key field." };
   }
-  if (url.search !== "" || url.hash !== "") return { problem: "An address cannot hold a query or a fragment." };
+  if (url.search !== "" || url.hash !== "") return { problem: QUERY_IN_ADDRESS };
   if (isLinkLocalLiteral(url.hostname)) {
     return { problem: "Studio does not send questions to a link-local address." };
   }
@@ -84,10 +92,23 @@ function acceptedAddress(typed: string): Accepted {
   url.search = "";
   url.hash = "";
   const text = withoutTrailingSlashes(url.href);
-  if (text.length > SETTING_TEXT_MAX) {
-    return { problem: `This address is longer than ${SETTING_TEXT_MAX} characters once it is written out in full.` };
+  return text.length > SETTING_TEXT_MAX ? { problem: LONG_ADDRESS } : { text };
+}
+
+const MCP_ADDRESS_PROBLEMS: Readonly<Record<Exclude<McpAddressFault, "unreadable">, string>> = {
+  scheme: NO_ADDRESS,
+  user: "An address cannot hold a user name or a password.",
+  query: QUERY_IN_ADDRESS,
+  path: "Type an address that ends in /api/mcp, with nothing behind it.",
+};
+
+/** The address of MCP in the spelling of its reader, which every token is bound to. */
+function acceptedMcpAddress(typed: string): Accepted {
+  const read = mcpAddress(typed);
+  if ("fault" in read) {
+    return { problem: read.fault === "unreadable" ? unreadable(typed) : MCP_ADDRESS_PROBLEMS[read.fault] };
   }
-  return { text };
+  return read.address.length > SETTING_TEXT_MAX ? { problem: LONG_ADDRESS } : { text: read.address };
 }
 
 const MODEL_NAME_MAX = 256;
@@ -126,7 +147,7 @@ export function acceptedText(name: EditableSettingName, text: string): Accepted 
       // The two texts every reader of a switch takes, whatever other spellings it knows.
       return typed === "true" || typed === "false" ? { text: typed } : { problem: "Choose true or false." };
     case "address":
-      return acceptedAddress(typed);
+      return name === "LIBREDB_MCP_URL" ? acceptedMcpAddress(typed) : acceptedAddress(typed);
     case "secret":
       return VISIBLE_ASCII.test(typed)
         ? { text: typed }
@@ -134,6 +155,7 @@ export function acceptedText(name: EditableSettingName, text: string): Accepted 
             problem: "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer.",
           };
     case "text":
-      return acceptedModelName(typed);
+      // A token label is only compared, so any text that can be seen is one.
+      return name === "LIBREDB_MCP_TOKEN_LABEL" ? { text: typed } : acceptedModelName(typed);
   }
 }
