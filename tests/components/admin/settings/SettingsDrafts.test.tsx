@@ -7,6 +7,7 @@ import { mockToastError } from "../../../helpers/mock-sonner";
 import { mockRouterPush, resetMockPathname, setMockPathname } from "../../../helpers/mock-navigation";
 
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { Glob } from "bun";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -201,7 +202,9 @@ describe("a link inside another section", () => {
   });
 
   test("is an AdminLink in every file of Admin, so that none of them loses the text without a word", () => {
-    const files = [...new Glob("src/{app,components}/admin/**/*.tsx").scanSync(".")];
+    const files = [...new Glob("src/{app,components}/admin/**/*.tsx").scanSync(".")].map((file) =>
+      file.split(path.sep).join("/"),
+    );
     expect(files.length).toBeGreaterThan(20);
     expect(files.filter((file) => readFileSync(file, "utf8").includes("next/link"))).toEqual([
       "src/components/admin/AdminLink.tsx",
