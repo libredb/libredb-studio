@@ -7,6 +7,7 @@ import type { ComponentProps, MouseEvent } from "react";
  */
 export function PlaceLink({
   place,
+  children,
   ...props
 }: Omit<ComponentProps<"a">, "href" | "onClick"> & { readonly place: string }) {
   function go(event: MouseEvent) {
@@ -18,5 +19,9 @@ export function PlaceLink({
     target?.focus({ preventScroll: true });
   }
 
-  return <a {...props} href={`#${place}`} onClick={go} />;
+  return (
+    <a {...props} href={`#${place}`} onClick={go}>
+      {children}
+    </a>
+  );
 }
