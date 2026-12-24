@@ -21,14 +21,19 @@ export type SettingGroup =
   | "governance";
 
 /** How the page edits a setting; other kinds and units join with the first setting that has them. */
-export interface SettingControl {
+export type SettingControl =
+  | NumberControl
+  | { readonly kind: "choice"; readonly values: readonly string[] }
+  | { readonly kind: "text" | "address" | "secret" };
+
+export interface NumberControl {
   readonly kind: "number";
   readonly min: number;
   /** Null where the only bound is the largest whole number JavaScript holds exactly. */
   readonly max: number | null;
   /** What 0 does where it is accepted beside the range, or null where it is not. */
   readonly zero: string | null;
-  readonly unit: "bytes";
+  readonly unit: "bytes" | "tokens";
 }
 
 /** What the server store holds of one setting. */

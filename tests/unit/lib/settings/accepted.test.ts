@@ -1,9 +1,15 @@
 /** What the page takes as a setting's new value (src/lib/settings/accepted.ts), and that each default is among it. */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
-import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "@/lib/settings/definitions";
+import {
+  EDITABLE_SETTINGS,
+  type EditableSettingName,
+  isEditableSetting,
+  type ModelSettingName,
+} from "@/lib/settings/definitions";
 
 /** The default each editable setting's reader falls back to; a new editable setting does not compile without its own. */
 const READER_DEFAULTS: Record<EditableSettingName, string> = {
@@ -61,4 +67,97 @@ test("a name is editable only where it has a control of its own", () => {
   expect(["OBJECT_UPLOAD_MAX_BYTES", "JWT_SECRET", "toString", ""].filter(isEditableSetting)).toEqual([
     "OBJECT_UPLOAD_MAX_BYTES",
   ]);
+});
+
+const CHOOSE_PROVIDER = "Choose one of: gemini, openai, ollama, custom.";
+const CHOOSE_EFFORT = "Choose one of: none, minimal, low, medium, high, xhigh, max.";
+const NO_KEY = "A key holds only letters, digits and ASCII signs, without a space.";
+const NO_TOKENS = "Type a whole number of tokens.";
+const NO_ADDRESS = "Type an address that begins with http:// or https://.";
+const WITH_USER = "An address cannot hold a user name or a password. A key goes into the key field.";
+const WITH_QUERY = "An address cannot hold a query or a fragment.";
+const LINK_LOCAL = "Studio does not send questions to a link-local address.";
+
+/** What is typed for a setting of the model, and the text it is stored as. */
+const TAKEN: readonly (readonly [ModelSettingName, string, string])[] = [
+  ["LLM_PROVIDER", "gemini", "gemini"],
+  ["LLM_PROVIDER", " OpenAI ", "openai"],
+  ["LLM_PROVIDER", "ollama", "ollama"],
+  ["LLM_PROVIDER", "CUSTOM", "custom"],
+  ["LLM_MODEL_EFFORT", "none", "none"],
+  ["LLM_MODEL_EFFORT", " XHigh", "xhigh"],
+  ["LLM_API_KEY", " !~aB9 ", "!~aB9"],
+  ["LLM_MODEL", " Org/Model 7:latest ", "Org/Model 7:latest"],
+  ["LLM_CONTEXT_WINDOW", "1", "1"],
+  ["LLM_CONTEXT_WINDOW", " 0032768 ", "32768"],
+  ["LLM_API_URL", "https://proxy.test/v1", "https://proxy.test/v1"],
+  ["LLM_API_URL", "HTTP://Host.test:80/v1/", "http://host.test/v1"],
+  ["LLM_API_URL", "http:\\\\host.test\\v1", "http://host.test/v1"],
+  ["LLM_API_URL", "http://host.test/", "http://host.test"],
+  ["LLM_API_URL", "http://host.test/v1/?", "http://host.test/v1"],
+  ["LLM_API_URL", "http://host.test/v1/#", "http://host.test/v1"],
+  ["LLM_API_URL", "http://0x7f000001:11434/v1", "http://127.0.0.1:11434/v1"],
+  ["LLM_API_URL", "http://b\u00fccher.test/v1", "http://xn--bcher-kva.test/v1"],
+  // Names are not looked up.
+  ["LLM_API_URL", "http://metadata.test/v1", "http://metadata.test/v1"],
+];
+
+const REFUSED: readonly (readonly [ModelSettingName, string, string])[] = [
+  ["LLM_PROVIDER", "opnai", CHOOSE_PROVIDER],
+  ["LLM_PROVIDER", "constructor", CHOOSE_PROVIDER],
+  ["LLM_MODEL_EFFORT", "extreme", CHOOSE_EFFORT],
+  ["LLM_API_KEY", "two words", NO_KEY],
+  ["LLM_API_KEY", "caf\u00e9", NO_KEY],
+  ["LLM_CONTEXT_WINDOW", "0", NO_TOKENS],
+  ["LLM_CONTEXT_WINDOW", "32k", NO_TOKENS],
+  ["LLM_CONTEXT_WINDOW", "9007199254740992", NO_TOKENS],
+  ["LLM_API_URL", "localhost:11434/v1", NO_ADDRESS],
+  ["LLM_API_URL", "ftp://x", NO_ADDRESS],
+  ["LLM_API_URL", "proxy.test/v1", NO_ADDRESS],
+  ["LLM_API_URL", "http://u:p@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://u@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://:p@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://h/v1?a=1", WITH_QUERY],
+  ["LLM_API_URL", "http://h/v1#a", WITH_QUERY],
+  ["LLM_API_URL", "http://169.254.169.254/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://169.254.169.254./v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://0xA9FEA9FE/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://[fe80::1]/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://[::ffff:169.254.169.254]/v1", LINK_LOCAL],
+];
+
+describe("the settings of the model", () => {
+  test.each(TAKEN)("%s takes %j as %j", (name, typed, text) => {
+    expect(acceptedText(name, typed)).toEqual({ text });
+    // What is stored is read by the same rule, so an accepted text is accepted unchanged.
+    expect(acceptedText(name, text)).toEqual({ text });
+  });
+
+  test.each(REFUSED)("%s refuses %j", (name, typed, problem) => {
+    expect(acceptedText(name, typed)).toEqual({ problem });
+  });
+
+  test("an address that is too long once it is written out is refused", () => {
+    const typed = `http://h/${"\u00e9".repeat(SETTING_TEXT_MAX - 100)}`;
+    expect(acceptedText("LLM_API_URL", typed)).toEqual({ problem: TOO_LONG });
+  });
+
+  test("no sentence repeats what was typed", () => {
+    const marker = randomUUID();
+    for (const [name, typed] of [
+      ["LLM_PROVIDER", marker],
+      ["LLM_MODEL_EFFORT", marker],
+      ["LLM_CONTEXT_WINDOW", marker],
+      ["LLM_API_KEY", `${marker} ${marker}`],
+      ["LLM_MODEL", `${marker}\n${marker}`],
+      ["LLM_API_URL", marker],
+      ["LLM_API_URL", `http://${marker}:${marker}@h/v1`],
+      ["LLM_API_URL", `http://h/v1?key=${marker}`],
+      ["LLM_API_URL", `http://169.254.1.1/${marker}`],
+    ] as const) {
+      const answer = acceptedText(name, typed);
+      expect(answer, name).toEqual({ problem: expect.any(String) });
+      expect(JSON.stringify(answer), name).not.toContain(marker);
+    }
+  });
 });

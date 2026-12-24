@@ -5,6 +5,8 @@
  *
  * The names stand unquoted: tests/unit/env-documentation.test.ts takes a quoted one for a read of the environment.
  */
+import { PROVIDERS } from "@/lib/llm/model-defaults";
+import { LLM_MODEL_EFFORTS } from "@/lib/llm/types";
 import type { SettingControl, SettingGroup } from "./answer";
 
 /**
@@ -882,8 +884,18 @@ export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl>
   SETTINGS.flatMap(({ name, control }) => (control === undefined ? [] : [[name as EditableSettingName, control]])),
 );
 
-export function controlOf(name: EditableSettingName): SettingControl {
-  return DEFINITIONS[name].control;
+/** How the settings of the model are edited, apart from the list because the page does not edit them yet. */
+const MODEL_CONTROLS: Readonly<Record<ModelSettingName, SettingControl>> = {
+  LLM_PROVIDER: { kind: "choice", values: PROVIDERS },
+  LLM_API_KEY: { kind: "secret" },
+  LLM_MODEL: { kind: "text" },
+  LLM_API_URL: { kind: "address" },
+  LLM_MODEL_EFFORT: { kind: "choice", values: LLM_MODEL_EFFORTS },
+  LLM_CONTEXT_WINDOW: { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
+};
+
+export function controlOf(name: StoredSettingName): SettingControl {
+  return isEditableSetting(name) ? DEFINITIONS[name].control : MODEL_CONTROLS[name];
 }
 
 export function isEditableSetting(name: string): name is EditableSettingName {
