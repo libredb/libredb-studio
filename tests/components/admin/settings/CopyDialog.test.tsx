@@ -115,17 +115,24 @@ const submit = (dialog: HTMLElement) => within(dialog).getByRole("button", { nam
 const said = (dialog: HTMLElement) => dialog.querySelector('[aria-live="polite"]')?.textContent;
 const isGone = (view: ReturnType<typeof render>) => waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 
+/** Turns of the event loop and no span of time, which a busy machine can let go by without running any of this. */
+async function settled() {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
 async function send(dialog: HTMLElement) {
   await act(async () => {
     fireEvent.click(submit(dialog));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settled();
   });
 }
 
 async function shownAgain() {
+  // What has just been drawn listens only once its effects have run.
+  await act(async () => {});
   await act(async () => {
     document.dispatchEvent(new window.Event("visibilitychange"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settled();
   });
 }
 
@@ -435,7 +442,7 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     expect(box(dialog, "API key").disabled).toBe(true);
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Sign in again" }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settled();
     });
     expect(view.queryByRole("dialog")).not.toBeNull();
     expect(said(dialog)).toContain("You are signed out.");
@@ -480,7 +487,7 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     gets = [{ json: LIMITS }];
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settled();
     });
     expect(said(dialog)).toBe("");
     expect(checked(dialog)).toEqual([DOWNLOAD]);
@@ -618,7 +625,7 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     const reply = (response: MockFetchResponse) =>
       act(async () => {
         answered(response);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await settled();
       });
     return { view, dialog, reply };
   }
