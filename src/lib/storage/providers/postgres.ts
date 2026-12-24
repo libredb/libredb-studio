@@ -36,7 +36,7 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow } from "../settings-row";
+import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow, versionNumber } from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -959,19 +959,15 @@ export class PostgresStorageProvider implements SealableStorageProvider {
   }
 
   async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
-    this.ensurePool();
-    const { rows } = await this.pool!.query(
-      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT $1`,
-      [limit],
+    const rows = await this.readWithinLimit(
+      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT ${versionNumber("limit", limit)}`,
     );
     return (rows as SettingsVersionRow[]).map(versionFromRow);
   }
 
   async readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
-    this.ensurePool();
-    const { rows } = await this.pool!.query(
-      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 AND version = $1`,
-      [version],
+    const rows = await this.readWithinLimit(
+      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version = ${versionNumber("version", version)}`,
     );
     const row = (rows as SettingsVersionRow[])[0];
     return row ? versionFromRow(row) : null;
@@ -1005,8 +1001,11 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     });
   }
 
+  /** Both users count: a superuser that acts as another role (ALTER ROLE ... SET role) can go back with RESET ROLE. */
   async storeRoleIsSuperuser(): Promise<boolean> {
-    const rows = await this.readWithinLimit("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
+    const rows = await this.readWithinLimit(
+      "SELECT bool_or(rolsuper) AS rolsuper FROM pg_roles WHERE rolname IN (current_user, session_user)",
+    );
     return (rows as { rolsuper: boolean }[])[0].rolsuper;
   }
 
@@ -1014,7 +1013,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
    * The rows of `select`, or a rejection once SETTINGS_READ_MS have passed without an answer. query_timeout ends the wait
    * here and drops the connection, and the server would go on with the statement: a read held by a lock would keep one of
    * its connections, and each later read one more. So the server gets the same limit, in the same round trip: PostgreSQL
-   * runs the two statements as one transaction, and SET LOCAL ends with it.
+   * runs the two statements as one transaction, and SET LOCAL ends with it. Such a text takes no parameters, so a number
+   * in `select` is one `versionNumber` has checked.
    */
   private async readWithinLimit(select: string): Promise<unknown[]> {
     this.ensurePool();

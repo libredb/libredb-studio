@@ -645,8 +645,8 @@ export interface ProviderSetStore {
 }
 
 /**
- * The highest version a store can hold: the last number of PostgreSQL's INTEGER, and the same on SQLite, so both follow
- * one rule.
+ * The highest version Studio writes: the last number of PostgreSQL's INTEGER, and the same on SQLite, so both follow one
+ * rule.
  */
 export const HIGHEST_SETTINGS_VERSION = 2_147_483_647;
 
@@ -672,7 +672,7 @@ export interface SettingsWrite {
   readonly signature: string;
   /** The sealed values to insert or replace, by name. */
   readonly seal: Readonly<Record<string, string>>;
-  /** The names whose sealed value goes. */
+  /** The names whose sealed value goes; a name in `seal` too ends removed. */
   readonly remove: readonly string[];
 }
 
@@ -689,24 +689,24 @@ export class SettingsConflict extends Error {
  * hands back the text it was given. Versions start at 1, and a row at 0 or below, which Studio never writes, is not
  * read. A sealed value is sealed by the caller, so the credential decorator forwards every method unchanged. No sealed
  * row goes by itself: `readNewestSettings` shows all of them, and a save names the ones to remove.
+ *
+ * On PostgreSQL each read rejects when its statement has no answer after 2 seconds. Getting a connection, a new one or a
+ * free one, comes before that and has no limit. A `limit` or a `version` that is no whole number from 1 to
+ * `HIGHEST_SETTINGS_VERSION` is a RangeError, and nothing is sent.
  */
 export interface SettingsStore {
-  /**
-   * The highest version and every sealed value, in one statement that returns one row. On PostgreSQL it rejects
-   * when the statement has no answer after 2 seconds; opening a connection for it comes before that and has no limit.
-   */
+  /** The highest version and every sealed value, in one statement that returns one row. */
   readNewestSettings(): Promise<StoredSettings>;
   /** The newest `limit` versions, newest first. */
   listSettingsVersions(limit: number): Promise<SettingsVersionRow[]>;
+  /** Null when the store does not hold it. */
   readSettingsVersion(version: number): Promise<SettingsVersionRow | null>;
   /**
    * In one transaction: `SettingsConflict` when the highest version is not `base`; otherwise the version after it, the
    * sealed values and the removals. A base at `HIGHEST_SETTINGS_VERSION` is a RangeError, and nothing is sent.
    */
   saveSettings(write: SettingsWrite): Promise<void>;
-  /**
-   * Whether the role the store signs in with is a superuser; null where a store has no roles. The same 2 seconds hold.
-   */
+  /** Whether the role the store signs in with, or the one it acts as, is a superuser; null where a store has no roles. */
   storeRoleIsSuperuser(): Promise<boolean | null>;
 }
 

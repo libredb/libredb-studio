@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import type { ServerStorageProvider } from "@/lib/storage/types";
+import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
+import type { SaveLoopReport } from "../../../../helpers/settings-save-loop";
 import { SETTINGS_STORE_CONTRACT, type SettingsContractStore } from "../../../../helpers/settings-store-contract";
 import { STORE_2_6_0 } from "../../../../helpers/store-schema-2-6-0";
 
 // A real database file per case, like sqlite-provider-set.test.ts: transactions, the write lock an IMMEDIATE transaction
 // takes and what a column accepts are properties of the engine that a mocked driver cannot show.
+
+const SAVE_LOOP = join(import.meta.dir, "../../../../helpers/settings-save-loop.ts");
 
 /** Runs `run` on the database file at `file` over a connection of its own, as a tool outside Studio would. */
 function outside<T>(file: string, run: (database: Database.Database) => T): T {
@@ -156,6 +160,41 @@ describe("SQLite settings tables", () => {
         }
       }),
     ));
+
+  test(
+    "two processes that save at once see each other's version and never a locked store",
+    () =>
+      withFile(async (file) => {
+        // The file exists before the two open it: this case is about saves, not about creating a store.
+        await withProvider(file, async () => {});
+        const last = 300;
+        const children = [0, 1].map(() =>
+          Bun.spawn([process.execPath, SAVE_LOOP, file, String(last)], {
+            cwd: dirname(file),
+            stdin: "pipe",
+            stdout: "pipe",
+            stderr: "inherit",
+          }),
+        );
+        try {
+          const outputs = children.map((child) => child.stdout.getReader());
+          const text = async (output: (typeof outputs)[number]) =>
+            new TextDecoder().decode((await output.read()).value);
+          expect(await Promise.all(outputs.map(text))).toEqual(["ready\n", "ready\n"]);
+          for (const child of children) child.stdin.end();
+          const reports = (await Promise.all(outputs.map(text))).map((line) => JSON.parse(line) as SaveLoopReport);
+          expect(reports.map((report) => report.unexpected)).toEqual([{}, {}]);
+          expect(reports[0].saved + reports[1].saved).toBe(last);
+          await withProvider(file, async (provider) => {
+            expect((await provider.readNewestSettings()).newest?.version).toBe(last);
+          });
+        } finally {
+          for (const child of children) child.kill();
+          await Promise.all(children.map((child) => child.exited));
+        }
+      }),
+    platformTimeoutMs(40_000),
+  );
 
   test("a store that existed before gains both tables, empty", () =>
     withFile(async (file) => {

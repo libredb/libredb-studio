@@ -37,7 +37,7 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow } from "../settings-row";
+import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow, versionNumber } from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -810,15 +810,15 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     this.ensureDb();
     const rows = this.db!.prepare(
       `SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT ?`,
-    ).all(limit) as SettingsVersionRow[];
+    ).all(versionNumber("limit", limit)) as SettingsVersionRow[];
     return rows.map(versionFromRow);
   }
 
   async readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
     this.ensureDb();
-    const row = this.db!.prepare(
-      `SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 AND version = ?`,
-    ).get(version) as SettingsVersionRow | undefined;
+    const row = this.db!.prepare(`SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version = ?`).get(
+      versionNumber("version", version),
+    ) as SettingsVersionRow | undefined;
     return row ? versionFromRow(row) : null;
   }
 

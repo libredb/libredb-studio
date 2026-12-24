@@ -127,14 +127,20 @@ function serverCases(url: string, roleUrl: string): LiveCase[] {
         }),
     },
     {
-      name: "a superuser is reported as one, and a role that is no superuser is reported as none",
+      name: "a superuser is reported as one, also while it acts as another role, and a role that is no superuser is reported as none",
       run: async () => {
         await withProvider(url, async (provider) => assert.equal(await provider.storeRoleIsSuperuser(), true));
+        // As ALTER ROLE ... SET role would make it at each sign-in: RESET ROLE gives such a session its rights back.
+        const acting = new URL(url);
+        acting.searchParams.set("options", `-c role=${new URL(roleUrl).username}`);
+        await withProvider(acting.toString(), async (provider) =>
+          assert.equal(await provider.storeRoleIsSuperuser(), true),
+        );
         await withProvider(roleUrl, async (provider) => assert.equal(await provider.storeRoleIsSuperuser(), false));
       },
     },
     {
-      name: "a read held by a table lock ends after 2 seconds, on the server too, and the next one answers",
+      name: "every read held by a table lock ends after 2 seconds, on the server too, and the next one answers",
       run: () =>
         withProvider(url, async (provider) => {
           const before = await provider.readNewestSettings();
@@ -143,9 +149,16 @@ function serverCases(url: string, roleUrl: string): LiveCase[] {
             await holder.query("BEGIN");
             await holder.query("LOCK TABLE settings_versions IN ACCESS EXCLUSIVE MODE");
             const started = performance.now();
-            await assert.rejects(provider.readNewestSettings(), /timeout/);
+            const reads = await Promise.allSettled([
+              provider.readNewestSettings(),
+              provider.listSettingsVersions(20),
+              provider.readSettingsVersion(1),
+            ]);
+            for (const read of reads) {
+              assert.ok(read.status === "rejected" && /timeout/.test(String(read.reason)), JSON.stringify(read));
+            }
             const took = performance.now() - started;
-            assert.ok(took > 1800 && took < 4000, `the read ended after ${Math.round(took)} ms`);
+            assert.ok(took > 1800 && took < 4000, `the reads ended after ${Math.round(took)} ms`);
             // A backend that went on waiting would hold one of the server's connections for each read until the lock ends.
             await new Promise((resolve) => setTimeout(resolve, 500));
             const { rows } = await holder.query(

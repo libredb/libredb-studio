@@ -477,17 +477,18 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-This version writes no row in them yet.
+This version neither writes nor reads a row in them yet.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
 - `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
   Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
+  Nothing else removes a row here, so whoever deletes versions with SQL leaves the sealed values in place.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
-Studio refuses a document it did not sign, so a row edited with SQL is not used, and neither is a row signed under another key.
+The version that reads the settings will refuse a document that was not signed with its key, so a row edited with SQL will not be used, and neither will a row signed under another key.
 
-The highest version a store can hold is 2147483647, and no save can follow it.
+The highest version Studio writes is 2147483647, and no save can follow it.
 Studio never gets there by itself, so such a row was written outside Studio.
 Delete it, with the table name schema-qualified when `STORAGE_POSTGRES_SCHEMA` is set, and the version below it is the highest again:
 

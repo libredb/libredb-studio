@@ -1,8 +1,8 @@
 import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow, type StoredSettings } from "./types";
 
 /**
- * The rows of the two settings tables as both drivers return them, and the version a save writes. Nothing here judges a
- * row: the document is signed, so whoever reads it checks it (./settings-record.ts).
+ * The rows of the two settings tables as both drivers return them, and the numbers a read and a save take. Nothing here
+ * judges a row: the document is signed, so whoever reads it checks it (./settings-record.ts).
  */
 
 /**
@@ -20,6 +20,14 @@ export function settingsFromRow(row: StoredSettingsRow): StoredSettings {
     newest: row.version === null ? null : versionFromRow(row),
     sealed: JSON.parse(row.sealed) as Record<string, string>,
   };
+}
+
+/** `value`, the limit or the version a read was given. Throws a RangeError when it is out of range or no whole number. */
+export function versionNumber(what: "limit" | "version", value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > HIGHEST_SETTINGS_VERSION) {
+    throw new RangeError(`The ${what} of a settings read is a whole number from 1 to ${HIGHEST_SETTINGS_VERSION}`);
+  }
+  return value;
 }
 
 /** The version a save on `base` writes. Throws a RangeError when there is none, before the store is asked anything. */

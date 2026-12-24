@@ -136,6 +136,29 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
       }),
   },
   {
+    name: "a name that a save both seals and removes ends removed",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        await provider.saveSettings(write(0, { seal: { STORED: randomUUID() } }));
+        const seal = { STORED: randomUUID(), NEW: randomUUID() };
+        await provider.saveSettings(write(1, { seal, remove: ["STORED", "NEW"] }));
+        assert.deepEqual((await provider.readNewestSettings()).sealed, {});
+      }),
+  },
+  {
+    name: "a save whose sealed row the store refuses leaves no version",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        await provider.saveSettings(write(0, { seal: { KEPT: randomUUID() } }));
+        const before = await provider.readNewestSettings();
+        // The column is NOT NULL, so the store refuses the second row after it took the version and the first.
+        const seal = { KEPT: randomUUID(), REFUSED: null as unknown as string };
+        await assert.rejects(provider.saveSettings(write(1, { seal })), /null/i);
+        assert.deepEqual(await provider.readNewestSettings(), before);
+        assert.deepEqual(await versionsOf(provider), [1]);
+      }),
+  },
+  {
     name: "a save from another base writes nothing",
     run: (open) =>
       withStore(open, async ({ provider }) => {
@@ -180,19 +203,19 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
   },
   {
     name: "rows at zero and below are not read, and a save takes the store for empty",
-    run: (open) =>
-      withStore(open, async ({ provider, insertRaw }) => {
-        for (const version of [0, -5]) {
-          // oxlint-disable-next-line no-await-in-loop -- one row at a time.
+    run: async (open) => {
+      // Each number in a store of its own: beside a row at 0, the highest number is 0 whether or not -5 counts.
+      for (const version of [0, -5]) {
+        // oxlint-disable-next-line no-await-in-loop -- one store at a time.
+        await withStore(open, async ({ provider, insertRaw }) => {
           await insertRaw("settings_versions", { version, document: "outside", signature: "outside" });
-        }
-        assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed: {} });
-        assert.deepEqual(await versionsOf(provider), []);
-        assert.equal(await provider.readSettingsVersion(0), null);
-        assert.equal(await provider.readSettingsVersion(-5), null);
-        await provider.saveSettings(write(0));
-        assert.deepEqual(await versionsOf(provider), [1]);
-      }),
+          assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed: {} });
+          assert.deepEqual(await versionsOf(provider), []);
+          await provider.saveSettings(write(0));
+          assert.deepEqual(await versionsOf(provider), [1]);
+        });
+      }
+    },
   },
   {
     name: "the list is newest first and bounded",
@@ -208,9 +231,34 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
       }),
   },
   {
+    name: "a limit or a version that is no whole number from 1 to the highest one is refused",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        await provider.saveSettings(write(0));
+        for (const number of [
+          0,
+          -1,
+          1.5,
+          Number.NaN,
+          Infinity,
+          HIGHEST_SETTINGS_VERSION + 1,
+          "1" as unknown as number,
+        ]) {
+          // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+          await assert.rejects(provider.listSettingsVersions(number), RangeError);
+          // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+          await assert.rejects(provider.readSettingsVersion(number), RangeError);
+        }
+        assert.equal((await provider.listSettingsVersions(HIGHEST_SETTINGS_VERSION)).length, 1);
+        assert.equal(await provider.readSettingsVersion(HIGHEST_SETTINGS_VERSION), null);
+      }),
+  },
+  {
     name: "a row at the highest number is read and refuses a save after it",
     run: (open) =>
       withStore(open, async ({ provider, insertRaw }) => {
+        // The number docs/STORAGE.md tells an operator to look for, and the last one PostgreSQL's column takes.
+        assert.equal(HIGHEST_SETTINGS_VERSION, 2147483647);
         const row = { version: HIGHEST_SETTINGS_VERSION, document: "outside", signature: "outside" };
         await insertRaw("settings_versions", row);
         assert.deepEqual(await provider.readNewestSettings(), { newest: row, sealed: {} });

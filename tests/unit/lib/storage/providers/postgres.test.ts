@@ -1903,7 +1903,7 @@ describe("PostgresStorageProvider", () => {
     }
   });
 
-  test("the newest settings and the store's role are read under a limit of 2 seconds, here and on the server", async () => {
+  test("the settings and the store's role are read under a limit of 2 seconds, here and on the server", async () => {
     await provider.initialize();
     mockQuery.mockClear();
     const answer = (rows: unknown[]) => [{ rows: [] }, { rows }] as never;
@@ -1915,29 +1915,34 @@ describe("PostgresStorageProvider", () => {
     });
     mockQuery.mockResolvedValueOnce(answer([{ version: null, document: null, signature: null, sealed: "{}" }]));
     expect(await provider.readNewestSettings()).toEqual({ newest: null, sealed: {} });
+    mockQuery.mockResolvedValueOnce(answer([version]));
+    expect(await provider.listSettingsVersions(20)).toEqual([{ ...version, version: 2 }]);
+    mockQuery.mockResolvedValueOnce(answer([version]));
+    expect(await provider.readSettingsVersion(2)).toEqual({ ...version, version: 2 });
+    mockQuery.mockResolvedValueOnce(answer([]));
+    expect(await provider.readSettingsVersion(3)).toBeNull();
     mockQuery.mockResolvedValueOnce(answer([{ rolsuper: true }]));
     expect(await provider.storeRoleIsSuperuser()).toBe(true);
 
     const reads = (mockQuery.mock.calls as unknown as [SettingsRead][]).map(([read]) => read);
-    expect(reads.map((read) => read.query_timeout)).toEqual([2000, 2000, 2000]);
+    expect(reads.map((read) => read.query_timeout)).toEqual([2000, 2000, 2000, 2000, 2000, 2000]);
     expect(reads.every((read) => read.text.startsWith("SET LOCAL statement_timeout = 2000; SELECT "))).toBe(true);
     expect(reads[0].text).toContain("FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1");
-    expect(reads[2].text).toContain("rolname = current_user");
+    expect(reads[2].text).toEndWith("FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 20");
+    expect(reads[3].text).toEndWith("FROM settings_versions WHERE version = 2");
+    expect(reads[5].text).toContain("rolname IN (current_user, session_user)");
   });
 
-  test("the settings versions are listed up to the limit and read one at a time, above zero only", async () => {
+  test("a limit or a version that is no whole number in range is refused before anything is sent", async () => {
     await provider.initialize();
     mockQuery.mockClear();
-    const row = { version: "2", document: "d", signature: "s" };
-    mockQuery.mockResolvedValueOnce({ rows: [row] });
-    expect(await provider.listSettingsVersions(20)).toEqual([{ ...row, version: 2 }]);
-    mockQuery.mockResolvedValueOnce({ rows: [row] });
-    expect(await provider.readSettingsVersion(2)).toEqual({ ...row, version: 2 });
-    mockQuery.mockResolvedValueOnce({ rows: [] });
-    expect(await provider.readSettingsVersion(3)).toBeNull();
-    const calls = mockQuery.mock.calls as unknown as [string, unknown[]][];
-    expect(calls[0]).toEqual([expect.stringContaining("WHERE version > 0 ORDER BY version DESC LIMIT $1"), [20]]);
-    expect(calls[1]).toEqual([expect.stringContaining("WHERE version > 0 AND version = $1"), [2]]);
+    for (const number of [0, 1.5, HIGHEST_SETTINGS_VERSION + 1, "1; SELECT 2" as unknown as number]) {
+      // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+      await expect(provider.listSettingsVersions(number)).rejects.toThrow(RangeError);
+      // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+      await expect(provider.readSettingsVersion(number)).rejects.toThrow(RangeError);
+    }
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   test("saveSettings locks the versions table, compares the base, and writes the version and the sealed rows in one transaction", async () => {
