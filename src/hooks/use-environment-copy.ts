@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ScreenFailure } from "@/components/admin/providers/screen-answer";
 import { type CopyRow, copyRows, KEY, placesBehindTheKey } from "@/components/admin/settings/copy-choices";
-import { type AdminSettings, requestSettings } from "@/hooks/use-admin-settings";
+import { type AdminSettings, isInForce, requestSettings, sentences } from "@/hooks/use-admin-settings";
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingGroup, SettingsAnswer, SettingsCopy } from "@/lib/settings/answer";
 
@@ -36,11 +36,6 @@ export interface OpenCopy {
 
 const IN_A_NEW_TAB = "Sign in again in a new tab, then come back: this list and your choices stay open.";
 const ENDED = { running: null, said: `Your session has ended. ${IN_A_NEW_TAB}`, next: "sign-in" } as const;
-
-/** Whether `answer` says what the store holds now, and not what the server remembers of it. */
-function isKnown({ record }: SettingsAnswer): boolean {
-  return (record.state === "applied" || record.state === "empty") && record.sentence === null;
-}
 
 function rowsFor(group: SettingGroup | null, answer: SettingsAnswer): CopyRow[] {
   return copyRows(answer.settings).filter((row) => group === null || row.group === group);
@@ -77,10 +72,6 @@ function outcome(answer: SettingsAnswer, { base, failure }: SentCopy): string {
   if (failure.nothingSaved) return "Nothing was copied, and the settings store answers again. Copy again.";
   const { version } = answer.record;
   return `The copy was not confirmed, and ${version === base ? `version ${version} is still the newest one. Copy again.` : meanwhile(answer)}`;
-}
-
-function sentences(...parts: readonly (string | false)[]): string {
-  return parts.filter((part) => part !== false).join(" ");
 }
 
 /**
@@ -131,7 +122,7 @@ export function useEnvironmentCopy(
       if (read.failure.status === 401) return say({ ...ENDED, unsettled });
       const said =
         sent === null
-          ? `The settings could not be read. ${read.failure.sentence}`
+          ? sentences("The settings could not be read.", read.failure.sentence)
           : // An answer of Studio says itself how far it came.
             sentences(
               sent.failure.sentence,
@@ -142,7 +133,7 @@ export function useEnvironmentCopy(
     const answer = read.body;
     if (unsettled !== null && isCarriedOut(answer, unsettled)) return done(answer);
     edit.show(answer);
-    if (!isKnown(answer)) {
+    if (!isInForce(answer)) {
       return say({ said: sent?.failure.sentence ?? answer.record.sentence, next: "look-again", unsettled });
     }
     setOpen((now) => now && renewed(now, answer));
@@ -202,13 +193,16 @@ export function useEnvironmentCopy(
         return { ...now, takenOut };
       });
     },
-    lookAgain(): Promise<void> {
-      if (open === null) return Promise.resolve();
+    /** Reads the settings again for the open choice, and answers whether the page shows them, as its own way does. */
+    async lookAgain(): Promise<boolean> {
+      if (open === null) return false;
       const { unsettled } = open;
-      return edit.alone(async () => {
+      const before = edit.latest();
+      await edit.alone(async () => {
         setOpen((now) => now && { ...now, running: "look" });
         await look(unsettled);
       });
+      return edit.latest() !== before;
     },
     copy(names: readonly string[]) {
       if (open === null) return;

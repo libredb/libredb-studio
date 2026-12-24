@@ -157,7 +157,7 @@ function secretsGone(before: SettingsAnswer, after: SettingsAnswer, { unset = []
 }
 
 /** Whether `answer` shows a record in force that was read just now, and not one from the memory of the server. */
-function isInForce({ record }: SettingsAnswer): boolean {
+export function isInForce({ record }: SettingsAnswer): boolean {
   return (record.state === "applied" || record.state === "empty") && record.sentence === null;
 }
 
@@ -167,7 +167,7 @@ function isTyped({ set = {}, startOver }: Change): boolean {
 }
 
 /** `parts` one after the other. An answer from before the routes of the settings can lack its full stop, and gets it. */
-function sentences(...parts: (string | false)[]): string {
+export function sentences(...parts: (string | false)[]): string {
   return parts
     .filter((part) => part !== false)
     .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
@@ -562,7 +562,7 @@ export function useAdminSettings() {
     // For another request of the page (use-environment-copy.ts).
     alone,
     show: (answer: SettingsAnswer) => show(answer),
-    latest: () => shown.current,
+    latest: answered,
   };
 }
 

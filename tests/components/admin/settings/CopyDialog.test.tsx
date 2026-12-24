@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
+import { ACCOUNT_STORE_UNAVAILABLE_BODY } from "@/lib/api/account-store-error";
 import { appFetch, onSessionEnded } from "@/lib/config/base-path";
 import type { SettingRow, SettingsAnswer, SettingsCopy } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
@@ -690,10 +691,17 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     await waitFor(() => expect(submit(dialog).getAttribute("aria-disabled")).toBe("false"));
   });
 
-  test("a read that fails is said", async () => {
-    const { dialog } = await opened({ ...MODEL, signedInRecently: false }, new Error("offline"));
+  test.each<[string, Reply, string]>([
+    ["never reached Studio", new Error("offline"), "Studio could not be reached (offline)."],
+    [
+      "the check of the account refused",
+      { status: 503, json: ACCOUNT_STORE_UNAVAILABLE_BODY },
+      "Account store unavailable.",
+    ],
+  ])("a read that %s is said", async (_, reply, sentence) => {
+    const { dialog } = await opened({ ...MODEL, signedInRecently: false }, reply);
     await shownAgain();
-    expect(said(dialog)).toBe("The settings could not be read. Studio could not be reached (offline).");
+    expect(said(dialog)).toBe(`The settings could not be read. ${sentence}`);
   });
 });
 
