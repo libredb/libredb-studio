@@ -164,7 +164,9 @@ describe("what is sent", () => {
     const json = { error, reason: "settings-invalid", problems: { [UPLOAD]: problem } };
     const { view, region } = await panel(refused(BOTH), { status: 400, json });
     fireEvent.click(within(region).getByRole("button", { name: PUT }));
-    expect(await view.findByText(error)).not.toBeNull();
+    // Beside the button that was pressed, and only there.
+    expect(await within(region).findByText(error)).not.toBeNull();
+    expect(view.getAllByText(error)).toHaveLength(1);
     const row = within(region).getByText(problem).closest("tr");
     expect(row?.textContent).toContain(UPLOAD);
   });

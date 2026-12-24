@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
-import { RequestNotice, StoreNotices } from "@/components/admin/settings/SettingsNotices";
+import { isAboutPage, RequestNotice, StoreNotices } from "@/components/admin/settings/SettingsNotices";
 import { SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
 import { SettingsTable } from "@/components/admin/settings/SettingsTable";
 import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
@@ -114,8 +114,14 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
   return (
     <>
       <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readAgain} />
-      <RequestNotice edit={edit} isHere={({ names }) => names.length === 0} onReadAgain={readAgain} />
-      {record.state === "refused" && <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} />}
+      <RequestNotice
+        edit={edit}
+        isHere={(notice) => record.state !== "refused" && isAboutPage(notice)}
+        onReadAgain={readAgain}
+      />
+      {record.state === "refused" && (
+        <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} onReadAgain={readAgain} />
+      )}
       {cards.map(({ group, label, settings: rows }) => (
         <SettingsCard key={group} id={cardId(group)} label={label} settings={rows} edit={edit} isOff={isOff} />
       ))}

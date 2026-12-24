@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/answer";
+import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 
 /** The text each setting has on one side of the stored settings, without those that have none to show. */
@@ -34,10 +35,12 @@ export function SettingsRecordPanel({
   answer,
   edit,
   onDecide,
+  onReadAgain,
 }: {
   answer: SettingsAnswer;
-  edit: Pick<AdminSettings, "problems" | "saving">;
+  edit: AdminSettings;
   onDecide: (set: Readonly<Record<string, string>>) => void;
+  onReadAgain: () => void;
 }) {
   const { record, settings, signedInRecently } = answer;
   const rows = settings.filter(({ stored }) => stored !== null);
@@ -144,6 +147,7 @@ export function SettingsRecordPanel({
           </li>
         ))}
       </ul>
+      <RequestNotice edit={edit} isHere={isAboutPage} onReadAgain={onReadAgain} />
     </section>
   );
 }

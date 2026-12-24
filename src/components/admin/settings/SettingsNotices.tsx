@@ -25,6 +25,11 @@ function LoadAgain({ isBusy, onClick }: { isBusy: boolean; onClick: () => void }
   );
 }
 
+/** Whether the request was about the page as a whole, and so belongs to no card. */
+export function isAboutPage({ names }: SettingsNotice): boolean {
+  return names.length === 0;
+}
+
 const NOTICE_TEXT: Record<SettingsNotice["kind"], string> = {
   saved: "text-success",
   failed: "text-danger",
