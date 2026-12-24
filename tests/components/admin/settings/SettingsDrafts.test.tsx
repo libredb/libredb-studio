@@ -6,6 +6,8 @@ import "../../../setup-dom";
 import { mockToastError } from "../../../helpers/mock-sonner";
 import { mockRouterPush, resetMockPathname, setMockPathname } from "../../../helpers/mock-navigation";
 
+import { readFileSync } from "node:fs";
+import { Glob } from "bun";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
@@ -13,10 +15,12 @@ import { useRouter } from "next/navigation";
 import type { NextRouter } from "next/router";
 import type { ReactNode } from "react";
 import AdminDashboard from "@/components/admin/AdminDashboard";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { appFetch, holdWorkspaceOwner, onSessionEnded } from "@/lib/config/base-path";
+import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
@@ -28,12 +32,24 @@ import {
   UPLOAD,
 } from "../../../helpers/settings-answer";
 
-const ENDED = { status: 401, json: { error: "Session expired. Sign in again.", code: "AUTH_REQUIRED" } };
+const ENDED = {
+  status: 401,
+  json: { error: "Session expired. Sign in again.", code: "AUTH_REQUIRED" },
+};
 const saved = (version: number, text: string) =>
-  settingsAnswer({ record: settingsRecord({ version }), settings: limitRows({ saved: { [UPLOAD]: text } }) });
+  settingsAnswer({
+    record: settingsRecord({ version }),
+    settings: limitRows({ saved: { [UPLOAD]: text } }),
+  });
 /** A record to decide about, for a session whose sign-in is too old for it. */
 const undecided = settingsAnswer({
-  record: settingsRecord({ state: "refused", reason: "changed", version: 8, heldVersion: 7, sentence: "Changed." }),
+  record: settingsRecord({
+    state: "refused",
+    reason: "changed",
+    version: 8,
+    heldVersion: 7,
+    sentence: "Changed.",
+  }),
   signedInRecently: false,
   settings: limitRows().map((row) => (row.name === UPLOAD ? { ...row, stored: storedValue({ held: "5" }) } : row)),
 });
@@ -46,6 +62,8 @@ let account: string | null;
 let answer: SettingsAnswer;
 let post: () => MockFetchResponse | Promise<MockFetchResponse>;
 let logout: MockFetchResponse;
+/** The answer to who is signed in. */
+let signedIn: () => MockFetchResponse | Promise<MockFetchResponse>;
 
 beforeEach(() => {
   localStorage.clear();
@@ -56,10 +74,11 @@ beforeEach(() => {
   account = "admin@example.com";
   answer = settingsAnswer();
   logout = { json: { success: true } };
+  signedIn = () =>
+    account === null ? { status: 401, json: { authenticated: false } } : { json: { user: { username: account } } };
   mockGlobalFetch({
     "/api/storage/config": { json: { provider: "sqlite", serverMode: true } },
-    "/api/auth/me": () =>
-      account === null ? { status: 401, json: { authenticated: false } } : { json: { user: { username: account } } },
+    "/api/auth/me": () => signedIn(),
     "/api/auth/logout": () => {
       if (logout.status === undefined) account = null;
       return logout;
@@ -92,6 +111,18 @@ const admin = (section: "settings" | "accounts") => (
   <Router>
     <WorkspaceOwnerGate>
       <AdminDashboard>{section === "settings" ? <SettingsTab /> : <p>accounts</p>}</AdminDashboard>
+    </WorkspaceOwnerGate>
+  </Router>
+);
+
+/** Another section with the links some sections have beside the row of all of them. */
+const adminWithLinks = (
+  <Router>
+    <WorkspaceOwnerGate>
+      <AdminDashboard>
+        <AdminLink to="audit">All events</AdminLink>
+        <AdminLink to="editor">Connect a database</AdminLink>
+      </AdminDashboard>
     </WorkspaceOwnerGate>
   </Router>
 );
@@ -149,6 +180,82 @@ describe("another section", () => {
     await act(async () => end({ json: answer }));
     expect((await field()).value).toBe("5");
     expect(view.queryByText("Not saved yet.")).toBeNull();
+  });
+});
+
+describe("a link inside another section", () => {
+  test("to a section asks for the session first, and out of Admin asks as Editor does", async () => {
+    const { view } = await typed();
+    await act(async () => view.rerender(adminWithLinks));
+    account = null;
+    fireEvent.click(view.getByRole("link", { name: "All events" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByRole("link", { name: "Connect a database" }));
+    const dialog = view.getByRole("alertdialog", { name: "Leave Admin?" });
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open the editor" }));
+    expect(mockRouterPush).toHaveBeenCalledWith("/");
+    expect(asks()).toBe(false);
+  });
+
+  test("is an AdminLink in every file of Admin, so that none of them loses the text without a word", () => {
+    const files = [...new Glob("src/{app,components}/admin/**/*.tsx").scanSync(".")];
+    expect(files.length).toBeGreaterThan(20);
+    expect(files.filter((file) => readFileSync(file, "utf8").includes("next/link"))).toEqual([
+      "src/components/admin/AdminLink.tsx",
+    ]);
+  });
+
+  test("is a plain link while nothing is typed", async () => {
+    const view = render(adminWithLinks);
+    fireEvent.click(await view.findByRole("link", { name: "Connect a database" }));
+    expect(mockRouterPush).toHaveBeenCalledTimes(1);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("the row of sections while something is typed", () => {
+  const open = (view: Awaited<ReturnType<typeof typed>>["view"], name: string) =>
+    fireEvent.click(view.getByRole("link", { name }));
+
+  test("opens the section clicked last, also when the answer to an earlier click comes later", async () => {
+    const { view } = await typed();
+    const answers: ((response: MockFetchResponse) => void)[] = [];
+    signedIn = () => new Promise((resolve) => answers.push(resolve));
+    open(view, "Accounts");
+    open(view, "Audit");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    const me = { json: { user: { username: "admin@example.com" } } };
+    await act(async () => answers[1]?.(me));
+    await act(async () => answers[0]?.(me));
+    expect(mockRouterPush).toHaveBeenCalledTimes(1);
+    expect(mockRouterPush).toHaveBeenCalledWith("/admin/audit");
+
+    open(view, "Accounts");
+    await waitFor(() => expect(answers).toHaveLength(3));
+    fireEvent.click(view.getByRole("button", { name: "Editor" }));
+    await act(async () => answers[2]?.(me));
+    expect(view.getByRole("alertdialog", { name: "Leave Admin?" })).not.toBeNull();
+    expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  });
+
+  test("opens it also when the server does not say who is signed in, since the section says that itself", async () => {
+    const { view } = await typed();
+    signedIn = () => ({ status: 503, json: { error: "down" } });
+    open(view, "Accounts");
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/admin/accounts"));
+  });
+
+  test("another account opens none: the page goes, and the browser asks nothing", async () => {
+    const { view } = await typed();
+    account = "user@example.com";
+    open(view, "Accounts");
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(view.queryByRole("form")).toBeNull();
+    expect(asks()).toBe(false);
   });
 });
 
@@ -239,7 +346,10 @@ describe("Sign in again for a decision", () => {
   test("with a text typed it signs out and stays, says so, and reads the settings when the person is back", async () => {
     const { view, field } = await typed("6");
     answer = undecided;
-    post = () => ({ status: 409, json: { error: "Decide first.", reason: "settings-record-refused" } });
+    post = () => ({
+      status: 409,
+      json: { error: "Decide first.", reason: "settings-record-refused" },
+    });
     fireEvent.submit(view.getByRole("form", { name: "File limits" }));
     const button = await view.findByRole("button", { name: "Sign in again" });
 
@@ -257,6 +367,7 @@ describe("Sign in again for a decision", () => {
     expect(within(panel).queryByRole("button", { name: "Sign in again" })).toBeNull();
     expect(document.activeElement).toBe(within(panel).getByRole("link", { name: "Sign in again in a new tab" }));
     expect((await field()).value).toBe("6");
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@example.com");
 
     account = "admin@example.com";
     answer = { ...undecided, signedInRecently: true };
@@ -278,6 +389,14 @@ describe("Sign in again for a decision", () => {
 
 describe("leaving Admin", () => {
   const SENTENCE = "What you typed on Settings is not saved and will be lost.";
+
+  test("the page lets go of the text on its way out, because the browser can show it again as it was", async () => {
+    const { view, field } = await typed();
+    window.dispatchEvent(new window.Event("pagehide"));
+    expect((await field()).value).toBe("");
+    expect(view.queryByText("Not saved yet.")).toBeNull();
+    expect(asks()).toBe(false);
+  });
 
   test("Editor asks first; staying keeps the text and leaving goes", async () => {
     const { view, field } = await typed();

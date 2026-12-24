@@ -14,7 +14,7 @@ export interface SettingsDrafts {
   /** The same at this moment, for a function that has waited for an answer. */
   readonly latest: () => SettingTexts;
   readonly change: (next: (typed: SettingTexts) => SettingTexts) => void;
-  /** Lets go of all of it before the page is left, so that the browser does not ask about it any more. */
+  /** Lets go of all of it at once, when the page is left: the browser asks about it no more and cannot bring it back. */
   readonly discard: () => void;
   /** Keeps `request` until it has ended: it goes on when the section is left. */
   readonly hold: (request: Promise<void>) => void;
@@ -72,6 +72,8 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
     if (!hasDrafts) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", ask);
+    // The browser can keep the page as it was and show it again on Back.
+    window.addEventListener("pagehide", actions.discard);
     const unregister = onSessionEnded(() => {
       if (section.current !== null) section.current();
       // It stands until it is closed: the person may be in another tab when it appears.
@@ -80,10 +82,11 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       window.removeEventListener("beforeunload", ask);
+      window.removeEventListener("pagehide", actions.discard);
       unregister();
       toast.dismiss(ENDED_TOAST);
     };
-  }, [hasDrafts]);
+  }, [hasDrafts, actions]);
 
   const value = useMemo(() => ({ drafts, ...actions }), [drafts, actions]);
   return <SettingsDraftsContext.Provider value={value}>{children}</SettingsDraftsContext.Provider>;

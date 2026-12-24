@@ -135,9 +135,18 @@ export function onWorkspaceOwnerMismatch(leave: () => void): () => void {
 }
 
 /**
- * The browser copy this tab claimed belongs to a different account than the one signed in now
- * (another tab signed in as someone else). The tab reloads, so the owner check runs again for the
- * account signed in now. Reads a clone and never throws, as noticeSessionEnded does.
+ * Leaves the page because the browser copy this tab claimed belongs to a different account than the
+ * one signed in now (another tab signed in as someone else): as the registered handler does, or by a
+ * reload, so the owner check runs again for the account signed in now.
+ */
+export function reportWorkspaceOwnerMismatch(): void {
+  if (leaveForOtherAccount === null) window.location.reload();
+  else leaveForOtherAccount();
+}
+
+/**
+ * Leaves the page (reportWorkspaceOwnerMismatch) when `response` names a different account than this
+ * tab's claim. Reads a clone and never throws, as noticeSessionEnded does.
  */
 async function noticeOwnerMismatch(response: Response, owner: string | null): Promise<void> {
   if (response.status !== 409 || owner === null) return;
@@ -147,9 +156,7 @@ async function noticeOwnerMismatch(response: Response, owner: string | null): Pr
   } catch {
     return;
   }
-  if ((body as { code?: unknown } | null)?.code !== WORKSPACE_OWNER_MISMATCH_CODE) return;
-  if (leaveForOtherAccount === null) window.location.reload();
-  else leaveForOtherAccount();
+  if ((body as { code?: unknown } | null)?.code === WORKSPACE_OWNER_MISMATCH_CODE) reportWorkspaceOwnerMismatch();
 }
 
 /**

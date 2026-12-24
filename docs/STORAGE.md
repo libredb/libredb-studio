@@ -653,6 +653,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
   When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
+  The same holds for **Sign in again** on Admin, Settings while something typed there is not saved, because that page stays open.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 A copy written by Studio 2.5.0 or earlier pulls first once.

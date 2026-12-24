@@ -1,9 +1,9 @@
 "use client";
 
 import { CHANGES_KEPT } from "@/lib/storage/sign-out";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import { AdminLink, type AdminWay, AdminWayContext } from "@/components/admin/AdminLink";
 import { type EndedSession, endSession } from "@/components/admin/end-session";
 import { LeaveConfirm } from "@/components/admin/settings/LeaveConfirm";
 import { SettingsDraftsProvider, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
@@ -23,7 +23,7 @@ import {
   Settings,
 } from "lucide-react";
 import { toast } from "sonner";
-import { reportSessionEnded } from "@/lib/config/base-path";
+import { heldWorkspaceOwner, reportSessionEnded, reportWorkspaceOwnerMismatch } from "@/lib/config/base-path";
 import { readSignedInOwner, SessionEndedError } from "@/lib/storage/workspace-owner";
 import { cn } from "@/lib/utils";
 import { ADMIN_SECTIONS, adminSectionFromPathname, adminSectionPath, type AdminSection } from "@/lib/admin-sections";
@@ -63,7 +63,10 @@ function AdminFrame({ children }: AdminDashboardProps) {
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
   const { drafts, discard } = useSettingsDrafts();
+  const hasDrafts = Object.keys(drafts).length > 0;
   const [asked, setAsked] = useState<"editor" | "logout" | null>(null);
+  /** Counts what was clicked to go somewhere, so that a late answer about an earlier click opens nothing. */
+  const clicks = useRef(0);
 
   function goToEditor() {
     discard();
@@ -97,101 +100,110 @@ function AdminFrame({ children }: AdminDashboardProps) {
 
   /**
    * Opens another section while something typed on Settings is not saved. Without a session the server answers with the
-   * sign-in page in place of Admin, so that is asked first, and an ended one is said where the person is.
+   * sign-in page in place of Admin, so that is asked first, and an ended one is said where the person is. Another
+   * account takes the page away, as the gate around it does.
    */
-  async function openSection(path: string) {
+  async function openSection(section: AdminSection) {
+    const click = ++clicks.current;
     try {
-      await readSignedInOwner();
+      const signedIn = await readSignedInOwner();
+      if (signedIn !== heldWorkspaceOwner()) return reportWorkspaceOwnerMismatch();
     } catch (error) {
       if (error instanceof SessionEndedError) return void reportSessionEnded();
       // Not knowing the account says nothing about the session: the section says itself what it cannot read.
     }
-    router.push(path);
+    if (click === clicks.current) router.push(adminSectionPath(section));
   }
 
   /** Leaves Admin, which asks first while something typed on Settings is not saved. */
   function askToLeave(way: "editor" | "logout") {
-    if (Object.keys(drafts).length > 0) setAsked(way);
+    clicks.current++;
+    if (hasDrafts) setAsked(way);
     else leave(way);
   }
 
+  /** A link goes by itself while nothing is typed; otherwise it goes the ways above. */
+  function takeOver(to: AdminWay): boolean {
+    if (!hasDrafts) return false;
+    if (to === "editor") askToLeave(to);
+    else void openSection(to);
+    return true;
+  }
+
   return (
-    <div className="min-h-screen bg-surface flex flex-col">
-      {asked !== null && (
-        <LeaveConfirm
-          action={asked === "editor" ? "Open the editor" : "Log out"}
-          onLeave={() => leave(asked)}
-          onStay={() => setAsked(null)}
-        />
-      )}
-      <header className="border-b border-hairline bg-surface">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between">
-          <div className="space-y-0.5">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg">Admin Dashboard</h1>
-            <p className="text-xs text-fg-muted">Manage your application and infrastructure.</p>
+    <AdminWayContext.Provider value={takeOver}>
+      <div className="min-h-screen bg-surface flex flex-col">
+        {asked !== null && (
+          <LeaveConfirm
+            action={asked === "editor" ? "Open the editor" : "Log out"}
+            onLeave={() => leave(asked)}
+            onStay={() => setAsked(null)}
+          />
+        )}
+        <header className="border-b border-hairline bg-surface">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between">
+            <div className="space-y-0.5">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg">Admin Dashboard</h1>
+              <p className="text-xs text-fg-muted">Manage your application and infrastructure.</p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg"
+                onClick={() => askToLeave("editor")}
+              >
+                <ArrowLeft className="mr-2 h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Editor</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright"
+                onClick={() => askToLeave("logout")}
+              >
+                <LogOut className="mr-2 h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </Button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg"
-              onClick={() => askToLeave("editor")}
-            >
-              <ArrowLeft className="mr-2 h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Editor</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright"
-              onClick={() => askToLeave("logout")}
-            >
-              <LogOut className="mr-2 h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Logout</span>
-            </Button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="border-b border-hairline bg-surface">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <nav
-            aria-label="Admin sections"
-            className="h-11 flex items-center gap-0 w-full justify-start overflow-x-auto"
-          >
-            {sections.map((section) => {
-              const { label, icon: Icon } = SECTION_NAV[section];
-              const isActive = activeSection === section;
-              return (
-                <Link
-                  key={section}
-                  href={adminSectionPath(section)}
-                  onNavigate={(event) => {
-                    if (Object.keys(drafts).length === 0) return;
-                    event.preventDefault();
-                    void openSection(adminSectionPath(section));
-                  }}
-                  // Below 640 pixels the label is not drawn, and the link would have no name.
-                  aria-label={label}
-                  aria-current={isActive ? "page" : undefined}
-                  className={cn(
-                    // whitespace-nowrap keeps the longest labels on one line inside the
-                    // h-11 row; the nav's overflow-x-auto then scrolls instead of wrapping.
-                    "flex flex-1 items-center justify-center gap-2 px-3 sm:px-4 h-11 border-b-2 text-xs sm:text-sm whitespace-nowrap transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60",
-                    isActive ? "border-brand text-brand" : "border-transparent text-fg-muted hover:text-fg-secondary",
-                  )}
-                >
-                  <Icon className="h-4 w-4" strokeWidth={1.5} />
-                  <span className="hidden sm:inline">{label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+        <div className="border-b border-hairline bg-surface">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <nav
+              aria-label="Admin sections"
+              className="h-11 flex items-center gap-0 w-full justify-start overflow-x-auto"
+            >
+              {sections.map((section) => {
+                const { label, icon: Icon } = SECTION_NAV[section];
+                const isActive = activeSection === section;
+                return (
+                  <AdminLink
+                    key={section}
+                    to={section}
+                    // Below 640 pixels the label is not drawn, and the link would have no name.
+                    aria-label={label}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn(
+                      // whitespace-nowrap keeps the longest labels on one line inside the
+                      // h-11 row; the nav's overflow-x-auto then scrolls instead of wrapping.
+                      "flex flex-1 items-center justify-center gap-2 px-3 sm:px-4 h-11 border-b-2 text-xs sm:text-sm whitespace-nowrap transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60",
+                      isActive ? "border-brand text-brand" : "border-transparent text-fg-muted hover:text-fg-secondary",
+                    )}
+                  >
+                    <Icon className="h-4 w-4" strokeWidth={1.5} />
+                    <span className="hidden sm:inline">{label}</span>
+                  </AdminLink>
+                );
+              })}
+            </nav>
+          </div>
         </div>
+
+        <div className="flex-1 overflow-auto">{children}</div>
       </div>
-
-      <div className="flex-1 overflow-auto">{children}</div>
-    </div>
+    </AdminWayContext.Provider>
   );
 }
