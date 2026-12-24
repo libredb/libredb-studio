@@ -337,9 +337,9 @@ describe("the preview", () => {
       base: 2,
       nowKnown: true,
       changes: [
-        { name: M, label: "Model", now: "gpt-4.1", then: "gpt-4o", shown: true, lockedBy: null },
-        { name: DOWNLOAD, label: "Largest download", now: "7", then: null, shown: true, lockedBy: null },
-        { name: UPLOAD, label: "Largest upload", now: null, then: "5", shown: true, lockedBy: UPLOAD },
+        { name: M, label: "Model", now: "gpt-4.1", after: "gpt-4o", shown: true, lockedBy: null },
+        { name: DOWNLOAD, label: "Largest download", now: "7", after: null, shown: true, lockedBy: null },
+        { name: UPLOAD, label: "Largest upload", now: null, after: "5", shown: true, lockedBy: UPLOAD },
       ],
       key: "none",
       mcpLabel: "none",
@@ -468,7 +468,7 @@ describe("the preview", () => {
         name: LABEL,
         label: "Token label",
         now: before,
-        then: null,
+        after: null,
         shown: true,
         lockedBy,
         renewed: true,
@@ -491,22 +491,22 @@ describe("the preview", () => {
     ];
     const stopped = await previewOf(1);
     expect(Object.keys(stopped.problems)).toEqual([UPLOAD]);
-    expect(stopped.changes.find(({ name }) => name === LABEL)).toMatchObject({ then: null, renewed: true });
+    expect(stopped.changes.find(({ name }) => name === LABEL)).toMatchObject({ after: null, renewed: true });
     expect(JSON.stringify(stopped)).not.toContain("studio-");
     // The version's own that cannot be used stops nothing: it would not be taken anyway.
     const unusable = await previewOf(3);
     expect(unusable.problems).toEqual({});
     expect(unusable.changes).toEqual([
-      { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
-      { name: LABEL, label: "Token label", now: "team-b", then: null, shown: true, lockedBy: null, renewed: true },
+      { name: ADDRESS, label: "MCP address", now: ONE, after: TWO, shown: true, lockedBy: null },
+      { name: LABEL, label: "Token label", now: "team-b", after: null, shown: true, lockedBy: null, renewed: true },
     ]);
     // With none stored now it would be, so it is the problem, and none is made in its place.
     store.rows.push(settingsRecord(5, { values: { [ADDRESS]: ONE } }));
     const taken = await previewOf(3);
     expect(Object.keys(taken.problems)).toEqual([LABEL]);
     expect(taken.changes).toEqual([
-      { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
-      { name: LABEL, label: "Token label", now: null, then: null, shown: false, lockedBy: null },
+      { name: ADDRESS, label: "MCP address", now: ONE, after: TWO, shown: true, lockedBy: null },
+      { name: LABEL, label: "Token label", now: null, after: null, shown: false, lockedBy: null },
     ]);
   });
 
@@ -532,8 +532,9 @@ describe("the preview", () => {
     const names = Object.keys({ ...before.values, ...after.values });
     const differs = names.filter((name) => before.values[name] !== after.values[name]);
     expect(changes.map(({ name }) => name).toSorted()).toEqual(differs.toSorted());
-    for (const { name, now, then, shown } of changes) {
-      expect([now, then]).toEqual(shown ? [before.values[name] ?? null, after.values[name] ?? null] : [null, null]);
+    for (const { name, shown, ...change } of changes) {
+      const texts = [before.values[name] ?? null, after.values[name] ?? null];
+      expect([change.now, change.after]).toEqual(shown ? texts : [null, null]);
     }
     expect(store.sealed).toEqual(key === "stays" ? { [K]: before.key } : {});
     expect(after.secrets[K] !== undefined).toBe(key === "stays");
@@ -546,8 +547,8 @@ describe("the preview", () => {
     const text = await response.text();
     const { changes, problems } = JSON.parse(text) as RevertPreview;
     expect(changes).toEqual([
-      { name: U, label: "API address", now: null, then: null, shown: false, lockedBy: null },
-      { name: "LATER", label: null, now: null, then: null, shown: false, lockedBy: null },
+      { name: U, label: "API address", now: null, after: null, shown: false, lockedBy: null },
+      { name: "LATER", label: null, now: null, after: null, shown: false, lockedBy: null },
     ]);
     expect(Object.keys(problems)).toEqual([U]);
     await post(wanted(1, 2));
@@ -558,14 +559,14 @@ describe("the preview", () => {
   test("says that it does not know what is stored now where nobody can read it", async () => {
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } }), settingsRecord(2, { v: 2 })];
     restart();
-    expect(await previewOf(1)).toMatchObject({ nowKnown: false, changes: [{ name: UPLOAD, now: null, then: "5" }] });
+    expect(await previewOf(1)).toMatchObject({ nowKnown: false, changes: [{ name: UPLOAD, now: null, after: "5" }] });
   });
 
   test("is about the store as it is, however recent the last read was", async () => {
     store.rows = [settingsRecord(1), settingsRecord(2)];
     expect(await previewOf(1)).toMatchObject({ base: 2, changes: [] });
     store.rows.push(settingsRecord(3, { values: { [UPLOAD]: "5" } }));
-    expect(await previewOf(1)).toMatchObject({ base: 3, changes: [{ name: UPLOAD, now: "5", then: null }] });
+    expect(await previewOf(1)).toMatchObject({ base: 3, changes: [{ name: UPLOAD, now: "5", after: null }] });
   });
 
   test("names each other secret that goes over a refused record, and none that stays", async () => {
@@ -575,7 +576,7 @@ describe("the preview", () => {
     store.sealed = { LATER_KEY: "sealed", LEFT_KEY: "sealed" };
     expect((await previewOf(1)).changes).toEqual([]);
     store.rows[1] = changedOutsideStudio(store.rows[1], digest, randomUUID());
-    const gone = { label: null, now: null, then: null, shown: false, lockedBy: null };
+    const gone = { label: null, now: null, after: null, shown: false, lockedBy: null };
     expect(await previewOf(1)).toMatchObject({ key: "none" });
     expect((await previewOf(1)).changes).toEqual([
       { name: "LATER_KEY", ...gone },
@@ -584,6 +585,13 @@ describe("the preview", () => {
     await goBack(1);
     expect(store.sealed).toEqual({});
     expect(newest().changed.toSorted()).toEqual(["LATER_KEY", "LEFT_KEY"]);
+  });
+
+  test("puts the names this version does not edit in their order, values and secrets alike", async () => {
+    const later = { values: { UNHEARD: "x" }, secrets: { LATER_KEY: randomUUID() } };
+    store.rows = [settingsRecord(1), changedOutsideStudio(settingsRecord(2, later), '"x"', '"y"')];
+    store.sealed = { LATER_KEY: "sealed" };
+    expect((await previewOf(1)).changes.map(({ name }) => name)).toEqual(["LATER_KEY", "UNHEARD"]);
   });
 
   test("is refused as the write is for a version it cannot take, without an event", async () => {
@@ -664,7 +672,7 @@ describe("going back", () => {
     expect(await previewOf(1)).toMatchObject({
       base: 2,
       needsRecentSignIn: true,
-      changes: [{ name: UPLOAD, now: "9", then: "5" }],
+      changes: [{ name: UPLOAD, now: "9", after: "5" }],
     });
     const { record } = await goBack(1);
     expect(record).toMatchObject({ state: "applied", version: 3, heldVersion: 3 });

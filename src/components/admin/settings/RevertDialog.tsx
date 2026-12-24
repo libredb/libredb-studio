@@ -209,7 +209,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
 
 /** What becomes of the texts on the cards: a typed key stays only for the provider and the address it was typed for. */
 function draftsText({ changes }: RevertPreview, { settings }: SettingsAnswer, drafts: SettingTexts): string {
-  const saved = Object.fromEntries(changes.map(({ name, then }) => [name, then ?? ""]));
+  const saved = Object.fromEntries(changes.map(({ name, after }) => [name, after ?? ""]));
   if (!savedTextsMoveTypedKey(drafts, settings, saved)) return "What you typed and did not save stays on the cards.";
   const others = Object.keys(drafts).length > 1 ? " Everything else you typed stays on the cards." : "";
   return `The key you typed is taken out, because the provider or the address changes.${others}`;
@@ -254,7 +254,7 @@ function Change({
   /** What the value before is called, or null where nobody can read it. */
   before: string | null;
 }) {
-  const { name, label, now, then, shown, lockedBy, renewed = false } = change;
+  const { name, label, now, after, shown, lockedBy, renewed = false } = change;
   const hidden =
     label === null
       ? "This Studio does not know the setting, so its value is not shown."
@@ -271,7 +271,7 @@ function Change({
           {renewed ? (
             <Side title="After going back">A new label</Side>
           ) : (
-            <Side title={`Version ${version}`}>{valueText(then, row)}</Side>
+            <Side title={`Version ${version}`}>{valueText(after, row)}</Side>
           )}
         </dl>
       ) : (

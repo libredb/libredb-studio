@@ -311,10 +311,10 @@ Nothing is copied while the stored record is not in force.
 
 `GET /api/admin/settings/revert?version=5` answers what going back to version 5 would change, and changes nothing:
 
-- `changes` compares each value this Studio holds with that of the version, and where it holds none after a start on a record that is not in force, the value that record shows.
+- `changes` compares each value this Studio holds (`now`) with that of the version (`after`), and where it holds none after a start on a record that is not in force, the value that record shows.
   Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
   A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
-  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label; `then` is null there, because no text is known yet.
+  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label; `after` is null there, because no text is known yet.
   With `lockedBy` beside it the label in force does not change, and the tokens of the address the version has work on.
   `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.

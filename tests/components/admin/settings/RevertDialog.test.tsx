@@ -184,8 +184,8 @@ describe("the preview", () => {
   test("shows each value now and in the version, a missing one as the default", async () => {
     const { dialog } = await opened({
       changes: [
-        revertChange({ name: DOWNLOAD, label: "Largest download", now: "1048576", then: null }),
-        revertChange({ name: "LLM_MODEL", label: "Model", now: null, then: "model-a", lockedBy: "LLM_MODEL" }),
+        revertChange({ name: DOWNLOAD, label: "Largest download", now: "1048576", after: null }),
+        revertChange({ name: "LLM_MODEL", label: "Model", now: null, after: "model-a", lockedBy: "LLM_MODEL" }),
       ],
     });
     const [download, model] = within(dialog).getAllByRole("listitem");
@@ -200,7 +200,7 @@ describe("the preview", () => {
   test("shows a switch as its field does", async () => {
     const agent = { name: "AGENT_SAMPLE", group: "agent", label: "Sample", control: { kind: "switch" } } as const;
     const { dialog } = await opened(
-      { changes: [revertChange({ name: "AGENT_SAMPLE", label: "Sample", now: "false", then: null })] },
+      { changes: [revertChange({ name: "AGENT_SAMPLE", label: "Sample", now: "false", after: null })] },
       { ...NOW, settings: [...NOW.settings, settingRow({ ...agent, default: "true" })] },
     );
     expect(within(dialog).getByRole("listitem").textContent).toBe("SampleAGENT_SAMPLENowOffVersion 1Default: On");
@@ -241,7 +241,7 @@ describe("the preview", () => {
   test("shows only the version's values where nobody can read what is stored now", async () => {
     const { dialog } = await opened({
       nowKnown: false,
-      changes: [revertChange({ name: UPLOAD, label: "Largest upload", then: "5" })],
+      changes: [revertChange({ name: UPLOAD, label: "Largest upload", after: "5" })],
     });
     expect(within(dialog).getByText(/^Studio cannot read what is stored now/)).not.toBeNull();
     expect(within(dialog).getByRole("listitem").textContent).toBe(`Largest upload${UPLOAD}Version 15 bytes`);
@@ -290,7 +290,7 @@ describe("the preview", () => {
       ...NOW,
       settings: [...NOW.settings, row("LLM_PROVIDER", false), row("LLM_API_KEY", isSet)],
     });
-    const changes = [revertChange({ name: "LLM_PROVIDER", label: "Model provider", then: "one" })];
+    const changes = [revertChange({ name: "LLM_PROVIDER", label: "Model provider", after: "one" })];
     const none = await opened({ changes }, withKey(false));
     expect(within(none.dialog).getByText(SENTENCE)).not.toBeNull();
     cleanup();
@@ -322,9 +322,9 @@ describe("the preview", () => {
       ...NOW,
       settings: [...NOW.settings, ...modelRows({ saved: { LLM_PROVIDER: "openai", ...saved }, environment })],
     });
-    const provider = (then: string) => revertChange({ name: "LLM_PROVIDER", now: "openai", then });
-    const address = (then: string | null, lockedBy: string | null = null) =>
-      revertChange({ name: "LLM_API_URL", now: PROXY, then, lockedBy });
+    const provider = (after: string) => revertChange({ name: "LLM_PROVIDER", now: "openai", after });
+    const address = (after: string | null, lockedBy: string | null = null) =>
+      revertChange({ name: "LLM_API_URL", now: PROXY, after, lockedBy });
 
     /** What the dialog says after the texts of `typed` were typed on the cards; the key is one made here. */
     async function saidOver(typed: readonly string[], changes: readonly RevertChange[], answer = model()) {
@@ -348,7 +348,7 @@ describe("the preview", () => {
       ["a key, and another address", ["API key"], [address(null)], model({ LLM_API_URL: PROXY }), [KEY_GOES]],
       ["a key and a limit", ["API key", "Largest upload"], [provider("gemini")], model(), [OTHERS_STAY]],
       ["a limit alone", ["Largest upload"], [provider("gemini")], model(), [STAYS]],
-      ["a key, and neither of the two", ["API key"], [revertChange({ name: UPLOAD, then: "5" })], model(), [STAYS]],
+      ["a key, and neither of the two", ["API key"], [revertChange({ name: UPLOAD, after: "5" })], model(), [STAYS]],
       [
         "a key, and one address spelled anew",
         ["API key"],
@@ -556,7 +556,7 @@ describe("the preview", () => {
       name: MCP_ADDRESS,
       label: "MCP address",
       now: "https://one.test/api/mcp",
-      then: "https://two.test/api/mcp",
+      after: "https://two.test/api/mcp",
     });
     const LABEL = revertChange({ name: MCP_LABEL, label: "Token label", now: "team-a" });
     const RENEWED = { ...LABEL, renewed: true } as const;
@@ -593,7 +593,7 @@ describe("the preview", () => {
 
     test("says it of another address too, and of none, where a variable holds the label", async () => {
       const locked = { ...RENEWED, lockedBy: MCP_LABEL };
-      for (const address of [ADDRESS, { ...ADDRESS, then: null }]) {
+      for (const address of [ADDRESS, { ...ADDRESS, after: null }]) {
         // oxlint-disable-next-line no-await-in-loop -- one page after the other.
         const { dialog } = await opened({ changes: [address, locked], mcpLabel: "new" }, behindVariable);
         expect(said(dialog)).toBe(END);
@@ -607,11 +607,11 @@ describe("the preview", () => {
     });
 
     test("says nothing where they stay, where none works, and of a version that cannot be gone back to", async () => {
-      const upload = revertChange({ name: UPLOAD, now: "7", then: null });
+      const upload = revertChange({ name: UPLOAD, now: "7", after: null });
       const cases: [Partial<RevertPreview>, SettingsAnswer][] = [
         [{ changes: [upload], mcpLabel: "same" }, over()],
         [{ changes: [RENEWED], mcpLabel: "new" }, over({}, { [MCP_LABEL]: "team-a" })],
-        [{ changes: [{ ...LABEL, now: null, then: "team-a" }], mcpLabel: "same" }, over({}, {})],
+        [{ changes: [{ ...LABEL, now: null, after: "team-a" }], mcpLabel: "same" }, over({}, {})],
         [{ changes: [LABEL], problems: { [UPLOAD]: "Too much." } }, over()],
       ];
       for (const [preview, answer] of cases) {
@@ -869,7 +869,7 @@ describe("what keeps it from being carried out", () => {
     const { view, dialog } = await opened();
     settings = [{ json: OVERTAKEN }];
     posts = [refusal(409, "settings-conflict", "Nothing was saved."), { json: BACK }];
-    const now = revertChange({ name: UPLOAD, label: "Largest upload", now: "99", then: "5" });
+    const now = revertChange({ name: UPLOAD, label: "Largest upload", now: "99", after: "5" });
     previews = [{ json: revertPreview({ base: 4, changes: [now] }) }];
     fireEvent.click(confirm(dialog));
     const sentence = "Nothing was saved. Version 4 was saved by bob@example.com meanwhile. Check the changes again.";
@@ -1394,8 +1394,8 @@ describe("over a record that is not in force", () => {
 
   test("a value behind a variable is not called the one of now, unless nothing is held at all", async () => {
     const changes = [
-      revertChange({ name: UPLOAD, now: "7", then: "5", lockedBy: UPLOAD }),
-      revertChange({ name: "LLM_MODEL", label: "Model", now: "model-b", then: "model-a" }),
+      revertChange({ name: UPLOAD, now: "7", after: "5", lockedBy: UPLOAD }),
+      revertChange({ name: "LLM_MODEL", label: "Model", now: "model-b", after: "model-a" }),
     ];
     const sides = (dialog: HTMLElement) => [...dialog.querySelectorAll("dt")].map((side) => side.textContent);
     for (const [answer, titles] of [

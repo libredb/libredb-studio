@@ -82,8 +82,9 @@ describe("the record", () => {
     });
   });
 
-  test("applied: its version, when and by whom, and the names this version does not edit", async () => {
-    store.rows = [settingsRecord(4, { values: { [UPLOAD]: "5", LATER: "x" }, secrets: { LATER_KEY: "digest" } })];
+  test("applied: its version, when and by whom, and in their order the names this version does not edit", async () => {
+    const values = { [UPLOAD]: "5", OTHER: "x", LATER: "x" };
+    store.rows = [settingsRecord(4, { values, secrets: { LATER_KEY: "digest" } })];
     expect((await answer()).record).toEqual({
       state: "applied",
       version: 4,
@@ -92,7 +93,7 @@ describe("the record", () => {
       by: "ada@example.com",
       reason: null,
       sentence: null,
-      unknownNames: ["LATER", "LATER_KEY"],
+      unknownNames: ["LATER", "LATER_KEY", "OTHER"],
     });
   });
 

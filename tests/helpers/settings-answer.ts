@@ -308,7 +308,7 @@ export function strangeLine(version: number, state: "changed" | "newer"): Histor
 }
 
 export function revertChange(change: Partial<RevertChange> & Pick<RevertChange, "name">): RevertChange {
-  return { label: null, now: null, then: null, shown: true, lockedBy: null, ...change };
+  return { label: null, now: null, after: null, shown: true, lockedBy: null, ...change };
 }
 
 /** What going back from version 3 to version 1 changes: the limit for uploads. */
@@ -319,7 +319,7 @@ export function revertPreview(preview: Partial<RevertPreview> = {}): RevertPrevi
     by: "ada@example.com",
     base: 3,
     nowKnown: true,
-    changes: [revertChange({ name: UPLOAD, label: "Largest upload", now: "7", then: "5" })],
+    changes: [revertChange({ name: UPLOAD, label: "Largest upload", now: "7", after: "5" })],
     key: "none",
     mcpLabel: "none",
     problems: {},

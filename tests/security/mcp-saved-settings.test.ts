@@ -345,7 +345,7 @@ describe("control 1.4: a token of the label this Studio holds, over a record it 
     [
       "going back to the held version",
       async () => {
-        expect((await preview(1)).changes).toMatchObject([{ name: LABEL, then: null, renewed: true }]);
+        expect((await preview(1)).changes).toMatchObject([{ name: LABEL, after: null, renewed: true }]);
         await goBack(1);
       },
     ],
