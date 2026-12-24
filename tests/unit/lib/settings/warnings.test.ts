@@ -90,7 +90,11 @@ describe("a seed connection", () => {
     ["a file", { database: "/data/a.db" }, false],
     ["an address on another host that names no user", { connectionString: "x://cache.example.com:6379" }, false],
     ["an address for another user that names its host in the query", { connectionString: "x://app@a/b?host=c" }, false],
-    ["a user that only looks like a reference", { host: "db.example.com", user: "${env}", literal: true }, false],
+    [
+      "a user that only looks like a reference",
+      { host: "db.example.com", user: "${vault:db#user}", literal: true },
+      false,
+    ],
   ])("%s", async (_which, connection, warned) => {
     seeds = [connection];
     expect(await sentences()).toEqual(warned ? [sharesRole("Orders")] : []);

@@ -727,7 +727,8 @@ describe("control 3.52: deciding about a record that is not in force", () => {
     const held = settings.flatMap(({ name, stored }) => (stored === null ? [] : [[name, stored.held]]));
     expect(held).toEqual([[UPLOAD, "5"]]);
     await saved({ baseVersion: 1, startOver: true, set: Object.fromEntries(held) });
-    expect(newest()).toMatchObject({ values: { [UPLOAD]: "5" }, secrets: {}, changed: ["LATER", UPLOAD, "LATER_KEY"] });
+    expect(newest()).toMatchObject({ values: { [UPLOAD]: "5" }, changed: ["LATER", UPLOAD, "LATER_KEY"] });
+    expect(newest().secrets).toEqual({});
   });
 
   test("a value that cannot be used is refused behind a variable too", async () => {
