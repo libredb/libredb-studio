@@ -88,6 +88,17 @@ afterEach(() => {
 });
 
 describe("what is sent", () => {
+  test("the number a stored text stands for is a change where the stored form is not the one Studio saves", async () => {
+    posts = [ok(saved(4, "5"))];
+    const { result } = await page(ok(saved(3, "05")));
+    act(() => result.current.setDraft(UPLOAD, "5"));
+    await act(() => result.current.readAgain());
+    expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
+    await act(() => result.current.save([UPLOAD]));
+    expect(sent).toEqual([TYPED]);
+    expect(result.current.drafts).toEqual({});
+  });
+
   test("saving sends only what changed, over the version the page shows", async () => {
     const { result } = await saveFive(ok(saved(4, "5")), ok(EMPTY));
     expect(sent).toEqual([TYPED]);

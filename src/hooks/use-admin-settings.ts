@@ -54,11 +54,10 @@ function rowOf(answer: SettingsAnswer, name: string): SettingRow | undefined {
   return answer.settings.find((setting) => setting.name === name);
 }
 
-/** Whether `held` is what the server stores for `typed`: it leaves out the space around a text and may write a number in another form. */
+/** Whether `held` is what the server stores for `typed`: without the space around it, and a number in its shortest form. */
 function isStoredAs(row: SettingRow | undefined, typed: string, held: string): boolean {
   const text = typed.trim();
-  if (text === held) return true;
-  return row?.control?.kind === "number" && /^\d+$/.test(text) && /^\d+$/.test(held) && Number(text) === Number(held);
+  return text === held || (row?.control?.kind === "number" && /^\d+$/.test(text) && String(Number(text)) === held);
 }
 
 /** What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. */
