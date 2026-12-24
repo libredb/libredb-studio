@@ -9,12 +9,14 @@ import os from "node:os";
 import path from "node:path";
 import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
+import { downloadMaxBytes } from "@/lib/api/object-download";
+import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
 import { BUCKETS } from "@/lib/api/rate-limit";
 import { bootstrapAuth, forgetAuthSecretOrigins } from "@/lib/auth-bootstrap";
 import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, resolveConfig } from "@/lib/llm/utils/config";
-import { mcpChannelStatus, readMcpSwitch } from "@/lib/mcp/config";
+import { mcpChannelStatus, readMcpSwitch, readMcpTokenTtlDays } from "@/lib/mcp/config";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import type { SettingRow } from "@/lib/settings/answer";
@@ -97,20 +99,52 @@ describe("the settings of the server", () => {
     expect(row("LLM_API_KEY")).toMatchObject({ secret: true, source: "environment", value: null, isSet: true });
   });
 
-  test("an address with a user name or a password in it is set and not shown", () => {
-    const password = randomUUID();
-    for (const address of [
-      `https://user:${password}@models.example.com/v1`,
-      `https://${password}@models.example.com/v1`,
-      `user:${password}@models.example.com`,
-      `https://studio.example.com,https://user:${password}@b.example.com`,
-      `https://us er:${password}@[`,
-    ]) {
-      process.env.LLM_API_URL = address;
-      expect(row("LLM_API_URL"), address).toMatchObject({ secret: false, value: null, isSet: true });
-    }
-    process.env.ADMIN_EMAIL = "admin@example.com";
-    expect(row("ADMIN_EMAIL").value).toBe("admin@example.com");
+  const KEY = randomUUID();
+
+  test.each([
+    `https://user:${KEY}@host.example.com/v1`,
+    `https://${KEY}@host.example.com/v1`,
+    `user:${KEY}@host.example.com`,
+    `https://studio.example.com,https://user:${KEY}@b.example.com`,
+    `https://us er:${KEY}@[`,
+    `https://host.example.com/v1?api_key=${KEY}`,
+    `https://host.example.com/v1?user=u&password=${KEY}`,
+    `https://host.example.com/v1 ?key=${KEY}`,
+    `https://host.example.com/v1#${KEY}`,
+    `host.example.com/v1?key=${KEY}`,
+    `localhost?key=${KEY}`,
+    `${KEY}@host.example.com:8443`,
+    `${KEY}@[::1]:8443`,
+    `${KEY}@host.example.com/v1`,
+    `//${KEY}@host.example.com/v1`,
+    `https://a.example.com, ${KEY}@b.example.com/v1`,
+    `https://a.example.com,https://b.example.com?token=${KEY}`,
+  ])("a value that may hold a password or a key is set and not shown: %#", (address) => {
+    process.env.LLM_API_URL = address;
+    expect(row("LLM_API_URL"), address).toMatchObject({ secret: false, value: null, isSet: true });
+    // The rows other sources declare are read by the same rule.
+    process.env[samplePathVariable(SAMPLE_ORDER[0])] = address;
+    expect(row(samplePathVariable(SAMPLE_ORDER[0])), address).toMatchObject({ value: null, isSet: true });
+  });
+
+  test.each([
+    "https://models.example.com:8443/v1",
+    "admin@example.com",
+    "example.com, @example.org",
+    "ops@example.com, admin@example.org",
+    "/home/ops@example.com/studio/storage.db",
+    "/app/node_modules/@scope/package",
+    "Studio #1",
+    // A key in one of these looks like any other text, so the row shows them.
+    `https://host.example.com/${KEY}/v1`,
+    `Host=h;Username=u;Password=${KEY}`,
+    `host=h password=${KEY}`,
+    JSON.stringify({ host: "h", password: KEY }),
+    `Bearer ${KEY}`,
+    `${KEY}@host.example.com`,
+  ])("any other value is shown as it stands: %#", (value) => {
+    process.env.LLM_API_URL = value;
+    expect(row("LLM_API_URL").value).toBe(value);
   });
 
   test("a secret the first start made is generated, and one of the environment is not", () => {
@@ -142,6 +176,10 @@ describe("the settings of the server", () => {
     process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH = "/assets/vs";
     expect(row("BASE_PATH")).toMatchObject({ fixedAtBuild: true, value: "/tools/libredb", isSet: true });
     expect(row("NEXT_PUBLIC_MONACO_VS_PATH")).toMatchObject({ fixedAtBuild: true, value: "/assets/vs", isSet: true });
+    // The browser's scripts hold both, so neither is ever held back.
+    const cdn = "https://cdn.example.com/npm/monaco-editor@0.55.1/min/vs?v=1";
+    process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH = cdn;
+    expect(row("NEXT_PUBLIC_MONACO_VS_PATH").value).toBe(cdn);
     expect(
       settingsAnswer()
         .settings.filter((setting) => setting.fixedAtBuild)
@@ -198,6 +236,10 @@ describe("the defaults", () => {
 
   test("of the numbers are the readers' own", () => {
     expect(row("AGENT_MODEL_TURN_TIMEOUT_MS").default).toBe(String(AGENT_MODEL_TURN_TIMEOUT_MS));
+    const ttl = readMcpTokenTtlDays();
+    expect(row("LIBREDB_MCP_TOKEN_TTL_DAYS").default).toBe(String(ttl.ok && ttl.value));
+    expect(row("OBJECT_DOWNLOAD_MAX_BYTES").default).toBe(String(downloadMaxBytes()));
+    expect(row("OBJECT_UPLOAD_MAX_BYTES").default).toBe(String(uploadMaxBytes()));
     expect(BUCKETS.query).toMatchObject({
       maxDefault: Number(row("RATE_LIMIT_QUERY_MAX").default),
       windowDefault: Number(row("RATE_LIMIT_QUERY_WINDOW_SEC").default),
@@ -223,6 +265,22 @@ describe("the features another setting holds off", () => {
       problem: mcpChannelStatus().problems[0],
     });
     expect(settingsAnswer().settings.filter(({ problem }) => problem !== null)).toHaveLength(2);
+  });
+});
+
+describe("the storage", () => {
+  test("a name Studio does not know has a problem that says what is used instead", () => {
+    for (const known of ["local", "SQLite", "postgres", "  "]) {
+      process.env.STORAGE_PROVIDER = known;
+      expect(row("STORAGE_PROVIDER").problem, known).toBeNull();
+    }
+    process.env.STORAGE_PROVIDER = "postgress";
+    expect(row("STORAGE_PROVIDER")).toMatchObject({
+      source: "environment",
+      value: "postgress",
+      problem:
+        "Studio does not know this storage and uses local instead; the ones it knows are local, sqlite, postgres",
+    });
   });
 });
 

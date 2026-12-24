@@ -2,8 +2,8 @@
  * What GET /api/admin/settings answers: each setting of the server, as this process holds it.
  *
  * It reads the environment, the constants the settings' own readers fall back to, and what the boot recorded; it opens
- * nothing and writes no log line. A value leaves the server only where the setting is not a secret and the value names
- * no user or password, so what the page may show is decided here and nowhere in the browser.
+ * nothing and writes no log line. A value leaves the server only where the setting is not a secret and mayBeShown finds
+ * no sign of a password or a key in it, so what the page may show is decided here and nowhere in the browser.
  */
 import { agentHoldSentence } from "@/lib/agent/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
@@ -19,6 +19,7 @@ import { GEMINI_DEFAULT_BASE_URL } from "@/lib/llm/utils/gemini-endpoint";
 import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
+import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingRow, SettingsAnswer } from "./answer";
 import { type ListedSetting, type SettingName, SETTINGS } from "./definitions";
 
@@ -62,14 +63,32 @@ const RATE_LIMIT_DEFAULTS: ReadonlyMap<string, string> = new Map(
   ),
 );
 
-/** Why a feature stays off whatever its switch says, asked of the code that holds it off. */
+/** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_AGENT_ENABLED: agentHoldSentence,
   LIBREDB_MCP_ENABLED: mcpHoldProblem,
+  STORAGE_PROVIDER: storageProviderProblem,
 };
 
-/** A colon before an `@` is how a user name or a password stands in an address, also in one no parser takes. */
-const NAMES_A_USER = /:[^]*@/;
+/** How a user name, a password or a key stands in an address, also in one no parser takes. */
+const CREDENTIAL_SHAPES = [
+  // Before an `@`: after a scheme or a colon, after `//`, or alone in front of a host with a port or a path.
+  /:[^]*@/,
+  /\/\/[^]*@/,
+  /@[^/@\s,]+:\d/,
+  /(?:^|[\s,;])[^/@\s,;]+@[^/@\s,;]+\//,
+  // Behind a `?` or a `#`.
+  /:\/\/[^]*[?#]/,
+  /\S[?#]/,
+];
+
+/**
+ * Whether the value of a setting that is no secret may leave the server. It errs towards hiding, and it cannot see a key
+ * inside a path, a `key=value` text or a key before a bare host, which look like any other path, text or email address.
+ */
+function mayBeShown(value: string): boolean {
+  return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
+}
 
 /** `value`, or null for none: a blank one counts as none. */
 function unlessBlank(value: string | undefined): string | null {
@@ -107,7 +126,8 @@ function listedRow(setting: ListedSetting, generated: ReadonlySet<SettingName>):
   return {
     ...row,
     source: generated.has(name) ? "generated" : "environment",
-    value: secret || NAMES_A_USER.test(set) ? null : set,
+    // The browser's scripts hold what the build wrote, so there is nothing to keep back.
+    value: !secret && (row.fixedAtBuild || mayBeShown(set)) ? set : null,
   };
 }
 
@@ -117,7 +137,7 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
   return {
     ...row,
     source: set === null ? "unset" : "environment",
-    value: set === null || row.secret || NAMES_A_USER.test(set) ? null : set,
+    value: set !== null && !row.secret && mayBeShown(set) ? set : null,
     isSet: set !== null,
     default: null,
     defaultsByProvider: null,
@@ -135,7 +155,7 @@ function sampleRows(): SettingRow[] {
         name: sampleSwitchVariable(engine),
         group: "connections",
         label: `Sample database (${name})`,
-        help: "Whether Studio offers this sample database as a connection.",
+        help: "Whether Studio offers this sample database as a connection; usually on when unset.",
         secret: false,
       }),
       declaredRow({

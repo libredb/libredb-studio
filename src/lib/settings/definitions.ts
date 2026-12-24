@@ -239,7 +239,7 @@ const DEFINITIONS = {
   RATE_LIMIT_ANON_MAX: {
     group: "rate-limits",
     label: "Logged refusals",
-    help: "How many refused requests of one address or person are logged per window.",
+    help: "How many refused requests of one address or person are logged per window; 0 logs all.",
     class: "public",
   },
   RATE_LIMIT_ANON_WINDOW_SEC: {
@@ -263,7 +263,7 @@ const DEFINITIONS = {
   ALLOW_CUSTOM_CONNECTIONS: {
     group: "policy",
     label: "Connections of users",
-    help: "Whether people may open connections of their own beside the operator's.",
+    help: "Whether people may open connections of their own beside the operator's; unset, they may without governance.",
     class: "public",
   },
   LIBREDB_AI_ON_USER_CONNECTIONS: {
@@ -275,7 +275,7 @@ const DEFINITIONS = {
   LIBREDB_RUN_CONFIRMATION: {
     group: "policy",
     label: "Run confirmation",
-    help: "Whether a statement that needs confirmation is refused when the request sends none.",
+    help: "Whether statements without a needed confirmation are refused everywhere, not only on production and in migrations.",
     class: "public",
   },
   LIBREDB_ENABLED_PROVIDERS: {
@@ -329,7 +329,7 @@ const DEFINITIONS = {
   USER_PASSWORD: {
     group: "sign-in",
     label: "User password",
-    help: "Password of the user account; without one that account does not exist.",
+    help: "Password of the user account that the environment sets up; without one, it sets up none.",
     class: "secret",
   },
   USER_TOTP_SECRET: {
@@ -341,19 +341,19 @@ const DEFINITIONS = {
   JWT_SECRET: {
     group: "sign-in",
     label: "Session secret",
-    help: "Secret that signs every session.",
+    help: "Secret that signs every session and, without a storage encryption key, encrypts saved credentials.",
     class: "secret",
   },
   AUTH_BOOTSTRAP: {
     group: "sign-in",
     label: "First-start secrets",
-    help: "Whether Studio makes a missing session secret and administrator password at its first start.",
+    help: "Whether Studio makes a missing session secret and administrator password at first start; unset, it does.",
     class: "public",
   },
   AUTH_COOKIE_SECURE: {
     group: "sign-in",
     label: "Secure cookies",
-    help: "Whether browsers may send Studio's cookies over HTTPS only.",
+    help: "Whether browsers send Studio's cookies over HTTPS only; unset, they do, except on localhost.",
     class: "public",
   },
   PASSKEY_ORIGIN: {
@@ -425,7 +425,7 @@ const DEFINITIONS = {
   OIDC_USER_ROLES: {
     group: "sign-in",
     label: "User roles",
-    help: "Roles at the identity provider that may sign in as a user.",
+    help: "Roles at the identity provider that may sign in as a user; unset, none is required.",
     class: "public",
   },
   OIDC_ROLE_PREFIX: {
@@ -479,7 +479,7 @@ const DEFINITIONS = {
   STORAGE_SQLITE_PATH: {
     group: "storage",
     label: "Storage file",
-    help: "Path of the storage database when it is a file on the server.",
+    help: "File of the storage database; its directory also holds generated secrets and samples in every mode.",
     class: "public",
   },
   STORAGE_POSTGRES_URL: {
@@ -527,7 +527,7 @@ const DEFINITIONS = {
   HOSTNAME: {
     group: "network",
     label: "Listen address",
-    help: "Address of this machine on which the server listens.",
+    help: "Address the server listens on; some launchers and the desktop application set it themselves.",
     class: "public",
   },
   BASE_PATH: {
@@ -546,7 +546,7 @@ const DEFINITIONS = {
   TRUST_PROXY_HEADERS: {
     group: "network",
     label: "Proxy headers",
-    help: "Whether Studio reads a client's address from the headers a proxy sets.",
+    help: "Whether Studio trusts the client address, host and protocol a proxy states; unset, it does.",
     class: "public",
   },
   TRUSTED_PROXY_HOPS: {
@@ -613,7 +613,7 @@ const DEFINITIONS = {
   SEED_CACHE_TTL_MS: {
     group: "connections",
     label: "Connections file cache",
-    help: "How long Studio uses the connections file before reading it again, in milliseconds.",
+    help: "How long Studio uses the connections and discovery files before reading them again, in milliseconds.",
     class: "public",
   },
   SEED_LITERAL_VALUES: {
@@ -721,7 +721,7 @@ const DEFINITIONS = {
   KUBERNETES_ACCESS_REVIEW: {
     group: "cluster",
     label: "Access review",
-    help: "Whether the cluster decides who may use a connection whose credentials it holds.",
+    help: "Whether the cluster decides who may sign in, who administers Studio, and which discovered connections open.",
     class: "public",
   },
   KUBERNETES_ACCESS_REVIEW_ADMIN_DEPLOYMENT: {
@@ -787,7 +787,7 @@ const DEFINITIONS = {
   OPENSHIFT_API_URL: {
     group: "cluster",
     label: "OpenShift API address",
-    help: "Address of the OpenShift API server that says who signed in.",
+    help: "Address of the OpenShift API server that says who signed in and what they may use.",
     class: "public",
   },
   OPENSHIFT_API_CA_FILE: {

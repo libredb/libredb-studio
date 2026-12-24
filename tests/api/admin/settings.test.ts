@@ -2,8 +2,8 @@
  * GET /api/admin/settings: every setting of the server, for Admin, Settings.
  *
  * Only getSession is replaced, spread over the real @/lib/auth (pattern: tests/api/admin/governance.test.ts). The case
- * over the whole list puts a random marker into every secret and into the password of an address under every other
- * name, and holds that no answer, audit line or log line carries one.
+ * over the whole list puts a random marker into every secret and into the password and the query of an address under every
+ * other name, and holds that no answer, audit line or log line carries one.
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -122,19 +122,19 @@ describe("GET /api/admin/settings: the answer", () => {
     for (const [name, value] of Object.entries(environment)) expect(shown.get(name)).toBe(value);
   });
 
-  test("no answer, audit line or log line holds a secret, or the password inside an address", async () => {
+  test("no answer, audit line or log line holds a secret, or the password or key inside an address", async () => {
     installServerCatalog(servingCommittedPackages("provider-bigquery"));
     const names = (await answered(await GET(request()))).settings.map(({ name }) => name);
     const markers = new Map(names.map((name) => [name, randomUUID()]));
     const secrets = new Set<string>(SETTINGS.filter((setting) => setting.class === "secret").map(({ name }) => name));
     for (const [name, marker] of markers) {
-      process.env[name] = secrets.has(name) ? marker : `https://user:${marker}@host.example.com/path`;
+      process.env[name] = secrets.has(name) ? marker : `https://user:${marker}@host.example.com/path?key=${marker}`;
     }
     // The rate limiter reads this switch for each request and logs a value it does not know, whatever the route.
     process.env.TRUST_PROXY_HEADERS = "true";
-    // Fixed when Studio is built: the marker goes where the build writes the value.
-    process.env.NEXT_PUBLIC_BASE_PATH = process.env.BASE_PATH;
-    process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH = process.env.NEXT_PUBLIC_MONACO_VS_PATH;
+    // Fixed when Studio is built: the browser's scripts hold these two, so they are shown, and as the build wrote them.
+    process.env.NEXT_PUBLIC_BASE_PATH = "/tools";
+    process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH = "/assets/vs";
 
     const response = await GET(request());
     const text = await response.clone().text();
@@ -147,7 +147,9 @@ describe("GET /api/admin/settings: the answer", () => {
     // The sign-in mode's reader answers a word of its own for a mode it does not know.
     expect(settings.filter(({ value }) => value !== null).map(({ name, value }) => [name, value])).toEqual([
       ["NEXT_PUBLIC_AUTH_PROVIDER", "invalid"],
+      ["BASE_PATH", "/tools"],
       ["TRUST_PROXY_HEADERS", "true"],
+      ["NEXT_PUBLIC_MONACO_VS_PATH", "/assets/vs"],
     ]);
     const everything = [text, refusal, ...written, JSON.stringify(getServerAuditBuffer().getAll())].join("\n");
     expect(everything).toContain("insufficient_role");
