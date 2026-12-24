@@ -45,11 +45,25 @@ export function draftSource({ record, typedKey }: Pick<ChangedSettings, "record"
   );
 }
 
-/** A `fetch` whose answers hold at most `bytes` together, over every request sent through it, redirects included. */
-export function readsAtMost(bytes: number, send: AgentFetch = (input, init) => fetch(input, init)): AgentFetch {
+/** The `fetch` of one test, and what it saw on the way. */
+export interface ModelTestTransport {
+  readonly fetch: AgentFetch;
+  /** Whether a redirect led to another origin than the one asked first, which does not get the key. */
+  leftOrigin(): boolean;
+}
+
+/** A transport whose answers hold at most `bytes` together, over every request sent through it, redirects included. */
+export function modelTestTransport(
+  bytes: number,
+  send: AgentFetch = (input, init) => fetch(input, init),
+): ModelTestTransport {
   let left = bytes;
-  return async (input, init) => {
+  const origins = new Set<string>();
+  const counting: AgentFetch = async (input, init) => {
+    origins.add(new URL(input instanceof Request ? input.url : input).origin);
     const response = await send(input, init);
+    // Another address than the one just asked where `send` follows a redirect itself.
+    if (response.url !== "") origins.add(new URL(response.url).origin);
     if (response.body === null) return response;
     const counted = response.body.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
@@ -64,15 +78,23 @@ export function readsAtMost(bytes: number, send: AgentFetch = (input, init) => f
     const { status, statusText, headers } = response;
     return new Response(counted, { status, statusText, headers });
   };
+  return { fetch: counting, leftOrigin: () => origins.size > 1 };
 }
 
-function answerOfVerdict(verdict: AgentCapabilityProbeResult, refused: RefusedWith): ModelTestAnswer {
+function answerOfVerdict(
+  verdict: AgentCapabilityProbeResult,
+  refused: RefusedWith,
+  leftOrigin: boolean,
+): ModelTestAnswer {
   if (verdict.supported) return { result: "ready", sentence: MODEL_TEST_READY };
   const { refusal } = verdict;
   if (refusal.status !== undefined) return refused("request-refused", refusal.status);
   if (onlyLacksToolCalling(refusal)) return { result: "no-tools", sentence: MODEL_TEST_NO_TOOLS };
-  const calledWrongly = refusal.disproved.includes("structuredOutput");
-  return { result: "unsuitable", sentence: calledWrongly ? MODEL_TEST_WRONG_ARGUMENTS : MODEL_TEST_NOT_STREAMED };
+  if (refusal.disproved.includes("structuredOutput")) {
+    return { result: "unsuitable", sentence: MODEL_TEST_WRONG_ARGUMENTS };
+  }
+  // A page to sign in at is what many servers send a request without a key on to.
+  return leftOrigin ? refused("redirected", undefined) : { result: "unsuitable", sentence: MODEL_TEST_NOT_STREAMED };
 }
 
 type RefusedWith = (result: RefusalResult, status: number | undefined) => ModelTestAnswer;
@@ -87,9 +109,9 @@ const refusedWith =
       openaiElsewhere: provider === "openai" && addressIdentity(apiUrl, provider) !== "",
     });
 
-function resultOfFailure(error: LLMError): RefusalResult {
+function resultOfFailure(error: LLMError, leftOrigin: boolean): RefusalResult {
   // Before the status, because Google refuses a key with 400.
-  if (error instanceof LLMAuthError) return "key-refused";
+  if (error instanceof LLMAuthError) return leftOrigin ? "redirected" : "key-refused";
   if (error instanceof LLMRateLimitError) return "rate-limited";
   return error.stated?.status === 404 ? "not-found" : "unreachable";
 }
@@ -100,11 +122,14 @@ const configurationAnswer = ({ message }: LLMConfigError): ModelTestAnswer => ({
 });
 
 /** The configuration and its model, or the sentence of the reader that refuses it. Nothing is sent for it. */
-async function modelOf(source: SettingSource): Promise<{ config: LLMConfig; model: AgentModel } | ModelTestAnswer> {
+async function modelOf(
+  source: SettingSource,
+  fetch: AgentFetch,
+): Promise<{ config: LLMConfig; model: AgentModel } | ModelTestAnswer> {
   try {
     const config = resolveConfig(undefined, source);
     validContextWindow(config);
-    return { config, model: await createAgentModel({ resolved: config, fetch: readsAtMost(ANSWER_MAX_BYTES) }) };
+    return { config, model: await createAgentModel({ resolved: config, fetch }) };
   } catch (error) {
     if (error instanceof LLMConfigError) return configurationAnswer(error);
     throw error;
@@ -120,19 +145,20 @@ export async function testModel(
   source: SettingSource,
   { signal, timeoutMs = agentModelTurnTimeoutMs() }: { readonly signal: AbortSignal; readonly timeoutMs?: number },
 ): Promise<ModelTestAnswer | null> {
-  const built = await modelOf(source);
+  const transport = modelTestTransport(ANSWER_MAX_BYTES);
+  const built = await modelOf(source, transport.fetch);
   if ("result" in built) return built;
   const { config, model } = built;
   const refused = refusedWith(config);
   const timeout = AbortSignal.timeout(timeoutMs);
   try {
     const verdict = await probeAgentModel(model, { config, abortSignal: AbortSignal.any([signal, timeout]) });
-    return answerOfVerdict(verdict, refused);
+    return answerOfVerdict(verdict, refused, transport.leftOrigin());
   } catch (error) {
     if (error instanceof LLMConfigError) return configurationAnswer(error);
     if (signal.aborted) return null;
     if (timeout.aborted) return { result: "timeout", sentence: modelTestTimeout(timeoutMs) };
     if (!(error instanceof LLMError)) throw error;
-    return refused(resultOfFailure(error), error.stated?.status);
+    return refused(resultOfFailure(error, transport.leftOrigin()), error.stated?.status);
   }
 }

@@ -295,6 +295,8 @@ export type ModelTestResult =
   /** The server refused a request that offers a tool. */
   | "request-refused"
   | "key-refused"
+  /** The server sent Studio on to another address, which gets no key and gave no model's answer. */
+  | "redirected"
   /** The server does not know the address or the model. */
   | "not-found"
   | "rate-limited"
@@ -303,9 +305,6 @@ export type ModelTestResult =
   | "configuration"
   /** No usable answer came. */
   | "unreachable";
-
-/** The body of POST /api/admin/settings/model-test: a change as a save takes it, and what is in force where it is empty. */
-export type ModelTestRequest = Pick<SettingsSave, "set" | "unset">;
 
 /** The answer of POST /api/admin/settings/model-test. Nothing in it is a text of the model's server. */
 export interface ModelTestAnswer {

@@ -342,6 +342,7 @@ Nothing else the server sent is answered, logged or audited.
 | `unsuitable` | The answer was not sent piece by piece, or the call of the tool had values that do not fit |
 | `request-refused` | The server refused the request (400 or 422), which some servers also do for a wrong key or model |
 | `key-refused` | The server refused the key, or asks for one that is not set |
+| `redirected` | The server sent Studio on to another scheme, host or port, which does not get the key, and that one refused the request (401 or 403) or gave no model's answer; the address is not told |
 | `not-found` | The server answered 404: it does not know the address or the model |
 | `rate-limited` | The server answered 429 |
 | `timeout` | No answer within the time of one model call (`AGENT_MODEL_TURN_TIMEOUT_MS`) |

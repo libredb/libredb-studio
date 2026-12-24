@@ -11,11 +11,11 @@ import type { ServerResponse } from "node:http";
 import { admitAgentModel, resetAgentCapabilityCache } from "@/lib/agent/capability-gate";
 import * as probe from "@/lib/agent/capability-probe";
 import { PROBE_TOOL_NAME } from "@/lib/agent/capability-probe";
-import type { LLMProviderType } from "@/lib/llm/types";
+import { LLMConfigError, type LLMProviderType } from "@/lib/llm/types";
 import type { ModelTestAnswer } from "@/lib/settings/answer";
 import type { EditableSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
-import { draftSource, readsAtMost, testModel } from "@/lib/settings/model-test";
+import { draftSource, modelTestTransport, testModel } from "@/lib/settings/model-test";
 import type { SettingSource, UnknownReason } from "@/lib/settings/values";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
@@ -276,6 +276,63 @@ describe.each(EACH)("%s: each answer of a server has its result, and nothing of 
   });
 });
 
+describe.each(EACH)("%s: a server that sends Studio on", (provider) => {
+  let other: AnsweringModelServer;
+  beforeAll(async () => {
+    other = await startAnsweringModelServer();
+  });
+  afterAll(() => other.stop());
+
+  const SENT_ON =
+    "The server sent Studio on to another address, which does not get the key. Enter that address here if you trust it.";
+  /** Sends every request on to `to`, whose server gives this answer. */
+  function sendOn(to: AnsweringModelServer, status: number, body: string, type = "application/json"): void {
+    const arrived = "/arrived";
+    const answer: ModelAnswer = (response, request) => {
+      if (to === server && request.url !== arrived) return moved(response);
+      response.writeHead(status, marker, { "content-type": type, "x-said": said() });
+      response.end(body);
+    };
+    const moved = (response: ServerResponse) =>
+      void response.writeHead(307, marker, { location: `http://${to.host}${arrived}`, "x-said": said() }).end(said());
+    answerWith((response, request) => (to === server ? answer(response, request) : moved(response)));
+    other.answer = answer;
+  }
+  /** Asks as `ask` does, and holds that the other address is not told either. */
+  async function askOn(): Promise<ModelTestAnswer | null> {
+    const answer = await ask(setup(provider));
+    expect(`${JSON.stringify(answer)}\n${logged.text()}`).not.toContain(other.host);
+    return answer;
+  }
+
+  test("to another address, which refuses the request without the key", async () => {
+    for (const status of [401, 403]) {
+      sendOn(other, status, refusalBody());
+      // oxlint-disable-next-line no-await-in-loop -- one answer after the other.
+      expect(await askOn()).toEqual({ result: "redirected", sentence: SENT_ON, status });
+    }
+  });
+
+  test("to another address that answers with a page", async () => {
+    sendOn(other, 200, PAGE(), "text/html");
+    expect(await askOn()).toEqual({ result: "redirected", sentence: SENT_ON });
+  });
+
+  test("to another address that works, or fails for a reason of its own", async () => {
+    sendOn(other, 200, await toolCall(provider, true).text(), "text/event-stream");
+    expect(await askOn()).toEqual({ result: "ready", sentence: READY });
+    sendOn(other, 500, refusalBody());
+    expect(await askOn()).toEqual({ result: "unreachable", sentence: failed(500), status: 500 });
+  });
+
+  test("to another path of its own, where the key still counts", async () => {
+    sendOn(server, 401, refusalBody());
+    expect(await askOn()).toEqual({ result: "key-refused", sentence: keyRefused(401), status: 401 });
+    sendOn(server, 200, PAGE(), "text/html");
+    expect(await askOn()).toEqual({ result: "unsuitable", sentence: NOT_STREAMED });
+  });
+});
+
 describe("a server that asks for a key when none is set", () => {
   test.each([["ollama"], ["custom"]] as const)("%s", async (provider) => {
     serve(401, refusalBody());
@@ -376,20 +433,37 @@ test("a passed test does not join the models the agent's start knows to work", a
   expect(requests).toBe(2);
 });
 
-test("a failure that is Studio's own is thrown", async () => {
-  const defect = new TypeError("a defect");
-  const broken = spyOn(probe, "probeAgentModel").mockRejectedValue(defect);
-  try {
-    expect(await ask(setup("custom")).catch((error: unknown) => error)).toBe(defect);
-  } finally {
-    broken.mockRestore();
-  }
+describe("a failure before the server is asked", () => {
+  const signal = new AbortController().signal;
+
+  test("that is Studio's own is thrown, from the settings and from the probe", async () => {
+    const defect = new TypeError("a defect");
+    const source: SettingSource = () => {
+      throw defect;
+    };
+    expect(await testModel(source, { signal }).catch((error: unknown) => error)).toBe(defect);
+    const broken = spyOn(probe, "probeAgentModel").mockRejectedValue(defect);
+    try {
+      expect(await ask(setup("custom")).catch((error: unknown) => error)).toBe(defect);
+    } finally {
+      broken.mockRestore();
+    }
+  });
+
+  test("that the probe finds in the configuration keeps its sentence", async () => {
+    const refusing = spyOn(probe, "probeAgentModel").mockRejectedValue(new LLMConfigError("Not this effort."));
+    try {
+      expect(await ask(setup("custom"))).toEqual({ result: "configuration", sentence: "Not this effort." });
+    } finally {
+      refusing.mockRestore();
+    }
+  });
 });
 
-describe("readsAtMost", () => {
+describe("modelTestTransport", () => {
   test("counts every answer of one test together, also a refusal's, and passes on what a caller reads of one", async () => {
     const send = async () => new Response("12345678", { status: 404, statusText: "x", headers: { "x-a": "b" } });
-    const bounded = readsAtMost(20, send);
+    const { fetch: bounded } = modelTestTransport(20, send);
     const first = await bounded("http://a.test");
     expect([first.status, first.statusText, first.headers.get("x-a")]).toEqual([404, "x", "b"]);
     expect(await first.text()).toBe("12345678");
@@ -397,7 +471,18 @@ describe("readsAtMost", () => {
     expect(await (await bounded("http://a.test")).text().catch((error: Error) => error.message)).toBe(
       "The answer is longer than a model test reads.",
     );
-    expect((await readsAtMost(1, async () => new Response(null, { status: 204 }))("http://a.test")).body).toBeNull();
+    const empty = modelTestTransport(1, async () => new Response(null, { status: 204 }));
+    expect((await empty.fetch("http://a.test")).body).toBeNull();
+  });
+
+  test("sees each address where it is asked once for each request, also one it comes back from", async () => {
+    const { fetch, leftOrigin } = modelTestTransport(20, async () => new Response(null, { status: 307 }));
+    await fetch("http://a.test/v1");
+    await fetch("http://A.test:80/v2");
+    expect(leftOrigin()).toBe(false);
+    await fetch("http://a.test:81/v1");
+    await fetch("http://a.test/v1");
+    expect(leftOrigin()).toBe(true);
   });
 });
 

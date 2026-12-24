@@ -32,7 +32,7 @@ export interface RefusalFacts {
 /** The results that say how the server refused, or that it gave no usable answer. */
 export type RefusalResult = Extract<
   ModelTestResult,
-  "request-refused" | "key-refused" | "not-found" | "rate-limited" | "unreachable"
+  "request-refused" | "key-refused" | "redirected" | "not-found" | "rate-limited" | "unreachable"
 >;
 
 const REFUSALS: Readonly<Record<RefusalResult, (http: string, facts: RefusalFacts) => string>> = {
@@ -42,6 +42,9 @@ const REFUSALS: Readonly<Record<RefusalResult, (http: string, facts: RefusalFact
     keySent
       ? `The server refused the key${http}. Check the key, and that it may use this model.`
       : `The server asks for a key${http}, and none is set for this address. Set the key and test again.`,
+  // Without the address, which is a word of the server and can repeat a key.
+  redirected: () =>
+    "The server sent Studio on to another address, which does not get the key. Enter that address here if you trust it.",
   "not-found": (http, { openaiElsewhere }) => {
     const known = `The server does not know this address or this model${http}. Check the model's name, and that the address ends where the API begins, such as /v1.`;
     if (!openaiElsewhere) return known;
