@@ -125,7 +125,7 @@ export function changesOf(typed: SettingTexts, rows: readonly SettingRow[]): Car
 
 /**
  * What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. An
- * answer that does not say what is in force holds nothing.
+ * answer that does not say what is in force holds only the values of this Studio's memory.
  */
 function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: SettingTexts = {}): SettingTexts {
   return Object.fromEntries(
@@ -133,7 +133,8 @@ function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: Settin
       if (done[name] === text) return false;
       const row = rowOf(answer, name);
       const saved = comparedText(row);
-      return !saysWhatIsInForce(answer) || saved === null || !isStoredAs(row, text, saved);
+      const isHeld = saysWhatIsInForce(answer) || row?.stored?.inForce === true;
+      return !isHeld || saved === null || !isStoredAs(row, text, saved);
     }),
   );
 }

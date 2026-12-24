@@ -399,6 +399,30 @@ describe("an answer that does not say what is in force", () => {
   });
 });
 
+test("a text that is saved and in force is not called unsaved once the record is refused", async () => {
+  stores(CUSTOM);
+  const page = await admin();
+  await page.type("Model", "m2");
+  await page.type("Context window", "20000");
+  // Somebody saves the same model, Studio reads it, and then the record is changed outside Studio.
+  const saved = settingsRecord(2, { values: { ...CUSTOM, [M]: "m2" } });
+  store.rows = [...store.rows, saved];
+  clock += 10_000;
+  await fetch("/api/admin/settings");
+  store.rows = [...store.rows, changedOutsideStudio({ ...saved, version: 3 }, "aaa.test", "ccc.test")];
+  clock += 10_000;
+  await page.comeBack();
+  expect(page.field("Model").value).toBe("m2");
+  const lines = (label: string) =>
+    page
+      .field(label)
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+  expect(lines("Model")).not.toContain("Not saved yet.");
+  expect(lines("Context window")).toContain("Not saved yet.");
+});
+
 test("a key typed before a refused record goes with the decision that puts another address in force", async () => {
   stores(CUSTOM);
   const page = await admin();
