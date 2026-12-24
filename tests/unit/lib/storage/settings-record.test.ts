@@ -125,7 +125,7 @@ describe("the signature of a settings record", () => {
   });
 });
 
-const NAME = "LLM_API_KEY";
+const NAME = "A_SECRET";
 const DESTINATION: SettingDestination = { provider: "custom", address: "http://llm.test/v1" };
 
 /** `plaintext` in the stored format, sealed under `additional` without Studio's code. */
@@ -142,7 +142,7 @@ function sealedApart(plaintext: string, additional: string): string {
 describe("a sealed setting", () => {
   test("opens for the name and the destination it was sealed for, and for no other", () => {
     const value = randomUUID();
-    const sealed = sealSetting(NAME, value, DESTINATION);
+    const { sealed } = sealSetting(NAME, value, DESTINATION);
 
     expect(sealed).not.toContain(value);
     expect(openSetting(NAME, sealed, DESTINATION)).toBe(value);
@@ -155,14 +155,14 @@ describe("a sealed setting", () => {
   test("one sealed from the documented parts opens, so a later release opens what this one stores", () => {
     const value = randomUUID();
     const destination = createHash("sha256").update('{"address":"http://llm.test/v1","provider":"custom"}', "utf8");
-    const additional = `{"d":"${destination.digest("base64url")}","f":"LLM_API_KEY","o":"","r":"LLM_API_KEY","s":"v2","t":"settings"}`;
+    const additional = `{"d":"${destination.digest("base64url")}","f":"A_SECRET","o":"","r":"A_SECRET","s":"v2","t":"settings"}`;
 
     expect(openSetting(NAME, sealedApart(value, additional), DESTINATION)).toBe(value);
   });
 
   test("only a v2 envelope of its own place opens", () => {
     const value = randomUUID();
-    const sealed = sealSetting(NAME, value, DESTINATION);
+    const { sealed } = sealSetting(NAME, value, DESTINATION);
     const [tag, iv, body] = sealed.split(":");
     const connection = { id: NAME, name: NAME, type: "postgres" } as unknown as DatabaseConnection;
     const refused: Record<string, string> = {
@@ -191,21 +191,22 @@ describe("a sealed setting", () => {
   });
 
   test("does not open under another storage key", () => {
-    const sealed = sealSetting(NAME, randomUUID(), DESTINATION);
+    const { sealed } = sealSetting(NAME, randomUUID(), DESTINATION);
     process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
     resetStorageEncryptionKey();
 
     expect(openSetting(NAME, sealed, DESTINATION)).toBeNull();
   });
 
-  test("the digest is the unpadded base64url SHA-256 of the sealed text", () => {
+  test("comes with its digest, the unpadded base64url SHA-256 of the sealed text", () => {
     const value = randomUUID();
     const first = sealSetting(NAME, value, DESTINATION);
     const second = sealSetting(NAME, value, DESTINATION);
 
-    expect(sealedDigest(first)).toBe(createHash("sha256").update(first, "utf8").digest("base64url"));
-    expect(sealedDigest(first)).toMatch(/^[\w-]{43}$/);
-    expect(sealedDigest(second)).not.toBe(sealedDigest(first));
-    expect(sealedDigest(`${first}\n`)).not.toBe(sealedDigest(first));
+    expect(first.digest).toBe(createHash("sha256").update(first.sealed, "utf8").digest("base64url"));
+    expect(first.digest).toMatch(/^[\w-]{43}$/);
+    expect(second.digest).not.toBe(first.digest);
+    expect(sealedDigest(first.sealed)).toBe(first.digest);
+    expect(sealedDigest(`${first.sealed}\n`)).not.toBe(first.digest);
   });
 });

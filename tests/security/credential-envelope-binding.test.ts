@@ -289,7 +289,7 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
 
   test("a sealed setting put into a connection's password does not open", async () => {
     const value = randomUUID();
-    const sealed = sealSetting("LLM_API_KEY", value, { provider: "openai", address: "" });
+    const { sealed } = sealSetting("LLM_API_KEY", value, { provider: "openai", address: "" });
     editRow("alice", (list) => {
       list[0].password = sealed;
     });

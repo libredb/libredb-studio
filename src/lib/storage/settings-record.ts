@@ -18,9 +18,14 @@ export function documentIsGenuine(document: string, signature: string): boolean 
   return settingsRecordHolds(document, signature);
 }
 
-/** Seals a secret setting so that it opens only under this name and for this destination. */
-export function sealSetting(name: string, value: string, destination: SettingDestination): string {
-  return sealSecret(value, settingBinding(name, destination));
+/** Seals a secret setting so that it opens only under this name and for this destination. The record holds the digest. */
+export function sealSetting(
+  name: string,
+  value: string,
+  destination: SettingDestination,
+): { readonly sealed: string; readonly digest: string } {
+  const sealed = sealSecret(value, settingBinding(name, destination));
+  return { sealed, digest: sealedDigest(sealed) };
 }
 
 /**
