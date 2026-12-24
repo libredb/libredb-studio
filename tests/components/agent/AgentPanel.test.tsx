@@ -885,9 +885,7 @@ describe("for an administrator", () => {
 
   test("while the stored settings are unknown the panel says so, and not that no model is set up", async () => {
     const view = render(<AgentNotSetUp cause="settings-unknown" details="The stored settings are not in force." />);
-    expect(
-      view.getByText("Studio cannot use its stored settings, so it does not know which model to ask."),
-    ).toBeTruthy();
+    expect(view.getByText("Studio cannot use its stored settings, so the agent asks no model.")).toBeTruthy();
     expect(view.queryByText("No model is set up on this server.")).toBeNull();
     await press(view, "Details");
     expect(view.getByText("The stored settings are not in force.")).toBeTruthy();

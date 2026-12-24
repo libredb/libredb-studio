@@ -49,7 +49,7 @@ const NO_TIME: FailureWords = { says: "The model did not answer in time.", actio
 const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-not-set-up": { says: "No model is set up on this server.", action: "details" },
   "settings-unknown": {
-    says: "Studio cannot use its stored settings, so it does not know which model to ask.",
+    says: "Studio cannot use its stored settings, so the agent asks no model.",
     action: "details",
   },
   "model-unreachable": { says: "The model server did not answer.", action: "ask-again" },

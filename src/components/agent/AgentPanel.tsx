@@ -428,7 +428,7 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
   );
 }
 
-/** What an administrator sees while Studio has no model to ask, or cannot tell which. Nobody else is shown a panel then. */
+/** What an administrator sees while no model is set up, or its settings are not known. Nobody else is shown a panel then. */
 export function AgentNotSetUp({ cause, details, sheet }: MissingAgent & { readonly sheet?: AgentSheet }) {
   return (
     <PanelFrame about={null} sheet={sheet}>
