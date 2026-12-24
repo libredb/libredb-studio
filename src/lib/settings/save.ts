@@ -49,10 +49,10 @@ function actionOf(request: SaveRequest | null): SettingsAction {
 }
 
 /**
- * The record a save is made on: the one this Studio holds, also when the save starts over. A refused record that Studio
+ * The record a change is made on: the one this Studio holds, also when a save starts over. A refused record that Studio
  * did sign is an older one, so the key it names is one that was removed or replaced since.
  */
-function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
+export function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
   return { values: held?.values ?? {}, secrets: held?.secrets ?? {}, sealed };
 }
 

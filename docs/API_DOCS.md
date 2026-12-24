@@ -17,7 +17,7 @@ Any other request needs one of these:
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An agent route that starts model work is counted with the questions (20 in 60 seconds by default); one that reads what is stored, runs a recorded statement again or stops a run is counted with the queries (120 in 60 seconds).
-`/api/admin/settings` has a limit of its own, 120 in 60 seconds for both methods, which no setting changes.
+`/api/admin/settings` and `/api/admin/settings/copy` share a limit of their own, 120 in 60 seconds, which no setting changes.
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
 
 A state-changing request (any method but `GET`, `HEAD` and `OPTIONS`) must come from Studio's own host: its `Origin` or `Referer` host must match, or it must carry neither and be `application/json`.
@@ -101,6 +101,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report with its failed install, if any, and the set's history. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
 | `/api/admin/settings` | GET, POST | admin | Every setting of the server: its value, or only that it is set, and where it comes from; saves the ones the page edits ([Saving settings](#saving-settings)). |
+| `/api/admin/settings/copy` | POST | admin | Copies settings from the environment of the server into its store ([Copying settings from the environment](#copying-settings-from-the-environment)). |
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
@@ -250,3 +251,27 @@ Its action is `save`, `start-over` or `discard`, its target `version <n>`, or `v
 Its `settings` names the settings and never a value; names Studio does not know are only counted.
 Its reason on a refusal is `settings_invalid`, `settings_sign_in_again`, `settings_unavailable`, `settings_locked`, `settings_conflict` or `settings_record_refused`.
 Both methods answer with `Cache-Control: no-store`.
+
+### Copying settings from the environment
+
+`POST /api/admin/settings/copy` stores what the variables of the named settings hold, all of them or nothing, and answers as `GET /api/admin/settings` does:
+
+```json
+{ "baseVersion": 7, "names": ["LLM_API_KEY", "OBJECT_UPLOAD_MAX_BYTES"] }
+```
+
+A variable wins over a stored value, so nothing changes until the variables are deleted from the environment and Studio is restarted.
+Each row of the answer has a `copy`, null where nothing can be copied:
+
+- `stored` says whether the store holds nothing (`none`), something else (`other`) or already what a copy would leave there (`same`).
+- `problem` says why the setting cannot be copied.
+  A value that would mean something else once it is stored has one, such as an address with a `?` at its end, and is never changed instead.
+- `removable` says that the variable can go: once every variable marked so is deleted, everything in force stays as it is.
+
+`LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.
+While `LLM_API_KEY` is in the environment and not copied, neither of the two is `removable`: without its variable the key would go to the default provider.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address stays in the environment, and so does a provider that needs one and has none there.
+
+The refusals are those of a save without `settings-locked`, and the audit event has the action `copy`.
+`settings-invalid` also answers for a name whose variable is not set, and `settings-sign-in-again` for the key, the provider and the address.
+Nothing is copied while the stored record is not in force.

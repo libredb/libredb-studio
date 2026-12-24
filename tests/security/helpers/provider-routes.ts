@@ -65,6 +65,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "reads the operator seed sources' status for the admin Overview card: seed files on disk and the process environment, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/seed-sources.test.ts)",
   "admin/settings":
     "lists the settings of this server for Admin, Settings and saves the ones the page edits, in the app's own storage backend (STORAGE_PROVIDER), and never opens a user database or asks an LLM provider. It calls guardRoute with the settings bucket and answers 403 to a non-admin (tests/api/admin/settings.test.ts, tests/api/admin/settings-save.test.ts)",
+  "admin/settings/copy":
+    "copies settings from the process environment into the app's own storage backend (STORAGE_PROVIDER), by name, and never opens a user database or asks an LLM provider. It calls guardRoute with the settings bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/settings-copy.test.ts)",
   "admin/storage-owners":
     "lists and decides who the storage rows of earlier releases belong to, in the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/storage-owners.test.ts)",
   "agent/config":

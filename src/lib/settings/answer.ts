@@ -190,6 +190,14 @@ export interface SettingsSave {
   readonly startOver?: boolean;
 }
 
+/** The body of POST /api/admin/settings/copy. */
+export interface SettingsCopy {
+  /** `record.version` of the answer the copy was chosen on. */
+  readonly baseVersion: number;
+  /** The settings to copy from the environment into the store. The key takes its provider and its address with it. */
+  readonly names: readonly string[];
+}
+
 export type SettingsRefusalReason =
   | SettingsReadOnlyReason
   | "settings-invalid"

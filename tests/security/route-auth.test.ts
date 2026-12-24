@@ -495,6 +495,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
     "@/lib/provider-install/screen-dependencies":
       "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
+    "@/lib/settings/copy":
+      "copies settings of this server from the process environment into the app's own storage backend through the settings service, and emits an audit event; reaches the same modules as settings/save and opens no user connection",
     "@/lib/settings/save":
       "saves settings of this server through the settings service, which writes only the app's own storage backend, and emits an audit event; reaches the same modules as settings/screen and opens no user connection",
     "@/lib/settings/screen":
