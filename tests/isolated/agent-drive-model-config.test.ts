@@ -4,7 +4,7 @@
  * that an administrator turns off ends it all the same.
  *
  * The composition root, the run loop, the ledger and the model adapter are the real ones, over two stand-in model
- * servers. Isolated because it replaces the ledger's world, the resolve of the run's connection and its sessions, which
+ * servers. Isolated because it replaces the ledger's world, the resolve of the run's connection and the opening of its sessions, which
  * other suites import for real.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -14,6 +14,7 @@ import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, getAgentRuntimeConfig } from "@/lib/agent/config";
 import { connectionIdentity, fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
 import * as realRunSessions from "@/lib/agent/run-sessions";
 import * as realRunStore from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
@@ -23,6 +24,7 @@ import {
   installServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
+import * as realEditorProvider from "@/lib/api/editor-provider";
 import * as realAccounts from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
@@ -61,11 +63,32 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(async () => planted.context.connection),
 }));
+mock.module("@/lib/api/editor-provider", () => ({
+  ...realEditorProvider,
+  readOnlyStatementSession: () => planted.context.sessions.readOnlyStatements(),
+  // The three targets of a metadata session, each opened when it is asked for.
+  readOnlyMetadataSession: async () => {
+    const { sessions } = planted.context;
+    return {
+      get tree() {
+        return sessions.metadataTree();
+      },
+      get monitoring() {
+        return sessions.monitoring();
+      },
+      get composed() {
+        return sessions.composedStatements();
+      },
+    };
+  },
+}));
+// Taken once, since the import reads the replacement as soon as there is one.
+const { runSessions } = realRunSessions;
 mock.module("@/lib/agent/run-sessions", () => ({
   ...realRunSessions,
-  runSessions: () => {
+  runSessions: (...run: Parameters<typeof runSessions>) => {
     whenSessionsAreMade();
-    return planted.context.sessions;
+    return runSessions(...run);
   },
 }));
 
@@ -134,7 +157,10 @@ function configure(server: StandInModelServer, key: string): void {
   process.env.LLM_API_KEY = key;
 }
 
-async function openRun({ knowsSchema = true } = {}): Promise<string> {
+async function openRun({
+  knowsSchema = true,
+  verifier,
+}: { knowsSchema?: boolean; verifier?: AgentGoalVerifierId } = {}) {
   const availability = workflowAvailability("agent", "investigation", postgres, servedAvailabilityTables());
   if (!availability.open) throw new Error("the run does not open");
   const { runId } = await (
@@ -143,6 +169,7 @@ async function openRun({ knowsSchema = true } = {}): Promise<string> {
     mode: "agent",
     workflowType: "investigation",
     ...persistedRunFacts("agent", postgres.id, availability),
+    ...(verifier === undefined ? {} : { verifier }),
     actor: { sessionId: "ada", role: "user" },
     connectionId: CONNECTION.id,
     ...(isOwnConnectionId(CONNECTION.id)
@@ -443,6 +470,18 @@ describe.each([
     expect(reads).toBe(1);
   });
 
+  test("keeps the report that was being composed", async () => {
+    const claims = [{ claim: "One order is open.", evidence: [{ source: "artifact", correlationId: "r1" }] }];
+    first.play(() => {
+      if (first.turns.length === 1) return READ;
+      switchOff();
+      return { toolCalls: [{ name: "compose_report", arguments: { claims } }] };
+    });
+    const runId = await openRun({ verifier: "agent-investigation.1" });
+    expect(await driveAgentRun(runId)).toMatchObject({ status: "succeeded", stopReason: "report-composed" });
+    expect(first.turns).toHaveLength(2);
+  });
+
   test("ends before its first request where the switch goes off while the schema is read", async () => {
     const opened = mock(async () => {
       switchOff();
@@ -473,6 +512,31 @@ describe.each([
     switchOff();
     await expect(driveAgentRun(runId)).rejects.toMatchObject({ reasonCode: "RUN_ALREADY_DRIVEN" });
     expect((await recordOf(runId))?.status).toBe("queued");
+  });
+
+  test("is free for the next drive where its ending could not be written, as of a paused run", async () => {
+    const runId = await openRun();
+    const service = await getAgentRunService();
+    await service.markRunning(runId);
+    await service.pause(runId);
+    switchOff();
+    await expect(driveAgentRun(runId)).rejects.toThrow();
+    expect((await recordOf(runId))?.status).toBe("paused");
+
+    stored[name] = "true";
+    await service.unpause(runId);
+    first.play(() => ({ text: "One order is open." }));
+    expect((await driveAgentRun(runId)).status).toBe("succeeded");
+  });
+
+  test("ends as stopped where Stop was asked before its drive found the switch off", async () => {
+    const runId = await openRun();
+    const service = await getAgentRunService();
+    await service.markRunning(runId);
+    await service.cancel(runId, { sessionId: "ada", role: "user" });
+    switchOff();
+    expect(await driveAgentRun(runId)).toMatchObject({ status: "cancelled", stopReason: "cancelled" });
+    expect(first.asked).toEqual([]);
   });
 
   test("ends as stopped where Stop was asked as well", async () => {

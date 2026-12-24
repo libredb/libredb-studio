@@ -5053,7 +5053,6 @@ export async function runInvestigation(
             continue;
           }
         }
-        await refuseSwitchedOff(record.connectionId);
         const outcome = await handleCall({
           service,
           context,
