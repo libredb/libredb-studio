@@ -28,7 +28,7 @@ import {
  */
 
 interface McpStatus {
-  readonly state: "off" | "misconfigured" | "ready";
+  readonly state: "off" | "unknown" | "misconfigured" | "ready";
   readonly problems: readonly string[];
   readonly url: string | null;
   readonly tokenTtlDays: number | null;
@@ -145,6 +145,9 @@ export function McpSettings() {
             MCP is off on this server. An operator enables it by setting LIBREDB_MCP_ENABLED to true, with
             LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.
           </p>
+        )}
+        {status.state === "unknown" && (
+          <p>Studio does not know whether MCP is on, so MCP is not served until it does.</p>
         )}
         {status.state === "misconfigured" && (
           <p>MCP is not ready on this server. An operator has to fix every problem below.</p>

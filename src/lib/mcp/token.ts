@@ -2,7 +2,7 @@ import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } fr
 import { jwtVerify, SignJWT, type JWTPayload } from "jose";
 import type { Role } from "@/lib/auth";
 import { getJwtSecret } from "@/lib/config/auth-env";
-import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } from "./config";
+import { McpConfigError, mcpProblems, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } from "./config";
 
 /**
  * The credential an MCP client presents on /api/mcp (#246), verified by the route, and before it by
@@ -99,7 +99,7 @@ export async function mintMcpToken(owner: McpTokenOwner, clock: () => number = D
   const url = readMcpUrl();
   const ttl = readMcpTokenTtlDays();
   if (!label.ok || !url.ok || !ttl.ok) {
-    throw new McpConfigError([label, url, ttl].flatMap((setting) => (setting.ok ? [] : [setting.problem])));
+    throw new McpConfigError(mcpProblems([label, url, ttl]));
   }
   const issuedAt = Math.floor(clock() / 1000);
   const expiresAt = issuedAt + ttl.value * DAY_SECONDS;
@@ -124,6 +124,8 @@ export async function mintMcpToken(owner: McpTokenOwner, clock: () => number = D
 
 export async function verifyMcpToken(token: string): Promise<McpTokenClaims> {
   const label = readMcpTokenLabel();
+  // Read beside the label, before the first await, so that a token is judged by the settings of one moment.
+  const url = readMcpUrl();
   if (!label.ok) throw new McpTokenError("channel_unconfigured");
   // Outside the try on purpose: a missing JWT_SECRET is the server's fault, not the token's.
   const key = await mcpSigningKey(label.value);
@@ -154,7 +156,6 @@ export async function verifyMcpToken(token: string): Promise<McpTokenClaims> {
   ) {
     throw new McpTokenError("invalid");
   }
-  const url = readMcpUrl();
   if (!url.ok) throw new McpTokenError("channel_unconfigured");
   if (aud !== url.value) throw new McpTokenError("invalid");
   return {

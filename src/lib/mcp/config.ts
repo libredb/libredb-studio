@@ -4,8 +4,8 @@
  * request, the launcher's address, which counts while neither has one, and the governance and
  * Kubernetes access review holds, which keep MCP off in either mode whatever those settings say.
  *
- * A stored value that is not known is never replaced by a default: without the switch MCP is off,
- * and without one of the others it is misconfigured.
+ * A stored value that is not known is never replaced by a default: without the switch MCP is not
+ * served, and without one of the others it is misconfigured.
  *
  * A problem names its variable and the rule it broke and never quotes the configured value: the
  * status endpoint shows problems to every signed-in user, and a URL can carry credentials in its
@@ -17,7 +17,8 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
 import type { McpSettingName } from "@/lib/settings/definitions";
-import { readSetting, type SettingReading, type SettingSource } from "@/lib/settings/values";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { readSetting, type SettingReading, type SettingSource, type UnknownReason } from "@/lib/settings/values";
 
 export const MCP_PATH = "/api/mcp";
 export const MCP_ENABLED_ENV = "LIBREDB_MCP_ENABLED";
@@ -47,7 +48,7 @@ export type McpSwitchReading =
   | { readonly state: "off" }
   | { readonly state: "invalid"; readonly raw: string }
   /** The stored switch is not known, so MCP stays off. */
-  | { readonly state: "unknown" };
+  | { readonly state: "unknown"; readonly reason: UnknownReason };
 
 /** What keeps MCP off whatever its settings say. */
 export interface McpHold {
@@ -55,10 +56,18 @@ export interface McpHold {
   readonly problem: string;
 }
 
-export type McpSetting<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
+export interface McpRefusedSetting {
+  readonly ok: false;
+  readonly problem: string;
+  /** The setting and the reason, where the stored value is not known. */
+  readonly unknown?: { readonly name: McpSettingName; readonly reason: UnknownReason };
+}
+
+export type McpSetting<T> = { readonly ok: true; readonly value: T } | McpRefusedSetting;
 
 export interface McpChannelStatus {
-  readonly state: "off" | "misconfigured" | "ready";
+  /** `unknown` while the stored switch is not known: MCP is not served, and it is not known to be off. */
+  readonly state: "off" | "unknown" | "misconfigured" | "ready";
   readonly problems: readonly string[];
   readonly url: string | null;
   readonly tokenTtlDays: number | null;
@@ -109,28 +118,44 @@ export function mcpHold(): McpHold | null {
     : { variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_PROBLEM };
 }
 
-function refused(problem: string): { readonly ok: false; readonly problem: string } {
+function refused(problem: string): McpRefusedSetting {
   return { ok: false, problem };
 }
 
-function notReadProblem(name: McpSettingName): string {
-  return `${name} could not be read from the stored settings: an administrator sees why on Admin, Settings`;
+function notKnown(name: McpSettingName, reason: UnknownReason): McpRefusedSetting {
+  return { ok: false, problem: unknownSettingSentence(name, reason), unknown: { name, reason } };
+}
+
+/** What is wrong with `settings`: the problem of each, then one for all that are not known for the same reason. */
+export function mcpProblems(settings: readonly McpSetting<unknown>[]): string[] {
+  const problems: string[] = [];
+  const unknown = new Map<UnknownReason, McpSettingName[]>();
+  for (const setting of settings) {
+    if (setting.ok) continue;
+    if (setting.unknown === undefined) problems.push(setting.problem);
+    else {
+      const { name, reason } = setting.unknown;
+      unknown.set(reason, [...(unknown.get(reason) ?? []), name]);
+    }
+  }
+  return [...problems, ...[...unknown].map(([reason, names]) => unknownSettingSentence(names, reason))];
 }
 
 /** The text of a setting, "" where none is set, or the problem of a stored value that is not known. */
 function settingText(name: McpSettingName, reading: SettingReading): McpSetting<string> {
-  if (reading.from === "unknown") return refused(notReadProblem(name));
+  if (reading.from === "unknown") return notKnown(name, reading.reason);
   return { ok: true, value: reading.from === "default" ? "" : reading.text };
 }
 
 export function readMcpSwitch(source: SettingSource = readSetting): McpSwitchReading {
   if (mcpHold() !== null) return { state: "off" };
-  const text = settingText(MCP_ENABLED_ENV, source(MCP_ENABLED_ENV));
-  if (!text.ok) return { state: "unknown" };
-  const value = text.value.trim().toLowerCase();
+  const reading = source(MCP_ENABLED_ENV);
+  if (reading.from === "unknown") return { state: "unknown", reason: reading.reason };
+  const raw = reading.from === "default" ? "" : reading.text;
+  const value = raw.trim().toLowerCase();
   if (OFF_VALUES.has(value)) return { state: "off" };
   if (ON_VALUES.has(value)) return { state: "on" };
-  return { state: "invalid", raw: text.value };
+  return { state: "invalid", raw };
 }
 
 /**
@@ -186,27 +211,24 @@ export function readMcpTokenTtlDays(source: SettingSource = readSetting): McpSet
   return { ok: true, value: days };
 }
 
-const SWITCH_PROBLEMS: Readonly<Record<McpSwitchReading["state"], readonly string[]>> = {
-  on: [],
-  off: [SWITCH_OFF_PROBLEM],
-  invalid: [MCP_ENABLED_INVALID_MESSAGE],
-  unknown: [notReadProblem(MCP_ENABLED_ENV)],
-};
+function switchSetting(reading: McpSwitchReading): McpSetting<true> {
+  if (reading.state === "on") return { ok: true, value: true };
+  if (reading.state === "unknown") return notKnown(MCP_ENABLED_ENV, reading.reason);
+  return refused(reading.state === "off" ? SWITCH_OFF_PROBLEM : MCP_ENABLED_INVALID_MESSAGE);
+}
 
 export function mcpChannelStatus(source: SettingSource = readSetting): McpChannelStatus {
   // Under the hold no setting enables MCP, so the hold is the one problem named, and no address is offered.
   const hold = mcpHold();
   if (hold !== null) return { state: "off", problems: [hold.problem], url: null, tokenTtlDays: null };
-  const { state } = readMcpSwitch(source);
+  const reading = readMcpSwitch(source);
   const url = readMcpUrl(source);
   const label = readMcpTokenLabel(source);
   const ttl = readMcpTokenTtlDays(source);
-  const problems = [
-    ...SWITCH_PROBLEMS[state],
-    ...[url, label, ttl].flatMap((setting) => (setting.ok ? [] : [setting.problem])),
-  ];
+  const problems = mcpProblems([switchSetting(reading), url, label, ttl]);
+  const notServed = reading.state === "off" || reading.state === "unknown";
   return {
-    state: state === "off" || state === "unknown" ? "off" : problems.length > 0 ? "misconfigured" : "ready",
+    state: notServed ? reading.state : problems.length > 0 ? "misconfigured" : "ready",
     problems,
     url: url.ok ? url.value : null,
     tokenTtlDays: ttl.ok ? ttl.value : null,

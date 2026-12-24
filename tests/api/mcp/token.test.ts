@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
 import type { UserPayload } from "@/lib/auth";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { NOTHING_FOR_MCP, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
@@ -343,6 +344,13 @@ describe("a token signed with JWT_SECRET that is not a session", () => {
   });
 });
 
+const MCP_NAMES = [
+  "LIBREDB_MCP_ENABLED",
+  "LIBREDB_MCP_URL",
+  "LIBREDB_MCP_TOKEN_LABEL",
+  "LIBREDB_MCP_TOKEN_TTL_DAYS",
+] as const;
+
 describe("with the MCP settings in the store", () => {
   test("GET answers a ready channel, and POST a token for the stored address", async () => {
     restoreChannel();
@@ -365,16 +373,15 @@ describe("with the MCP settings in the store", () => {
 
   // The lifetime is asked only here: the address, the label and the switch are in the environment of the second case.
   test.each([
-    ["everything in a record that is not in force", { url: null, label: null, enabled: null }, "LIBREDB_MCP_ENABLED"],
-    ["only the lifetime in a record that is not in force", {}, "LIBREDB_MCP_TOKEN_TTL_DAYS"],
-  ])("with %s, GET names the setting and POST answers 409 and signs nothing", async (_name, environment, name) => {
+    ["everything in a record that is not in force", { url: null, label: null, enabled: null }, [...MCP_NAMES]],
+    ["only the lifetime in a record that is not in force", {}, ["LIBREDB_MCP_TOKEN_TTL_DAYS" as const]],
+  ])("with %s, GET names each setting and POST answers 409 and signs nothing", async (_name, environment, names) => {
     restoreChannel();
     restoreChannel = useStoredMcpChannel("refused", environment);
     await signIn("alice", "admin");
-    const problem = `${name} could not be read from the stored settings: an administrator sees why on Admin, Settings`;
     const status = (await (await GET()).json()) as { state: string; problems: string[] };
     expect(status.state).not.toBe("ready");
-    expect(status.problems[0]).toBe(problem);
+    expect(status.problems).toEqual([unknownSettingSentence(names, "refused")]);
     const signs = spyOn(SignJWT.prototype, "sign");
     try {
       const mint = await POST(mintRequest());

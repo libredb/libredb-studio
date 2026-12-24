@@ -24,6 +24,7 @@ import {
   readMcpUrl,
 } from "@/lib/mcp/config";
 import { launcherMcpUrl, MCP_DEFAULT_URL_ENV, type SettingSource, type UnknownReason } from "@/lib/settings/values";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {
   NOTHING_FOR_MCP,
   type StoredTexts,
@@ -442,8 +443,6 @@ describe("the stored settings", () => {
     remove();
     remove = setStoredSettings(typeof stored === "string" ? stored : { ...NOTHING_FOR_MCP, ...stored });
   };
-  const notRead = (name: string): string =>
-    `${name} could not be read from the stored settings: an administrator sees why on Admin, Settings`;
 
   afterEach(() => {
     remove();
@@ -518,7 +517,11 @@ describe("the stored settings", () => {
     store({});
     expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
     store("refused");
-    expect(readMcpUrl()).toEqual({ ok: false, problem: notRead(MCP_URL_ENV) });
+    expect(readMcpUrl()).toEqual({
+      ok: false,
+      problem: unknownSettingSentence(MCP_URL_ENV, "refused"),
+      unknown: { name: MCP_URL_ENV, reason: "refused" },
+    });
   });
 
   test("an unusable stored address is refused with the reader's own problem, and not replaced", () => {
@@ -546,23 +549,47 @@ describe("the stored settings", () => {
     expect(status).toEqual({ state: "ready", problems: [], url: STORED_URL, tokenTtlDays: 90 });
   });
 
-  test("no stored setting is known: MCP is off, and every problem names its setting", () => {
-    store("unread");
-    expect(readMcpSwitch()).toEqual({ state: "unknown" });
-    expect(mcpChannelStatus()).toEqual({
-      state: "off",
-      problems: [MCP_ENABLED_ENV, MCP_URL_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV].map(notRead),
-      url: null,
-      tokenTtlDays: null,
-    });
+  test.each([
+    [
+      "unread",
+      "Studio could not read its stored settings, so it does not know LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS. Try again in a moment.",
+    ],
+    [
+      "refused",
+      "The stored settings are not in force, so Studio does not know LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS. An administrator decides about them on Admin, Settings.",
+    ],
+    [
+      "invalid",
+      "The stored values of LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS cannot be used. An administrator can change them on Admin, Settings.",
+    ],
+  ] as const)("no stored setting is known (%s): one problem names them all", (reason, problem) => {
+    store(reason);
+    expect(readMcpSwitch()).toEqual({ state: "unknown", reason });
+    expect(mcpChannelStatus()).toEqual({ state: "unknown", problems: [problem], url: null, tokenTtlDays: null });
   });
 
-  test.each([MCP_URL_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV])(
+  test("settings that are not known for different reasons have a problem for each, behind the known problems", () => {
+    store({
+      [MCP_ENABLED_ENV]: { unknown: "unread" },
+      [MCP_TOKEN_LABEL_ENV]: { unknown: "invalid" },
+      [MCP_TOKEN_TTL_DAYS_ENV]: { unknown: "unread" },
+    });
+    expect(mcpChannelStatus().problems).toEqual([
+      URL_UNSET,
+      "Studio could not read its stored settings, so it does not know LIBREDB_MCP_ENABLED and LIBREDB_MCP_TOKEN_TTL_DAYS. Try again in a moment.",
+      unknownSettingSentence(MCP_TOKEN_LABEL_ENV, "invalid"),
+    ]);
+  });
+
+  test.each([MCP_URL_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV] as const)(
     "with the switch on, %s that is not known leaves MCP misconfigured",
     (name) => {
       const known = { [MCP_ENABLED_ENV]: "true", [MCP_URL_ENV]: STORED_URL, [MCP_TOKEN_LABEL_ENV]: "label-one" };
       store({ ...known, [name]: { unknown: "invalid" } });
-      expect(mcpChannelStatus()).toMatchObject({ state: "misconfigured", problems: [notRead(name)] });
+      expect(mcpChannelStatus()).toMatchObject({
+        state: "misconfigured",
+        problems: [unknownSettingSentence(name, "invalid")],
+      });
     },
   );
 

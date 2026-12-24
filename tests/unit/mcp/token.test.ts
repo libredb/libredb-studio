@@ -14,6 +14,7 @@ import {
   useMcpChannel,
   useStoredMcpChannel as setStoredMcpChannel,
 } from "../../helpers/mcp-token";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 mock.module("next/headers", () => ({
@@ -65,6 +66,8 @@ interface Forged {
   readonly claimRoles?: unknown;
   readonly idpSubject?: unknown;
   readonly idpIssuer?: unknown;
+  readonly aud?: string;
+  readonly label?: string;
 }
 
 async function forge(change: Forged = {}): Promise<string> {
@@ -82,10 +85,10 @@ async function forge(change: Forged = {}): Promise<string> {
     .setSubject(change.sub ?? "alice")
     .setIssuedAt()
     .setExpirationTime("1h")
-    .setAudience(MCP_TEST_URL);
+    .setAudience(change.aud ?? MCP_TEST_URL);
   const jti = change.jti === undefined ? crypto.randomUUID() : change.jti;
   if (jti !== null) jwt = jwt.setJti(jti);
-  return jwt.sign(await deriveKey(TEST_CHANNEL_LABEL));
+  return jwt.sign(await deriveKey(change.label ?? TEST_CHANNEL_LABEL));
 }
 
 async function expectRefused(token: string, reason: "invalid" | "channel_unconfigured" = "invalid"): Promise<void> {
@@ -258,6 +261,15 @@ describe("with the address and the label only in the store", () => {
     await expectRefused(token);
   });
 
+  test("a token is judged by the label and the address of one moment", async () => {
+    store();
+    // Signed under the label of now and made for an address that is stored only while the signature is checked.
+    const token = await forge({ label: "stored-channel-label", aud: "https://stored.test/api/mcp" });
+    const verdict = verifyMcpToken(token).catch((error: unknown) => error);
+    store({ LIBREDB_MCP_TOKEN_LABEL: "the-next-channel-label", LIBREDB_MCP_URL: "https://stored.test/api/mcp" });
+    expect(await verdict).toMatchObject({ reason: "invalid" });
+  });
+
   test.each([
     ["LIBREDB_MCP_TOKEN_LABEL", "channel_unconfigured"],
     ["LIBREDB_MCP_URL", "channel_unconfigured"],
@@ -268,7 +280,7 @@ describe("with the address and the label only in the store", () => {
     store({ [name]: { unknown: "invalid" } });
     const error = await mintMcpToken(alice).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(McpConfigError);
-    expect((error as Error).message).toStartWith(`${name} could not be read from the stored settings`);
+    expect((error as Error).message).toBe(unknownSettingSentence(name, "invalid"));
     // Checking a token does not ask for the lifetime of the next one.
     if (reason === null) expect(await verifyMcpToken(token)).toMatchObject({ sub: "alice" });
     else await expectRefused(token, reason);
