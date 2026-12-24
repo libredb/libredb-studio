@@ -151,6 +151,8 @@ function AdminFrame({ children }: AdminDashboardProps) {
                 variant="outline"
                 size="sm"
                 className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg"
+                // As the links below: a narrow window hides the word.
+                aria-label="Editor"
                 onClick={() => askToLeave("editor")}
               >
                 <ArrowLeft className="mr-2 h-3.5 w-3.5" />
@@ -160,6 +162,7 @@ function AdminFrame({ children }: AdminDashboardProps) {
                 variant="outline"
                 size="sm"
                 className="border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright"
+                aria-label="Logout"
                 onClick={() => askToLeave("logout")}
               >
                 <LogOut className="mr-2 h-3.5 w-3.5" />

@@ -85,7 +85,7 @@ function AgentState({ answer, modelCard, isOff }: { answer: SettingsAnswer; mode
   const { ai, agent } = states;
   const own = rowIn(settings, AGENT);
   const toModel = (
-    <PlaceLink place={modelCard} className="text-brand hover:underline">
+    <PlaceLink place={modelCard} className="text-brand underline underline-offset-4 hover:text-brand-bright">
       Go to AI model
     </PlaceLink>
   );

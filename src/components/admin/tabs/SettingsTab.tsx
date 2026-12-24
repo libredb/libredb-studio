@@ -85,7 +85,7 @@ function SavedLast({ record }: { record: SettingsRecord }) {
       {`Version ${record.version}, saved by ${record.by} on `}
       <Time iso={record.at} />
       {". "}
-      <PlaceLink place={HISTORY_HEADING} className="text-brand hover:underline">
+      <PlaceLink place={HISTORY_HEADING} className="text-brand underline underline-offset-4 hover:text-brand-bright">
         History
       </PlaceLink>
     </p>
