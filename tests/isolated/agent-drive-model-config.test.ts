@@ -215,7 +215,16 @@ describe("a run that another drive holds, when a second drive finds the model se
     try {
       const store = new realRunStore.AgentRunStore({ world });
       await store.tryClaimDrive(runId, "elsewhere", Date.now() + 60_000);
-      await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+      const warned = spyOn(logger, "warn");
+      try {
+        await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+        // Nothing in the ledger tells of this failure, so the log does.
+        expect(warned.mock.calls.filter(([line]) => line.includes("not recorded"))).toEqual([
+          [expect.any(String), { route: "agent/runtime", runId, reason: "internal" }],
+        ]);
+      } finally {
+        warned.mockRestore();
+      }
       expect(await endings(runId)).toEqual([]);
 
       await store.releaseDrive(runId, "elsewhere");
@@ -225,6 +234,47 @@ describe("a run that another drive holds, when a second drive finds the model se
       expect(first.asked).toEqual([]);
     } finally {
       remove();
+    }
+  });
+});
+
+describe("the claim of a drive that failed", () => {
+  test("is free again where the run was paused meanwhile and its failure could not be recorded", async () => {
+    const runId = await openRun();
+    const service = await getAgentRunService();
+    await service.markRunning(runId);
+    await service.pause(runId);
+    const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
+    try {
+      await expect(driveAgentRun(runId)).rejects.toThrow(unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused"));
+    } finally {
+      remove();
+    }
+    await service.unpause(runId);
+    first.play(() => ({ text: "One order is open." }));
+
+    expect((await driveAgentRun(runId)).status).toBe("succeeded");
+  });
+
+  test("does not keep the failure from the ledger where its release could not be written", async () => {
+    const write = world.streams.write.bind(world.streams);
+    let lost = 0;
+    const streams = spyOn(world.streams, "write").mockImplementation(async (...args) => {
+      if (lost === 0 && String(args[2]).includes('"drive-released"')) {
+        lost += 1;
+        throw new Error("the disk is full");
+      }
+      return write(...args);
+    });
+    first.play(() => ({ status: 401, body: { error: { message: "Wrong key." } } }));
+    try {
+      const { events } = await driveToFailure();
+      expect(lost).toBe(1);
+      expect(events.filter(({ kind }) => kind === "run-finished")).toMatchObject([
+        { status: "failed", reason: "model-unauthorized" },
+      ]);
+    } finally {
+      streams.mockRestore();
     }
   });
 });

@@ -372,7 +372,8 @@ async function recordUnlessDrivenElsewhere(
  *
  * The ending is written under the claim of the run. A drive can fail before `runInvestigation` claims it, on a
  * connection or a setting that changed meanwhile, while another drive holds the run and is answering: that one goes on
- * and records its own ending.
+ * and records its own ending. A dead process holds the run too until its claim lapses, so a drive that fails before
+ * that leaves the run as it is, with a line in the log, and one that fails later ends it.
  *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
@@ -403,7 +404,14 @@ async function recordDriveFailure(
       await service.releaseDrive(runId);
     }
   } catch (recordingError) {
-    if (isDrivenElsewhere(recordingError)) return;
+    if (isDrivenElsewhere(recordingError)) {
+      logger.warn("An agent drive failed and this is not recorded on the run, which has ended or has another drive", {
+        route: "agent/runtime",
+        runId,
+        reason,
+      });
+      return;
+    }
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
 }
