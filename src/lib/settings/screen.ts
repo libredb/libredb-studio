@@ -11,7 +11,7 @@ import { agentHoldSentence } from "@/lib/agent/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
-import { BUCKETS } from "@/lib/api/rate-limit";
+import { BUCKETS, limitFor, type RateLimitBucket } from "@/lib/api/rate-limit";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import type { UserPayload } from "@/lib/auth";
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
@@ -42,7 +42,7 @@ import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsServ
 import { judgeStoredText } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { type Problems, problemsOf } from "./validate";
-import { lockedBy, readSetting } from "./values";
+import { environmentText, lockedBy, readSetting } from "./values";
 import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
@@ -90,6 +90,18 @@ const RATE_LIMIT_DEFAULTS: ReadonlyMap<string, string> = new Map(
   ),
 );
 
+/** The number the limiter uses now for each variable of a rate limit, asked of the limiter itself. */
+const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
+  (Object.keys(BUCKETS) as RateLimitBucket[]).flatMap((bucket): [string, () => number][] => {
+    const spec = BUCKETS[bucket];
+    if ("max" in spec) return [];
+    return [
+      [spec.maxVar, () => limitFor(bucket).max],
+      [spec.windowVar, () => limitFor(bucket).windowSeconds],
+    ];
+  }),
+);
+
 /** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_AGENT_ENABLED: agentHoldSentence,
@@ -119,6 +131,17 @@ function mayBeShown(value: string): boolean {
 
 const HIDDEN_AND_UNUSABLE =
   "Studio cannot use this value, and does not show it, because it may hold a password or a key.";
+
+/**
+ * What the row of a rate limit says where its variable is not the number in use, or null. It is no problem of the stored
+ * values (./validate.ts), so it holds up no save.
+ */
+function limiterSentence(name: SettingName): string | null {
+  const text = environmentText(name);
+  const inUse = RATE_LIMITS_IN_USE.get(name)?.();
+  if (text === undefined || inUse === undefined || Number(text) === inUse) return null;
+  return mayBeShown(text) ? `Studio uses ${inUse} instead of this value.` : HIDDEN_AND_UNUSABLE;
+}
 
 /** `value`, or null for none: a blank one counts as none. */
 function unlessBlank(value: string | undefined): string | null {
@@ -172,7 +195,7 @@ type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" 
 /** What the row of a setting the page edits says of its value, `byDefault` where neither side has one. */
 function editedColumns(name: EditableSettingName, byDefault: string | null, facts: Facts): EditedColumns {
   const { snapshot } = facts;
-  const problem = facts.problems[name] ?? null;
+  const problem = facts.problems[name] ?? limiterSentence(name);
   const known = { lockedBy: lockedBy(name), stored: snapshot && storedValue(name, snapshot), problem };
   const reading = readSetting(name);
   if (reading.from === "default") return { ...known, source: "default", value: byDefault, isSet: false };
@@ -214,7 +237,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts), ...held };
   const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
   const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
-  const edited = { lockedBy: null, stored: null, problem: null, ...held };
+  const edited = { lockedBy: null, stored: null, problem: limiterSentence(name), ...held };
   if (set === null) {
     return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
   }

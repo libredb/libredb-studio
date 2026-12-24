@@ -281,6 +281,41 @@ describe("the defaults", () => {
   });
 });
 
+describe("a rate limit of the environment", () => {
+  test.each([
+    ["RATE_LIMIT_QUERY_MAX", "5000000", 1_000_000],
+    ["RATE_LIMIT_AI_WINDOW_SEC", "1000000", 86_400],
+    ["RATE_LIMIT_UPLOAD_WINDOW_SEC", "0", 1],
+    ["RATE_LIMIT_IMPORT_MAX", "12.5", 12],
+    ["RATE_LIMIT_LOGIN_MAX", "abc", 5],
+    ["RATE_LIMIT_ANON_MAX", "-1", 5],
+  ])("%s=%s: the row says that Studio uses %i", async (name, text, inUse) => {
+    process.env[name] = text;
+    expect(await row(name)).toMatchObject({
+      source: "environment",
+      value: text,
+      problem: `Studio uses ${inUse} instead of this value.`,
+    });
+  });
+
+  test("that is the number in use has nothing to say, however it is written", async () => {
+    for (const text of ["7", " 7 ", "07", "0", "1000000"]) {
+      process.env.RATE_LIMIT_QUERY_MAX = text;
+      // oxlint-disable-next-line no-await-in-loop -- each row is read under its own variable.
+      expect((await row("RATE_LIMIT_QUERY_MAX")).problem, text).toBeNull();
+    }
+    expect((await row("RATE_LIMIT_AI_MAX")).problem).toBeNull();
+  });
+
+  test("that may hold a password shows neither its text nor a number read from it", async () => {
+    process.env.RATE_LIMIT_QUERY_MAX = `12:${randomUUID()}@example.com`;
+    expect(await row("RATE_LIMIT_QUERY_MAX")).toMatchObject({
+      value: null,
+      problem: "Studio cannot use this value, and does not show it, because it may hold a password or a key.",
+    });
+  });
+});
+
 describe("the features another setting holds off", () => {
   test.each([
     ["GOVERNANCE_SOURCE", "postgres"],

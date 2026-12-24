@@ -66,6 +66,8 @@ Both need an image from a release that includes passkey sign-in (#785): release 
 | `RATE_LIMIT_PASSKEY_MAX` | `10` | Failed passkey sign-ins allowed per client address per window |
 | `RATE_LIMIT_PASSKEY_WINDOW_SEC` | `300` | The window of that budget, in seconds |
 
+With server storage, an administrator can also change the last two on Admin, Settings; a variable in the environment wins.
+
 `PASSKEY_ORIGIN` is read on every request, and nothing derives it from a request's `Host`, `X-Forwarded-Host` or URL.
 The expected origin of every ceremony is exactly this value, and the relying party ID (RP ID) is its host name, so passkeys belong to that one host and never to a parent domain.
 The value is checked in this order, and the first rule it breaks is reported:

@@ -3,7 +3,8 @@
  *
  * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for,
  * `{ unknown: reason }` is one whose value is not known, and a name the test did not give is an error, so no reader is
- * served by accident. In place of values a reason makes every setting unknown for it. It counts the calls of
+ * served by accident. Only the rate limits, which every route reads before its own work, are then settings the store
+ * holds nothing for. In place of values a reason makes every setting unknown for it. It counts the calls of
  * `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of the event loop later, before it resolves:
  * what a test changes there reaches only a caller that waited for the check.
  */
@@ -55,8 +56,10 @@ export function useStoredSettings(
     read: (name): SettingReading => {
       if (typeof stored === "string") return { from: "unknown", reason: stored };
       const text = stored[name];
-      if (text === undefined) throw new Error(`The test gave no stored value for ${name}.`);
-      if (text === null) return { from: "default" };
+      if (text === undefined && !name.startsWith("RATE_LIMIT_")) {
+        throw new Error(`The test gave no stored value for ${name}.`);
+      }
+      if (text === undefined || text === null) return { from: "default" };
       return typeof text === "string" ? { from: "store", text } : { from: "unknown", reason: text.unknown };
     },
     upToDate: async () => {

@@ -30,6 +30,19 @@ export function bySettingGroup(settings: readonly SettingRow[]): GroupedSettings
     .filter(({ settings: found }) => found.length > 0);
 }
 
+/**
+ * The settings of a card by the line they stand on: a limit with the window it is counted in, whose names differ only in
+ * their ends, and any other setting alone.
+ */
+export function cardLines(settings: readonly SettingRow[]): readonly (readonly SettingRow[])[] {
+  const windowOf = ({ name }: SettingRow) =>
+    name.endsWith("_MAX") ? settings.find((other) => other.name === name.replace(/_MAX$/, "_WINDOW_SEC")) : undefined;
+  const windows = new Set(settings.map(windowOf));
+  return settings
+    .filter((setting) => !windows.has(setting))
+    .map((setting) => [setting, windowOf(setting)].filter((row) => row !== undefined));
+}
+
 /** The settings whose name, label or help holds `query`, in any letter case. */
 export function matchingSettings(settings: readonly SettingRow[], query: string): readonly SettingRow[] {
   const needle = query.trim().toLowerCase();

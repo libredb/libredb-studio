@@ -1,7 +1,7 @@
 /**
  * What is wrong with a set of stored values, asked of the page's own rule for each text (./accepted.ts) and then of the
  * readers that would use them. So a save is judged by the code that reads it afterwards, the environment before the
- * stored value as always.
+ * stored value as always. The rate limiter refuses no text, so its settings have the page's rule alone.
  */
 import { downloadMaxBytes } from "@/lib/api/object-download";
 import { uploadMaxBytes } from "@/lib/api/object-upload-limits";

@@ -1,28 +1,28 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
+  BUCKETS,
   clearRateLimitState,
   consumeRateLimit,
+  limitFor,
   MAX_ENTRIES_PER_BUCKET,
   parsePositiveInt,
   peekRateLimit,
+  type RateLimitBucket,
   RateLimitError,
   resetRateLimit,
 } from "@/lib/api/rate-limit";
+import { acceptedText } from "@/lib/settings/accepted";
+import { controlOf, EDITABLE_SETTINGS, type EditableSettingName } from "@/lib/settings/definitions";
+import type { SettingSource, UnknownReason } from "@/lib/settings/values";
+import { useStoredSettings as installSettings } from "../../../helpers/stored-settings";
 
 const MUTATED = [
-  "RATE_LIMIT_LOGIN_MAX",
-  "RATE_LIMIT_LOGIN_WINDOW_SEC",
-  "RATE_LIMIT_LOGIN_ACCOUNT_MAX",
-  "RATE_LIMIT_AI_MAX",
-  "RATE_LIMIT_AI_WINDOW_SEC",
-  "RATE_LIMIT_QUERY_MAX",
+  ...[...EDITABLE_SETTINGS.keys()].filter((name) => name.startsWith("RATE_LIMIT_")),
   "RATE_LIMIT_ANON_MAX",
   "RATE_LIMIT_ANON_WINDOW_SEC",
-  "RATE_LIMIT_PASSKEY_MAX",
-  "RATE_LIMIT_PASSKEY_WINDOW_SEC",
   "RATE_LIMIT_SETTINGS_MAX",
   "RATE_LIMIT_SETTINGS_WINDOW_SEC",
-] as const;
+];
 const snapshot: Record<string, string | undefined> = {};
 
 const T0 = new Date("2026-08-09T10:00:00.000Z");
@@ -303,5 +303,109 @@ describe("RateLimitError", () => {
     expect(error.retryAfterSeconds).toBe(47);
     expect(error.message).toBe("Too many requests. Try again in 47 seconds.");
     expect(error.name).toBe("RateLimitError");
+  });
+});
+
+describe("a limit an administrator stored", () => {
+  const STORABLE = [
+    "login_client",
+    "login_account",
+    "passkey_client",
+    "ai",
+    "query",
+    "upload",
+    "import",
+    "paste",
+  ] as const satisfies readonly RateLimitBucket[];
+  let remove = () => {};
+
+  /** What the store holds from here on. */
+  function store(stored: Parameters<typeof installSettings>[0]): void {
+    remove();
+    remove = installSettings(stored);
+  }
+
+  beforeEach(() => {
+    for (const name of MUTATED) delete process.env[name];
+  });
+  afterEach(() => {
+    remove();
+    remove = () => {};
+  });
+
+  test("the sixteen settings of the limits are the ones the page edits", () => {
+    const read = STORABLE.flatMap((bucket) => [BUCKETS[bucket].maxVar, BUCKETS[bucket].windowVar]);
+    expect([...EDITABLE_SETTINGS.keys()].filter((name) => name.startsWith("RATE_LIMIT_"))).toEqual(read);
+    expect(read).toHaveLength(16);
+  });
+
+  describe.each(STORABLE)("%s", (bucket) => {
+    const { maxVar, windowVar, maxDefault, windowDefault } = BUCKETS[bucket];
+    const DEFAULT = { max: maxDefault, windowSeconds: windowDefault };
+
+    test("is read after the environment, each of its two numbers on its own", () => {
+      store({ [maxVar]: "7", [windowVar]: "11" });
+      expect(limitFor(bucket)).toEqual({ max: 7, windowSeconds: 11 });
+      process.env[maxVar] = " ";
+      expect(limitFor(bucket)).toEqual({ max: 7, windowSeconds: 11 });
+      process.env[maxVar] = "1";
+      expect(limitFor(bucket)).toEqual({ max: 1, windowSeconds: 11 });
+      process.env[windowVar] = "86400";
+      expect(limitFor(bucket)).toEqual({ max: 1, windowSeconds: 86_400 });
+    });
+
+    test("is the default where nothing is stored, and where the stored value is unknown", () => {
+      store({ [maxVar]: null, [windowVar]: null });
+      expect(limitFor(bucket)).toEqual(DEFAULT);
+      for (const reason of ["unread", "refused", "invalid"] satisfies UnknownReason[]) {
+        store(reason);
+        expect(limitFor(bucket), reason).toEqual(DEFAULT);
+        expect(consumeRateLimit(bucket, "u").allowed, reason).toBe(true);
+      }
+    });
+
+    test("is enforced as typed at both ends of what the page takes", () => {
+      for (const name of [maxVar, windowVar]) {
+        const control = controlOf(name);
+        if (control.kind !== "number") throw new Error(`${name} is no number.`);
+        for (const bound of [control.min, Number(control.max)]) {
+          expect(acceptedText(name, String(bound))).toEqual({ text: String(bound) });
+          const limit = limitFor(bucket, () => ({ from: "store", text: String(bound) }));
+          expect(name === maxVar ? limit.max : limit.windowSeconds, `${name} ${bound}`).toBe(bound);
+        }
+      }
+    });
+  });
+
+  test("the buckets nobody edits ask for no setting", () => {
+    const nothing: SettingSource = (name) => {
+      throw new Error(`${name} was asked for.`);
+    };
+    process.env.RATE_LIMIT_ANON_MAX = "2";
+    expect(limitFor("anon", nothing)).toEqual({ max: 2, windowSeconds: 300 });
+    expect(limitFor("settings", nothing)).toMatchObject({ max: 120, windowSeconds: 60 });
+  });
+
+  test("a change holds for the next request, and a higher number lets a refused person in at once", () => {
+    store({ RATE_LIMIT_LOGIN_MAX: "3" });
+    for (let attempt = 1; attempt <= 3; attempt++) consumeRateLimit("login_client", "k");
+    expect(peekRateLimit("login_client", "k").allowed).toBe(false);
+
+    store({ RATE_LIMIT_LOGIN_MAX: "4" });
+    expect(peekRateLimit("login_client", "k").allowed).toBe(true);
+    store({ RATE_LIMIT_LOGIN_MAX: "3" });
+    expect(peekRateLimit("login_client", "k").allowed).toBe(false);
+    store({ RATE_LIMIT_LOGIN_MAX: "0" });
+    expect(peekRateLimit("login_client", "k").allowed).toBe(true);
+  });
+
+  test("a window that is running keeps its end, and the next one has the new length", () => {
+    store({ RATE_LIMIT_QUERY_MAX: "1", RATE_LIMIT_QUERY_WINDOW_SEC: "600" });
+    consumeRateLimit("query", "u");
+    store({ RATE_LIMIT_QUERY_MAX: "1", RATE_LIMIT_QUERY_WINDOW_SEC: "10" });
+    expect(consumeRateLimit("query", "u")).toMatchObject({ allowed: false, retryAfterSeconds: 600 });
+
+    setSystemTime(new Date(T0.getTime() + 600_000));
+    expect(consumeRateLimit("query", "u")).toMatchObject({ allowed: true, retryAfterSeconds: 10 });
   });
 });

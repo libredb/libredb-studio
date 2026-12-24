@@ -6,8 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realUploadLimits from "@/lib/api/object-upload-limits";
+import { clearRateLimitState, consumeRateLimit, limitFor } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import type { SettingRow, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
@@ -794,4 +794,70 @@ test("no answer, event or log line holds a value that was refused", async () => 
   const everything = [...said, ...written, JSON.stringify(audit.getServerAuditBuffer().getAll())].join("\n");
   expect(everything).toContain("settings_locked");
   expect(markers.filter((text) => everything.includes(text))).toEqual([]);
+});
+
+describe("the rate limits", () => {
+  /** Each limit at the fewest requests in the longest window the page takes. */
+  const TIGHTEST = Object.fromEntries(
+    [...EDITABLE_SETTINGS].flatMap(([name, control]) =>
+      name.startsWith("RATE_LIMIT_") && control.kind === "number"
+        ? [[name, String(name.endsWith("_MAX") ? control.min : control.max)]]
+        : [],
+    ),
+  );
+
+  test.each(["on the page", "in the environment"])(
+    "at their tightest, set %s, they keep no administrator from the page that changes them",
+    async (place) => {
+      expect(Object.keys(TIGHTEST)).toHaveLength(16);
+      if (place === "on the page") await saved({ baseVersion: 0, set: TIGHTEST });
+      else Object.assign(process.env, TIGHTEST);
+      for (const bucket of ["ai", "query", "upload", "import", "paste"] as const) {
+        expect(consumeRateLimit(bucket, "admin").allowed, bucket).toBe(true);
+        expect(consumeRateLimit(bucket, "admin"), bucket).toMatchObject({ allowed: false, retryAfterSeconds: 86_400 });
+      }
+
+      const answer = (await (await GET(new Request(URL))).json()) as SettingsAnswer;
+      expect(rowOf(answer, "RATE_LIMIT_QUERY_MAX").value).toBe("1");
+      await saved({ baseVersion: answer.record.version, unset: Object.keys(TIGHTEST) });
+      expect(consumeRateLimit("query", "admin").allowed).toBe(place === "on the page");
+    },
+  );
+
+  test("a saved limit is in force for the next request", async () => {
+    await saved({ baseVersion: 0, set: { RATE_LIMIT_LOGIN_MAX: "3", RATE_LIMIT_LOGIN_WINDOW_SEC: "900" } });
+    expect(limitFor("login_client")).toEqual({ max: 3, windowSeconds: 900 });
+  });
+
+  test("a sign-in limit that could keep an administrator out is refused with the reason", async () => {
+    const response = await post({
+      baseVersion: 0,
+      set: { RATE_LIMIT_LOGIN_ACCOUNT_MAX: "1", RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC: "3600" },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as SettingsRefusal).problems).toEqual({
+      RATE_LIMIT_LOGIN_ACCOUNT_MAX:
+        "Type a whole number of attempts from 3 to 1000000, or 0: no limit. A lower limit could keep you out of Studio after one or two failed sign-ins.",
+      RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC:
+        "Type a whole number of seconds from 1 to 900. A longer window could keep you out of Studio for more than 15 minutes.",
+    });
+    expect(store.rows).toEqual([]);
+  });
+
+  test("a variable whose number Studio does not use as it is holds up no save of another setting", async () => {
+    process.env.RATE_LIMIT_QUERY_MAX = "5000000";
+    const answer = await saved({ baseVersion: 0, set: { RATE_LIMIT_QUERY_WINDOW_SEC: "120", [UPLOAD]: "5" } });
+    expect(rowOf(answer, "RATE_LIMIT_QUERY_MAX").problem).toBe("Studio uses 1000000 instead of this value.");
+    expect(limitFor("query")).toEqual({ max: 1_000_000, windowSeconds: 120 });
+  });
+
+  test("a variable locks its own number and leaves the other one of the limit open", async () => {
+    process.env.RATE_LIMIT_AI_MAX = "50";
+    const both = { RATE_LIMIT_AI_MAX: "10", RATE_LIMIT_AI_WINDOW_SEC: "120" };
+    const locked = await post({ baseVersion: 0, set: both });
+    expect(locked.status).toBe(409);
+    expect(await locked.json()).toMatchObject({ reason: "settings-locked", names: ["RATE_LIMIT_AI_MAX"] });
+    await saved({ baseVersion: 0, set: { RATE_LIMIT_AI_WINDOW_SEC: "120" } });
+    expect(limitFor("ai")).toEqual({ max: 50, windowSeconds: 120 });
+  });
 });
