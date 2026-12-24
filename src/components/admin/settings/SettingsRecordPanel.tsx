@@ -41,14 +41,21 @@ function meanwhile(held: number | null): string {
   return `Until you decide or restart it, this Studio goes on ${before}.`;
 }
 
-function Text({ text, leftOut }: Side) {
+function Text({ text, leftOut, isSecret }: Side & { isSecret: boolean }) {
+  if (isSecret) return <span className="text-fg-tertiary">Not shown</span>;
   if (text === null) return leftOut === null ? null : <span className="text-fg-tertiary">None to show</span>;
   return <code className="font-mono text-xs break-all text-fg">{text}</code>;
 }
 
+const KEY_MAY_STAY =
+  "The saved key stays only where Studio can tell that it was typed for the provider and the address that are put in force. Otherwise it is removed: type it again afterwards under AI model.";
+const KEY_GOES =
+  "The saved key is removed with each of these, because Studio cannot tell that it belongs to these settings. Type it again afterwards under AI model.";
+
 /**
  * Stored settings that are not in force, with what they hold and the ways out. Each way saves a new version that
- * replaces the record as a whole, by the values handed to `onDecide`.
+ * replaces the record as a whole, by the values handed to `onDecide`. A saved key is in none of them: the server keeps it
+ * where it can, and the panel says so before the decision.
  */
 export function SettingsRecordPanel({
   answer,
@@ -58,7 +65,7 @@ export function SettingsRecordPanel({
 }: {
   answer: SettingsAnswer;
   edit: AdminSettings;
-  onDecide: (set: Readonly<Record<string, string>>) => void;
+  onDecide: (set: Readonly<Record<string, string>>, unset: readonly string[]) => void;
   onReadAgain: () => void;
 }) {
   const { record, settings, signedInRecently } = answer;
@@ -68,6 +75,9 @@ export function SettingsRecordPanel({
   const hasStoreValues = inStore.isThere;
   // Version 0 is an empty store, whose values are none: keeping them is what "Discard them" does.
   const holdsRecord = record.heldVersion !== null && record.heldVersion > 0;
+
+  const key = rows.find(({ secret }) => secret);
+  const canKeep = holdsRecord && (hasAny(inForce.set) || key !== undefined);
 
   const hasDrafts = Object.keys(edit.drafts).length > 0;
   // The notice leads to the sign-in then.
@@ -81,7 +91,8 @@ export function SettingsRecordPanel({
         ...inForce.leftOut.map((why) => `Leaves out ${why}`),
       ].join(" "),
       set: inForce.set,
-      isOffered: holdsRecord && hasAny(inForce.set),
+      unset: [],
+      isOffered: canKeep,
     },
     {
       label: "Put the values in the store in force",
@@ -90,20 +101,24 @@ export function SettingsRecordPanel({
         ...inStore.leftOut.map((why) => `Leaves out ${why}`),
       ].join(" "),
       set: inStore.set,
+      unset: [],
       isOffered: hasAny(inStore.set),
     },
     {
       label: "Discard them",
-      what: "Removes every saved value: only the environment and the defaults apply then.",
+      what: `Removes every saved value${key === undefined ? "" : " and the saved key"}: only the environment and the defaults apply then.`,
       set: {},
+      unset: key === undefined ? [] : [key.name],
       isOffered: true,
     },
   ].filter(({ isOffered }) => isOffered);
+  // Where discarding is the only way, it says itself that the key goes.
+  const keySentence = key === undefined || ways.length === 1 ? null : holdsRecord ? KEY_MAY_STAY : KEY_GOES;
   // Why a way that seems to be there is not offered.
   const closed = [
-    { sentence: "Nothing of the store can be put in force.", ...inStore },
-    { sentence: "Nothing in force can be saved again.", ...inForce },
-  ].filter(({ set, leftOut }) => !hasAny(set) && leftOut.length > 0);
+    { sentence: "Nothing of the store can be put in force.", isOffered: hasAny(inStore.set), ...inStore },
+    { sentence: "Nothing in force can be saved again.", isOffered: canKeep, ...inForce },
+  ].filter(({ isOffered, leftOut }) => !isOffered && leftOut.length > 0);
 
   return (
     <section
@@ -130,7 +145,7 @@ export function SettingsRecordPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ name, label, stored }) => (
+              {rows.map(({ name, label, secret, stored }) => (
                 <TableRow key={name}>
                   <TableHead scope="row" className="h-auto space-y-1 p-2 align-top font-normal whitespace-normal">
                     <div className="text-fg">{label}</div>
@@ -139,12 +154,12 @@ export function SettingsRecordPanel({
                   </TableHead>
                   {hasStoreValues && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text {...inStoreOf(stored)} />
+                      <Text {...inStoreOf(stored)} isSecret={secret} />
                     </TableCell>
                   )}
                   {holdsRecord && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text {...inForceOf(stored)} />
+                      <Text {...inForceOf(stored)} isSecret={secret} />
                     </TableCell>
                   )}
                 </TableRow>
@@ -158,6 +173,7 @@ export function SettingsRecordPanel({
           These settings are dropped too: <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
         </p>
       )}
+      {keySentence !== null && <p className="text-sm break-words text-fg-secondary">{keySentence}</p>}
       {!signedInRecently && !isSignedOut && (
         <SignInAgain onSignedOut={hasDrafts ? edit.signedOut : undefined} onBack={onReadAgain} />
       )}
@@ -167,7 +183,7 @@ export function SettingsRecordPanel({
         </p>
       ))}
       <ul className="space-y-3">
-        {ways.map(({ label, what, set }, index) => (
+        {ways.map(({ label, what, set, unset }, index) => (
           <li key={label} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
             <Button
               type="button"
@@ -177,7 +193,7 @@ export function SettingsRecordPanel({
               aria-disabled={edit.saving}
               aria-describedby={`settings-record-way-${index}`}
               className="self-start border-hairline-strong bg-panel text-fg aria-disabled:opacity-50 dark:border-hairline-strong dark:bg-panel sm:w-64"
-              onClick={() => onDecide(set)}
+              onClick={() => onDecide(set, unset)}
             >
               {label}
             </Button>

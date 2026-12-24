@@ -4,7 +4,8 @@ import { RefreshCw, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
-import { fieldControl } from "@/components/admin/settings/SettingField";
+import { ModelCard } from "@/components/admin/settings/ModelCard";
+import type { EditedRow } from "@/components/admin/settings/SettingField";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
 import { isAboutPage, RequestNotice, SignInElsewhere, StoreNotices } from "@/components/admin/settings/SettingsNotices";
 import { RECORD_HEADING, SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
@@ -111,9 +112,9 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
   // Over a record nobody has read or decided about, a save would be refused.
   const isOff = readOnly !== null || record.state === "refused" || record.state === "unread";
 
-  function decide(set: Readonly<Record<string, string>>) {
+  function decide(set: Readonly<Record<string, string>>, unset: readonly string[]) {
     keepFocus(HEADING);
-    void edit.startOver(set);
+    void edit.startOver(set, unset);
   }
 
   function readAgain() {
@@ -121,10 +122,7 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
     void edit.readAgain();
   }
 
-  // A group gets its card once the page has a field for each of its settings.
-  const cards = bySettingGroup(settings.filter(({ control }) => control !== null)).filter(({ settings: rows }) =>
-    rows.every((setting) => fieldControl(setting) !== null),
-  );
+  const cards = bySettingGroup(settings.filter((setting): setting is EditedRow => setting.control !== null));
   return (
     <>
       <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readAgain} />
@@ -136,17 +134,14 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
       {record.state === "refused" && (
         <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} onReadAgain={readAgain} />
       )}
-      {cards.map(({ group, label, settings: rows }) => (
-        <SettingsCard
-          key={group}
-          id={cardId(group)}
-          label={label}
-          settings={rows}
-          edit={edit}
-          isOff={isOff}
-          intro={INTROS[group]}
-        />
-      ))}
+      {cards.map(({ group, label, settings: rows }) => {
+        const card = { id: cardId(group), label, settings: rows, edit, isOff };
+        return group === "ai" ? (
+          <ModelCard key={group} {...card} answer={answer} onReadAgain={readAgain} />
+        ) : (
+          <SettingsCard key={group} {...card} intro={INTROS[group]} />
+        );
+      })}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
       <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />
     </>

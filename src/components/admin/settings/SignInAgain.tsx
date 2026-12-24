@@ -12,7 +12,15 @@ import { useShownAgain } from "./use-shown-again";
  * decides itself where the browser goes. A page that holds typed text hands in `onSignedOut` and stays, since a new
  * page would lose it. The sign-in may also be made in another tab, so `onBack` is called when this one is shown again.
  */
-export function SignInAgain({ onSignedOut, onBack }: { onSignedOut?: () => void; onBack: () => void }) {
+export function SignInAgain({
+  sentence = "This needs a sign-in from the last 10 minutes.",
+  onSignedOut,
+  onBack,
+}: {
+  sentence?: string;
+  onSignedOut?: () => void;
+  onBack: () => void;
+}) {
   const [state, setState] = useState<"idle" | "leaving" | "failed">("idle");
   useShownAgain(onBack);
 
@@ -37,7 +45,7 @@ export function SignInAgain({ onSignedOut, onBack }: { onSignedOut?: () => void;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-fg-secondary">This needs a sign-in from the last 10 minutes.</p>
+        <p className="text-sm text-fg-secondary">{sentence}</p>
         <Button
           type="button"
           variant="outline"

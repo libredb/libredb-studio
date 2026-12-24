@@ -17,14 +17,14 @@ const GROUP_LABELS: Record<SettingGroup, string> = {
   governance: "Governance",
 };
 
-export interface GroupedSettings {
+export interface GroupedSettings<Row extends SettingRow> {
   readonly group: SettingGroup;
   readonly label: string;
-  readonly settings: readonly SettingRow[];
+  readonly settings: readonly Row[];
 }
 
 /** The settings by group, without the groups that have none. */
-export function bySettingGroup(settings: readonly SettingRow[]): GroupedSettings[] {
+export function bySettingGroup<Row extends SettingRow>(settings: readonly Row[]): GroupedSettings<Row>[] {
   return (Object.entries(GROUP_LABELS) as [SettingGroup, string][])
     .map(([group, label]) => ({ group, label, settings: settings.filter((setting) => setting.group === group) }))
     .filter(({ settings: found }) => found.length > 0);
@@ -34,8 +34,8 @@ export function bySettingGroup(settings: readonly SettingRow[]): GroupedSettings
  * The settings of a card by the line they stand on: a limit with the window it is counted in, whose names differ only in
  * their ends, and any other setting alone.
  */
-export function cardLines(settings: readonly SettingRow[]): readonly (readonly SettingRow[])[] {
-  const windowOf = ({ name }: SettingRow) =>
+export function cardLines<Row extends SettingRow>(settings: readonly Row[]): readonly (readonly Row[])[] {
+  const windowOf = ({ name }: Row) =>
     name.endsWith("_MAX") ? settings.find((other) => other.name === name.replace(/_MAX$/, "_WINDOW_SEC")) : undefined;
   const windows = new Set(settings.map(windowOf));
   return settings

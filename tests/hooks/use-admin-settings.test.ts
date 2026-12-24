@@ -5,6 +5,7 @@
 import "../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { type SettingsNotice, useAdminSettings } from "@/hooks/use-admin-settings";
@@ -14,6 +15,8 @@ import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../
 import {
   DOWNLOAD,
   limitRows,
+  type Model,
+  modelRows,
   SETTINGS_PATH,
   settingRow,
   settingsAnswer,
@@ -603,4 +606,125 @@ test("the browser asks before the page goes while something typed is not saved",
   act(() => result.current.setDraft(UPLOAD, "5"));
   unmount();
   expect(leave()).toBe(false);
+});
+
+describe("the AI model and its key", () => {
+  const KEY = "LLM_API_KEY";
+  const ADDRESS = "LLM_API_URL";
+  const typedKey = randomUUID();
+  const model = (version: number, held: Model = {}) =>
+    settingsAnswer({ record: settingsRecord({ version }), settings: modelRows(held) });
+
+  /** The page over nothing saved, `texts` typed and saved. */
+  async function saveModel(texts: Readonly<Record<string, string>>, post: Reply, ...after: Reply[]) {
+    posts = [post];
+    const { result, unmount } = await page(ok(model(3)), ...after);
+    for (const [name, text] of Object.entries(texts)) act(() => result.current.setDraft(name, text));
+    await act(() => result.current.save(Object.keys(texts)));
+    return { result, unmount };
+  }
+
+  test("a saved key leaves its field, and one typed while the save ran stays", async () => {
+    const first = await saveModel({ [KEY]: typedKey }, ok(model(4, { key: true })));
+    expect(sent).toEqual([{ baseVersion: 3, set: { [KEY]: typedKey }, unset: [] }]);
+    expect(first.result.current.drafts).toEqual({});
+    first.unmount();
+
+    let answer: (response: MockFetchResponse) => void = () => {};
+    posts = [() => new Promise((resolve) => (answer = resolve))];
+    const { result } = await page(ok(model(3)));
+    act(() => result.current.setDraft(KEY, typedKey));
+    let running: Promise<void> = Promise.resolve();
+    act(() => {
+      running = result.current.save([KEY]);
+    });
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const another = randomUUID();
+    act(() => result.current.setDraft(KEY, another));
+    await act(async () => {
+      answer(ok(model(4, { key: true })));
+      await running;
+    });
+    expect(result.current.drafts).toEqual({ [KEY]: another });
+  });
+
+  test("a text the server stores in another form is saved, also where the answer was lost", async () => {
+    const texts = { [ADDRESS]: " HTTPS://Model.test:443/v1/ ", LLM_CONTEXT_WINDOW: "0900" };
+    const stored = model(4, { saved: { [ADDRESS]: "https://model.test/v1", LLM_CONTEXT_WINDOW: "900" } });
+    const first = await saveModel(texts, ok(stored));
+    expect(first.result.current.drafts).toEqual({});
+    first.unmount();
+    const second = await saveModel(texts, new Error("offline"), ok(stored));
+    expect(second.result.current.notice).toMatchObject({ kind: "saved" });
+    expect(second.result.current.drafts).toEqual({});
+  });
+
+  test("a save nobody confirmed keeps the key and says that nobody can tell", async () => {
+    const texts = { [KEY]: typedKey, LLM_MODEL: "model-a" };
+    const held = { saved: { LLM_MODEL: "model-a" }, key: true };
+    const { result, unmount } = await saveModel(texts, new Error("offline"), ok(model(4, held)));
+    expect(result.current.notice).toEqual({
+      kind: "conflict",
+      sentence:
+        "The save was not confirmed. Version 4, saved by admin@example.com, is in force now, and Studio cannot tell whether it holds the key you typed. Check who saved it and the values, then save the key again to be sure.",
+      next: null,
+      names: [KEY, "LLM_MODEL"],
+    });
+    expect(result.current.drafts).toEqual({ [KEY]: typedKey });
+    unmount();
+
+    // Nothing was written until now, and the save may still be on its way.
+    const second = await saveModel({ [KEY]: typedKey }, new Error("offline"), ok(model(3, { key: true })));
+    expect(second.result.current.notice?.sentence).toBe(
+      "The save was not confirmed, and version 3 is still in force. Your text is still here: save it again.",
+    );
+    expect(second.result.current.drafts).toEqual({ [KEY]: typedKey });
+    second.unmount();
+
+    const written = refusal(503, "settings-store-unavailable", "Version 4 is saved.", { version: 4 });
+    const third = await saveModel({ [KEY]: typedKey }, written, ok(model(4, { key: true })));
+    expect(third.result.current.notice).toMatchObject({ kind: "saved" });
+    expect(third.result.current.drafts).toEqual({});
+  });
+
+  test("a conflict never says that the other version holds a typed key", async () => {
+    const conflict = refusal(409, "settings-conflict", "Nothing was saved.", { version: 8 });
+    const { result } = await saveModel({ [KEY]: typedKey }, conflict, ok(model(8, { key: true })));
+    expect(result.current.notice?.sentence).toEndWith("Your text is still here: check it and save again.");
+    expect(result.current.drafts).toEqual({ [KEY]: typedKey });
+  });
+
+  test("a sign-in that grew too old keeps what was typed and says so", async () => {
+    const error = "Nothing was saved: this needs a sign-in from the last 10 minutes.";
+    const { result } = await saveModel({ [KEY]: typedKey }, refusal(403, "settings-sign-in-again", error));
+    expect(result.current.notice?.sentence).toBe(`${error} Your text is still here.`);
+    expect(result.current.drafts).toEqual({ [KEY]: typedKey });
+  });
+
+  test("removing the saved key leaves another one that was typed", async () => {
+    posts = [ok(model(4))];
+    const { result } = await page(ok(model(3, { key: true })));
+    act(() => result.current.setDraft(KEY, typedKey));
+    await act(() => result.current.clear(KEY));
+    expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [KEY] }]);
+    expect(result.current.drafts).toEqual({ [KEY]: typedKey });
+    expect(result.current.notice?.sentence).toBe("Saved. Version 4 is in force.");
+  });
+
+  test("a save that took the key with it says so", async () => {
+    posts = [ok(model(4, { saved: { LLM_PROVIDER: "ollama" } }))];
+    const { result } = await page(ok(model(3, { key: true })));
+    act(() => result.current.setDraft("LLM_PROVIDER", "ollama"));
+    await act(() => result.current.save(["LLM_PROVIDER"]));
+    expect(result.current.notice?.sentence).toBe("Saved. Version 4 is in force. Removed with it: API key.");
+  });
+
+  test("an emptied field clears the saved value", async () => {
+    posts = [ok(model(4))];
+    const { result } = await page(ok(model(3, { saved: { LLM_MODEL: "model-a" } })));
+    act(() => result.current.setDraft("LLM_MODEL", ""));
+    await act(() => result.current.save(["LLM_MODEL"]));
+    expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: ["LLM_MODEL"] }]);
+    expect(result.current.drafts).toEqual({});
+  });
 });

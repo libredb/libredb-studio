@@ -33,6 +33,8 @@ export interface ScreenFailure {
   readonly problems?: Readonly<Record<string, string>>;
   /** Whether a `settings-store-unavailable` refusal is certain that nothing was saved. */
   readonly nothingSaved?: boolean;
+  /** The version of the stored settings the refusal names. */
+  readonly version?: number;
 }
 
 export type ScreenRead<T> =
@@ -74,6 +76,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     installerOutput?: string[];
     problems?: Record<string, string>;
     nothingSaved?: boolean;
+    version?: number;
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
   return {
@@ -86,6 +89,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
       installerOutput: answer.installerOutput ?? [],
       problems: answer.problems,
       nothingSaved: answer.nothingSaved,
+      version: answer.version,
     }),
   };
 }

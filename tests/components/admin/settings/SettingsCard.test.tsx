@@ -247,17 +247,23 @@ describe("saving", () => {
     expect(notice.className).not.toMatch(/hidden/);
   });
 
-  test("Use default clears the stored value and gives the keyboard to the field", async () => {
+  test("Use default empties the field, and the save clears the stored value", async () => {
     const { form, field, sent, notice } = await card(over(limitRows({ saved: { [UPLOAD]: "5" } })), {
       json: over(limitRows(), 4),
     });
     const button = within(form).getByRole("button", { name: "Use default for Largest upload" });
     button.focus();
     fireEvent.click(button);
+    expect(field("Largest upload").value).toBe("");
+    expect(document.activeElement).toBe(field("Largest upload"));
+    expect(within(form).getByText("Not saved yet.")).not.toBeNull();
+    expect(within(form).getByText("Saved now: 5 bytes")).not.toBeNull();
+    expect(within(form).queryByRole("button", { name: /^Use default/ })).toBeNull();
+    expect(sent).toEqual([]);
+    fireEvent.submit(form);
     await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
     expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [UPLOAD] }]);
     expect(field("Largest upload").value).toBe("");
-    await waitFor(() => expect(document.activeElement).toBe(field("Largest upload")));
   });
 
   test("an ended session offers to sign in beside the text, in a new tab", async () => {
