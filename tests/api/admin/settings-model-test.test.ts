@@ -547,7 +547,13 @@ describe("control 3.52: a drafted address never gets a key that is not typed wit
       settings: P,
       details: "configuration",
     });
-    expect(answer).toEqual({ result: "configuration", sentence: expect.stringContaining("API key is required") });
+    // Without where to set it, which is the page the answer is read on.
+    expect(answer).toEqual({ result: "configuration", sentence: "OpenAI API key is required." });
+    const custom = await posted<ModelTestAnswer>({ set: { [P]: "custom" }, unset: [U] }, 200, {
+      settings: `${P}, ${U}`,
+      details: "configuration",
+    });
+    expect(custom).toEqual({ result: "configuration", sentence: "Custom provider requires an API address." });
     expect(askedSaved).toEqual([]);
   });
 
@@ -629,7 +635,10 @@ describe("an empty draft tests what is in force", () => {
       posted<ModelTestAnswer>({}, 200, { details: "configuration", target }).then((answer) =>
         expect(answer).toEqual({ result: "configuration", sentence: expect.stringContaining(sentence) }),
       );
-    await configuration("Gemini API key is required.", "version 0");
+    expect(await posted<ModelTestAnswer>({}, 200, { details: "configuration" })).toEqual({
+      result: "configuration",
+      sentence: "Gemini API key is required.",
+    });
     installStoredSettings(createStoredSettings({ open: async () => store }));
     store.failWith(new Error("down"));
     await configuration("Studio could not read its stored settings", "version unknown");
