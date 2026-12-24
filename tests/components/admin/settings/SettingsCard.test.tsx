@@ -76,7 +76,16 @@ describe("a field", () => {
     type("Largest upload", "0");
     expect(meaning()).toBe("0: uploads are off");
     type("Largest upload", "2 GB");
-    expect(meaning()).toBe("Default: 2147483648 bytes, 2 GB");
+    expect(meaning()).toBe("Saved now: 5 bytes");
+  });
+
+  test("beside a text that is not saved it says what is, such as the value another person saved", async () => {
+    const { field, type } = await card(over(limitRows({ saved: { [UPLOAD]: "1048576" } })));
+    expect(described(field("Largest upload"))).not.toContain("Saved now: 1048576 bytes, 1 MB");
+    type("Largest upload", "5");
+    expect(described(field("Largest upload"))).toContain("Saved now: 1048576 bytes, 1 MB");
+    type("Largest download", "5");
+    expect(described(field("Largest download")).join()).not.toContain("Saved now");
   });
 
   test("a stored value this version cannot use is shown with the reason", async () => {
@@ -142,7 +151,7 @@ describe("saving", () => {
     const { form, field, type, notice } = await card(over(limitRows()), { status: 401, json });
     type("Largest upload", "5");
     fireEvent.submit(form);
-    const link = await within(notice).findByRole("link", { name: "Sign in in a new tab" });
+    const link = await within(notice).findByRole("link", { name: "Sign in again in a new tab" });
     expect(link.getAttribute("href")).toBe("/login?next=%2Fadmin%2Fsettings");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(field("Largest upload").value).toBe("5");
@@ -151,10 +160,13 @@ describe("saving", () => {
   test("a save with no known outcome offers to load the settings again", async () => {
     const silent = settingsAnswer({ record: settingsRecord({ sentence: "The settings store did not answer." }) });
     const json = { error: "Nobody knows.", reason: "settings-store-unavailable" };
-    const { form, type, notice } = await card(silent, { status: 503, json });
+    const { form, field, type, notice } = await card(silent, { status: 503, json });
     type("Largest upload", "5");
     fireEvent.submit(form);
-    expect(await within(notice).findByRole("button", { name: "Load again" })).not.toBeNull();
+    const again = await within(notice).findByRole("button", { name: "Load again" });
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => expect(document.activeElement).toBe(field("Largest upload")));
   });
 });
 

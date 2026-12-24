@@ -105,11 +105,16 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
     void edit.startOver(set);
   }
 
+  function readAgain() {
+    keepFocus(HEADING);
+    void edit.readAgain();
+  }
+
   const cards = bySettingGroup(settings.filter(({ control }) => control !== null));
   return (
     <>
-      <StoreNotices answer={answer} edit={edit} />
-      <RequestNotice edit={edit} isHere={({ names }) => names.length === 0} />
+      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readAgain} />
+      <RequestNotice edit={edit} isHere={({ names }) => names.length === 0} onReadAgain={readAgain} />
       {record.state === "refused" && <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} />}
       {cards.map(({ group, label, settings: rows }) => (
         <SettingsCard key={group} id={cardId(group)} label={label} settings={rows} edit={edit} isOff={isOff} />

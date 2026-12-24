@@ -39,6 +39,11 @@ export function SettingsCard({
     void edit.clear(name);
   }
 
+  function readAgain() {
+    keepFocus(...names.filter((name) => edit.notice?.names.includes(name)).map(settingFieldId), id);
+    void edit.readAgain();
+  }
+
   return (
     <form
       aria-labelledby={id}
@@ -77,7 +82,11 @@ export function SettingsCard({
           {edit.saving && <Spinner aria-hidden />}
           Save
         </Button>
-        <RequestNotice edit={edit} isHere={(notice) => notice.names.some((name) => names.includes(name))} />
+        <RequestNotice
+          edit={edit}
+          isHere={(notice) => notice.names.some((name) => names.includes(name))}
+          onReadAgain={readAgain}
+        />
       </div>
     </form>
   );

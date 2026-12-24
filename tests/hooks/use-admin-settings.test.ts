@@ -19,7 +19,7 @@ const refusal = (status: number, reason: string, error: string, more: object = {
   status,
   json: { error, reason, ...more },
 });
-const ENDED = { status: 401, json: { error: "Session expired. Sign in again.", code: "AUTH_REQUIRED" } };
+const ENDED = { status: 401, json: { error: "Authentication required", code: "AUTH_REQUIRED" } };
 const HTML = { status: 504, text: "<html>Gateway Timeout</html>" };
 
 const EMPTY = settingsAnswer();
@@ -333,7 +333,7 @@ describe("a session that has ended", () => {
   const SIGN_IN: SettingsNotice = {
     kind: "failed",
     sentence:
-      "Session expired. Sign in again. Your text is still here: sign in in a new tab, then come back and save it.",
+      "Your session has ended. Your text is still here: sign in again in a new tab, then come back and save it.",
     next: "sign-in",
     names: [UPLOAD],
   };
@@ -352,7 +352,7 @@ describe("a session that has ended", () => {
     const { result } = await page(ok(EMPTY), ENDED);
     await act(() => result.current.readAgain());
     expect(redirect).toHaveBeenCalledTimes(1);
-    expect(result.current.notice).toMatchObject({ sentence: "Session expired. Sign in again.", next: "sign-in" });
+    expect(result.current.notice).toMatchObject({ sentence: "Your session has ended.", next: "sign-in" });
   });
 });
 

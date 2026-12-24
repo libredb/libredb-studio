@@ -39,15 +39,23 @@ export function SettingField(props: SettingFieldProps) {
   const { name, label, help, lockedBy, stored, problem } = setting;
   const id = settingFieldId(name);
   const isLocked = lockedBy !== null;
-  const text = isLocked ? (setting.value ?? "") : (draft ?? savedText(setting));
+  const saved = savedText(setting);
+  const text = isLocked ? (setting.value ?? "") : (draft ?? saved);
   const source = setting.source === "unknown" ? "Not known" : sourceText(setting);
   const inWords = meaning(control, text);
   const byDefault = setting.default === null ? null : (meaning(control, setting.default) ?? setting.default);
+
+  const isReplaced = !isLocked && draft !== undefined && saved !== "";
 
   // Each line under the field with the words after its id, in the order a person reads them.
   const lines = [
     { part: "refused", tone: "text-danger", line: isLocked ? undefined : refused },
     { part: "meaning", tone: "text-fg-secondary", line: inWords },
+    {
+      part: "saved",
+      tone: "text-fg-secondary",
+      line: isReplaced ? `Saved now: ${meaning(control, saved) ?? saved}` : null,
+    },
     { part: "default", tone: "text-fg-muted", line: byDefault === null ? null : `Default: ${byDefault}` },
     { part: "problem", tone: "text-warning", line: problem },
     { part: "lock", tone: "text-fg-muted", line: isLocked ? `Set by ${lockedBy} in the environment.` : null },

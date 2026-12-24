@@ -155,10 +155,10 @@ export function useAdminSettings() {
     setNotice({ kind: "saved", sentence: `Saved. Version ${answer.record.version} is in force.`, next: null, names });
   }
 
-  function sayEnded(failure: ScreenFailure, names: readonly string[], hasText: boolean) {
+  function sayEnded(names: readonly string[], hasText: boolean) {
     const sentence = sentences(
-      failure.sentence,
-      hasText && "Your text is still here: sign in in a new tab, then come back and save it.",
+      "Your session has ended.",
+      hasText && "Your text is still here: sign in again in a new tab, then come back and save it.",
     );
     setNotice({ kind: "failed", sentence, next: "sign-in", names });
   }
@@ -172,7 +172,7 @@ export function useAdminSettings() {
 
     const read = await request();
     if (!read.ok) {
-      if (read.failure.status === 401) return sayEnded(read.failure, names, typed);
+      if (read.failure.status === 401) return sayEnded(names, typed);
       unsettled.current = { change, names, failure };
       return say("failed", refusal, "read-again");
     }
@@ -202,7 +202,7 @@ export function useAdminSettings() {
     if (read.ok) return saved(read.body, change, names);
     const { failure } = read;
     const typed = isTyped(change);
-    if (failure.status === 401) return sayEnded(failure, names, typed);
+    if (failure.status === 401) return sayEnded(names, typed);
     if (failure.reason === "settings-invalid") {
       setProblems(failure.problems ?? {});
       return setNotice({ kind: "failed", sentence: failure.sentence, next: null, names });
@@ -237,7 +237,7 @@ export function useAdminSettings() {
       if (open !== null) return lookUp(open);
       const read = await request();
       if (read.ok) return show(read.body);
-      if (read.failure.status === 401) return sayEnded(read.failure, [], hasDrafts);
+      if (read.failure.status === 401) return sayEnded([], hasDrafts);
       const sentence = `The settings could not be read. ${read.failure.sentence}`;
       setNotice({ kind: "failed", sentence, next: "read-again", names: [] });
     });

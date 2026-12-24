@@ -9,15 +9,15 @@ import { cn } from "@/lib/utils";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 
-function LoadAgain({ edit }: { edit: Pick<AdminSettings, "saving" | "readAgain"> }) {
+function LoadAgain({ isBusy, onClick }: { isBusy: boolean; onClick: () => void }) {
   return (
     <Button
       type="button"
       variant="outline"
       size="sm"
-      aria-disabled={edit.saving}
+      aria-disabled={isBusy}
       className={cn(QUIET_BUTTON, "aria-disabled:opacity-50")}
-      onClick={() => void edit.readAgain()}
+      onClick={onClick}
     >
       <RefreshCw aria-hidden className="size-3.5" />
       Load again
@@ -35,12 +35,20 @@ const NOTICE_TEXT: Record<SettingsNotice["kind"], string> = {
  * What became of a request, beside the button that made it. The element is there before the sentence, because a screen
  * reader reads out only what appears in a live region it already knows.
  */
-export function RequestNotice({ edit, isHere }: { edit: AdminSettings; isHere: (notice: SettingsNotice) => boolean }) {
+export function RequestNotice({
+  edit,
+  isHere,
+  onReadAgain,
+}: {
+  edit: AdminSettings;
+  isHere: (notice: SettingsNotice) => boolean;
+  onReadAgain: () => void;
+}) {
   const notice = edit.notice !== null && isHere(edit.notice) ? edit.notice : null;
   return (
     <div aria-live="polite" className="min-w-0 flex-1 space-y-2 empty:hidden">
       {notice !== null && <p className={cn("text-sm break-words", NOTICE_TEXT[notice.kind])}>{notice.sentence}</p>}
-      {notice?.next === "read-again" && <LoadAgain edit={edit} />}
+      {notice?.next === "read-again" && <LoadAgain isBusy={edit.saving} onClick={onReadAgain} />}
       {notice?.next === "sign-in" && (
         <a
           href={withBasePath(signInPath(adminSectionPath("settings")))}
@@ -48,7 +56,7 @@ export function RequestNotice({ edit, isHere }: { edit: AdminSettings; isHere: (
           rel="noreferrer"
           className="inline-block text-sm text-brand hover:underline"
         >
-          Sign in in a new tab
+          Sign in again in a new tab
         </a>
       )}
     </div>
@@ -58,7 +66,15 @@ export function RequestNotice({ edit, isHere }: { edit: AdminSettings; isHere: (
 const BOX = "space-y-2 rounded-lg border p-3 text-sm break-words";
 
 /** What holds for every card: why nothing can be saved, that the store does not answer, and the warnings about it. */
-export function StoreNotices({ answer, edit }: { answer: SettingsAnswer; edit: AdminSettings }) {
+export function StoreNotices({
+  answer,
+  isBusy,
+  onReadAgain,
+}: {
+  answer: SettingsAnswer;
+  isBusy: boolean;
+  onReadAgain: () => void;
+}) {
   const { readOnly, record, warnings } = answer;
   // The panel says it of a record that is not in force.
   const silent = record.state === "refused" ? null : record.sentence;
@@ -70,7 +86,7 @@ export function StoreNotices({ answer, edit }: { answer: SettingsAnswer; edit: A
       {silent !== null && (
         <div className={cn(BOX, "border-warning-tint/25 bg-warning-tint/10 text-warning")}>
           <p>{silent}</p>
-          <LoadAgain edit={edit} />
+          <LoadAgain isBusy={isBusy} onClick={onReadAgain} />
         </div>
       )}
       {warnings.length > 0 && (
