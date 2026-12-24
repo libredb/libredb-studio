@@ -406,6 +406,22 @@ describe("the MCP token label", () => {
     expect(what(region, DISCARD)).not.toContain(RENEWED);
   });
 
+  test("is not needed to end the tokens: each way that takes the label or the address away says that they end", async () => {
+    const ENDED = " Every MCP token stops working.";
+    const settings = mcpRows({ saved: { [MCP_ADDRESS]: "https://one.test/api/mcp", [MCP_LABEL]: "team-a" } });
+    const { region } = await panel(refused(BOTH, {}, { settings }));
+    expect(what(region, DISCARD)).toEndWith(ENDED);
+    expect(what(region, KEEP)).not.toContain("MCP token");
+    expect(what(region, PUT)).not.toContain("MCP token");
+    cleanup();
+    const without = settings.map((row) =>
+      row.name === MCP_LABEL ? { ...row, stored: storedValue({ value: null, held: "team-a" }) } : row,
+    );
+    const gone = await panel(refused(BOTH, {}, { settings: without }));
+    expect(what(gone.region, PUT)).toEndWith(ENDED);
+    expect(what(gone.region, PUT)).not.toContain(RENEWED);
+  });
+
   test("is replaced where the record shows none, and by the way that puts another address in force", async () => {
     const newer = await panel(over({ value: null, held: "team-a" }));
     expect(what(newer.region, KEEP)).toEndWith(` ${RENEWED}`);

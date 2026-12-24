@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/answer";
 import { goBackId, HISTORY_UNOFFERED, newestGenuine, noneGenuineText } from "./history-texts";
-import { renewsMcpLabel } from "./mcp-change";
+import { recordEndsMcpTokens } from "./mcp-change";
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { inFieldWords } from "./value-words";
@@ -59,7 +59,16 @@ const KEY_GOES =
 const ONLY_GOING_BACK_KEEPS_KEY =
   "Only going back can keep the saved key, and the preview says whether it does. Every other way removes it: type it again afterwards under AI model.";
 
-const LABEL_RENEWED = "The MCP token label is replaced by a new one, and every MCP token stops working.";
+const TOKENS_END = {
+  renewed: "The MCP token label is replaced by a new one, and every MCP token stops working.",
+  ended: "Every MCP token stops working.",
+};
+
+/** What a way out that saves `set` does to the MCP tokens, where it ends them. */
+function tokensText(settings: readonly SettingRow[], set: Readonly<Record<string, string>>): string[] {
+  const ending = recordEndsMcpTokens(settings, set);
+  return ending === null ? [] : [TOKENS_END[ending]];
+}
 
 /**
  * Stored settings that are not in force, with what they hold and the ways out. Each way saves a new version that
@@ -105,7 +114,7 @@ export function SettingsRecordPanel({
       what: [
         `Saves the values of version ${record.heldVersion}, which this Studio still holds, as a new version.`,
         ...inForce.leftOut.map((why) => `Leaves out ${why}`),
-        ...(renewsMcpLabel(settings, inForce.set) ? [LABEL_RENEWED] : []),
+        ...tokensText(settings, inForce.set),
       ].join(" "),
       set: inForce.set,
       unset: [],
@@ -116,7 +125,7 @@ export function SettingsRecordPanel({
       what: [
         "Saves the values in the store, as shown here, as a new version.",
         ...inStore.leftOut.map((why) => `Leaves out ${why}`),
-        ...(renewsMcpLabel(settings, inStore.set) ? [LABEL_RENEWED] : []),
+        ...tokensText(settings, inStore.set),
       ].join(" "),
       set: inStore.set,
       unset: [],
@@ -124,7 +133,10 @@ export function SettingsRecordPanel({
     },
     {
       label: "Discard them",
-      what: `Removes every saved value${key === undefined ? "" : " and the saved key"}: only the environment and the defaults apply then.`,
+      what: [
+        `Removes every saved value${key === undefined ? "" : " and the saved key"}: only the environment and the defaults apply then.`,
+        ...tokensText(settings, {}),
+      ].join(" "),
       set: {},
       unset: key === undefined ? [] : [key.name],
       isOffered: true,

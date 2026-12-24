@@ -3,7 +3,13 @@
  * the tokens made so far, what it suggests for an empty field, and what becomes of the label when a record is replaced.
  */
 import { describe, expect, test } from "bun:test";
-import { endsMcpTokens, isMcpSwitchedOn, mcpSuggestions, renewsMcpLabel } from "@/components/admin/settings/mcp-change";
+import {
+  endsMcpTokens,
+  isMcpSwitchedOn,
+  mcpSuggestions,
+  recordEndsMcpTokens,
+} from "@/components/admin/settings/mcp-change";
+import type { SettingRow } from "@/lib/settings/answer";
 import { type Mcp, MCP_ADDRESS, MCP_ENABLED, MCP_LABEL, MCP_LIFETIME, mcpRows } from "../../helpers/settings-answer";
 
 const ONE = "https://one.test/api/mcp";
@@ -76,6 +82,17 @@ describe("endsMcpTokens", () => {
     expect(endsMcpTokens(unread, { set: { [MCP_ADDRESS]: TWO }, unset: [] })).toBe(false);
   });
 
+  test("a value with a problem is not in force, whether the page shows it or not", () => {
+    for (const name of [MCP_ADDRESS, MCP_LABEL]) {
+      for (const value of [SET_UP[name as keyof typeof SET_UP], null]) {
+        const rows = mcpRows({ saved: SET_UP }).map((row) =>
+          row.name === name ? { ...row, value, problem: "Studio cannot use it." } : row,
+        );
+        expect(endsMcpTokens(rows, { set: { [MCP_ADDRESS]: TWO, [MCP_LABEL]: "team-b" }, unset: [] })).toBe(false);
+      }
+    }
+  });
+
   test("without the rows there is nothing to end", () => {
     expect(endsMcpTokens([], { set: { [MCP_ADDRESS]: TWO }, unset: [] })).toBe(false);
   });
@@ -99,6 +116,15 @@ describe("mcpSuggestions", () => {
   });
 });
 
+test("nothing is suggested over a value the page does not show: one of a variable, or a saved one Studio cannot use", () => {
+  const given = { origin: "https://studio.test", basePath: "", label: "studio-new" };
+  const hidden = (rows: SettingRow[]) =>
+    rows.map((row) => (row.name === MCP_ADDRESS ? { ...row, value: null, problem: "Studio cannot use it." } : row));
+  for (const mcp of [{ environment: { [MCP_ADDRESS]: ONE } }, { saved: { [MCP_ADDRESS]: ONE } }]) {
+    expect(mcpSuggestions(hidden(mcpRows(mcp)), given)).toEqual({ [MCP_LABEL]: "studio-new" });
+  }
+});
+
 test("the switch is on for each spelling its reader takes, and off behind a hold", () => {
   for (const text of ["true", " On ", "1"]) {
     expect(isMcpSwitchedOn(mcpRows({ environment: { [MCP_ENABLED]: text } })), text).toBe(true);
@@ -110,14 +136,18 @@ test("the switch is on for each spelling its reader takes, and off behind a hold
   expect(isMcpSwitchedOn([])).toBe(false);
 });
 
-describe("renewsMcpLabel, for a record that is replaced as a whole", () => {
+describe("recordEndsMcpTokens, for a record that is replaced as a whole", () => {
+  const ends = recordEndsMcpTokens;
+  const withRow = (rows: SettingRow[], name: string, more: (row: SettingRow) => Partial<SettingRow>) =>
+    rows.map((row) => (row.name === name ? { ...row, ...more(row) } : row));
+
   test("another label than the one held, or another address with it", () => {
     const rows = mcpRows({ saved: SET_UP });
-    expect(renewsMcpLabel(rows, SET_UP)).toBe(false);
-    expect(renewsMcpLabel(rows, { ...SET_UP, [MCP_LABEL]: "team-b" })).toBe(true);
-    expect(renewsMcpLabel(rows, { ...SET_UP, [MCP_ADDRESS]: TWO })).toBe(true);
+    expect(ends(rows, SET_UP)).toBeNull();
+    expect(ends(rows, { ...SET_UP, [MCP_LABEL]: "team-b" })).toBe("renewed");
+    expect(ends(rows, { ...SET_UP, [MCP_ADDRESS]: TWO })).toBe("renewed");
     const { [MCP_ADDRESS]: _address, ...withoutAddress } = SET_UP;
-    expect(renewsMcpLabel(rows, withoutAddress)).toBe(true);
+    expect(ends(rows, withoutAddress)).toBe("renewed");
   });
 
   test("the held label too, where the record in the store shows another one or none", () => {
@@ -125,13 +155,45 @@ describe("renewsMcpLabel, for a record that is replaced as a whole", () => {
       const rows = mcpRows({ saved: SET_UP }).map((row) =>
         row.name === MCP_LABEL ? { ...row, stored: { ...row.stored!, value } } : row,
       );
-      expect(renewsMcpLabel(rows, SET_UP)).toBe(true);
+      expect(ends(rows, SET_UP)).toBe("renewed");
     }
   });
 
-  test("not where no label is put in force, nor behind its variable", () => {
-    expect(renewsMcpLabel(mcpRows({ saved: SET_UP }), { [MCP_ADDRESS]: TWO })).toBe(false);
+  test("no label, no address, or another address beside a label of the environment ends them without a new label", () => {
+    expect(ends(mcpRows({ saved: SET_UP }), {})).toBe("ended");
+    expect(ends(mcpRows({ saved: SET_UP }), { [MCP_ADDRESS]: ONE })).toBe("ended");
     const behind = mcpRows({ saved: SET_UP, environment: { [MCP_LABEL]: "x" } });
-    expect(renewsMcpLabel(behind, { ...SET_UP, [MCP_LABEL]: "team-b" })).toBe(false);
+    expect(ends(behind, { ...SET_UP, [MCP_LABEL]: "team-b" })).toBeNull();
+    expect(ends(behind, { ...SET_UP, [MCP_ADDRESS]: TWO })).toBe("ended");
+    expect(ends(behind, {})).toBe("ended");
+  });
+
+  test("an address of the environment stays, and so does the launcher's under a saved one that is the same", () => {
+    const { [MCP_ADDRESS]: _address, ...withoutAddress } = SET_UP;
+    const locked = mcpRows({ saved: SET_UP, environment: { [MCP_ADDRESS]: LAUNCHER } });
+    expect(ends(locked, { ...SET_UP, [MCP_ADDRESS]: TWO })).toBeNull();
+    expect(ends(locked, withoutAddress)).toBeNull();
+    const launched = mcpRows({ saved: { ...SET_UP, [MCP_ADDRESS]: LAUNCHER }, launcher: LAUNCHER });
+    expect(ends(launched, withoutAddress)).toBeNull();
+  });
+
+  test("a Studio that started on the record does not know what is in force, so a label or address that goes counts", () => {
+    const unknown = (rows: SettingRow[], name: string) =>
+      withRow(rows, name, ({ stored }) => ({
+        ...{ source: "unknown", value: null, isSet: false, problem: "Not known." },
+        stored: stored && { ...stored, held: null },
+      }));
+    const restarted = unknown(unknown(mcpRows({ saved: SET_UP }), MCP_ADDRESS), MCP_LABEL);
+    expect(ends(restarted, {})).toBe("ended");
+    expect(ends(restarted, SET_UP)).toBe("renewed");
+    const behind = unknown(mcpRows({ saved: SET_UP, environment: { [MCP_LABEL]: "x" } }), MCP_ADDRESS);
+    expect(ends(behind, {})).toBe("ended");
+    expect(ends(behind, { [MCP_ADDRESS]: ONE })).toBeNull();
+    expect(ends(unknown(mcpRows(), MCP_LABEL), {})).toBeNull();
+  });
+
+  test("nothing ends where nothing was set up", () => {
+    expect(ends(mcpRows(), {})).toBeNull();
+    expect(ends([], {})).toBeNull();
   });
 });

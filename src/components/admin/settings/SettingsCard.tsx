@@ -11,6 +11,7 @@ import { cardLines } from "./setting-groups";
 import { giveFocus, isFocusLost, useKeptFocus } from "./use-kept-focus";
 
 const NOTHING_GIVEN: SettingTexts = {};
+const nameOf = (element: Element) => element.getAttribute("aria-label");
 
 /** The sign-in that a change of some settings of a card needs. */
 export interface CardSignIn {
@@ -95,18 +96,21 @@ export function SettingsCard({
   const extrasOf = (setting: EditedRow): FieldExtras | undefined =>
     isClosed && guarded.includes(setting) ? { ...extras[setting.name], isClosed } : extras[setting.name];
 
-  /** What had the keyboard when the save that runs was sent. */
-  const savedFrom = useRef<Element | null>(null);
+  /** What had the keyboard when the save that runs was sent, and what it was called then. */
+  const savedFrom = useRef<{ readonly element: Element; readonly name: string | null } | null>(null);
   // As part of the drawing, for the reason `useKeptFocus` has.
   useLayoutEffect(() => {
     if (edit.saving || savedFrom.current === null) return;
-    const isStillThere = document.activeElement === savedFrom.current || isFocusLost();
+    const { element, name: nameThen } = savedFrom.current;
+    const isStillThere = document.activeElement === element || isFocusLost();
     savedFrom.current = null;
     // The field that was refused, so that its reason is read out; not under the hands of a person who types elsewhere.
     const refused = settings.filter(({ name }) => edit.problems[name] !== undefined);
-    if (refused.length === 0 || !isStillThere) return;
+    // A button that does something else by now, after a change of somebody else, is not for the key that follows.
+    const isOther = edit.notice?.kind !== "saved" && nameOf(element) !== nameThen;
+    if ((refused.length === 0 && !isOther) || !isStillThere) return;
     const fields = refused.map(({ name }) => document.getElementById(settingFieldId(name)));
-    // The notice, where every refused field is closed.
+    // The notice, where there is no refused field or every one is closed.
     giveFocus(
       fields.find((field) => field !== null && !field.matches(":disabled")) ?? document.getElementById(noticeId),
     );
@@ -114,7 +118,8 @@ export function SettingsCard({
 
   function save(texts: SettingTexts, only: readonly string[] = names) {
     if (edit.saving) return;
-    const from = document.activeElement;
+    const { activeElement } = document;
+    const from = activeElement && { element: activeElement, name: nameOf(activeElement) };
     const rows = settings.filter(({ name }) => only.includes(name));
     beforeChange(changesOf({ ...edit.drafts, ...texts }, rows), () => {
       savedFrom.current = from;

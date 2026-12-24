@@ -104,7 +104,7 @@ const suggested = () => `${window.location.origin}/api/mcp`;
 
 describe("the first setup", () => {
   test("Turn on sends the switch, the suggested address and a new label in one save, and asks nothing", async () => {
-    const { view, inside, button, press, field } = await card(over({}, NOTHING));
+    const { view, inside, button, press, field, type } = await card(over({}, NOTHING));
     expect(inside.getByText("MCP is off.")).not.toBeNull();
     expect(inside.queryByText(/is not set/)).toBeNull();
     expect(described(field("MCP address"))).toContain(`Suggested: ${suggested()}, the address in your browser.`);
@@ -113,6 +113,10 @@ describe("the first setup", () => {
     expect(described(field("Token label"))).toContain(`Suggested: ${field("Token label").placeholder}.`);
     expect(button("Save MCP").getAttribute("aria-disabled")).toBe("true");
     const label = field("Token label").placeholder;
+    // Drawing the card again makes no other label.
+    type("Token lifetime", "7");
+    type("Token lifetime", "");
+    expect(field("Token label").placeholder).toBe(label);
 
     await press("Turn on MCP");
     expect(view.queryByRole("alertdialog")).toBeNull();
@@ -295,6 +299,55 @@ describe("the switch", () => {
     expect(document.activeElement).toBe(button("Turn on MCP"));
   });
 
+  const TURNED_OFF = { ...SET_UP, [MCP_ENABLED]: "false" };
+  test.each<[string, string, SettingsAnswer, SettingsAnswer, string]>([
+    ["Turn off MCP", "Turn on MCP", over({ saved: SET_UP }), over({ saved: TURNED_OFF }, OFF, version(4)), "false"],
+    [
+      "Turn on MCP",
+      "Turn off MCP",
+      over({ saved: TURNED_OFF }, OFF),
+      over({ saved: SET_UP }, READY, version(4)),
+      "true",
+    ],
+  ])(
+    "a double click on %s changes it once, also when the first click was answered before the second",
+    async (...row) => {
+      const [pressed, other, before, after, text] = row;
+      posts = [{ json: after }];
+      const { button, press } = await card(before);
+      await press(pressed);
+      // The keyboard and the pointer are on the same element, which has the other word now.
+      fireEvent.click(button(other), { detail: 2 });
+      await act(async () => {});
+      expect(sent.map(({ set }) => set)).toEqual([{ [MCP_ENABLED]: text }]);
+      // A click of its own counts, and so does the keyboard, which has none to count.
+      fireEvent.click(button(other), { detail: 1 });
+      await waitFor(() => expect(sent).toHaveLength(2));
+    },
+  );
+
+  test("refused while somebody else turned it over leaves the keyboard on the notice, so Enter again sends nothing", async () => {
+    posts = [{ status: 409, json: { reason: "settings-conflict", error: "Another version is in force." } }];
+    const { press, button, inside } = await card(over({ saved: TURNED_OFF }, OFF));
+    gets = [{ json: over({ saved: SET_UP }, READY, { record: settingsRecord({ version: 5, by: "b@example.com" }) }) }];
+    await press("Turn on MCP");
+    const said = await inside.findByText(/^Version 5 was saved by b@example\.com/);
+    await waitFor(() => expect(document.activeElement).toBe(said.parentElement));
+    expect(button("Turn off MCP")).not.toBeNull();
+    // What Enter does to a button that has the keyboard.
+    (document.activeElement as HTMLElement).click();
+    await act(async () => {});
+    expect(sent).toHaveLength(1);
+  });
+
+  test("refused with nothing changed keeps the keyboard on its button", async () => {
+    posts = [{ status: 429, json: { error: "Too many." } }];
+    const { press, button, inside } = await card(over({ saved: SET_UP }));
+    await press("Turn off MCP");
+    await inside.findByText(/Too many/);
+    expect(document.activeElement).toBe(button("Turn off MCP"));
+  });
+
   test("has no list to choose from, and its saved value can be put on the default or kept", async () => {
     posts = [{ json: over({ saved: VALUES }, OFF, version(4)) }];
     const { inside, button, press } = await card(over({ saved: SET_UP }));
@@ -414,6 +467,16 @@ describe("a sign-in that is too old", () => {
     expect(sent[1]!.set).toEqual({ [MCP_ENABLED]: "false" });
   });
 
+  test("is over once the person comes back from a sign-in in another tab", async () => {
+    const { field } = await card(over({ saved: SET_UP }, READY, OLD));
+    expect(field("MCP address").disabled).toBe(true);
+    gets = [{ json: over({ saved: SET_UP }) }];
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(field("MCP address").disabled).toBe(false));
+  });
+
   test("Turn on works with a saved address and label", async () => {
     const { button, press } = await card(over({ saved: VALUES }, OFF, OLD));
     expect(described(button("Turn on MCP"))).not.toContain(WHY);
@@ -517,6 +580,31 @@ describe("what does not succeed", () => {
     const { button, field } = await card(over({}, NOTHING, { readOnly }));
     expect(button("Turn on MCP").disabled).toBe(true);
     expect(described(field("Token label"))).not.toContain("Suggested:");
+  });
+
+  test("a refusal after the question gives the keyboard to the refused field", async () => {
+    const problem = "LIBREDB_MCP_URL holds a character that cannot be seen.";
+    let answer = (_reply: MockFetchResponse) => {};
+    posts = [new Promise((resolve) => (answer = resolve))];
+    const { type, asked, field, button } = await card(over({ saved: SET_UP }));
+    type("MCP address", TWO);
+    fireEvent.click((await asked("Save MCP")).getByRole("button", { name: "Change it" }));
+    await waitFor(() => expect(document.activeElement).toBe(button("Save MCP")));
+    const refusal = { reason: "settings-invalid", error: "Nothing was saved.", problems: { [MCP_ADDRESS]: problem } };
+    await act(async () => answer({ status: 400, json: refusal }));
+    await waitFor(() => expect(described(field("MCP address"))).toContain(problem));
+    expect(document.activeElement).toBe(field("MCP address"));
+  });
+
+  test("Turn off says that it waits for the request that runs", async () => {
+    let answer = (_reply: MockFetchResponse) => {};
+    posts = [new Promise((resolve) => (answer = resolve))];
+    const { button, settled } = await card(over({ saved: SET_UP }));
+    fireEvent.click(button("Turn off MCP"));
+    await waitFor(() => expect(button("Turn off MCP").getAttribute("aria-disabled")).toBe("true"));
+    await act(async () => answer({ json: over({ saved: SET_UP }, READY, version(4)) }));
+    await settled(1);
+    expect(button("Turn off MCP").getAttribute("aria-disabled")).toBe("false");
   });
 
   test("the switch waits for the request that runs", async () => {

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -23,6 +23,12 @@ const TOKEN_PAGE = "/settings/mcp";
 const SIGN_IN = "Changing the address or the label needs a sign-in from the last 10 minutes.";
 const TURN_ON_CLOSED = "Turning it on now also saves the address or the label, which needs that sign-in.";
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
+
+/**
+ * Whether a click is the second of a double click. Once the first is answered the button under the pointer is the
+ * opposite one, which nobody pressed. The keyboard counts no clicks.
+ */
+const isSecondClick = (event: MouseEvent) => event.detail > 1;
 
 /** Whether MCP works, and where a person gets a token for it. */
 function McpState({ state, address, isOff }: { state: FeatureState; address: string | null; isOff: boolean }) {
@@ -156,7 +162,7 @@ export function McpCard({
                 aria-label="Turn off MCP"
                 aria-disabled={edit.saving}
                 className={`${QUIET_BUTTON} aria-disabled:opacity-50`}
-                onClick={() => save({ [MCP_ENABLED]: "false" }, [MCP_ENABLED])}
+                onClick={(event) => !isSecondClick(event) && save({ [MCP_ENABLED]: "false" }, [MCP_ENABLED])}
               >
                 Turn off
               </Button>
@@ -169,7 +175,7 @@ export function McpCard({
                 aria-label="Turn on MCP"
                 aria-disabled={edit.saving || isTurnOnClosed}
                 className="bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:opacity-50"
-                onClick={() => !isTurnOnClosed && save(turnOn)}
+                onClick={(event) => !isSecondClick(event) && !isTurnOnClosed && save(turnOn)}
               >
                 Turn on
               </Button>
