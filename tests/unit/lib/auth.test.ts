@@ -501,7 +501,7 @@ describe("auth", () => {
     });
 
     // Only the OIDC callback passes an identity (docs/GOVERNANCE.md#sign-in), so password, passkey and launch
-    // sessions keep signing exactly the claims they signed before.
+    // sessions sign none of its claims.
     test("login without an identity signs exactly role, username, sessionVersion and the time of sign-in", async () => {
       await login("user", "member@example.com", 4);
       const claims = jose.decodeJwt(mockSetCalls[0].value);

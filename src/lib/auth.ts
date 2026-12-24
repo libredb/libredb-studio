@@ -326,7 +326,8 @@ export async function login(
   claimRoles?: string[],
   lifetimeSeconds?: number,
 ) {
-  // Only the OIDC and OpenShift callbacks pass an identity, so every other sign-in signs none of its claims; only the OpenShift callback passes a session handle and a lifetime (the token's expiry caps it).
+  // Only the OIDC and OpenShift callbacks pass an identity, so every other sign-in signs none of its claims; only the
+  // OpenShift callback passes a session handle and a lifetime (the token's expiry caps it).
   const idp = identity ? { idpSubject: identity.subject, idpIssuer: identity.issuer } : {};
   const handle = identity?.sessionHandle === undefined ? {} : { sessionHandle: identity.sessionHandle };
   const rule = identity?.ownerRule === undefined ? {} : { ownerRule: identity.ownerRule };
