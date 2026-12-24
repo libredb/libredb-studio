@@ -56,25 +56,25 @@ export function Planted({ features: featuresProp, other }: Props) {
   const features = { ...DEFAULT_WORKSPACE_FEATURES, ...featuresProp };
   const alias = features;
   const { charts } = features;
-  const transactions = featuresProp?.transactions;
-  const masked = alias["dataMasking"];
+  const transPlanted = featuresProp?.transPlanted;
+  const masked = alias["dataPlanted"];
   const diagram = features!.schemaDiagram;
   const generator = (features).testDataGenerator;
-  const elsewhere = other.connectionManagement; // features.dataImport in a comment
-  return [charts, transactions, masked, diagram, generator, elsewhere, "features.dataImport"];
+  const elsewhere = other.connectPlanted; // features.dataImport in a comment
+  return [charts, transPlanted, masked, diagram, generator, elsewhere, "features.dataImport"];
 }
-export function Nested({ features: { inlineEditing } }: Props) {
-  return inlineEditing && DEFAULT_WORKSPACE_FEATURES.codeGenerator;
+export function Nested({ features: { inlinePlanted } }: Props) {
+  return inlinePlanted && DEFAULT_WORKSPACE_FEATURES.codeGenerator;
 }
 `;
 const PLANTED_READS = [
   "charts",
   "codeGenerator",
-  "dataMasking",
-  "inlineEditing",
+  "dataPlanted",
+  "inlinePlanted",
   "schemaDiagram",
   "testDataGenerator",
-  "transactions",
+  "transPlanted",
 ];
 
 /** A file that reads a features value by a key the scan cannot name, which it refuses rather than skips. */
@@ -156,7 +156,7 @@ const PLANTED_TAGGED_UNMARKED = PLANTED_MEMBERS.filter((member) => member.tagged
  * The deprecated members the planted forms below read, fixed here so that the planted case does not change when a
  * real member gains or loses its mark.
  */
-const PLANTED_DEPRECATED = new Set(["charts", "connectionManagement", "dataMasking", "inlineEditing", "transactions"]);
+const PLANTED_DEPRECATED = new Set(["charts", "connectPlanted", "dataPlanted", "inlinePlanted", "transPlanted"]);
 
 /**
  * One line each: a read of a deprecated member in a form the tracked scan does not follow, and the member it reads; a
@@ -169,21 +169,21 @@ const PLANTED_FORMS: readonly { readonly code: string; readonly member?: string 
   // A plain parameter, which is no binding element.
   { code: `export function f2(features: Required<WorkspaceFeatures>) { return features.charts; }`, member: "charts" },
   // A parameter of another name.
-  { code: `export const f3 = (flags: { dataMasking: boolean }) => flags.dataMasking;`, member: "dataMasking" },
+  { code: `export const f3 = (flags: { dataPlanted: boolean }) => flags.dataPlanted;`, member: "dataPlanted" },
   // Destructuring a call's result.
   {
-    code: `export const f4 = (p: WorkspaceFeatures) => { const { transactions } = useMemo(() => ({ ...DEFAULT_WORKSPACE_FEATURES, ...p }), [p]); return transactions; };`,
-    member: "transactions",
+    code: `export const f4 = (p: WorkspaceFeatures) => { const { transPlanted } = useMemo(() => ({ ...DEFAULT_WORKSPACE_FEATURES, ...p }), [p]); return transPlanted; };`,
+    member: "transPlanted",
   },
   // The features value under a renamed key.
   {
-    code: `export const f6 = ({ flags }: { flags: Required<WorkspaceFeatures> }) => flags.transactions;`,
-    member: "transactions",
+    code: `export const f6 = ({ flags }: { flags: Required<WorkspaceFeatures> }) => flags.transPlanted;`,
+    member: "transPlanted",
   },
   // A property chain.
   {
-    code: `export const f7 = (whole: { features: WorkspaceFeatures }) => whole.features.inlineEditing;`,
-    member: "inlineEditing",
+    code: `export const f7 = (whole: { features: WorkspaceFeatures }) => whole.features.inlinePlanted;`,
+    member: "inlinePlanted",
   },
   // A cast.
   {
@@ -192,14 +192,14 @@ const PLANTED_FORMS: readonly { readonly code: string; readonly member?: string 
   },
   // A variable initialized with a property of the props.
   {
-    code: `export function f9(props: Props) { const f = props.features; return f?.connectionManagement; }`,
-    member: "connectionManagement",
+    code: `export function f9(props: Props) { const f = props.features; return f?.connectPlanted; }`,
+    member: "connectPlanted",
   },
   // A static element access, and a binding key renamed to another local.
-  { code: `export const byString = (flags: WorkspaceFeatures) => flags["dataMasking"];`, member: "dataMasking" },
+  { code: `export const byString = (flags: WorkspaceFeatures) => flags["dataPlanted"];`, member: "dataPlanted" },
   {
-    code: `export const renamed = ({ inlineEditing: editing }: WorkspaceFeatures) => editing;`,
-    member: "inlineEditing",
+    code: `export const renamed = ({ inlinePlanted: editing }: WorkspaceFeatures) => editing;`,
+    member: "inlinePlanted",
   },
   // A variable key off a value neither scan follows, reached only through the string that names the member.
   { code: `export const enabled = (flags: WorkspaceFeatures, key: keyof WorkspaceFeatures) => flags[key];` },
@@ -209,8 +209,8 @@ const PLANTED_FORMS: readonly { readonly code: string; readonly member?: string 
   {
     code: `export const kept = (features: WorkspaceFeatures) => [features.codeGenerator, "codeGenerator", features[charts]]; // .charts`,
   },
-  { code: `export interface Declared { transactions?: boolean }` },
-  { code: `export const keyed = { dataMasking: false };` },
+  { code: `export interface Declared { transPlanted?: boolean }` },
+  { code: `export const keyed = { dataPlanted: false };` },
   // A string another module owns that equals a deprecated member's name, imported from it as a named constant.
   { code: `import { CHARTS_MODE, type BottomPanelMode } from "@/components/studio/BottomPanel";` },
   { code: `export const charting = (mode: BottomPanelMode) => mode === CHARTS_MODE;` },
