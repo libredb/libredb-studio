@@ -8,12 +8,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type APIRequestContext, type BrowserContext, expect, type Page, test as base } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test as base,
+} from "@playwright/test";
 import { decodeJwt, SignJWT } from "jose";
 import config from "../playwright.config";
 import type { SettingsAnswer, SettingsSave } from "../src/lib/settings/answer";
-import { startStandInModelServer } from "../tests/helpers/stand-in-model-server";
-import { ask, ended, openSample, readsAndSays, turn } from "./helpers/agent-panel";
+import { type StandInModelServer, startStandInModelServer } from "../tests/helpers/stand-in-model-server";
+import { ask, ended, openSample, panel, readsAndSays, turn } from "./helpers/agent-panel";
 import { type OwnStudio, startOwnStudio } from "./helpers/studio-server";
 
 /** The environment of the server these tests run against. */
@@ -67,7 +74,7 @@ function adminRoutes(request: APIRequestContext, origin: string): AdminRoutes {
 }
 
 const test = base.extend<
-  { readonly nothingSaved: void; readonly anotherPerson: () => Promise<Page> },
+  { readonly nothingSaved: void; readonly anotherPerson: (origin?: string) => Promise<Page> },
   { readonly admin: AdminRoutes }
 >({
   admin: [
@@ -88,11 +95,11 @@ const test = base.extend<
     },
     { auto: true },
   ],
-  /** Opens a browser of its own for one more person. */
+  /** Opens a browser of its own for one more person, on the server at `origin` where that is another one. */
   anotherPerson: async ({ browser, baseURL }, provide) => {
     const contexts: BrowserContext[] = [];
-    await provide(async () => {
-      const context = await browser.newContext({ baseURL });
+    await provide(async (origin = baseURL) => {
+      const context = await browser.newContext({ baseURL: origin });
       contexts.push(context);
       return context.newPage();
     });
@@ -116,7 +123,16 @@ async function openSettings(page: Page, account: Account): Promise<void> {
 
 const rateLimits = (page: Page) => page.getByRole("form", { name: "Rate limits" });
 const fileLimits = (page: Page) => page.getByRole("form", { name: "File limits" });
+const modelCard = (page: Page) => page.getByRole("form", { name: "AI model" });
+const agentCard = (page: Page) => page.getByRole("form", { name: "Agent", exact: true });
+const address = (page: Page) => page.getByRole("textbox", { name: "API address" });
+const modelName = (page: Page) => page.getByRole("textbox", { name: "Model", exact: true });
+/** The field of the key has no role, as every field that hides its text. */
+const keyField = (page: Page) => page.getByLabel("API key", { exact: true });
+const agentSwitch = (page: Page) => page.getByRole("combobox", { name: "Agent", exact: true });
 const uploadLimit = (page: Page) => page.getByRole("textbox", { name: "Largest upload" });
+/** The line under the heading of the page: which version is in force, and who saved it. */
+const savedLast = (page: Page) => page.getByText(/^Version \d+, saved by /);
 /** The value of a setting and where it comes from, in the table of all settings. */
 const listed = (page: Page, name: string) =>
   page
@@ -124,7 +140,31 @@ const listed = (page: Page, name: string) =>
     .filter({ has: page.getByText(name, { exact: true }) })
     .getByRole("cell");
 
-const SAVED = /Saved\. Version \d+ is in force\./;
+const SAVED = /Saved\. Version (\d+) is in force\./;
+
+/** Saves a card and answers the version that is in force then. */
+async function saveCard(card: Locator): Promise<number> {
+  await card.getByRole("button", { name: /^Save / }).click();
+  await expect(card).toContainText(SAVED);
+  return Number(SAVED.exec(await card.innerText())?.[1]);
+}
+
+async function choose(field: Locator, option: string): Promise<void> {
+  await field.click();
+  await field.page().getByRole("option", { name: option, exact: true }).click();
+}
+
+const testConnection = (page: Page) => modelCard(page).getByRole("button", { name: "Test connection" }).click();
+
+/** Asks the agent about the sample, and waits for the answer that `model` gives after a query. */
+async function askAboutSample(page: Page, model: StandInModelServer): Promise<void> {
+  const question = "How many departments are there?";
+  model.play(readsAndSays("SELECT count(*) FROM department", "There are nine departments."));
+  await openSample(page);
+  await ask(page, question);
+  await ended(page, question);
+  await expect(turn(page, question)).toContainText("There are nine departments.");
+}
 
 type MonacoWindow = { monaco?: { editor: { getEditors(): { setValue(value: string): void }[] } } };
 
@@ -162,8 +202,8 @@ test("on the first start an administrator finds what is set, what is missing and
   await expect(rateLimits(page).getByRole("button", { name: "Save Rate limits" })).toBeDisabled();
 
   await page.getByRole("searchbox", { name: "Search settings" }).fill("LLM_");
-  await expect(listed(page, "LLM_API_KEY")).toHaveText("Not set");
-  await expect(listed(page, "LLM_MODEL")).toHaveText(/Default$/);
+  await expect(listed(page, "LLM_API_KEY")).toHaveText("Not setChange it under AI model");
+  await expect(listed(page, "LLM_MODEL")).toHaveText(/DefaultChange it under AI model$/);
   await page.getByRole("searchbox", { name: "Search settings" }).fill("JWT_SECRET");
   await expect(listed(page, "JWT_SECRET")).toHaveText("SetEnvironment");
   await page.getByRole("searchbox", { name: "Search settings" }).fill("");
@@ -185,13 +225,14 @@ test("a limit holds for a person at once, and is taken back just as fast", async
   await expect(limit).toHaveAccessibleDescription(/Not saved yet\. 1 request/);
   await limit.press("Enter");
   await expect(rateLimits(page)).toContainText(SAVED);
-  await expect(page.getByText(`saved by ${ADMIN.email} on`)).toBeVisible();
+  await expect(savedLast(page)).toContainText(`saved by ${ADMIN.email} on`);
 
   await runQuery(person, "prefix articles:");
   await expect(person.getByText(/Too many requests\. Try again in \d+s\./).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Use default for Database requests" }).click();
-  await expect(rateLimits(page)).toContainText(SAVED);
+  await expect(limit).toBeFocused();
+  await saveCard(rateLimits(page));
   await expect(limit).toHaveValue("");
   await runQuery(person, "prefix articles:");
   await expect(person.getByText("Embedded by design").filter({ visible: true }).first()).toBeVisible();
@@ -209,40 +250,52 @@ test("a value of the environment is locked and names its variable, and the field
   );
 
   await uploadLimit(page).fill("1024");
-  await page.getByRole("button", { name: "Save File limits" }).click();
-  await expect(fileLimits(page)).toContainText(SAVED);
+  await saveCard(fileLimits(page));
   await page.reload();
   await expect(uploadLimit(page)).toHaveValue("1024");
   await expect(uploadLimit(page)).toHaveAccessibleDescription(/1024 bytes/);
   await expect(download).toHaveValue(SERVER.OBJECT_DOWNLOAD_MAX_BYTES);
+
+  // A copy of it waits behind the variable until somebody removes it.
+  await page.getByRole("button", { name: "Copy to Studio: File limits" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Copy to Studio" }).click();
+  const held = "Studio holds the same value. It is used once OBJECT_DOWNLOAD_MAX_BYTES is gone from the environment.";
+  await expect(fileLimits(page)).toContainText(held);
+  await expect(download).toBeDisabled();
+  await page.getByRole("button", { name: "Remove it: the saved value of Largest download" }).click();
+  await expect(fileLimits(page)).toContainText(SAVED);
+  await expect(fileLimits(page)).not.toContainText(held);
 });
 
-test("a second administrator saves in between, and nobody loses anything", async ({ page, admin, anotherPerson }) => {
+test("a second administrator changes the address while the first types a model, and nobody loses anything", async ({
+  page,
+  admin,
+  anotherPerson,
+}) => {
   const other: Account = { email: `second-${randomUUID()}@libredb.org`, password: randomUUID() };
   await admin.addAdministrator(other);
   await openSettings(page, ADMIN);
   const second = await anotherPerson();
   await openSettings(second, other);
 
-  await uploadLimit(page).fill("4096");
-  const imports = (of: Page) => of.getByRole("textbox", { name: "Connection imports", exact: true });
-  await imports(second).fill("25");
-  await second.getByRole("button", { name: "Save Rate limits" }).click();
-  await expect(rateLimits(second)).toContainText(SAVED);
+  await modelName(page).fill("typed-meanwhile");
+  await address(second).fill("http://127.0.0.1:1/v1");
+  const version = await saveCard(modelCard(second));
 
-  await page.getByRole("button", { name: "Save File limits" }).click();
-  await expect(fileLimits(page)).toContainText(
-    `was saved by ${other.email} while you were typing. Your text is still here: check it and save again.`,
+  await testConnection(page);
+  await expect(modelCard(page)).toContainText(`Nothing was tested: the stored settings are at version ${version} now.`);
+  await page.getByRole("button", { name: "Save AI model" }).click();
+  await expect(modelCard(page)).toContainText(
+    `Version ${version} was saved by ${other.email} while you were typing. Your text is still here: check it and save again.`,
   );
-  await expect(uploadLimit(page)).toHaveValue("4096");
-  await expect(imports(page)).toHaveValue("25");
+  await expect(modelName(page)).toHaveValue("typed-meanwhile");
+  await expect(address(page)).toHaveValue("http://127.0.0.1:1/v1");
 
-  await page.getByRole("button", { name: "Save File limits" }).click();
-  await expect(fileLimits(page)).toContainText(SAVED);
+  await saveCard(modelCard(page));
   await second.reload();
-  await expect(uploadLimit(second)).toHaveValue("4096");
-  await expect(imports(second)).toHaveValue("25");
-  await expect(second.getByText(`saved by ${ADMIN.email} on`)).toBeVisible();
+  await expect(modelName(second)).toHaveValue("typed-meanwhile");
+  await expect(address(second)).toHaveValue("http://127.0.0.1:1/v1");
+  await expect(savedLast(second)).toContainText(`saved by ${ADMIN.email} on`);
 });
 
 test("a session that ends while something is typed leaves the text, and a new tab signs in again", async ({
@@ -273,8 +326,7 @@ test("a session that ends while something is typed leaves the text, and a new ta
   await tab.close();
 
   await expect(uploadLimit(page)).toHaveValue("8192");
-  await page.getByRole("button", { name: "Save File limits" }).click();
-  await expect(fileLimits(page)).toContainText(SAVED);
+  await saveCard(fileLimits(page));
 });
 
 test("a person without the role sees none of it", async ({ page }) => {
@@ -295,13 +347,45 @@ test("a person without the role sees none of it", async ({ page }) => {
   expect(Object.keys(answer.body).sort()).toEqual(["code", "error"]);
 });
 
-test("the agent answers with the saved model, and its key is shown nowhere", async ({ page, admin }) => {
-  const key = randomUUID();
-  const model = await startStandInModelServer({ states: "ollama", key });
-  try {
-    // By the route the page saves with: the page has no card for the model yet.
-    const set = { LLM_PROVIDER: "custom", LLM_API_URL: model.baseUrl, LLM_MODEL: model.model, LLM_API_KEY: key };
-    await admin.save({ set });
+test("an old sign-in keeps the key and where it goes closed, and nothing else", async ({ page, context }) => {
+  await openSettings(page, ADMIN);
+  const session = (await context.cookies()).find(({ name }) => name === "auth-token");
+  if (session === undefined) throw new Error("The browser holds no session.");
+  // The same session, signed in 11 minutes ago.
+  const value = await signedSession(decodeJwt(session.value), now() - 660, 3600);
+  await context.addCookies([{ ...session, value }]);
+  await page.reload();
+
+  const needsSignIn = "Changing the key, the provider or the address needs a sign-in from the last 10 minutes.";
+  await expect(modelCard(page)).toContainText(needsSignIn);
+  const guarded = [page.getByRole("combobox", { name: "Model provider" }), address(page), keyField(page)];
+  for (const field of guarded) await expect(field).toBeDisabled();
+  await modelName(page).fill("any-model");
+  await saveCard(modelCard(page));
+  await uploadLimit(page).fill("2048");
+  await saveCard(fileLimits(page));
+
+  await modelCard(page).getByRole("button", { name: "Sign in again" }).click();
+  await signIn(page, ADMIN);
+  await expect(page.getByRole("heading", { name: "All settings" })).toBeVisible({ timeout: 20_000 });
+  for (const field of guarded) await expect(field).toBeEnabled();
+  await expect(modelCard(page)).not.toContainText(needsSignIn);
+});
+
+test.describe("with a model that asks for a key", () => {
+  let key: string;
+  let model: StandInModelServer;
+  test.beforeEach(async () => {
+    key = randomUUID();
+    model = await startStandInModelServer({ states: "ollama", key });
+  });
+  test.afterEach(() => model.stop());
+
+  test("a model is set up, used, switched off and on, moved and taken back, and its key is shown nowhere", async ({
+    page,
+    anotherPerson,
+  }) => {
+    test.setTimeout(90_000);
     const answers: Promise<string>[] = [];
     page.on("response", (response) => {
       if (new URL(response.url()).pathname.startsWith("/api/")) {
@@ -309,35 +393,172 @@ test("the agent answers with the saved model, and its key is shown nowhere", asy
         answers.push(response.text().catch(() => ""));
       }
     });
+    const expectNoKey = async () => {
+      expect(await page.content()).not.toContain(key);
+      expect(page.url()).not.toContain(key);
+      const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+      expect(kept).not.toContain(key);
+    };
+    const ready = `Ready. Studio asks ${model.model} at an OpenAI-compatible server.`;
+    const card = modelCard(page);
+    const history = page.getByRole("region", { name: "History" });
+    const line = (version: number) =>
+      history.getByRole("listitem").filter({ has: page.getByText(`Version ${version}`, { exact: true }) });
 
-    await openSettings(page, ADMIN);
-    await expect(listed(page, "LLM_API_KEY")).toContainText("SetSaved here");
-    await expect(listed(page, "LLM_API_URL")).toContainText(model.baseUrl);
-    expect(await page.content()).not.toContain(key);
+    const setUp = await test.step("the model is tested before it is saved", async () => {
+      await openSettings(page, ADMIN);
+      await expect(card).toContainText("Gemini API key is required.");
+      await expect(agentCard(page)).toContainText("The agent does not run, because the AI model is not ready.");
+      await choose(page.getByRole("combobox", { name: "Model provider" }), "OpenAI-compatible server (custom)");
+      await address(page).fill(model.baseUrl);
+      await modelName(page).fill(model.model);
 
-    model.play(readsAndSays("SELECT count(*) FROM department", "There are nine departments."));
-    await page.getByRole("button", { name: "Editor" }).click();
-    await openSample(page);
-    await ask(page, "How many departments are there?");
-    await ended(page, "How many departments are there?");
-    await expect(turn(page, "How many departments are there?")).toContainText("There are nine departments.");
+      await keyField(page).fill(randomUUID());
+      await testConnection(page);
+      await expect(card).toContainText(
+        "The server refused the key (HTTP 401). Check the key, and that it may use this model.",
+      );
+      // What the server itself says to a wrong key.
+      await expect(card).not.toContainText("Incorrect API key provided");
+      await keyField(page).fill(key);
+      await testConnection(page);
+      await expect(card).toContainText(
+        "The model works: it answered piece by piece and called the tool it was offered. Nothing is saved yet.",
+      );
+      await expect(card).not.toContainText(ready);
 
-    expect(await page.content()).not.toContain(key);
-    expect(page.url()).not.toContain(key);
-    const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(kept).not.toContain(key);
+      const version = await saveCard(card);
+      await expect(card).toContainText(ready);
+      await expect(keyField(page)).toHaveValue("");
+      await expect(keyField(page)).toHaveAccessibleDescription(/A key is saved\. It is never shown\./);
+      await expect(agentCard(page)).toContainText("Ready. People can ask the agent about the operator's connections");
+      await expect(listed(page, "LLM_API_KEY")).toContainText("SetSaved here");
+      await expectNoKey();
+      return version;
+    });
+
+    await test.step("the agent answers with it", async () => {
+      await page.getByRole("button", { name: "Editor" }).click();
+      await askAboutSample(page, model);
+      await expectNoKey();
+    });
+
+    const on = await test.step("the agent is switched off for everybody, and on again", async () => {
+      const person = await anotherPerson();
+      await person.goto("/login");
+      await signIn(person, USER);
+      await expect(panel(person)).toBeVisible({ timeout: 20_000 });
+      const load = async () => {
+        const told = person.waitForResponse((response) => response.url().endsWith("/api/agent/config"));
+        await person.reload();
+        await (await told).finished();
+        await expect(person.getByText("Sample (LibreDB)", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+      };
+
+      await page.goto("/admin/settings");
+      await choose(agentSwitch(page), "Off");
+      await expect(agentSwitch(page)).toHaveAccessibleDescription(/Once saved, a question under way ends/);
+      const off = await saveCard(agentCard(page));
+      await expect(agentCard(page)).toContainText("The agent is off. Choose On and save to turn it on.");
+      await expect(line(off)).toContainText(`Saved by ${ADMIN.email} on`);
+      await expect(line(off)).toContainText("AgentLIBREDB_AGENT_ENABLED");
+      await load();
+      await expect(panel(person)).toHaveCount(0);
+
+      await choose(agentSwitch(page), "Default: On");
+      const version = await saveCard(agentCard(page));
+      await load();
+      await expect(panel(person)).toBeVisible();
+      return version;
+    });
+
+    await test.step("another address needs the key again", async () => {
+      await address(page).fill(model.baseUrl.replace("127.0.0.1", "localhost"));
+      await expect(keyField(page)).toHaveAccessibleDescription(
+        /The saved key was typed for another address\. Type it again\. Saving removes the saved key\./,
+      );
+      await keyField(page).fill(key);
+      const moved = await saveCard(card);
+      await expect(line(moved)).toContainText("In force");
+      await expect(line(moved)).toContainText("API addressLLM_API_URL");
+      await expectNoKey();
+    });
+
+    await test.step("going back to the first address takes the key with it", async () => {
+      await page.getByRole("button", { name: `Go back to version ${on}`, exact: true }).click();
+      const dialog = page.getByRole("alertdialog", { name: `Go back to version ${on}?` });
+      await expect(dialog).toContainText(
+        "Going back removes the saved key of the AI model: it was typed for another provider or address. Type it again afterwards.",
+      );
+      await expect(dialog.getByRole("list", { name: "Changed settings" }).getByRole("listitem")).toHaveCount(1);
+      await expect(dialog.getByRole("listitem")).toContainText(model.baseUrl);
+      await dialog.getByRole("button", { name: `Go back to version ${on}` }).click();
+      await expect(history).toContainText(new RegExp(`Version \\d+ is in force, with the values of version ${on}\\.`));
+      await expect(history).toContainText(`Went back to version ${on} by ${ADMIN.email} on`);
+
+      await expect(address(page)).toHaveValue(model.baseUrl);
+      await testConnection(page);
+      await expect(card).toContainText(
+        "The server asks for a key (HTTP 401), and none is set for this address. Set the key and test again.",
+      );
+    });
+
+    await test.step("a version that holds what is stored offers nothing", async () => {
+      await page.getByRole("button", { name: `Go back to version ${setUp}`, exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("This version holds what is stored now.");
+      await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expectNoKey();
+    });
+
     const told = await Promise.all(answers);
     expect(told.some((text) => text.includes("LLM_API_KEY"))).toBe(true);
     expect(told.filter((text) => text.includes(key))).toEqual([]);
-  } finally {
-    await model.stop();
-  }
+  });
+
+  test("a model of the environment is copied into Studio, and works once its lines are gone", async ({
+    anotherPerson,
+  }, testInfo) => {
+    const directory = testInfo.outputPath("copy");
+    const lines = { LLM_PROVIDER: "custom", LLM_API_URL: model.baseUrl, LLM_MODEL: model.model, LLM_API_KEY: key };
+    const before = await startOwnStudio({ ...SERVER, ...lines }, directory);
+    try {
+      const page = await anotherPerson(before.origin);
+      await openSettings(page, ADMIN);
+      await expect(keyField(page)).toBeDisabled();
+      const steps = page.getByRole("region", { name: "From the environment into Studio" });
+      await expect(steps.getByRole("list", { name: "Lines to copy first" })).toContainText("LLM_API_KEY");
+      await steps.getByRole("button", { name: "Copy all to Studio" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Copy to Studio" }).click();
+      await expect(steps).toContainText(
+        /Version \d+ holds what you copied\. Nothing changed by it: go on with the lines that can go\./,
+      );
+      await expect(steps).toContainText("Delete LLM_API_KEY first, or together with LLM_PROVIDER and LLM_API_URL.");
+      await expect(steps.getByRole("list", { name: "Lines to copy first" })).toHaveCount(0);
+      expect(await page.content()).not.toContain(key);
+    } finally {
+      await before.stop();
+    }
+
+    const after = await startOwnStudio(SERVER, directory);
+    try {
+      const page = await anotherPerson(after.origin);
+      await openSettings(page, ADMIN);
+      await expect(address(page)).toBeEnabled();
+      await expect(address(page)).toHaveValue(model.baseUrl);
+      await expect(listed(page, "LLM_API_KEY")).toContainText("SetSaved here");
+      await askAboutSample(page, model);
+    } finally {
+      await after.stop();
+    }
+  });
 });
 
 /** The page on a server that saves nothing: every setting is listed, no field can be used, and it says why. */
 async function expectOnlyShown(page: Page, reason: string): Promise<void> {
   await expect(page.getByText(reason)).toBeVisible();
-  for (const field of [uploadLimit(page), page.getByRole("textbox", { name: "Database requests", exact: true })]) {
+  for (const field of [uploadLimit(page), modelName(page), keyField(page), agentSwitch(page)]) {
     await expect(field).toBeDisabled();
   }
   await expect(page.getByRole("button", { name: "Save File limits" })).toBeDisabled();
@@ -347,13 +568,18 @@ async function expectOnlyShown(page: Page, reason: string): Promise<void> {
 
 test.describe("on a server that saves no settings", () => {
   let studio: OwnStudio | undefined;
+  let model: StandInModelServer | undefined;
   test.afterEach(async () => {
     await studio?.stop();
+    await model?.stop();
     studio = undefined;
+    model = undefined;
   });
 
   test("without a store the page only shows, and says what makes it editable", async ({ page }, testInfo) => {
-    studio = await startOwnStudio({ ...SERVER, STORAGE_PROVIDER: "local" }, testInfo.outputPath("local"));
+    model = await startStandInModelServer();
+    const lines = { LLM_PROVIDER: "custom", LLM_API_URL: model.baseUrl, LLM_MODEL: model.model };
+    studio = await startOwnStudio({ ...SERVER, ...lines, STORAGE_PROVIDER: "local" }, testInfo.outputPath("local"));
     await page.goto(`${studio.origin}/admin/settings`);
     await signIn(page, ADMIN);
     await expectOnlyShown(
@@ -361,6 +587,9 @@ test.describe("on a server that saves no settings", () => {
       "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
     );
     await expect(listed(page, "STORAGE_PROVIDER")).toContainText("local");
+    // The model that is in use can be tested all the same.
+    await testConnection(page);
+    await expect(modelCard(page)).toContainText("The model works:");
   });
 
   test("under governance the page only shows, and says so", async ({ page }, testInfo) => {
