@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
-import {
-  ACCESS_REVIEW_HOLD_SENTENCE,
-  GOVERNANCE_HOLD_SENTENCE,
-  SIGN_IN_MODE_HOLD_SENTENCE,
-} from "@/lib/own-connections/sentences";
+import { switchValue } from "@/lib/config/switch-value";
 import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import type { EditedRow, FieldExtras } from "./SettingField";
 import { SettingsCard } from "./SettingsCard";
@@ -18,9 +14,6 @@ const FIELD_ORDER = [AGENT, OWN_CONNECTIONS, "LIBREDB_AGENT_THREAD_CONTEXT", TUR
 
 /** What the browser asks once, when a page of the editor opens. */
 const ASKED_ONCE = [AGENT, OWN_CONNECTIONS];
-
-/** The agent's sentences for what the environment holds it off with, whatever its switch says. */
-const HOLDS: readonly string[] = [GOVERNANCE_HOLD_SENTENCE, ACCESS_REVIEW_HOLD_SENTENCE, SIGN_IN_MODE_HOLD_SENTENCE];
 
 const AGENT_OFF =
   "Once saved, a question under way ends before its next request to the model or its next session on the database, what was answered stays, and everybody has the agent back when it is on again.";
@@ -38,7 +31,28 @@ function turnsTo(row: EditedRow | undefined, draft: string | undefined): string 
   return next === row.value ? null : next;
 }
 
-function fieldExtras(edit: AdminSettings, rows: readonly EditedRow[], isHeld: boolean): Record<string, FieldExtras> {
+/** Whether the operator lets nobody use a connection of their own, as src/lib/config/custom-connections.ts reads it. */
+function areOwnConnectionsOff(settings: readonly SettingRow[]): boolean {
+  const row = settings.find(({ name }) => name === "ALLOW_CUSTOM_CONNECTIONS");
+  if (row === undefined || !row.isSet) return false;
+  // A value that is not shown is none of the switch's spellings, and those count as off.
+  return row.value === null || !["on", "unset"].includes(switchValue(row.value));
+}
+
+/** Why the switch of AI on users' connections has no effect here, or null. */
+function withoutEffect(settings: readonly SettingRow[], isHeld: boolean): string | null {
+  if (isHeld) return "Without effect while the agent is held off.";
+  return areOwnConnectionsOff(settings)
+    ? "Without effect while ALLOW_CUSTOM_CONNECTIONS is off, because nobody can use a connection of their own."
+    : null;
+}
+
+function fieldExtras(
+  edit: AdminSettings,
+  rows: readonly EditedRow[],
+  isHeld: boolean,
+  ownIdle: string | null,
+): Record<string, FieldExtras> {
   const rowOf = (name: string) => rows.find((row) => row.name === name);
   const turned = (name: string) => turnsTo(rowOf(name), edit.drafts[name]);
   const held = isHeld && {
@@ -48,11 +62,12 @@ function fieldExtras(edit: AdminSettings, rows: readonly EditedRow[], isHeld: bo
   const range = rowOf(TURN_TIMEOUT)?.control;
   const own = turned(OWN_CONNECTIONS);
   return {
-    [AGENT]: { ...held, notes: turned(AGENT) === "false" ? [AGENT_OFF] : [] },
+    // The problem of the row says what holds the agent off.
+    [AGENT]: { ...held, lock: null, notes: turned(AGENT) === "false" ? [AGENT_OFF] : [] },
     [OWN_CONNECTIONS]: {
       ...held,
-      hints: isHeld ? ["Without effect while the agent is held off."] : [],
-      notes: own === null ? [] : [own === "true" ? OWN_CONNECTIONS_ON : OWN_CONNECTIONS_OFF],
+      hints: ownIdle === null ? [] : [ownIdle],
+      notes: own === null || ownIdle !== null ? [] : [own === "true" ? OWN_CONNECTIONS_ON : OWN_CONNECTIONS_OFF],
     },
     [TURN_TIMEOUT]: {
       hints:
@@ -126,15 +141,16 @@ export function AgentCard({
   modelCard: string;
 }) {
   const { edit, isOff } = card;
-  const { sentence } = answer.states.agent;
-  const isHeld = sentence !== null && HOLDS.includes(sentence);
+  const lockedBy = settings.find(({ name }) => name === AGENT)?.lockedBy ?? null;
+  // Another variable than its own keeps the switch out of force only where that one holds the agent off.
+  const isHeld = lockedBy !== null && lockedBy !== AGENT;
   const rows = FIELD_ORDER.flatMap((name) => settings.filter((setting) => setting.name === name));
   const isSeenLater = edit.notice?.names.some((name) => ASKED_ONCE.includes(name));
   return (
     <SettingsCard
       {...card}
       settings={rows}
-      extras={fieldExtras(edit, rows, isHeld)}
+      extras={fieldExtras(edit, rows, isHeld, withoutEffect(answer.settings, isHeld))}
       beforeFields={<AgentState answer={answer} modelCard={modelCard} isOff={isOff} />}
       afterSave={isSeenLater && <SeenAfterReload />}
     />

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
+import { customConnectionsAllowed } from "@/lib/config/custom-connections";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
   GOVERNANCE_HOLD_SENTENCE,
@@ -200,8 +201,10 @@ describe("the first line", () => {
 });
 
 describe("what holds the agent off", () => {
+  /** As the server answers it: the variable of the hold keeps the switch out of force, and what is saved stays shown. */
   const held = (hold: string, limits: Limits = {}) => {
-    const rows = agentRows(limits).map((row) => (row.name === AGENT ? { ...row, problem: `${hold}.` } : row));
+    const lockedBy = hold.split(" ")[0]!;
+    const rows = agentRows(limits).map((row) => (row.name === AGENT ? { ...row, lockedBy, problem: `${hold}.` } : row));
     return over(rows, off(hold));
   };
 
@@ -214,7 +217,10 @@ describe("what holds the agent off", () => {
       expect(described(field("AI on users' connections"))).toContain("Without effect while the agent is held off.");
       expect(LABELS.map((label) => field(label).disabled)).toEqual([true, true, false, false]);
       expect(inside.queryByRole("button", { name: /^Remove it/ })).toBeNull();
-      expect(view.getAllByRole("form")[1]?.textContent?.split(hold)).toHaveLength(2);
+      const words = view.getAllByRole("form")[1]?.textContent;
+      expect(words?.split(hold)).toHaveLength(2);
+      expect(words).not.toContain("Set by");
+      expect(field("Agent").textContent).toBe("Default: On");
     },
   );
 
@@ -222,6 +228,8 @@ describe("what holds the agent off", () => {
     const { inside, field } = await card(held(ACCESS_REVIEW_HOLD_SENTENCE, { saved: { [AGENT]: "false" } }));
     expect(field("Agent").textContent).toBe("Off");
     expect(inside.getByText("What is saved here is used once nothing holds the agent off.")).not.toBeNull();
+    expect(inside.queryByText(/Another value is saved here/)).toBeNull();
+    expect(inside.getAllByRole("button", { name: /^Remove it/ })).toHaveLength(1);
     reply = { json: { ...held(ACCESS_REVIEW_HOLD_SENTENCE), ...version(4) } };
     const button = inside.getByRole("button", { name: "Remove it: the saved value of Agent" });
     button.focus();
@@ -275,6 +283,37 @@ describe("a switch before it is saved", () => {
     expect(described(field("AI on users' connections"))).toContain(
       "Once saved, the agent and MCP leave these connections alone",
     );
+  });
+});
+
+describe("connections of people's own that this server does not open", () => {
+  const NAME = "ALLOW_CUSTOM_CONNECTIONS";
+  const HINT =
+    "Without effect while ALLOW_CUSTOM_CONNECTIONS is off, because nobody can use a connection of their own.";
+  const saved = process.env[NAME];
+  afterEach(() => {
+    if (saved === undefined) delete process.env[NAME];
+    else process.env[NAME] = saved;
+  });
+  const allow = (value: string | null, isSet = value !== null) =>
+    over([...agentRows(), settingRow({ name: NAME, group: "policy", label: "Connections of users", value, isSet })]);
+
+  test.each([null, "false", " OFF ", "'no'", "0", "maybe", "true", "On", '""'])(
+    "is said at the switch where the reader of the variable says off: %p",
+    async (value) => {
+      if (value === null) delete process.env[NAME];
+      else process.env[NAME] = value;
+      const { field, choose } = await card(allow(value));
+      const own = () => described(field("AI on users' connections"));
+      expect(own().includes(HINT)).toBe(!customConnectionsAllowed());
+      await choose("AI on users' connections", "On");
+      expect(own().includes("Once saved, the agent may use")).toBe(customConnectionsAllowed());
+    },
+  );
+
+  test("is said for a value that is not shown, which no reader takes for on", async () => {
+    const { field } = await card(allow(null, true));
+    expect(described(field("AI on users' connections"))).toContain(HINT);
   });
 });
 

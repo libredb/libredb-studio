@@ -117,20 +117,20 @@ describe("a field", () => {
   });
 
   test("a switch is chosen from its default, On and Off", async () => {
-    const agent = { name: "AGENT_SWITCH", group: "agent", label: "Agent", default: "true" } as const;
-    const row = settingRow({ ...agent, control: { kind: "switch" }, source: "default", value: "true" });
+    const given = { name: "A_SWITCH", group: "policy", label: "Switch", default: "true" } as const;
+    const row = settingRow({ ...given, control: { kind: "switch" }, source: "default", value: "true" });
     const off = { ...row, stored: storedValue({ value: "false", held: "false" }) };
-    const { view, form, field, sent, notice } = await card(over([row]), { json: over([off], 4) }, "Agent");
-    expect(field("Agent").textContent).toBe("Default: On");
-    fireEvent.keyDown(field("Agent"), { key: "ArrowDown" });
+    const { view, form, field, sent, notice } = await card(over([row]), { json: over([off], 4) }, "Policy");
+    expect(field("Switch").textContent).toBe("Default: On");
+    fireEvent.keyDown(field("Switch"), { key: "ArrowDown" });
     const options = await view.findAllByRole("option");
     expect(options.map(({ textContent }) => textContent)).toEqual(["Default: On", "On", "Off"]);
     fireEvent.click(options[2]!);
     await waitFor(() => expect(view.queryByRole("option")).toBeNull());
     fireEvent.submit(form);
     await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
-    expect(sent).toEqual([{ baseVersion: 3, set: { AGENT_SWITCH: "false" }, unset: [] }]);
-    expect(field("Agent").textContent).toBe("Off");
+    expect(sent).toEqual([{ baseVersion: 3, set: { A_SWITCH: "false" }, unset: [] }]);
+    expect(field("Switch").textContent).toBe("Off");
   });
 
   test("beside a text that is not saved it says what is, such as the value another person saved", async () => {
