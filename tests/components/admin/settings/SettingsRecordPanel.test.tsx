@@ -5,7 +5,7 @@
 import "../../../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import type { SettingsAnswer, SettingsRecord, SettingsSave, StoredValue } from "@/lib/settings/answer";
@@ -303,6 +303,7 @@ describe("the way back to an earlier version", () => {
     mockGlobalFetch({
       [REVERT_PATH]: ({ method }) =>
         method === "POST" ? { json: after } : { json: revertPreview({ version: 6, base: 8 }) },
+      [SETTINGS_PATH]: { json: refused(RESTARTED, HELD_NOTHING, { history }) },
     });
     fireEvent.click(within(region).getByRole("button", { name: "Go back to version 6" }));
     const dialog = view.getByRole("alertdialog");
@@ -311,6 +312,18 @@ describe("the way back to an earlier version", () => {
     expect(view.queryByRole("region", { name: "The stored settings need your decision" })).toBeNull();
     expect(view.getByRole("region", { name: "History" }).contains(said)).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(view.getByRole("heading", { level: 2, name: "Settings" })));
+  });
+
+  test("opens no preview while a decision is sent", async () => {
+    const { view, region } = await panel(refused(RESTARTED, HELD_NOTHING, { history: GENUINE }));
+    let answer = (_reply: { json: SettingsAnswer }) => {};
+    mockGlobalFetch({ [SETTINGS_PATH]: () => new Promise((resolve) => (answer = resolve)) });
+    fireEvent.click(within(region).getByRole("button", { name: DISCARD }));
+    const button = within(region).getByRole("button", { name: "Go back to version 6" });
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(button);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    await act(async () => answer({ json: settingsAnswer() }));
   });
 
   test("is not offered while this Studio holds a record, which can be kept", async () => {

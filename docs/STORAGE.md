@@ -996,7 +996,7 @@ The record was changed or deleted outside Studio, a newer Studio wrote it, or th
 The page shows what the store holds and, on a Studio that was running at the time, what that Studio still holds.
 **Keep the values in force** saves the second as a new version, **Put the values in the store in force** saves the first, and **Discard them** removes every saved value and the saved key.
 A Studio that was started since offers **Go back to version N** in place of the first: the newest version that is as Studio saved it, unless none of the newest 20 is.
-The **History** card at the end of the page goes back to any other one.
+The **History** card at the end of the page goes back to any other version it lists, if that one is as Studio saved it.
 Going back shows first what it changes.
 With every way but **Discard them**, a saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
 Each way needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.

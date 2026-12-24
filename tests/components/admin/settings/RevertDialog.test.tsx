@@ -11,6 +11,7 @@ import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDraf
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { appFetch, onSessionEnded, reportSessionEnded } from "@/lib/config/base-path";
 import type { RevertPreview, SettingsAnswer, SettingsRevert } from "@/lib/settings/answer";
+import { STORE_FAILING } from "@/lib/settings/screen-sentences";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
   DOWNLOAD,
@@ -48,6 +49,18 @@ const refusal = (status: number, reason: string, error: string, more: object = {
   status,
   json: { error, reason, ...more },
 });
+
+/** What Studio answers while the store is silent: the settings from its memory, and no preview. */
+const SILENT = settingsAnswer({
+  record: settingsRecord({ sentence: STORE_FAILING }),
+  history: null,
+  settings: NOW.settings,
+});
+const NO_PREVIEW = refusal(503, "settings-store-unavailable", "The settings store did not answer.");
+const NOT_SAVED = "Nothing was saved: the settings store did not answer.";
+const NOT_CONFIRMED =
+  "The settings store did not confirm the save, so Studio does not know whether it was written. Load the settings again to see.";
+const UNCONFIRMED = refusal(503, "settings-store-unavailable", NOT_CONFIRMED);
 
 let settings: Reply[];
 let previews: Reply[];
@@ -140,7 +153,10 @@ describe("the preview", () => {
     await act(async () => answer({ json: revertPreview() }));
     await waitFor(() => expect(hasConfirm(dialog)).toBe(true));
     expect(asked).toEqual(["?version=1"]);
-    expect(within(dialog).getByText(/^Version 1 was saved by ada@example.com on /)).not.toBeNull();
+    expect(dialog.textContent).toContain("Version 1 was saved by ada@example.com on ");
+    expect(dialog.textContent).toContain(
+      "Going back saves its values as a new version. Every version stays in the store.",
+    );
   });
 
   test("shows each value now and in the version, a missing one as the default", async () => {
@@ -195,7 +211,7 @@ describe("the preview", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "API addressLLM_API_URLIts value is not shown, because it may hold a password or a key.",
+      "API addressLLM_API_URLOne of the two values cannot be used, so neither is shown.",
       "A_NEW_NAMEThis Studio does not know the setting, so its value is not shown.",
     ]);
   });
@@ -225,6 +241,17 @@ describe("the preview", () => {
     expect(
       within(goes.dialog).getByText(
         "Going back removes the saved key of the AI model: it was typed for another provider or address. Type it again afterwards.",
+      ),
+    ).not.toBeNull();
+    cleanup();
+    const environment = settingRow({ name: "LLM_API_KEY", group: "ai", label: "API key", secret: true, isSet: true });
+    const locked = await opened(
+      { key: "removed" },
+      { ...NOW, settings: [...NOW.settings, { ...environment, lockedBy: "LLM_API_KEY" }] },
+    );
+    expect(
+      within(locked.dialog).getByText(
+        "Going back removes the saved key of the AI model: it was typed for another provider or address.",
       ),
     ).not.toBeNull();
     cleanup();
@@ -312,6 +339,95 @@ describe("the preview", () => {
     expect(view.getByText("Version 4")).not.toBeNull();
   });
 
+  test("over a record changed outside Studio under the same number is that of a refused record", async () => {
+    const refused = settingsAnswer({
+      ...NOW,
+      record: settingsRecord({ state: "refused", reason: "changed", at: null, by: null, sentence: "Changed." }),
+      history: [strangeLine(3, "changed"), ...HISTORY.slice(1)],
+    });
+    settings = [{ json: NOW }, { json: refused }];
+    previews = [{ json: revertPreview({ changes: [] }) }];
+    const view = await page();
+    fireEvent.click(opener(view));
+    expect(await view.findByText("The stored settings changed meanwhile. Check the changes.")).not.toBeNull();
+    const dialog = view.getByRole("alertdialog");
+    expect(within(dialog).getByText("No value changes. A new version puts these values in force.")).not.toBeNull();
+    expect(hasConfirm(dialog)).toBe(true);
+  });
+
+  test("announces what it says, and that the changes are there", async () => {
+    let answer = (_reply: MockFetchResponse) => {};
+    previews = [new Promise((resolve) => (answer = resolve))];
+    const view = await page();
+    fireEvent.click(opener(view));
+    const reading = view.getByText("Reading what would change");
+    const region = reading.closest("[aria-live=polite]") as HTMLElement;
+    expect(region).not.toBeNull();
+    await act(async () => answer({ json: revertPreview() }));
+    await waitFor(() => expect(region.textContent).toBe("What would change is shown now."));
+    expect(view.getByRole("alertdialog").contains(region)).toBe(true);
+  });
+
+  test("leaves what is wrong with a typed text on its card", async () => {
+    const view = await page();
+    fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "x" } });
+    mockGlobalFetch({
+      [REVERT_PATH]: { json: revertPreview() },
+      [SETTINGS_PATH]: ({ method }) =>
+        method === "POST"
+          ? refusal(400, "settings-invalid", "Nothing was saved.", { problems: { [UPLOAD]: "Type a number." } })
+          : { json: NOW },
+    });
+    fireEvent.submit(view.getByRole("form", { name: "File limits" }));
+    await view.findByText("Type a number.");
+    fireEvent.click(opener(view));
+    await view.findByText("What would change is shown now.");
+    expect(view.getByText("Type a number.")).not.toBeNull();
+  });
+
+  test("a late answer about the page to a preview that was closed changes nothing", async () => {
+    let first = (_reply: MockFetchResponse) => {};
+    settings = [{ json: NOW }, new Promise((resolve) => (first = resolve)), { json: NOW }];
+    previews = [{ json: revertPreview() }, { json: revertPreview({ version: 2, changes: [] }) }];
+    const view = await page();
+    fireEvent.click(opener(view));
+    await waitFor(() => expect(settings).toHaveLength(1));
+    fireEvent.click(await view.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(opener(view, 2));
+    expect(await view.findByText("This version holds what is stored now.")).not.toBeNull();
+    await act(async () => first({ json: OVERTAKEN }));
+    expect(view.queryByText("This version holds what is stored now.")).not.toBeNull();
+    expect(view.queryByText("Version 4")).toBeNull();
+  });
+
+  test("the list can be scrolled with the keyboard", async () => {
+    const { dialog } = await opened();
+    expect(within(dialog).getByRole("region", { name: "What changes" }).tabIndex).toBe(0);
+  });
+
+  test("a new label is named as one, with what it does to the tokens", async () => {
+    const label = { name: "LIBREDB_MCP_TOKEN_LABEL", label: "Token label", now: "team-a" };
+    const { dialog } = await opened({ changes: [revertChange({ ...label, then: null, renewed: true })] });
+    expect(within(dialog).getByRole("listitem").textContent).toBe(
+      "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aAfter going backA new labelStudio makes a new label, so every MCP token made so far stops working.",
+    );
+    cleanup();
+    const hidden = await opened({ changes: [revertChange({ ...label, now: null, shown: false, renewed: true })] });
+    expect(within(hidden.dialog).getByRole("listitem").textContent).toEndWith(
+      "One of the two values cannot be used, so neither is shown.Studio makes a new label, so every MCP token made so far stops working.",
+    );
+  });
+
+  test("a long name of a person is cut into lines, and its direction ends with it", async () => {
+    const by = `\u202E${"x".repeat(200)}`;
+    const { view, dialog } = await opened({ by }, { ...NOW, history: [historyLine({ version: 1, by })] });
+    expect(within(dialog).getByText(by).tagName).toBe("BDI");
+    expect(dialog.className).toContain("grid-cols-[minmax(0,1fr)]");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    expect(view.getByText(by).tagName).toBe("BDI");
+  });
+
   test("a late answer to a preview that was closed changes nothing", async () => {
     let first = (_reply: MockFetchResponse) => {};
     const second = revertPreview({ version: 2, changes: [] });
@@ -353,15 +469,65 @@ describe("going back", () => {
     expect(view.getAllByText(DONE)).toHaveLength(1);
     expect(within(card).getAllByRole("listitem")[0].textContent).toContain("Went back to version 1 by ada@example.com");
     expect((view.getByLabelText("Largest upload") as HTMLInputElement).value).toBe("5");
-    await waitFor(() => expect(document.activeElement).toBe(opener(view)));
+    // The sentence stands under the heading, which can be far above the button that was pressed.
+    await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("heading", { name: "History" })));
   });
 
-  test("gives the keyboard to the heading where the button is no longer there", async () => {
-    posts = [{ json: { ...BACK, history: BACK.history?.slice(0, 3) } }];
+  test("closed without going back, gives the keyboard to the heading where the button is no longer there", async () => {
+    const { view, dialog } = await opened();
+    posts = [UNCONFIRMED];
+    settings = [{ json: { ...OVERTAKEN, history: OVERTAKEN.history?.slice(0, 3) ?? null } }];
+    previews = [{ json: revertPreview({ base: 4 }) }];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(/^Nothing was saved\. Version 4/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    await waitFor(() => expect(document.activeElement).toBe(view.getByRole("heading", { name: "History" })));
+  });
+
+  test("says of a version that was overtaken before the answer only what is true of it", async () => {
+    posts = [
+      {
+        json: {
+          ...OVERTAKEN,
+          record: settingsRecord({ version: 5, by: "bob@example.com" }),
+          history: [historyLine({ version: 5, by: "bob@example.com" }), ...(BACK.history ?? [])],
+        },
+      },
+    ];
     const { view, dialog } = await opened();
     fireEvent.click(confirm(dialog));
     await isGone(view);
-    await waitFor(() => expect(document.activeElement).toBe(view.getByRole("heading", { name: "History" })));
+    expect(
+      view.getByText("Version 4 was saved with the values of version 1, and version 5 came after it."),
+    ).not.toBeNull();
+    expect(view.queryByText(/is in force, with the values/)).toBeNull();
+  });
+
+  test("does not say that the version is in force once the record is not", async () => {
+    const { view, dialog } = await opened();
+    fireEvent.click(confirm(dialog));
+    expect(await view.findByText(DONE)).not.toBeNull();
+    settings = [
+      {
+        json: {
+          ...BACK,
+          record: settingsRecord({
+            version: 4,
+            state: "refused",
+            reason: "changed",
+            at: null,
+            by: null,
+            sentence: "C.",
+          }),
+        },
+      },
+    ];
+    previews = [{ json: revertPreview({ version: 2, base: 4 }) }];
+    fireEvent.click(opener(view, 2));
+    fireEvent.click(await view.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByText("C.")).not.toBeNull());
+    expect(view.queryByText(DONE)).toBeNull();
   });
 
   test("two clicks send one request, and the preview stays until it is answered", async () => {
@@ -403,7 +569,7 @@ describe("what keeps it from being carried out", () => {
     const now = revertChange({ name: UPLOAD, label: "Largest upload", now: "99", then: "5" });
     previews = [{ json: revertPreview({ base: 4, changes: [now] }) }];
     fireEvent.click(confirm(dialog));
-    const sentence = "Version 4 was saved by bob@example.com meanwhile. Check the changes again.";
+    const sentence = "Nothing was saved. Version 4 was saved by bob@example.com meanwhile. Check the changes again.";
     expect(await within(dialog).findByText(sentence)).not.toBeNull();
     expect(within(dialog).getByText("99 bytes")).not.toBeNull();
     expect(sent).toHaveLength(1);
@@ -419,7 +585,9 @@ describe("what keeps it from being carried out", () => {
     previews = [{ json: revertPreview({ base: 4 }) }];
     fireEvent.click(confirm(dialog));
     expect(
-      await within(dialog).findByText("The stored settings changed meanwhile. Check the changes again."),
+      await within(dialog).findByText(
+        "Nothing was saved. The stored settings changed meanwhile. Check the changes again.",
+      ),
     ).not.toBeNull();
   });
 
@@ -439,6 +607,7 @@ describe("what keeps it from being carried out", () => {
     posts = [refusal(409, "settings-record-refused", error)];
     previews = [refusal(409, "settings-record-refused", error)];
     fireEvent.click(confirm(dialog));
+    // Once, though both requests were refused with it.
     expect(await within(dialog).findByText(error)).not.toBeNull();
     await waitFor(() => expect(hasConfirm(dialog)).toBe(false));
   });
@@ -466,16 +635,21 @@ describe("what keeps it from being carried out", () => {
     expect(asked).toHaveLength(1);
   });
 
-  test("a store that does not answer keeps the preview, and says when it answers again", async () => {
-    const error = "Nothing was saved: the settings store did not answer.";
+  test("a store that does not answer: says that nothing was saved, until it answers again", async () => {
     const { view, dialog } = await opened();
-    posts = [refusal(503, "settings-store-unavailable", error, { nothingSaved: true }), { json: BACK }];
-    settings = [new Error("offline")];
+    posts = [refusal(503, "settings-store-unavailable", NOT_SAVED, { nothingSaved: true }), { json: BACK }];
+    settings = [{ json: SILENT }];
+    previews = [NO_PREVIEW];
     fireEvent.click(confirm(dialog));
-    expect(await within(dialog).findByText(error)).not.toBeNull();
-    posts.unshift(refusal(503, "settings-store-unavailable", error, { nothingSaved: true }));
+    expect(await within(dialog).findByText(NOT_SAVED)).not.toBeNull();
+    expect(hasConfirm(dialog)).toBe(false);
+    const again = () => fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
+    again();
+    await waitFor(() => expect(within(dialog).queryByText(NOT_SAVED)).toBeNull());
+    expect(await within(dialog).findByText(NOT_SAVED)).not.toBeNull();
     settings = [{ json: NOW }];
-    fireEvent.click(confirm(dialog));
+    previews = [{ json: revertPreview() }];
+    again();
     expect(
       await within(dialog).findByText(
         "Nothing was saved, and the settings store answers again. Check the changes and try again.",
@@ -483,6 +657,73 @@ describe("what keeps it from being carried out", () => {
     ).not.toBeNull();
     fireEvent.click(confirm(dialog));
     await isGone(view);
+  });
+
+  test("a store that is silent after the write: says that it is not known, and finds it once the store answers", async () => {
+    const { view, dialog } = await opened();
+    posts = [UNCONFIRMED];
+    settings = [{ json: SILENT }];
+    previews = [NO_PREVIEW];
+    fireEvent.click(confirm(dialog));
+    expect(await within(dialog).findByText(NOT_CONFIRMED)).not.toBeNull();
+    // It answers, but not yet with the versions, which alone tell whose the newest one is.
+    settings = [{ json: { ...BACK, history: null } }];
+    previews = [{ json: revertPreview({ base: 4, changes: [] }) }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
+    expect(await within(dialog).findByText(`${NOT_CONFIRMED} The history could not be read this time.`)).not.toBeNull();
+    expect(dialog.textContent).not.toContain("meanwhile");
+    settings = [{ json: BACK }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
+    await isGone(view);
+    expect(view.getByText(DONE)).not.toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  test("an unconfirmed version is recognised in the preview of another one too", async () => {
+    const { view, dialog } = await opened();
+    posts = [UNCONFIRMED];
+    settings = [{ json: SILENT }];
+    previews = [NO_PREVIEW];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(NOT_CONFIRMED);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    // The card holds no versions while the store is silent.
+    settings = [{ json: NOW }];
+    fireEvent.click(within(view.getByRole("region", { name: "History" })).getByRole("button", { name: "Load again" }));
+    await waitFor(() => expect(opener(view, 2)).not.toBeNull());
+    settings = [{ json: BACK }];
+    previews = [{ json: revertPreview({ version: 2, base: 4 }) }];
+    fireEvent.click(opener(view, 2));
+    expect(await view.findByText(`${DONE} Check the changes.`)).not.toBeNull();
+    expect(view.getByRole("alertdialog", { name: "Go back to version 2?" }).textContent).not.toContain("meanwhile");
+  });
+
+  test("a write that arrives after the store was asked for it is not somebody else's", async () => {
+    const { view, dialog } = await opened();
+    posts = [UNCONFIRMED, refusal(409, "settings-conflict", "Nothing was saved.")];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(/^Going back was not confirmed, and version 3 is still/);
+    settings = [{ json: BACK }];
+    previews = [{ json: revertPreview({ base: 4, changes: [] }) }];
+    fireEvent.click(confirm(dialog));
+    await isGone(view);
+    expect(view.getByText(DONE)).not.toBeNull();
+  });
+
+  test("a refusal that is certain is not taken for carried out by an older version like it", async () => {
+    const { view, dialog } = await opened();
+    posts = [refusal(503, "settings-store-unavailable", NOT_SAVED, { nothingSaved: true })];
+    // Bob went back to the same version.
+    settings = [{ json: { ...BACK, record: settingsRecord({ version: 4, by: "bob@example.com" }) } }];
+    previews = [{ json: revertPreview({ base: 4, changes: [] }) }];
+    fireEvent.click(confirm(dialog));
+    expect(
+      await within(dialog).findByText(
+        "Nothing was saved. Version 4 was saved by bob@example.com meanwhile. Check the changes again.",
+      ),
+    ).not.toBeNull();
+    expect(view.queryByText(DONE)).toBeNull();
   });
 
   test("no answer: the settings say whether it was carried out", async () => {
@@ -501,41 +742,83 @@ describe("what keeps it from being carried out", () => {
         "Going back was not confirmed, and version 3 is still the newest one. Check the changes and try again.",
       ),
     ).not.toBeNull();
+    posts = [new Error("offline")];
     settings = [new Error("offline")];
+    previews = [new Error("offline")];
     fireEvent.click(confirm(not.dialog));
-    expect(await within(not.dialog).findByText(/ So it is not known whether Studio went back\.$/)).not.toBeNull();
-    expect(hasConfirm(not.dialog)).toBe(true);
+    expect(
+      await within(not.dialog).findByText(
+        "Studio could not be reached (offline). So it is not known whether Studio went back.",
+      ),
+    ).not.toBeNull();
   });
 
-  test("a version that is saved and not read back yet is not called unknown, and can be looked at again", async () => {
+  test("a version that is saved and not read back yet is not called unknown, and is found by looking again", async () => {
     const error = "Version 4 is saved, but Studio could not read it back. Load the settings again.";
-    const { dialog } = await opened();
+    const { view, dialog } = await opened();
     posts = [refusal(503, "settings-store-unavailable", error, { version: 4 })];
     settings = [new Error("offline")];
     fireEvent.click(confirm(dialog));
-    expect(await within(dialog).findByText(error)).not.toBeNull();
+    expect(await within(dialog).findByText(`${error} Studio could not be reached (offline).`)).not.toBeNull();
     settings = [{ json: BACK }];
     previews = [{ json: revertPreview({ base: 4, changes: [] }) }];
     fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
-    expect(await within(dialog).findByText("This version holds what is stored now.")).not.toBeNull();
-    expect(hasConfirm(dialog)).toBe(false);
+    await isGone(view);
+    expect(view.getByText(DONE)).not.toBeNull();
   });
 
-  test("while the preview is read again a click on the old one sends nothing", async () => {
+  test("while a request runs, nothing else can be sent and the dialog says that it is busy", async () => {
     const { dialog } = await opened();
-    posts = [refusal(503, "settings-store-unavailable", "It did not answer.", { nothingSaved: true })];
-    settings = [new Error("offline")];
+    const list = within(dialog).getByRole("region", { name: "What changes" });
+    expect(list.getAttribute("aria-busy")).toBe("false");
+    let answer = (_reply: MockFetchResponse) => {};
+    posts = [new Promise((resolve) => (answer = resolve))];
     fireEvent.click(confirm(dialog));
-    const again = await within(dialog).findByRole("button", { name: "Load again" });
+    expect(confirm(dialog).getAttribute("aria-disabled")).toBe("true");
+    await act(async () => answer({ status: 429, json: { error: "Too many requests." } }));
+    await waitFor(() => expect(confirm(dialog).getAttribute("aria-disabled")).toBe("false"));
+  });
+
+  test("while the preview is read again a click on the old one sends nothing, and one reading runs", async () => {
+    const { dialog } = await opened({ needsRecentSignIn: true }, { ...NOW, signedInRecently: false });
     let answer = (_reply: MockFetchResponse) => {};
     settings = [{ json: NOW }];
     previews = [new Promise((resolve) => (answer = resolve))];
-    fireEvent.click(again);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    await shownAgain();
+    await shownAgain();
+    expect(asked).toHaveLength(2);
+    const list = within(dialog).getByRole("region", { name: "What changes" });
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(confirm(dialog).getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(confirm(dialog));
     await act(async () => answer({ json: revertPreview() }));
     await waitFor(() => expect(confirm(dialog).getAttribute("aria-disabled")).toBe("false"));
-    expect(sent).toHaveLength(1);
+    expect(sent).toEqual([]);
+  });
+
+  test("the button is closed while another request of the page runs", async () => {
+    const { view, dialog } = await opened();
+    fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "9" } });
+    let answer = (_reply: MockFetchResponse) => {};
+    mockGlobalFetch({ [SETTINGS_PATH]: () => new Promise((resolve) => (answer = resolve)) });
+    fireEvent.submit(view.getByRole("form", { name: "File limits", hidden: true }));
+    await waitFor(() => expect(confirm(dialog).getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(confirm(dialog));
+    await act(async () => answer({ json: NOW }));
+    await waitFor(() => expect(confirm(dialog).getAttribute("aria-disabled")).toBe("false"));
+    expect(sent).toEqual([]);
+  });
+
+  test("sends the version the preview was made on, also where the page shows another one", async () => {
+    // Saved between the two answers: the preview is older than the page.
+    const { dialog } = await opened();
+    settings = [{ json: OVERTAKEN }];
+    posts = [refusal(409, "settings-conflict", "Nothing was saved."), refusal(429, "x", "Too many requests.")];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(/^Nothing was saved\. Version 4/);
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText("Too many requests.");
+    expect(sent.map(({ baseVersion }) => baseVersion)).toEqual([3, 3]);
   });
 
   test("no answer: the version in force that went back there before is not taken for this one", async () => {
@@ -556,7 +839,9 @@ describe("what keeps it from being carried out", () => {
     settings = [{ json: OVERTAKEN }];
     previews = [{ json: revertPreview({ base: 4 }) }];
     fireEvent.click(confirm(dialog));
-    expect(await within(dialog).findByText(/^Version 4 was saved by bob@example.com meanwhile/)).not.toBeNull();
+    expect(
+      await within(dialog).findByText(/^Nothing was saved\. Version 4 was saved by bob@example.com meanwhile/),
+    ).not.toBeNull();
     expect(view.queryByText(DONE)).toBeNull();
   });
 
@@ -574,7 +859,7 @@ describe("what keeps it from being carried out", () => {
 describe("the sign-in it needs", () => {
   const OLD = { ...NOW, signedInRecently: false };
   const NEEDED = "This needs a sign-in from the last 10 minutes.";
-  const isClosed = (dialog: HTMLElement) => (confirm(dialog) as HTMLButtonElement).disabled;
+  const isClosed = (dialog: HTMLElement) => confirm(dialog).getAttribute("aria-disabled") === "true";
 
   test("an old one closes the button, only where the version needs a recent one", async () => {
     const needs = await opened({ needsRecentSignIn: true }, OLD);
@@ -603,14 +888,21 @@ describe("the sign-in it needs", () => {
     await isGone(view);
   });
 
-  test("a page that grew old shows it once Studio refuses", async () => {
+  test("a page that grew old shows it once Studio refuses, and the keyboard stays in the dialog", async () => {
     const error = "Nothing was saved: this needs a sign-in from the last 10 minutes.";
     const { dialog } = await opened();
     posts = [refusal(403, "settings-sign-in-again", error)];
+    confirm(dialog).focus();
     fireEvent.click(confirm(dialog));
-    expect(await within(dialog).findByText(error)).not.toBeNull();
+    expect(await within(dialog).findByText("Nothing was saved.")).not.toBeNull();
     expect(within(dialog).getByText(NEEDED)).not.toBeNull();
+    expect(within(dialog).queryByText(error)).toBeNull();
     expect(isClosed(dialog)).toBe(true);
+    // A disabled element would lose the keyboard to the page behind the dialog.
+    expect((confirm(dialog) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(confirm(dialog));
+    fireEvent.click(confirm(dialog));
+    expect(sent).toHaveLength(1);
   });
 
   test("a session that ends keeps the page and the preview, and with it closed the browser goes to sign in", async () => {
@@ -672,6 +964,20 @@ describe("over a record that is not in force", () => {
     fireEvent.click(confirm(dialog));
     await isGone(view);
     expect(sent).toHaveLength(1);
+  });
+
+  test("a Studio that holds nothing calls the values those in the store, and says that none is in force", async () => {
+    const SENTENCE =
+      "Nothing in the store is in force yet: going back also puts the values of version 1 in force that are the same there.";
+    const none = await opened({}, refused(null));
+    expect(within(none.dialog).getByRole("listitem").textContent).toBe(
+      `Largest upload${UPLOAD}In the store7 bytesVersion 15 bytes`,
+    );
+    expect(within(none.dialog).getByText(SENTENCE)).not.toBeNull();
+    cleanup();
+    const held = await opened({}, refused(2));
+    expect(within(held.dialog).getByRole("listitem").textContent).toContain("Now7 bytes");
+    expect(within(held.dialog).queryByText(SENTENCE)).toBeNull();
   });
 
   test("a version without values says what applies then", async () => {

@@ -13,6 +13,7 @@ import { bySettingGroup, matchingSettings } from "@/components/admin/settings/se
 import { AgentCard } from "@/components/admin/settings/AgentCard";
 import { ModelCard } from "@/components/admin/settings/ModelCard";
 import type { EditedRow } from "@/components/admin/settings/SettingField";
+import { PlaceLink } from "@/components/admin/settings/PlaceLink";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
 import { isAboutPage, RequestNotice, SignInElsewhere, StoreNotices } from "@/components/admin/settings/SettingsNotices";
 import { RECORD_HEADING, SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
@@ -83,9 +84,9 @@ function SavedLast({ record }: { record: SettingsRecord }) {
       {`Version ${record.version}, saved by ${record.by} on `}
       <Time iso={record.at} />
       {". "}
-      <a href={`#${HISTORY_HEADING}`} className="text-brand hover:underline">
+      <PlaceLink place={HISTORY_HEADING} className="text-brand hover:underline">
         History
-      </a>
+      </PlaceLink>
     </p>
   );
 }
@@ -136,19 +137,19 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
     void edit.startOver(set, unset);
   }
 
-  function readAgain(heading = HEADING) {
-    keepFocus(RECORD_HEADING, heading);
+  function readAgain(...targets: readonly string[]) {
+    keepFocus(...targets);
     void edit.readAgain();
   }
 
   const cards = bySettingGroup(settings.filter((setting): setting is EditedRow => setting.control !== null));
   return (
     <>
-      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={() => readAgain()} />
+      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={() => readAgain(RECORD_HEADING, HEADING)} />
       <RequestNotice
         edit={edit}
         isHere={(notice) => record.state !== "refused" && isAboutPage(notice)}
-        onReadAgain={() => readAgain()}
+        onReadAgain={() => readAgain(RECORD_HEADING, HEADING)}
       />
       <GoingBackNotice answer={answer} goingBack={goingBack} from="panel" />
       {record.state === "refused" && (
@@ -157,7 +158,7 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           edit={edit}
           onDecide={decide}
           onGoBack={(version) => goingBack.open(version, "panel")}
-          onReadAgain={() => readAgain()}
+          onReadAgain={() => readAgain(RECORD_HEADING, HEADING)}
         />
       )}
       {cards.map(({ group, label, settings: rows }) => {
@@ -166,7 +167,11 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           <CopyToStudio of={label} id={`${id}-copy`} onClick={() => copying.start(group, `${id}-copy`, id)} />
         );
         const card = { id, label, settings: rows, edit, isOff, action };
-        if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={() => readAgain()} />;
+        if (group === "ai") {
+          return (
+            <ModelCard key={group} {...card} answer={answer} onReadAgain={() => readAgain(RECORD_HEADING, HEADING)} />
+          );
+        }
         if (group === "agent") return <AgentCard key={group} {...card} answer={answer} modelCard={cardId("ai")} />;
         return <SettingsCard key={group} {...card} intro={INTROS[group]} />;
       })}
@@ -200,6 +205,7 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           asked={goingBack.asked}
           answer={answer}
           goingBack={goingBack}
+          isPageBusy={edit.saving}
           hasDrafts={Object.keys(edit.drafts).length > 0}
           focusAfter={[RECORD_HEADING, goingBack.asked.from === "history" ? HISTORY_HEADING : HEADING]}
         />

@@ -5,7 +5,7 @@
 import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import type { HistoryLine, SettingsAnswer } from "@/lib/settings/answer";
@@ -137,8 +137,13 @@ describe("the list", () => {
 
   test("the sentence about the version in force leads to it", async () => {
     const { view, region } = await card({ history: THREE });
-    const target = view.getByRole("link", { name: "History" }).getAttribute("href")?.slice(1) ?? "";
-    expect(document.getElementById(target)).toBe(within(region).getByRole("heading", { name: "History" }));
+    const link = view.getByRole("link", { name: "History" });
+    const heading = within(region).getByRole("heading", { name: "History" });
+    expect(document.getElementById(link.getAttribute("href")?.slice(1) ?? "")).toBe(heading);
+    heading.scrollIntoView = () => {};
+    // It moves the keyboard itself, and the browser makes no history entry the router does not know.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(document.activeElement).toBe(heading);
   });
 
   test("over a record that is not in force the one held here is, and the ways back work while the cards are closed", async () => {
@@ -199,6 +204,36 @@ describe("the list", () => {
     fireEvent.click(again);
     await waitFor(() => expect(lines(region)).toHaveLength(3));
     await waitFor(() => expect(document.activeElement?.textContent).toBe("History"));
+  });
+
+  test("that is read again over a record that is not in force keeps the keyboard in the card", async () => {
+    const record = settingsRecord({ state: "refused", reason: "changed", heldVersion: 2, sentence: "Changed." });
+    const { region } = await card({ record, history: null }, settingsAnswer({ record, history: THREE }));
+    const again = within(region).getByRole("button", { name: "Load again" });
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => expect(lines(region)).toHaveLength(3));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("History"));
+  });
+
+  test("opens no preview while a request of the page runs, and says so on its buttons", async () => {
+    let answer = (_answer: { json: SettingsAnswer }) => {};
+    const { view, region } = await card({ history: THREE });
+    mockGlobalFetch({ [SETTINGS_PATH]: () => new Promise((resolve) => (answer = resolve)) });
+    fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "9" } });
+    fireEvent.submit(view.getByRole("form", { name: "File limits" }));
+    const button = within(region).getByRole("button", { name: "Go back to version 1" });
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(button);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    await act(async () => answer({ json: settingsAnswer({ history: THREE }) }));
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("false"));
+  });
+
+  test("has the place of the sentence about going back before there is one, for a screen reader", async () => {
+    const { region } = await card({ history: THREE });
+    const place = region.querySelector("p[aria-live=polite]");
+    expect(place?.textContent).toBe("");
   });
 
   test("is not there where nothing can be saved", async () => {

@@ -333,9 +333,9 @@ export function useAdminSettings() {
   }
 
   /** Shows `answer`, and lets go of what it holds and of `done`. */
-  function show(answer: SettingsAnswer, done?: SettingTexts) {
+  function show(answer: SettingsAnswer, done?: SettingTexts, keepsProblems = false) {
     setView({ kind: "ready", answer });
-    setProblems({});
+    if (!keepsProblems) setProblems({});
     settle(answer, done);
   }
 
@@ -561,7 +561,8 @@ export function useAdminSettings() {
     takeRefusal,
     // For another request of the page (use-going-back.ts, use-environment-copy.ts).
     alone,
-    show: (answer: SettingsAnswer) => show(answer),
+    // What is wrong with a typed text stays so over the same version.
+    show: (answer: SettingsAnswer) => show(answer, undefined, answer.record.version === answered()?.record.version),
     latest: answered,
   };
 }

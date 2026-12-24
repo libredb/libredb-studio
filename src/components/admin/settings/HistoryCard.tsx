@@ -24,8 +24,8 @@ const NAMES_SHOWN = 3;
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-secondary aria-disabled:opacity-50";
 
 /**
- * Says that a version was gone back to, where that was asked, for as long as the new version is the newest one. The
- * element is there before the sentence, so that a screen reader reads it out.
+ * Says that a version was gone back to, where that was asked, for as long as the newest version is the one of then and in
+ * force. The element is there before the sentence, so that a screen reader reads it out.
  */
 export function GoingBackNotice({
   answer,
@@ -36,7 +36,8 @@ export function GoingBackNotice({
   goingBack: GoingBack;
   from: AskedFrom;
 }) {
-  const isShown = wentBack?.from === from && wentBack.version === answer.record.version;
+  const { state, version } = answer.record;
+  const isShown = wentBack?.from === from && wentBack.version === version && state === "applied";
   return (
     <p aria-live="polite" className="text-sm text-success empty:absolute">
       {isShown && wentBack.sentence}
@@ -142,7 +143,7 @@ function VersionLine({
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm break-words text-fg-secondary">
           {`${doneText(line)} `}
-          <span className="font-medium text-fg">{by}</span>
+          <bdi className="font-medium text-fg">{by}</bdi>
           {" on "}
           {at !== null && <Time iso={at} />}
         </p>
