@@ -483,6 +483,7 @@ This version neither writes nor reads a row in them yet.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
 - `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
   Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
+  Each value opens only for its name and destination ([Where a sealed value opens](#where-a-sealed-value-opens)).
   Nothing else removes a row here, so whoever deletes versions with SQL leaves the sealed values in place.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
@@ -717,6 +718,7 @@ There is nothing to switch on.
 | `ssl.clientKey` | The TLS client private key |
 | `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase` | The SSH credentials |
 | `accounts.totp_secret`, `accounts.totp_pending` | An account's TOTP secret, and an enrolment not yet confirmed |
+| `settings_secrets.sealed` | A secret setting of the deployment |
 
 A field an engine declares for itself is sealed unless Studio's grant of the engine lists it as readable, and so is any other text field of a stored connection that neither core nor the engine names.
 `src/lib/storage/secret-fields.ts` is the authority.
@@ -734,6 +736,9 @@ Anywhere else it is left out of the answer and named in the server log, never re
 So an edit made in Studio seals the credentials again, because the browser sends them with the edit.
 An edit made outside Studio to an identity field, a row copied to another owner, or a value copied to another connection leaves the value unreadable until the user enters it again.
 A connection whose engine the server does not serve, because its provider package is missing or refused, is returned exactly as stored, and a save of it keeps its sealed values as they were.
+
+A secret setting of the deployment opens only under its own name and for its own destination: the provider and the address it is sent to, where an empty address stands for the provider's own.
+It opens only as a `v2` value, also in a store that still accepts version 1 and unsealed credentials.
 
 ### The key
 
