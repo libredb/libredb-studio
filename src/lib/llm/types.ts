@@ -135,15 +135,16 @@ export class LLMError extends Error {
 /**
  * Configuration error - missing or invalid config.
  *
- * `reason` marks the two cases a caller treats apart: `missing_credentials`, an AI setup that may be
- * absent on purpose, and `effort_refused`, an `LLM_MODEL_EFFORT` the configured model does not take,
- * which the agent's start path refuses in every mode rather than letting a run reach it.
+ * `reason` marks the cases a caller treats apart: `missing_credentials`, an AI setup that may be
+ * absent on purpose; `effort_refused`, an `LLM_MODEL_EFFORT` the configured model does not take;
+ * and `settings_unknown`, a stored setting whose value Studio does not know. The agent's start path
+ * refuses the last two in every mode rather than letting a run reach them.
  */
 export class LLMConfigError extends LLMError {
   constructor(
     message: string,
     provider?: LLMProviderType,
-    public readonly reason?: "missing_credentials" | "effort_refused",
+    public readonly reason?: "missing_credentials" | "effort_refused" | "settings_unknown",
   ) {
     super(message, provider);
     this.name = "LLMConfigError";

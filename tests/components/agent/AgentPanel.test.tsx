@@ -876,10 +876,18 @@ describe("for an administrator", () => {
   });
 
   test("without a model the panel says so, with the server's reason in Details", async () => {
-    const view = render(<AgentNotSetUp details="LLM_PROVIDER is not set." />);
+    const view = render(<AgentNotSetUp cause="model-not-set-up" details="LLM_PROVIDER is not set." />);
     expect(view.getByText("No model is set up on this server.")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
     await press(view, "Details");
     expect(view.getByText("LLM_PROVIDER is not set.")).toBeTruthy();
+  });
+
+  test("while the stored settings are unknown the panel says so, and not that no model is set up", async () => {
+    const view = render(<AgentNotSetUp cause="settings-unknown" details="The stored settings are not in force." />);
+    expect(view.getByText("Studio cannot use its stored settings, so the agent asks no model.")).toBeTruthy();
+    expect(view.queryByText("No model is set up on this server.")).toBeNull();
+    await press(view, "Details");
+    expect(view.getByText("The stored settings are not in force.")).toBeTruthy();
   });
 });

@@ -13,7 +13,7 @@ import {
   type StandInOptions,
   startStandInModelServer,
 } from "../../helpers/stand-in-model-server";
-import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => null);
 mock.module("@/lib/auth", () => ({ ...realAuth, getSession: mockGetSession }));
@@ -65,7 +65,7 @@ describe("GET /api/agent/window", () => {
   });
 
   test("has the stored settings checked after the session, before it reads any", async () => {
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
       process.env[AGENT_ENABLED_ENV] = "false";
     });
     try {

@@ -1,5 +1,7 @@
 import { describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
 import { LLMConfigError } from "@/lib/llm/types";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Environment Variable Management
@@ -7,7 +9,14 @@ import { LLMConfigError } from "@/lib/llm/types";
 
 let savedEnv: Record<string, string | undefined>;
 
-const LLM_ENV_KEYS = ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_API_URL", "LLM_MODEL_EFFORT"];
+const LLM_ENV_KEYS = [
+  "LLM_PROVIDER",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+  "LLM_API_URL",
+  "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
+];
 
 // ============================================================================
 // Module Mocks (must be before await import)
@@ -41,6 +50,21 @@ const { createLLMProvider, getDefaultProvider, resetDefaultProvider } = await im
 // ============================================================================
 
 describe("LLM Factory", () => {
+  test("building a provider with an unknown setting asks no server", async () => {
+    const asked = spyOn(globalThis, "fetch");
+    const remove = useStoredSettings("refused");
+    try {
+      await expect(createLLMProvider()).rejects.toMatchObject({
+        reason: "settings_unknown",
+        message: unknownSettingSentence("LLM_PROVIDER", "refused"),
+      });
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      remove();
+      asked.mockRestore();
+    }
+  });
+
   beforeEach(() => {
     savedEnv = {};
     for (const key of LLM_ENV_KEYS) {

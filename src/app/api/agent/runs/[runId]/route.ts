@@ -33,7 +33,8 @@ export async function GET(req: Request, { params }: RunParams) {
  * enforced by the run's own loop at its next checkpoint, which is the only place a
  * run's budget can be released with nothing in flight. A queued run
  * that no loop has picked up ends immediately, because it has no checkpoint to
- * reach.
+ * reach. It works also while a setting of the model is not known: the answer goes on
+ * with the configuration it began with, and stopping it asks no model.
  */
 export async function DELETE(req: Request, { params }: RunParams) {
   const { runId } = await params;
@@ -42,6 +43,7 @@ export async function DELETE(req: Request, { params }: RunParams) {
     bucket: "query",
     request: req,
     runId,
+    opensWhileUnknown: true,
   });
   if ("response" in access) return access.response;
 

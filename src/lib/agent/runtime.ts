@@ -39,7 +39,14 @@ import {
   secretsTextScrub,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { LLMAuthError, type LLMConfig, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import {
+  LLMAuthError,
+  type LLMConfig,
+  LLMConfigError,
+  LLMContextLengthError,
+  LLMError,
+  LLMRateLimitError,
+} from "@/lib/llm/types";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import { type ExecutionProfileDenyCode, ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import { accountAllowsRun } from "@/lib/local-accounts";
@@ -160,9 +167,9 @@ export function readAgentArtifact(correlationId: string, nowMs: number): Executi
 /**
  * The run service, over the durable backend T1 selected.
  *
- * @throws AgentRunStoreError with `RUNTIME_DISABLED` while the agent flag is off,
- *         which is the default. Routes check the flag first and answer 404, so
- *         reaching this throw means the flag changed under a live request.
+ * @throws AgentRunStoreError with `RUNTIME_DISABLED` while the agent is off for
+ *         another reason than an unknown setting. Routes check that first and answer 404,
+ *         so reaching this throw means it changed under a live request.
  */
 export async function getAgentRunService(): Promise<AgentRunService> {
   const world = await resolveAgentLedgerWorld();
@@ -329,11 +336,14 @@ interface DriveFailureWords {
   readonly modelConfig: LLMConfig | undefined;
 }
 
+const isDrivenElsewhere = (error: unknown): boolean =>
+  error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN";
+
 /**
  * Records a drive's failure on the run, unless the drive was refused because another already owns the run. That is
  * not a failure OF the run: it is healthy and in flight. Recording `failed` here would end the very run the first
  * drive is still carrying, so the refusal is left to the caller and nothing is written
- * to the ledger.
+ * to the ledger. `recordDriveFailure` finds out the same of a drive that failed before it claimed the run.
  */
 async function recordUnlessDrivenElsewhere(
   service: AgentRunService,
@@ -341,7 +351,7 @@ async function recordUnlessDrivenElsewhere(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  if (!(error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN")) {
+  if (!isDrivenElsewhere(error)) {
     await recordDriveFailure(service, runId, error, words);
   }
 }
@@ -360,6 +370,11 @@ async function recordUnlessDrivenElsewhere(
  * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
  * name the category of. A failure of the model's server records what that server said (`modelErrorOf`).
  *
+ * The ending is written under the claim of the run. A drive can fail before `runInvestigation` claims it, on a
+ * connection or a setting that changed meanwhile, while another drive holds the run and is answering: that one goes on
+ * and records its own ending. A dead process holds the run too until its claim lapses, so a drive that fails before
+ * that leaves the run as it is, with a line in the log, and one that fails later ends it.
+ *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
  * what the caller asked about; an execution still in flight is waited for first. Losing the
@@ -377,13 +392,26 @@ async function recordDriveFailure(
   const modelWindow = modelWindowOf(error);
   const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub, words.modelConfig);
   try {
-    await service.finish(runId, "failed", {
-      reason,
-      ...(sentence === undefined ? {} : { packageSentence: sentence }),
-      ...(modelWindow === undefined ? {} : { modelWindow }),
-      ...(modelError === undefined ? {} : { modelError }),
-    });
+    await service.claimDrive(runId);
+    try {
+      await service.finish(runId, "failed", {
+        reason,
+        ...(sentence === undefined ? {} : { packageSentence: sentence }),
+        ...(modelWindow === undefined ? {} : { modelWindow }),
+        ...(modelError === undefined ? {} : { modelError }),
+      });
+    } finally {
+      await service.releaseDrive(runId);
+    }
   } catch (recordingError) {
+    if (isDrivenElsewhere(recordingError)) {
+      logger.warn("An agent drive failed and this is not recorded on the run, which has ended or has another drive", {
+        route: "agent/runtime",
+        runId,
+        reason,
+      });
+      return;
+    }
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
 }
@@ -526,6 +554,12 @@ function classifyDriveFailure(
     anyone to the settings. The subclasses are checked before `LLMError` itself, which
     all of them extend.
   */
+  // Nor does an unknown setting say anything of a model: no server was asked. The reader is sent to the server log, and
+  // the sweep that took a run over writes no line of its own there.
+  if (error instanceof LLMConfigError && error.reason === "settings_unknown") {
+    logger.warn("Agent run cannot be driven", { route: "agent/runtime", error: error.name, message: error.message });
+    return "internal";
+  }
   if (error instanceof LLMRateLimitError) return "model-rate-limited";
   if (error instanceof LLMAuthError) return "model-unauthorized";
   // Nor is a request the model has no room for: the provider answered, and the next move is a smaller question or a

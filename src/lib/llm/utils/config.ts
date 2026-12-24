@@ -1,109 +1,55 @@
 /**
  * LLM Configuration Utilities
- * Environment variable resolution and default configuration
+ * The model settings, from the environment and then the stored settings, and the default configuration
  */
 
+import type { ModelSettingName } from "@/lib/settings/definitions";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { readSetting, type SettingSource } from "@/lib/settings/values";
+import {
+  DEFAULT_API_URLS,
+  DEFAULT_MODELS,
+  DEFAULT_PROVIDER,
+  httpAddress,
+  providerOf,
+  PROVIDERS,
+} from "../model-defaults";
 import { type LLMConfig, type LLMModelEffort, type LLMProviderType, LLM_MODEL_EFFORTS, LLMConfigError } from "../types";
 
-// ============================================================================
-// Default Configuration
-// ============================================================================
-
-export const DEFAULT_PROVIDER: LLMProviderType = "gemini";
-
-export const DEFAULT_MODELS: Record<LLMProviderType, string> = {
-  gemini: "gemini-2.5-flash",
-  openai: "gpt-4o",
-  ollama: "llama3.2",
-  custom: "gpt-3.5-turbo",
-};
-
-const VALID_PROVIDERS = Object.keys(DEFAULT_MODELS) as LLMProviderType[];
-
-export const DEFAULT_API_URLS: Record<string, string> = {
-  ollama: "http://localhost:11434/v1",
-  openai: "https://api.openai.com/v1",
-};
+export { DEFAULT_API_URLS, DEFAULT_MODELS, DEFAULT_PROVIDER, httpAddress };
 
 // ============================================================================
-// Environment Resolution
+// Reading the settings
 // ============================================================================
 
 /**
- * Whether the operator named a provider at all. A misspelling still counts: they meant to use AI,
- * and `resolveProvider` silently falls back, so the key error is the only thing left to tell them.
+ * The text of a model setting, or undefined where its default applies.
+ *
+ * @throws LLMConfigError with the reason `settings_unknown` where a stored value is not known. A default in its place
+ *         could send a question, or the key, to a server nobody chose.
  */
-function isProviderNamed(): boolean {
-  return (process.env.LLM_PROVIDER ?? "").trim() !== "";
-}
-
-/** The provider `LLM_PROVIDER` selects, without a word about a value it does not know: `resolveProvider` reports that. */
-export function providerInEffect(): LLMProviderType {
-  const provider = process.env.LLM_PROVIDER?.toLowerCase() as LLMProviderType;
-  return VALID_PROVIDERS.includes(provider) ? provider : DEFAULT_PROVIDER;
-}
-
-function resolveProvider(): LLMProviderType {
-  const provider = process.env.LLM_PROVIDER?.toLowerCase();
-  const inEffect = providerInEffect();
-
-  if (provider && provider !== inEffect) {
-    console.error(`[LLM] Invalid provider "${provider}", falling back to "${DEFAULT_PROVIDER}"`);
+function settingText(source: SettingSource, name: ModelSettingName): string | undefined {
+  const reading = source(name);
+  if (reading.from === "unknown") {
+    throw new LLMConfigError(unknownSettingSentence(name, reading.reason), undefined, "settings_unknown");
   }
-
-  return inEffect;
+  return reading.from === "default" ? undefined : reading.text;
 }
 
-function resolveApiKey(provider: LLMProviderType): string | undefined {
-  const apiKey = process.env.LLM_API_KEY;
-
-  // Ollama doesn't require API key
-  if (!apiKey && provider === "ollama") {
-    return undefined;
-  }
-
-  return apiKey;
+/** The provider that is set, for display only: the default while it is not known. A call goes through `resolveConfig`. */
+export function providerInEffect(source: SettingSource = readSetting): LLMProviderType {
+  const reading = source("LLM_PROVIDER");
+  return providerOf("text" in reading ? reading.text : undefined);
 }
 
-function resolveModel(provider: LLMProviderType): string {
-  const model = process.env.LLM_MODEL;
-  return model || DEFAULT_MODELS[provider];
-}
-
-function resolveApiUrl(provider: LLMProviderType): string | undefined {
-  // Primary: LLM_API_URL
-  const apiUrl = process.env.LLM_API_URL;
-  if (apiUrl) {
-    return apiUrl;
+/** The provider `text` names, with an error line for a name Studio does not know. */
+function resolveProvider(text: string | undefined): LLMProviderType {
+  const provider = providerOf(text);
+  const named = text?.toLowerCase();
+  if (named !== undefined && named !== provider) {
+    console.error(`[LLM] Invalid provider "${named}", falling back to "${DEFAULT_PROVIDER}"`);
   }
-
-  // Default URLs for specific providers
-  if (provider === "ollama") {
-    return DEFAULT_API_URLS.ollama;
-  }
-
-  if (provider === "openai") {
-    return DEFAULT_API_URLS.openai;
-  }
-
-  // Custom provider requires explicit URL
-  if (provider === "custom") {
-    return undefined;
-  }
-
-  return undefined;
-}
-
-/** `LLM_MODEL_EFFORT`, trimmed and lower-cased; unset or blank leaves the provider's default. */
-function resolveModelEffort(): string | undefined {
-  const effort = (process.env.LLM_MODEL_EFFORT ?? "").trim().toLowerCase();
-  return effort === "" ? undefined : effort;
-}
-
-/** `LLM_CONTEXT_WINDOW`, trimmed; unset or blank means that there is no setting. */
-function resolveContextWindow(): string | undefined {
-  const tokens = (process.env.LLM_CONTEXT_WINDOW ?? "").trim();
-  return tokens === "" ? undefined : tokens;
+  return provider;
 }
 
 // ============================================================================
@@ -111,19 +57,29 @@ function resolveContextWindow(): string | undefined {
 // ============================================================================
 
 /**
- * Resolve LLM configuration from environment variables with optional overrides
+ * Resolve the LLM configuration from its settings, with optional overrides. An overridden setting is not read.
+ *
+ * A provider that is named counts as named also where it is misspelled: whoever wrote it meant to use AI, and
+ * `resolveProvider` falls back, so the sentence about the missing key is the only thing left to tell them.
+ *
+ * @param source - where the settings are read, in place of the ones in force
+ * @throws LLMConfigError with the reason `settings_unknown` for the first setting that is not known
  */
-export function resolveConfig(overrides?: Partial<LLMConfig>): LLMConfig {
-  const provider = overrides?.provider ?? resolveProvider();
-  const modelEffort = overrides?.modelEffort ?? resolveModelEffort();
-  const contextWindow = overrides?.contextWindow ?? resolveContextWindow();
+export function resolveConfig(overrides: Partial<LLMConfig> = {}, source: SettingSource = readSetting): LLMConfig {
+  const providerText = overrides.provider ?? settingText(source, "LLM_PROVIDER");
+  const provider = overrides.provider ?? resolveProvider(providerText);
+  const apiUrl = overrides.apiUrl ?? settingText(source, "LLM_API_URL") ?? DEFAULT_API_URLS[provider];
+  const apiKey = overrides.apiKey ?? settingText(source, "LLM_API_KEY");
+  const model = overrides.model ?? settingText(source, "LLM_MODEL") ?? DEFAULT_MODELS[provider];
+  const modelEffort = overrides.modelEffort ?? settingText(source, "LLM_MODEL_EFFORT")?.trim().toLowerCase();
+  const contextWindow = overrides.contextWindow ?? settingText(source, "LLM_CONTEXT_WINDOW")?.trim();
 
   return {
     provider,
-    providerExplicit: overrides?.provider !== undefined || isProviderNamed(),
-    apiKey: overrides?.apiKey ?? resolveApiKey(provider),
-    model: overrides?.model ?? resolveModel(provider),
-    apiUrl: overrides?.apiUrl ?? resolveApiUrl(provider),
+    providerExplicit: providerText !== undefined,
+    apiKey,
+    model,
+    apiUrl,
     // Absent rather than undefined when unset, so a configuration without it is the same object
     // it was before the variable existed.
     ...(modelEffort === undefined ? {} : { modelEffort }),
@@ -203,9 +159,9 @@ const contextWindowMessage = (tokens: string): string =>
  */
 export function validateConfig(config: LLMConfig): void {
   // Validate provider
-  if (!VALID_PROVIDERS.includes(config.provider)) {
+  if (!PROVIDERS.includes(config.provider)) {
     throw new LLMConfigError(
-      `Invalid provider: ${config.provider}. Valid options: ${VALID_PROVIDERS.join(", ")}`,
+      `Invalid provider: ${config.provider}. Valid options: ${PROVIDERS.join(", ")}`,
       config.provider,
     );
   }
@@ -243,12 +199,6 @@ export function validateConfig(config: LLMConfig): void {
 // ============================================================================
 // Utility Functions
 // ============================================================================
-
-/** The address as a URL, or null where it is none that a model's server can be called at. */
-export function httpAddress(address: string): URL | null {
-  const url = URL.canParse(address) ? new URL(address) : null;
-  return url !== null && /^https?:$/.test(url.protocol) ? url : null;
-}
 
 /** So many characters of the key in a row are a part of it wherever they stand. */
 export const PART_OF_KEY = 8;

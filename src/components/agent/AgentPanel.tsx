@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
+import type { MissingAgent } from "@/hooks/use-agent-capability";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import type { AgentAttachment } from "@/lib/agent/attachments";
@@ -427,13 +428,13 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
   );
 }
 
-/** What an administrator sees while no model is set up. Nobody else is shown a panel then. */
-export function AgentNotSetUp({ details, sheet }: { readonly details: string; readonly sheet?: AgentSheet }) {
+/** What an administrator sees while no model is set up, or its settings are not known. Nobody else is shown a panel then. */
+export function AgentNotSetUp({ cause, details, sheet }: MissingAgent & { readonly sheet?: AgentSheet }) {
   return (
     <PanelFrame about={null} sheet={sheet}>
       <div className="p-3">
         <Notice
-          failure={failureOfCause("model-not-set-up")}
+          failure={failureOfCause(cause)}
           connection={ITS_CONNECTION}
           model={SOME_MODEL}
           keeps={false}

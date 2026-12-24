@@ -4,6 +4,7 @@
  */
 
 import { type LLMConfig, type LLMProvider, type LLMProviderType, type LLMStreamOptions, LLMConfigError } from "./types";
+import { withoutTrailingSlashes } from "./model-defaults";
 import { validateConfig, getSafeConfigForLogging, unconfiguredReason } from "./utils/config";
 import { failureWithoutModelSecrets, withoutModelSecrets } from "./utils/model-secrets";
 import { withRetry, type RetryOptions } from "./utils/retry";
@@ -126,6 +127,13 @@ export abstract class BaseLLMProvider implements LLMProvider {
       );
     }
     return this.config.apiKey;
+  }
+
+  /**
+   * Where a server that speaks OpenAI's chat completions is asked, from its address with or without a slash at the end
+   */
+  protected chatCompletionsUrl(address: string): string {
+    return `${withoutTrailingSlashes(address)}/chat/completions`;
   }
 
   /**

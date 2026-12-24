@@ -141,6 +141,21 @@ describe("OllamaProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("stream()", () => {
+    test("an address that ends in slashes is called without them", async () => {
+      const fetched = spyOn(globalThis, "fetch").mockImplementation((async () =>
+        createSSEResponse(["data: [DONE]\n\n"])) as unknown as typeof fetch);
+      try {
+        for (const apiUrl of ["http://llm.test/v1", "http://llm.test/v1/", "http://llm.test/v1//"]) {
+          await new OllamaProvider(makeConfig({ apiUrl })).stream(makeStreamOptions());
+        }
+        expect(new Set(fetched.mock.calls.map(([url]) => url))).toEqual(
+          new Set(["http://llm.test/v1/chat/completions"]),
+        );
+      } finally {
+        fetched.mockRestore();
+      }
+    });
+
     test.each([
       ["no key", undefined, "ollama"],
       ["an empty key", "", "ollama"],

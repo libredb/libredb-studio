@@ -23,6 +23,7 @@ import {
   type StoredSettings,
 } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
+import { isEditableSetting } from "./definitions";
 import { readDocument, type SettingsDocument, shownValues } from "./document";
 import type { RefusedReason } from "./screen-sentences";
 import { type SettingReading, STORED_SETTINGS_KEY, type StoredSettingsReader } from "./values";
@@ -317,9 +318,12 @@ export function createStoredSettings({
   return {
     read(name): SettingReading {
       if (held === null) return { from: "unknown", reason: refused === null ? "unread" : "refused" };
+      // A stored secret is never "not set", also where this version cannot open it.
+      if (Object.hasOwn(held.secrets, name)) return { from: "unknown", reason: "invalid" };
       const text = held.values[name];
       if (text === undefined) return { from: "default" };
-      return "problem" in acceptedText(name, text) ? { from: "unknown", reason: "invalid" } : { from: "store", text };
+      const usable = isEditableSetting(name) && !("problem" in acceptedText(name, text));
+      return usable ? { from: "store", text } : { from: "unknown", reason: "invalid" };
     },
     upToDate,
     snapshot: () => ({ held, storeVersion: lastRow?.version ?? 0, refused, sealed, failing }),

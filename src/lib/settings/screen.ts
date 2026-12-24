@@ -18,8 +18,8 @@ import { authSecretOrigins } from "@/lib/auth-bootstrap";
 import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provider";
 import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
-import { DEFAULT_API_URLS, DEFAULT_MODELS, DEFAULT_PROVIDER, providerInEffect } from "@/lib/llm/utils/config";
-import { GEMINI_DEFAULT_BASE_URL } from "@/lib/llm/utils/gemini-endpoint";
+import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
+import { providerInEffect } from "@/lib/llm/utils/config";
 import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
@@ -61,7 +61,7 @@ const LAUNCHER_VALUES: Partial<Record<SettingName, () => string | null>> = {
 /** The settings whose default depends on the model provider, each with its default for every provider. */
 const PROVIDER_DEFAULTS: Partial<Record<SettingName, Readonly<Record<string, string | null>>>> = {
   LLM_MODEL: DEFAULT_MODELS,
-  LLM_API_URL: { gemini: GEMINI_DEFAULT_BASE_URL, ...DEFAULT_API_URLS, custom: null },
+  LLM_API_URL: Object.fromEntries(PROVIDERS.map((provider) => [provider, ownAddress(provider)])),
 };
 
 /** The other defaults, each the constant its reader falls back to; of a switch, what the feature does without it. */

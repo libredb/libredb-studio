@@ -82,7 +82,7 @@ export class OllamaProvider extends BaseLLMProvider {
     messages: Array<{ role: string; content: string }>,
     options: LLMStreamOptions,
   ): Promise<Response> {
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await fetch(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

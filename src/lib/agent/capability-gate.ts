@@ -104,12 +104,13 @@ export function resetAgentCapabilityCache(): void {
  * a statement about a model's capabilities, and the start path must not gain a new way
  * to fail. The drive builds its own model moments later and reports that honestly.
  *
- * The one construction failure passed on is an `LLM_MODEL_EFFORT` the model does not take
- * (`effort_refused`), and it is checked in every mode, planning included. Building sends
- * nothing: `createAgentModel` asks the SDK's own request preparation, offline. Every mode
- * sends that effort, so a plan run would otherwise open, pay for a first turn the SDK sent at
- * another effort, and fail as `model-unavailable`; the route answers this error with its
- * sentence instead (503 `LLM_CONFIG`).
+ * Two construction failures are passed on, in every mode, planning included, and the route
+ * answers them with their sentence (503 `LLM_CONFIG`). One is an `LLM_MODEL_EFFORT` the model
+ * does not take (`effort_refused`). Building sends nothing: `createAgentModel` asks the SDK's
+ * own request preparation, offline. Every mode sends that effort, so a plan run would otherwise
+ * open, pay for a first turn the SDK sent at another effort, and fail as `model-unavailable`.
+ * The other is a stored setting whose value is not known (`settings_unknown`): the run could
+ * only open and fail.
  */
 export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabilityGateVerdict> {
   const config = resolveConfig();
@@ -117,7 +118,9 @@ export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabili
   try {
     model = await createAgentModel({ resolved: config });
   } catch (error) {
-    if (error instanceof LLMConfigError && error.reason === "effort_refused") throw error;
+    if (error instanceof LLMConfigError && (error.reason === "effort_refused" || error.reason === "settings_unknown")) {
+      throw error;
+    }
     logger.warn("Model could not be built for the capability gate; starting the run anyway", {
       route: "agent/capability-gate",
       error: error instanceof Error ? error.name : "unknown",

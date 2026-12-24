@@ -41,7 +41,7 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
-import { settingsChecks, useStoredSettings } from "../helpers/stored-settings";
+import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
@@ -337,6 +337,23 @@ describe("driveAgentRun", () => {
 
     expect(investigationCalls[1].resources.tracker).toBe(investigationCalls[0].resources.tracker);
     expect(investigationCalls[1].resources.artifacts).toBe(investigationCalls[0].resources.artifacts);
+  });
+
+  test("a drive that cannot resolve the connection leaves a run alone that another drive holds", async () => {
+    await openRun("arun_heldelsewhere");
+    const service = await getAgentRunService();
+    await service.claimDrive("arun_heldelsewhere");
+    mockResolveConnection.mockImplementationOnce(async () => {
+      throw new Error("the connection could not be read");
+    });
+    try {
+      await expect(driveAgentRun("arun_heldelsewhere")).rejects.toThrow("the connection could not be read");
+      expect((await service.status("arun_heldelsewhere"))?.record.status).toBe("queued");
+      // The claim is still the first drive's.
+      await expect(service.claimDrive("arun_heldelsewhere")).rejects.toThrow("already being driven");
+    } finally {
+      await service.releaseDrive("arun_heldelsewhere");
+    }
   });
 
   test("a refused second drive does not end the run the first drive is carrying", async () => {
@@ -936,7 +953,7 @@ describe("control 3.43: driveAgentRun, a failure whose text carries the connecti
     await openRun("arun_outcome_checked");
     mockResolveLedger.mockClear();
     let openedBefore = -1;
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
       openedBefore = mockResolveLedger.mock.calls.length;
     });
     try {

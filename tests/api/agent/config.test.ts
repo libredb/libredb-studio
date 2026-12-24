@@ -32,8 +32,9 @@ import {
 } from "@/lib/agent/config";
 import { resetTuning } from "@/lib/agent/model-tuning";
 import * as realAuth from "@/lib/auth";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
   role: "user",
@@ -119,7 +120,7 @@ function asAdmin(): void {
 describe("GET /api/agent/config", () => {
   test("has the stored settings checked after the session, before it reads any", async () => {
     configureModel();
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
       process.env[AGENT_ENABLED_ENV] = "false";
     });
     try {
@@ -132,6 +133,26 @@ describe("GET /api/agent/config", () => {
         reason: "OPERATOR_DISABLED",
       });
       expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+    }
+  });
+
+  test("an unknown setting is named to everyone, and its sentence to an administrator", async () => {
+    const remove = useStoredSettings("refused");
+    try {
+      const asked = async () => parseResponseJSON<Record<string, unknown>>(await GET());
+      expect(await asked()).toEqual({
+        enabled: false,
+        reason: "SETTINGS_UNKNOWN",
+        detail: "the agent is unavailable on this server; an administrator can see why",
+      });
+      asAdmin();
+      expect(await asked()).toMatchObject({
+        enabled: false,
+        reason: "SETTINGS_UNKNOWN",
+        detail: unknownSettingSentence("LLM_PROVIDER", "refused"),
+      });
     } finally {
       remove();
     }

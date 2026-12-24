@@ -9,6 +9,7 @@ import {
   GOVERNANCE_HOLD_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
+import { LLMConfigError } from "@/lib/llm/types";
 import { resolveConfig, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 
@@ -235,12 +236,17 @@ export type AgentRuntimeConfig =
  * operator sent to that variable would find nothing there to change.
  * `ACCESS_REVIEW_HOLD` is the cluster access review's hold, kept apart from
  * governance's because the variable that lifts it is another one.
+ *
+ * `SETTINGS_UNKNOWN` is separate from `NO_MODEL_CONFIGURED`: a model may well be set
+ * up, and Studio cannot tell, because it cannot use a stored setting. An operator told
+ * that no model is set up would type one that is already there.
  */
 export type AgentUnavailableReason =
   | "GOVERNANCE_HOLD"
   | "ACCESS_REVIEW_HOLD"
   | "OPERATOR_DISABLED"
   | "NO_MODEL_CONFIGURED"
+  | "SETTINGS_UNKNOWN"
   | "LEDGER_UNAVAILABLE"
   | "LEDGER_INCOMPATIBLE"
   | AgentConfigDenyCode;
@@ -447,7 +453,11 @@ export function agentStaleRunAfterMs(): number {
   return asked;
 }
 
-function availabilityWithoutIO(): AgentAvailability {
+/**
+ * The part of the agent's availability that needs no I/O, with its reason. A caller with more than one question asks
+ * once: every call resolves the model's configuration, which prints a line for a provider Studio does not know.
+ */
+export function availabilityWithoutIO(): AgentAvailability {
   const flag = readAgentEnableFlag();
   if (flag === "held") {
     return { available: false, reason: "GOVERNANCE_HOLD", detail: governanceHoldMessage() };
@@ -467,7 +477,12 @@ function availabilityWithoutIO(): AgentAvailability {
     validateConfig(config);
     validContextWindow(config);
   } catch (error) {
-    return { available: false, reason: "NO_MODEL_CONFIGURED", detail: describeCause(error) };
+    const isUnknown = error instanceof LLMConfigError && error.reason === "settings_unknown";
+    return {
+      available: false,
+      reason: isUnknown ? "SETTINGS_UNKNOWN" : "NO_MODEL_CONFIGURED",
+      detail: describeCause(error),
+    };
   }
 
   // `ledgerVerified: false` is the literal truth of this half: it asked nothing of
@@ -479,10 +494,9 @@ function availabilityWithoutIO(): AgentAvailability {
  * Whether the agent runtime is available on this server.
  *
  * **Deliberately synchronous**, and it therefore answers only the part that needs
- * no I/O. Five call sites read it inside request handling — three route handlers,
- * the run-access helper and `getAgentRuntimeConfig` — and a writable-path probe is
- * inherently async, so making this async would have turned a visibility question
- * into a signature change across all of them. The ledger half is answered by
+ * no I/O. Every agent route asks for that part inside request handling (`agentOff`), and a
+ * writable-path probe is inherently async, so making this async would have turned a
+ * visibility question into a signature change across all of them. The ledger half is answered by
  * `resolveAgentAvailability`, which the config probe route awaits.
  *
  * The consequence, stated rather than hidden: a deployment with a model but an
@@ -493,6 +507,12 @@ function availabilityWithoutIO(): AgentAvailability {
  */
 export function isAgentRuntimeEnabled(): boolean {
   return availabilityWithoutIO().available;
+}
+
+/** The sentence of the setting that is not known while the agent is off for that reason, else null. No I/O. */
+export function agentSettingsUnknown(): string | null {
+  const availability = availabilityWithoutIO();
+  return !availability.available && availability.reason === "SETTINGS_UNKNOWN" ? availability.detail : null;
 }
 
 /**
@@ -766,8 +786,12 @@ export function resolveAgentDurableBackend(): AgentDurableBackend {
  * The composed configuration. The backend is resolved only when the runtime is
  * enabled: while the agent is unavailable nothing builds a world, so refusing
  * over a variable no code path reads would take the server down for no gain.
+ *
+ * An unknown setting of the model keeps the backend: nothing new starts then
+ * (`agentOff`), but a drive has to reach the ledger to record how its run ended.
  */
 export function getAgentRuntimeConfig(): AgentRuntimeConfig {
-  if (!isAgentRuntimeEnabled()) return { enabled: false };
+  const availability = availabilityWithoutIO();
+  if (!availability.available && availability.reason !== "SETTINGS_UNKNOWN") return { enabled: false };
   return { enabled: true, backend: resolveAgentDurableBackend() };
 }

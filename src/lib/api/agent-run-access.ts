@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import type { AgentRunService, AgentRunStatusReport } from "@/lib/agent/run-service";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { getAgentRunService } from "@/lib/agent/runtime";
+import { agentOff } from "@/lib/api/agent-off";
 import type { ApiErrorResponse } from "@/lib/api/error-body";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { guardRoute } from "@/lib/api/require-session";
@@ -70,6 +70,8 @@ export async function accessAgentRun(opts: {
   bucket: "ai" | "query";
   request: Request;
   runId: string;
+  /** For Stop, which asks no model: it works also while a setting of the model is not known. */
+  opensWhileUnknown?: true;
 }): Promise<AgentRunAccess> {
   const guard = await guardRoute({
     route: opts.route,
@@ -78,7 +80,8 @@ export async function accessAgentRun(opts: {
     request: opts.request,
   });
   if ("response" in guard) return guard;
-  if (!isAgentRuntimeEnabled()) return { response: notFound() };
+  const off = agentOff(notFound, opts.opensWhileUnknown);
+  if (off !== null) return { response: off };
 
   const service = await getAgentRunService();
 

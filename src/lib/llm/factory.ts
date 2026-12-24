@@ -17,12 +17,12 @@ import { resolveConfig, getSafeConfigForLogging } from "./utils/config";
  * Uses dynamic imports to load providers on-demand, reducing initial memory usage
  *
  * @param config - Optional configuration overrides. If not provided,
- *                 configuration is resolved from environment variables.
+ *                 configuration is resolved from the model settings.
  * @returns Promise<LLMProvider> instance
  * @throws LLMConfigError if configuration is invalid
  *
  * @example
- * // Use environment configuration
+ * // Use the model settings
  * const provider = await createLLMProvider();
  *
  * @example

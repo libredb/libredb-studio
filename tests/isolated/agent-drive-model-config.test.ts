@@ -26,6 +26,7 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
@@ -34,6 +35,7 @@ import { type PlantedRun, packageEngineRun } from "../helpers/planted-sql-overla
 import { rankingSchema } from "../helpers/schema-ranking";
 import { servedResolveOver } from "../helpers/served-resolve";
 import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
+import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../helpers/stored-settings";
 
 const world = localWorldAt(ledgerFolder("agent-drive-model-config-"));
 const CONNECTION = { id: "seed:orders", name: "Orders", createdAt: new Date(0) };
@@ -154,6 +156,128 @@ async function driveToFailure() {
 
 const eventOf = <K extends AgentRunEvent["kind"]>(events: readonly AgentRunEvent[], kind: K) =>
   events.find((event): event is Extract<AgentRunEvent, { kind: K }> => event.kind === kind);
+
+describe("a question whose model settings became unknown before it is driven", () => {
+  test("is recorded as a failure of Studio, and no model server is asked", async () => {
+    const sentence = unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused");
+    const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
+    try {
+      const { thrown, log, events } = await driveToFailure();
+
+      const ending = eventOf(events, "run-finished");
+      expect(ending).toMatchObject({ status: "failed", reason: "internal" });
+      expect(ending?.modelError).toBeUndefined();
+      expect((thrown as Error).message).toBe(sentence);
+      // The panel sends the reader to the log, also where the caller of the drive writes no line of its own.
+      expect(log.split("\n").filter((line) => line.includes("cannot be driven"))).toEqual([
+        expect.stringContaining(sentence),
+      ]);
+      expect(log).not.toContain("model-unavailable");
+      expect([...first.asked, ...second.asked]).toEqual([]);
+    } finally {
+      remove();
+    }
+  });
+});
+
+describe("a run that another drive holds, when a second drive finds the model settings unknown", () => {
+  const unknown = { ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } } as const;
+  const sentence = unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused");
+  const endings = async (runId: string) =>
+    (await (await getAgentRunService()).status(runId))?.record.events.filter(({ kind }) => kind === "run-finished");
+
+  test("in this process it goes on, and is recorded once, as succeeded", async () => {
+    const runId = await openRun();
+    let remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+    let refused: Promise<unknown> = Promise.resolve(null);
+    try {
+      first.play(() => {
+        if (first.turns.length > 1) return { text: "One order is open." };
+        remove();
+        remove = useStoredSettings(unknown);
+        refused = driveAgentRun(runId).catch((error: unknown) => error);
+        return { ...READ, delayMs: 400 };
+      });
+
+      const result = await driveAgentRun(runId);
+
+      expect(await refused).toMatchObject({ message: sentence });
+      expect(result.status).toBe("succeeded");
+      expect(await endings(runId)).toMatchObject([{ status: "succeeded" }]);
+    } finally {
+      remove();
+    }
+  });
+
+  test("in another process it is left alone while its claim is fresh, and ended once after that", async () => {
+    const runId = await openRun();
+    const remove = useStoredSettings(unknown);
+    try {
+      const store = new realRunStore.AgentRunStore({ world });
+      await store.tryClaimDrive(runId, "elsewhere", Date.now() + 60_000);
+      const warned = spyOn(logger, "warn");
+      try {
+        await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+        // Nothing in the ledger tells of this failure, so the log does.
+        expect(warned.mock.calls.filter(([line]) => line.includes("not recorded"))).toEqual([
+          [expect.any(String), { route: "agent/runtime", runId, reason: "internal" }],
+        ]);
+      } finally {
+        warned.mockRestore();
+      }
+      expect(await endings(runId)).toEqual([]);
+
+      await store.releaseDrive(runId, "elsewhere");
+      await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+      await expect(driveAgentRun(runId)).rejects.toThrow();
+      expect(await endings(runId)).toMatchObject([{ status: "failed", reason: "internal" }]);
+      expect(first.asked).toEqual([]);
+    } finally {
+      remove();
+    }
+  });
+});
+
+describe("the claim of a drive that failed", () => {
+  test("is free again where the run was paused meanwhile and its failure could not be recorded", async () => {
+    const runId = await openRun();
+    const service = await getAgentRunService();
+    await service.markRunning(runId);
+    await service.pause(runId);
+    const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
+    try {
+      await expect(driveAgentRun(runId)).rejects.toThrow(unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused"));
+    } finally {
+      remove();
+    }
+    await service.unpause(runId);
+    first.play(() => ({ text: "One order is open." }));
+
+    expect((await driveAgentRun(runId)).status).toBe("succeeded");
+  });
+
+  test("does not keep the failure from the ledger where its release could not be written", async () => {
+    const write = world.streams.write.bind(world.streams);
+    let lost = 0;
+    const streams = spyOn(world.streams, "write").mockImplementation(async (...args) => {
+      if (lost === 0 && String(args[2]).includes('"drive-released"')) {
+        lost += 1;
+        throw new Error("the disk is full");
+      }
+      return write(...args);
+    });
+    first.play(() => ({ status: 401, body: { error: { message: "Wrong key." } } }));
+    try {
+      const { events } = await driveToFailure();
+      expect(lost).toBe(1);
+      expect(events.filter(({ kind }) => kind === "run-finished")).toMatchObject([
+        { status: "failed", reason: "model-unauthorized" },
+      ]);
+    } finally {
+      streams.mockRestore();
+    }
+  });
+});
 
 const READ = { toolCalls: [{ name: "run_read_query", arguments: { sql: "SELECT 1 AS id", rationale: "a look" } }] };
 

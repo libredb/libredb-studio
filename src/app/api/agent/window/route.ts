@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import { windowFix } from "@/lib/agent/context/window/ranges";
 import { modelWindowAnswer } from "@/lib/agent/model-window";
+import { agentNotEnabled, agentOff } from "@/lib/api/agent-off";
 import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { getSession } from "@/lib/auth";
 import { settingsUpToDate } from "@/lib/settings/values";
@@ -31,9 +31,8 @@ export async function GET() {
     return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   }
   await settingsUpToDate();
-  if (!isAgentRuntimeEnabled()) {
-    return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
-  }
+  const off = agentOff(agentNotEnabled);
+  if (off !== null) return off;
 
   const { asked, server, ...answer } = await modelWindowAnswer();
   const isAdministrator = session.role === "admin";

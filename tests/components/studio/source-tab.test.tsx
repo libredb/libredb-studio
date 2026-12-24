@@ -130,7 +130,7 @@ let capturedAgentPanelProps: Record<string, unknown> = {};
  */
 let agentCapabilityAnswer = false;
 mock.module("@/hooks/use-agent-capability", () => ({
-  useAgentCapability: () => ({ enabled: agentCapabilityAnswer, noModel: null }),
+  useAgentCapability: () => ({ enabled: agentCapabilityAnswer, missing: null }),
 }));
 
 mock.module("@/hooks/use-auth", () => ({

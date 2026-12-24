@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import { readerEvent } from "@/lib/agent/streamed-entry";
 import { getAgentRunService } from "@/lib/agent/runtime";
+import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { noSuchConversation } from "@/lib/api/conversation-answers";
 import { guardRoute } from "@/lib/api/require-session";
@@ -26,11 +26,12 @@ export async function GET(req: Request, { params }: ConversationParams) {
     request: req,
   });
   if ("response" in guard) return guard.response;
+  const off = agentOff(noSuchConversation);
+  if (off !== null) return off;
 
   try {
-    const conversation = isAgentRuntimeEnabled()
-      ? await (await getAgentRunService()).conversation(sessionPrincipal(guard.session), conversationId)
-      : null;
+    const service = await getAgentRunService();
+    const conversation = await service.conversation(sessionPrincipal(guard.session), conversationId);
     if (conversation === null) return noSuchConversation();
     const { role } = guard.session;
     const turns = conversation.turns.map((turn) => ({
