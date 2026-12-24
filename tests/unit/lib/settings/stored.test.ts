@@ -628,7 +628,8 @@ describe("what is in force", () => {
   test("the row of a key that was replaced or deleted is noticed at the next check, without a new version", async () => {
     const [current, older] = [sealModelKey(randomUUID(), {}), sealModelKey(randomUUID(), {})];
     store.rows = [genuine(1, { secrets: { LLM_API_KEY: current.digest } })];
-    for (const outside of [{ LLM_API_KEY: older.sealed }, {}]) {
+    const changes: Record<string, string>[] = [{ LLM_API_KEY: older.sealed }, {}];
+    for (const outside of changes) {
       store.sealed = { LLM_API_KEY: current.sealed };
       const { service, clocks } = studio();
       // oxlint-disable-next-line no-await-in-loop -- one Studio after the other.
