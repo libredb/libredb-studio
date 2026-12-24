@@ -28,12 +28,17 @@
  *      or `process.env[arr[0].field]` -- is not matched; nothing in `src/` is in
  *      that shape today.
  *
+ * A setting that can also be stored is read by its name through `src/lib/settings/values.ts`, so a third shape counts:
+ *
+ *   3. a literal name handed to one of its readers -- `readSetting("NAME")`, `source("NAME")` or
+ *      `settingText(source, "NAME")`.
+ *
  * What stays out of scope: a name that reaches `process.env[...]` as a function
  * argument or parameter, because resolving it needs a call graph and a regex
  * that faked one would report a name that is not a name. The only remaining
  * read in that position is `process.env[envVar]` in
  * `src/lib/seed/credential-resolver.ts`, leaving `HOSTNAME` and `MY_DB_PASSWORD`
- * undiscovered. The four direct `LLM_*` reads are covered.
+ * undiscovered.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -95,8 +100,8 @@ const IDENT = "[A-Za-z_][A-Za-z0-9_]*";
 
 /**
  * Environment variable names read under `src/`, deduplicated and sorted. Covers
- * literal `process.env.NAME` plus the two static bracket shapes from #609 (see
- * the header comment); a name reached through a function argument stays out.
+ * literal `process.env.NAME`, the two static bracket shapes from #609 and the readers
+ * of the settings (see the header comment); a name reached through a function argument stays out.
  */
 const readNames = (): string[] => {
   const names = new Set<string>();
@@ -109,11 +114,16 @@ const readNames = (): string[] => {
   // identifier before `.field` (the bucket table); a deeper receiver is not matched.
   const fieldDeclPattern = new RegExp(`(${IDENT})\\s*:\\s*"(${ENV_NAME})"`, "g");
   const fieldReadPattern = new RegExp(`process[.]env[?]?\\[${IDENT}[.](${IDENT})\\]`, "g");
+  // Shape 3: `readSetting("NAME")`, `source("NAME")` and `settingText(source, "NAME")`.
+  const settingReadPattern = new RegExp(`\\b(?:readSetting|source|settingText)\\((?:source,\\s*)?"(${ENV_NAME})"`, "g");
 
   for (const file of sourceFiles(path.join(ROOT, "src"))) {
     const source = readFileSync(file, "utf8");
 
     for (const match of source.matchAll(literalPattern)) {
+      names.add(match[1]);
+    }
+    for (const match of source.matchAll(settingReadPattern)) {
       names.add(match[1]);
     }
 
@@ -198,7 +208,7 @@ describe("environment variable documentation", () => {
     expect(names.has("MY_DB_PASSWORD")).toBe(false);
   });
 
-  test("LLM configuration reads are visible to the documentation guard", () => {
+  test("shape 3: a literal name handed to a reader of the settings", () => {
     const names = new Set(readNames());
     for (const name of [
       "LLM_PROVIDER",
@@ -207,6 +217,8 @@ describe("environment variable documentation", () => {
       "LLM_API_URL",
       "LLM_MODEL_EFFORT",
       "LLM_CONTEXT_WINDOW",
+      "OBJECT_DOWNLOAD_MAX_BYTES",
+      "OBJECT_UPLOAD_MAX_BYTES",
     ]) {
       expect(names.has(name), name).toBe(true);
     }

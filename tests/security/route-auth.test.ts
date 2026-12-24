@@ -429,6 +429,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/api/agent-result-rows":
       "writes a result's rows for a grid, with the columns the served catalog exempts from masking; opens nothing",
     "@/lib/agent/one-at-a-time": "queues steps in memory; imports nothing",
+    "@/lib/api/agent-off":
+      "answers for an agent that is off, from the settings in memory; builds a response and opens nothing",
     "@/lib/api/agent-run-access": "resolves a run id to its ledger behind guardRoute; reads no provider",
     "@/lib/api/bounded-json": "reads a request body up to a byte limit; opens nothing",
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",
