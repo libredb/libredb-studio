@@ -6,7 +6,7 @@
  * `ChangedSettings.typedKey` holds it until `plannedChange` has it sealed (./model-key.ts).
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
-import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
+import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
@@ -49,7 +49,9 @@ function refuse(
   return { answer: { status, body: { error, reason, ...more } }, audit };
 }
 
-export const invalid = (problems: Problems, error = "Nothing was saved: some values cannot be used.", status = 400) =>
+export const unusableValues = (purpose: ChangePurpose) => `Nothing was ${purpose}: some values cannot be used.`;
+
+export const invalid = (problems: Problems, error = unusableValues("saved"), status = 400) =>
   refuse(status, "settings_invalid", "settings-invalid", error, { problems });
 
 export const conflict = (
@@ -89,11 +91,40 @@ export interface RequestedChange {
   readonly startOver?: boolean;
 }
 
+/** The `baseVersion` of a body, or null where it is no version. */
+export function readBaseVersion({ baseVersion }: Record<string, unknown>): number | null {
+  // Not held to the numbers JavaScript counts exactly: a row above them is answered as its nearest one and named here.
+  return typeof baseVersion === "number" && Number.isInteger(baseVersion) && baseVersion >= 0 ? baseVersion : null;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+
+/** The `set` and `unset` of a body, or null where they are not of their kind. */
+export function readChange({ set = {}, unset = [] }: Record<string, unknown>): RequestedChange | null {
+  if (!isJsonObject(set) || !Object.values(set).every(isText)) return null;
+  if (!Array.isArray(unset) || !unset.every(isText)) return null;
+  return { set: set as Texts, unset };
+}
+
+/** What a change is checked for: a save, or a test of the AI model before one. It is the word of the refusals too. */
+export type ChangePurpose = "saved" | "tested";
+
+const MODEL_SETTINGS: ReadonlySet<string> = new Set(
+  SETTINGS.filter(({ group }) => group === "ai").map(({ name }) => name),
+);
+
+/** The names each purpose takes, and what it says of any other. */
+const TAKEN: Readonly<Record<ChangePurpose, { takes(name: string): boolean; readonly otherwise: string }>> = {
+  saved: { takes: isEditableSetting, otherwise: "This page does not edit this setting." },
+  tested: { takes: (name) => MODEL_SETTINGS.has(name), otherwise: "The model test does not take this setting." },
+};
+
 /** What is wrong with the names of a change, before any value is looked at. */
-function problemsOfNames({ set, unset, startOver }: RequestedChange): Problems {
+function problemsOfNames({ set, unset, startOver }: RequestedChange, purpose: ChangePurpose): Problems {
+  const { takes, otherwise } = TAKEN[purpose];
   const problems = new Map<string, string>();
   for (const name of [...Object.keys(set), ...unset]) {
-    if (!isEditableSetting(name)) problems.set(name, "This page does not edit this setting.");
+    if (!takes(name)) problems.set(name, otherwise);
   }
   const cleared = new Set<string>();
   for (const name of unset) {
@@ -109,7 +140,7 @@ function problemsOfNames({ set, unset, startOver }: RequestedChange): Problems {
 const listed = new Intl.ListFormat("en-GB");
 
 /** The refusal of new values behind variables, or null. */
-function locked(names: readonly EditableSettingName[]): RefusedChange | null {
+function locked(names: readonly EditableSettingName[], purpose: ChangePurpose): RefusedChange | null {
   const own: string[] = [];
   const byAnother = new Map<string, string[]>();
   for (const name of names) {
@@ -129,7 +160,7 @@ function locked(names: readonly EditableSettingName[]): RefusedChange | null {
     );
   }
   if (sentences.length === 0) return null;
-  return refuse(409, "settings_locked", "settings-locked", `Nothing was saved: ${sentences.join(" ")}`, {
+  return refuse(409, "settings_locked", "settings-locked", `Nothing was ${purpose}: ${sentences.join(" ")}`, {
     names: names.filter((name) => lockOf(name) !== null),
   });
 }
@@ -141,27 +172,32 @@ const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
 /** Whether `name` is a secret or decides where one is sent, which one this Studio does not know may do. */
 export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);
 
-export const SIGN_IN_AGAIN: RefusedChange = refuse(
-  403,
-  "settings_sign_in_again",
-  "settings-sign-in-again",
-  "Nothing was saved: this needs a sign-in from the last 10 minutes.",
-);
+export const signInAgain = (purpose: ChangePurpose = "saved"): RefusedChange =>
+  refuse(
+    403,
+    "settings_sign_in_again",
+    "settings-sign-in-again",
+    `Nothing was ${purpose}: this needs a sign-in from the last 10 minutes.`,
+  );
 
 /**
  * The refusal of a change nobody may make or that names what it cannot, or null: its names, then the locks, then the
  * sign-in. Nothing here looks at a text, so an old session learns nothing about one.
  */
-export function refusedChange(change: RequestedChange, session: UserPayload): RefusedChange | null {
+export function refusedChange(
+  change: RequestedChange,
+  session: UserPayload,
+  purpose: ChangePurpose = "saved",
+): RefusedChange | null {
   const names = [...Object.keys(change.set), ...change.unset];
   // No change of the page is that long, and each name would get a sentence of its own.
   if (names.length > EDITABLE_SETTINGS.size) return invalid({}, INVALID_REQUEST_BODY);
-  const misnamed = problemsOfNames(change);
-  if (Object.keys(misnamed).length > 0) return invalid(misnamed);
-  const behindVariables = change.startOver ? null : locked(Object.keys(change.set) as EditableSettingName[]);
+  const misnamed = problemsOfNames(change, purpose);
+  if (Object.keys(misnamed).length > 0) return invalid(misnamed, unusableValues(purpose));
+  const behindVariables = change.startOver ? null : locked(Object.keys(change.set) as EditableSettingName[], purpose);
   if (behindVariables !== null) return behindVariables;
   const needsSignIn = change.startOver || names.some(decidesAboutASecret);
-  return !needsSignIn || signedInRecently(session) ? null : SIGN_IN_AGAIN;
+  return !needsSignIn || signedInRecently(session) ? null : signInAgain(purpose);
 }
 
 /**
@@ -289,7 +325,7 @@ export interface ChangeOrder extends AskedChange {
 }
 
 /** The names of an event. One this version does not know is the client's text, or a newer Studio's, and only counted. */
-function namesFor(names: readonly string[]): { readonly settings?: string } {
+export function namesFor(names: readonly string[]): { readonly settings?: string } {
   const known = [...new Set(names)].filter(isEditableSetting);
   const unknown = new Set(names).size - known.length;
   const told: string[] = [...known];

@@ -169,6 +169,8 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
 export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, string>> = {
   "admin/fleet-health":
     "resolves each item of its `connections` list through resolveServedConnection on its own and reports a refusal as that item's error, so it never answers one connection's refusal for the whole request (tests/api/admin/fleet-health.test.ts)",
+  "admin/settings/model-test":
+    "asks the configured AI model one fixed question for Admin, Settings and takes no connection: its body holds only settings of the model, and it answers 403 to a non-admin (tests/api/admin/settings-model-test.test.ts)",
   "agent/runs":
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/results/[resultId]/read":

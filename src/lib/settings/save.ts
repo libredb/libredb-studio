@@ -16,6 +16,8 @@ import {
   carryOut,
   changedSettings,
   plannedChange,
+  readBaseVersion,
+  readChange,
   refusedBody,
   refusedChange,
   refusedServer,
@@ -27,16 +29,13 @@ import type { SettingsAction, SettingsSnapshot } from "./stored";
 /** The body of a save as it was sent, its names not looked at yet. */
 type SaveRequest = Required<SettingsSave>;
 
-const isText = (value: unknown): value is string => typeof value === "string";
-
 function readRequest(body: unknown): SaveRequest | null {
   if (!isJsonObject(body)) return null;
-  const { baseVersion, set = {}, unset = [], startOver = false } = body;
-  // Not held to the numbers JavaScript counts exactly: a row above them is answered as its nearest one and named here.
-  if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
-  if (!isJsonObject(set) || !Object.values(set).every(isText)) return null;
-  if (!Array.isArray(unset) || !unset.every(isText) || typeof startOver !== "boolean") return null;
-  return { baseVersion, set: set as Record<string, string>, unset, startOver };
+  const { startOver = false } = body;
+  const baseVersion = readBaseVersion(body);
+  const change = readChange(body);
+  if (baseVersion === null || change === null || typeof startOver !== "boolean") return null;
+  return { ...change, baseVersion, startOver };
 }
 
 function actionOf(request: SaveRequest | null): SettingsAction {

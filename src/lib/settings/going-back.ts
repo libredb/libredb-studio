@@ -27,7 +27,7 @@ import {
   refusedServer,
   type ScreenAnswer,
   shownProblems,
-  SIGN_IN_AGAIN,
+  signInAgain,
   startingRecord,
   unavailable,
 } from "./change";
@@ -182,7 +182,7 @@ export async function revertSettings(read: BoundedJson, session: UserPayload): P
     if ("answer" in taken) return taken;
     const { planned, key, needsRecentSignIn } = goingBackTo(taken.document, state);
     // Before the values are judged, as in a save.
-    if (needsRecentSignIn && !signedInRecently(session)) return SIGN_IN_AGAIN;
+    if (needsRecentSignIn && !signedInRecently(session)) return signInAgain();
     // A replica with another environment, or one that started on a refused record, decides otherwise about the key, and
     // a number is used again once its row was deleted.
     if (taken.document.at !== request.at || key !== request.key) {

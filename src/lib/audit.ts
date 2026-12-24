@@ -78,10 +78,13 @@ export type AuditEventType =
    */
   | "provider_set"
   /**
-   * A change on Admin, Settings (src/lib/settings/change.ts), carried out or refused: `save`, for a record that is not
-   * in force `start-over` and `discard`, or `revert` for going back to an earlier version, which `details` names.
-   * `target` is `version <n>`, the version written or the one the change was made on; `settings` holds the names of the
-   * settings and how many names Studio does not know. Never a value.
+   * A change on Admin, Settings (src/lib/settings/change.ts), carried out or refused: `save`, `copy` for values taken
+   * from the environment, `revert` for going back to an earlier version, which `details` names, and for a record that is
+   * not in force `start-over` and `discard`. `target` is `version <n>`, the version written or the one the change was made
+   * on; `settings` holds the names of the settings and how many names Studio does not know. Never a value.
+   * Also `model-test`, one question to the AI model with changes nobody saved yet (src/lib/settings/model-test-answer.ts):
+   * `target` is the version they were made on, or `environment` where no settings are stored, `settings` is absent for a
+   * test of what is in force, and `details` is the result. Never an address, or a text of the model's server.
    */
   | "settings"
   /**
