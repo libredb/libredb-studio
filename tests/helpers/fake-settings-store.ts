@@ -72,7 +72,9 @@ export class FakeSettingsStore implements SettingsStore {
     if (lost === "before") throw new Error("Connection terminated unexpectedly");
     this.rows.push({ version, document: write.document, signature: write.signature });
     Object.assign(this.sealed, write.seal);
-    for (const name of write.remove) delete this.sealed[name];
+    const { remove } = write;
+    const goes = (name: string) => ("allBut" in remove ? !remove.allBut.includes(name) : remove.includes(name));
+    for (const name of Object.keys(this.sealed)) if (goes(name)) delete this.sealed[name];
     if (lost === "after") throw new Error("Connection terminated unexpectedly");
   }
 

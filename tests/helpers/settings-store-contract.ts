@@ -202,6 +202,26 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
       }),
   },
   {
+    name: "a save can remove every sealed row but those it names, also rows too long to be read",
+    run: (open) =>
+      withStore(open, async ({ provider, insertRaw }) => {
+        const odd = { "": randomUUID(), 'a,"{}': randomUUID() };
+        const kept = { KEPT: randomUUID(), "k'1": randomUUID() };
+        await provider.saveSettings(write(0, { seal: { ...kept, ...odd, REPLACED: randomUUID() } }));
+        const seal = { REPLACED: randomUUID(), ADDED: randomUUID() };
+        await provider.saveSettings(
+          write(1, { seal, remove: { allBut: [...Object.keys(kept), "REPLACED", "ADDED"] } }),
+        );
+        assert.deepEqual((await provider.readNewestSettings()).sealed, { ...kept, ...seal });
+        await insertRaw("settings_secrets", { name: "LONG", sealed: "s".repeat(SETTINGS_TEXT_MAX_BYTES) });
+        assert.deepEqual((await provider.readNewestSettings()).sealed, {});
+        await provider.saveSettings(write(2, { remove: { allBut: ["KEPT"] } }));
+        assert.deepEqual((await provider.readNewestSettings()).sealed, { KEPT: kept.KEPT });
+        await provider.saveSettings(write(3, { remove: { allBut: [] } }));
+        assert.deepEqual((await provider.readNewestSettings()).sealed, {});
+      }),
+  },
+  {
     name: "a save whose sealed row the store refuses leaves no version",
     run: (open) =>
       withStore(open, async ({ provider }) => {

@@ -851,8 +851,10 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
         "INSERT INTO settings_secrets (name, sealed) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed",
       );
       for (const [name, sealed] of Object.entries(write.seal)) seal.run(name, sealed);
-      const remove = this.db!.prepare("DELETE FROM settings_secrets WHERE name = ?");
-      for (const name of write.remove) remove.run(name);
+      const [isRemoved, names] = "allBut" in write.remove ? ["NOT IN", write.remove.allBut] : ["IN", write.remove];
+      this.db!.prepare(`DELETE FROM settings_secrets WHERE name ${isRemoved} (SELECT value FROM json_each(?))`).run(
+        JSON.stringify(names),
+      );
     });
     save.immediate();
   }

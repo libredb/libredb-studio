@@ -1006,7 +1006,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
          ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed`,
         [Object.keys(write.seal), Object.values(write.seal)],
       );
-      await client.query(`DELETE FROM ${this.tables.settingsSecrets} WHERE name = ANY($1::text[])`, [write.remove]);
+      const [isRemoved, names] = "allBut" in write.remove ? ["<> ALL", write.remove.allBut] : ["= ANY", write.remove];
+      await client.query(`DELETE FROM ${this.tables.settingsSecrets} WHERE name ${isRemoved}($1::text[])`, [names]);
     });
   }
 
