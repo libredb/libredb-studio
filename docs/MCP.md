@@ -75,7 +75,7 @@ One that fails a check is still listed, with `unavailable` saying what keeps it 
 A signed-in user mints a token on the MCP settings screen, `/settings/mcp`, which also shows whether MCP is ready and, when it is not, which variable is wrong.
 The screen calls `POST /api/mcp/token`, which:
 
-- mints only for a browser session signed in within the last ten minutes, and answers 403 otherwise;
+- mints only for a browser session signed in within the last ten minutes, and answers 403 otherwise; changing your own account does not count as a sign-in;
 - answers 409 with the configuration's problems while MCP is not ready;
 - records the mint in the audit log, then shows the token once.
 

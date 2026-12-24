@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decodeJwt } from "jose";
 
 // A session is a stateless 24-hour JWT, so the registry has to be consulted on every request or a
 // disabled, demoted, deleted or password-reset account keeps what its token named until expiry.
@@ -219,6 +220,37 @@ describe("control 1.7: a live session follows its stored account", () => {
     admin = cookieStore["auth-token"]?.value ?? "";
     presentCookie(olderAdmin);
     expect((await whoami()).status).toBe(401);
+  });
+
+  test("changing your own account keeps the session's time of sign-in and its end", async () => {
+    presentCookie(admin);
+    await create("hana@example.com", TEST_PASSWORD, "admin");
+    let signedIn: string;
+    setSystemTime(new Date(Date.now() - 2 * 60 * 60 * 1000));
+    try {
+      signedIn = await signIn("hana@example.com", TEST_PASSWORD);
+    } finally {
+      setSystemTime();
+    }
+    const before = decodeJwt(signedIn);
+    expect(before.signedInAt).toBe(before.iat);
+
+    // The role it already has changes nothing, and removing passkeys raises the session version.
+    for (const [body, raised] of [
+      [{ role: "admin" }, 0],
+      [{ clearPasskeys: true }, 1],
+    ] as const) {
+      presentCookie(signedIn);
+      expect((await patch("hana@example.com", body)).status).toBe(200);
+      const after = cookieStore["auth-token"]?.value ?? "";
+      expect(after).not.toBe(signedIn);
+      expect(decodeJwt(after)).toEqual({
+        ...before,
+        sessionVersion: (before.sessionVersion as number) + raised,
+        iat: expect.any(Number),
+      });
+      expect((await whoami()).status).toBe(200);
+    }
   });
 
   test("a registry that cannot be read answers 503 instead of refusing the session (#1942)", async () => {

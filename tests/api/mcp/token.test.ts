@@ -14,13 +14,18 @@ import type { UserPayload } from "@/lib/auth";
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
 mock.module("next/headers", () => ({
-  cookies: async () => ({ get: (name: string) => cookieStore[name] }),
+  cookies: async () => ({
+    get: (name: string) => cookieStore[name],
+    set: (name: string, value: string) => {
+      cookieStore[name] = { value };
+    },
+  }),
   headers: async () => requestHeaders,
 }));
 
 const { GET, POST } = await import("@/app/api/mcp/token/route");
 const mcpRoute = await import("@/app/api/mcp/route");
-const { getSession, signJWT, verifyJWT } = await import("@/lib/auth");
+const { getSession, renewSession, signJWT, verifyJWT } = await import("@/lib/auth");
 const { getJwtSecret } = await import("@/lib/config/auth-env");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { logger } = await import("@/lib/logger");
@@ -49,22 +54,17 @@ const OWN_UNREADABLE =
   "The connections you keep in Studio's storage could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
 let restoreChannel: () => void = () => {};
 
-async function signIn(username: string, role: "admin" | "user", claims: Partial<UserPayload> = {}): Promise<void> {
+/** The cookie of a session signed in `secondsAgo` and issued then, with the claims login() writes. */
+async function signIn(
+  username: string,
+  role: "admin" | "user",
+  claims: Partial<UserPayload> = {},
+  secondsAgo = 0,
+): Promise<void> {
+  const signedInAt = Math.floor(Date.now() / 1000) - secondsAgo;
   cookieStore = {
-    "auth-token": {
-      value: await signJWT({ username, role, ...claims }),
-    },
+    "auth-token": { value: await signJWT({ username, role, signedInAt, ...claims }, 86_400, signedInAt) },
   };
-}
-
-async function signInSecondsAgo(seconds: number): Promise<void> {
-  const issuedAt = Math.floor(Date.now() / 1000) - seconds;
-  const token = await new SignJWT({ username: "bob", role: "admin" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + 86_400)
-    .sign(getJwtSecret());
-  cookieStore = { "auth-token": { value: token } };
 }
 
 const RECENT_SIGN_IN_REQUIRED =
@@ -375,8 +375,8 @@ describe("control 1.11: POST /api/mcp/token", () => {
     expect((await POST(mintRequest({ authorization: `Bearer ${token}` }))).status).toBe(401);
   });
 
-  // An access token is refreshed every few minutes, so its iat always looks like a fresh sign-in, and the native client
-  // that holds it never signed in to Studio at all (src/lib/oidc-bearer.ts).
+  // The native client that holds an access token never signed in to Studio, however new the token is
+  // (src/lib/oidc-bearer.ts).
   test("a bearer access token cannot mint, and nothing is signed", async () => {
     const fetchSpy = bearerProvider.stubIdentityProvider();
     bearerProvider.useBearerEnv();
@@ -478,8 +478,8 @@ describe("control 1.11: POST /api/mcp/token", () => {
     },
   );
 
-  test("refuses a session signed more than ten minutes ago and signs nothing, so a rotated label is not re-minted on an old session", async () => {
-    await signInSecondsAgo(601);
+  test("refuses a session signed in more than ten minutes ago and signs nothing, so a rotated label is not re-minted on an old session", async () => {
+    await signIn("bob", "admin", {}, 601);
     const signs = spyOn(SignJWT.prototype, "sign");
     const sink = spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -496,22 +496,25 @@ describe("control 1.11: POST /api/mcp/token", () => {
     }
   });
 
-  test("mints on a session signed nine minutes ago", async () => {
-    await signInSecondsAgo(540);
+  test("mints on a session signed in nine minutes ago", async () => {
+    await signIn("bob", "admin", {}, 540);
     const response = await POST(mintRequest());
     expect(response.status).toBe(200);
     expect(await verifyMcpToken(((await response.json()) as { token: string }).token)).toMatchObject({ sub: "bob" });
   });
 
-  test("refuses a session that carries no issue time", async () => {
-    cookieStore = {
-      "auth-token": {
-        value: await new SignJWT({ username: "bob", role: "admin" })
-          .setProtectedHeader({ alg: "HS256" })
-          .setExpirationTime("1h")
-          .sign(getJwtSecret()),
-      },
-    };
+  test("refuses a session issued again two hours after its sign-in, which is no sign-in", async () => {
+    await signIn("bob", "admin", {}, 7200);
+    const session = await getSession();
+    if (session === null) throw new Error("the session does not verify");
+    await renewSession(session, "admin", 1);
+    const response = await POST(mintRequest());
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: RECENT_SIGN_IN_REQUIRED });
+  });
+
+  test("refuses a session that does not say when it was signed in", async () => {
+    await signIn("bob", "admin", { signedInAt: undefined });
     const response = await POST(mintRequest());
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: RECENT_SIGN_IN_REQUIRED });
