@@ -24,7 +24,7 @@ import { FakeSettingsStore } from "../helpers/fake-settings-store";
 import { pinMcpTestEnvironment } from "../helpers/mcp-fixtures";
 import { connectClient, MCP_TEST_URL } from "../helpers/mcp-harness";
 import { platformTimeoutMs } from "../helpers/platform-timeout";
-import { changedOutsideStudio } from "../helpers/settings-record";
+import { changedOutsideStudio, settingsRecord } from "../helpers/settings-record";
 import { mcpRequest, originHostRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => null);
@@ -111,12 +111,16 @@ async function copy(...names: string[]): Promise<void> {
   expect(response.status, await response.clone().text()).toBe(200);
 }
 
-/** Goes back to `version` as its preview says. */
-async function goBack(version: number): Promise<void> {
+async function preview(version: number): Promise<RevertPreview> {
   clearRateLimitState();
   const asked = await previewRoute(new Request(`${SETTINGS_URL}/revert?version=${version}`));
   expect(asked.status, await asked.clone().text()).toBe(200);
-  const { base, at, key } = (await asked.json()) as RevertPreview;
+  return (await asked.json()) as RevertPreview;
+}
+
+/** Goes back to `version` as its preview says. */
+async function goBack(version: number): Promise<void> {
+  const { base, at, key } = await preview(version);
   const body = JSON.stringify({ baseVersion: base, version, at, key });
   const response = await revertRoute(new Request(`${SETTINGS_URL}/revert`, { method: "POST", body }));
   expect(response.status, await response.clone().text()).toBe(200);
@@ -304,6 +308,57 @@ describe("control 1.4: a token over going back to an earlier version", () => {
     const token = await tokenOf();
     await goBack(1);
     expect(storedValues()).toEqual({ ...SET_UP, [UPLOADS]: "5" });
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+  });
+});
+
+describe("control 1.4: a token of the label this Studio holds, over a record it refuses", () => {
+  /** Another Studio replaced the label, in a record the one here cannot read or that was damaged before it did. */
+  const REFUSED_RECORDS: [string, () => void][] = [
+    [
+      "a newer Studio's",
+      () =>
+        void store.rows.push(settingsRecord(2, { v: 2, values: { ...SET_UP, [LABEL]: "team-b" }, changed: [LABEL] })),
+    ],
+    [
+      "a damaged one",
+      () => {
+        store.rows.push(settingsRecord(2, { values: { ...SET_UP, [LABEL]: "team-b" }, changed: [LABEL] }));
+        store.rows = [...store.rows.slice(0, -1), changedOutsideStudio(store.rows.at(-1)!, '"by":"', OUTSIDE)];
+      },
+    ],
+  ];
+  const WAYS: [string, () => Promise<void>][] = [
+    ["starting over with the held values", () => save({ startOver: true, set: SET_UP })],
+    [
+      "going back to the held version",
+      async () => {
+        expect((await preview(1)).changes).toMatchObject([{ name: LABEL, then: null, renewed: true }]);
+        await goBack(1);
+      },
+    ],
+  ];
+
+  test.each(REFUSED_RECORDS.flatMap(([record, put]) => WAYS.map(([way, go]) => [record, way, put, go] as const)))(
+    "%s: %s accepts none on a Studio that starts afterwards",
+    async (_record, _way, put, go) => {
+      await save({ set: SET_UP });
+      const token = await tokenOf();
+      put();
+      await go();
+      expect(storedValues()).toMatchObject({ [ADDRESS]: MCP_TEST_URL });
+      restart();
+      expect(await withToken(token)).toMatchObject({ status: 401, body: REFUSED });
+      expect(await withToken(await tokenOf())).toMatchObject({ status: 405 });
+    },
+  );
+
+  test("works on where the refused record shows the same label", async () => {
+    await save({ set: SET_UP });
+    const token = await tokenOf();
+    changeOutside();
+    await save({ startOver: true, set: SET_UP });
+    restart();
     expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
   });
 });

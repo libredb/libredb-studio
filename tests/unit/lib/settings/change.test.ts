@@ -316,6 +316,7 @@ describe("the MCP token label of a result", () => {
   const state = {
     held: { values, secrets: {}, sealed: {} },
     sealed: {},
+    refused: null,
   } as unknown as SettingsSnapshot;
   /** The label written for a result of a change that does not say who wrote the label, as one that takes a whole record. */
   const labelOf = (result: Readonly<Record<string, string>>) =>

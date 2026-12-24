@@ -235,7 +235,7 @@ MCP turned on without an address or a label is saved too, and `states.mcp` says 
 Every MCP token is bound to `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`, so a change of either ends the tokens made before.
 A save that changes the address in force and names no label replaces the stored label with a new one, such as `studio-2026-12-24-k7qf`, and so does the first address that comes into force beside a stored label.
 A label in `set` is stored as it was typed, and typing one that was used before accepts the unexpired tokens of its time again.
-Starting over keeps a label only where it is the one this Studio holds and the address in force stays, and replaces any other.
+Starting over keeps a label only where it is the one this Studio holds, the refused record shows the same one and the address in force stays, and replaces any other; a record of a newer Studio shows none.
 A replaced label is part of the version, the audit event and the answer like any changed setting, and where no label is stored none is added.
 
 A save answers for the texts it changes: what is wrong with a variable, or was wrong before, stays on its row and holds nothing up.
@@ -316,7 +316,7 @@ Nothing is copied while the stored record is not in force.
 Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
 The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
-That one stays only where the version has the label this Studio holds and the address in force stays; otherwise a new one is made, so no token of an earlier time is accepted again.
+That one stays only where the version has the label this Studio holds, a record that is not in force shows the same one, and the address in force stays; otherwise a new one is made, so no token of an earlier time is accepted again.
 A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.

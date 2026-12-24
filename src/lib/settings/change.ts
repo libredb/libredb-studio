@@ -283,12 +283,16 @@ function mcpAddressWith(values: Texts): string | null {
  * `values` with the MCP token label of the result. A token is bound to the label and the address, so a label that stays
  * while the address changes would let tokens of an earlier time work again once their address is back. The label
  * therefore stays only where a person typed it for this change, or where it is the one this Studio holds and the address
- * in force stays too; any other gives way to a new one.
+ * in force stays too; any other gives way to a new one. Over a refused record it also has to be the one that record
+ * shows: another Studio may have replaced the label there, and a record that shows none does not say that it did not.
  */
-function withTokenLabel(held: Texts, { record: { values }, typedLabel = false }: ChangedSettings): Texts {
+function withTokenLabel(state: SettingsSnapshot, { record: { values }, typedLabel = false }: ChangedSettings): Texts {
   const label = values[MCP_TOKEN_LABEL_ENV];
   if (label === undefined || typedLabel) return values;
-  if (label === held[MCP_TOKEN_LABEL_ENV] && mcpAddressWith(held) === mcpAddressWith(values)) return values;
+  const held = state.held?.values ?? {};
+  const isHeld = label === held[MCP_TOKEN_LABEL_ENV];
+  const isNewest = state.refused === null || state.refused.shown?.[MCP_TOKEN_LABEL_ENV] === label;
+  if (isHeld && isNewest && mcpAddressWith(held) === mcpAddressWith(values)) return values;
   return { ...values, [MCP_TOKEN_LABEL_ENV]: newMcpTokenLabel() };
 }
 
@@ -324,7 +328,7 @@ export function plannedChange(state: SettingsSnapshot, changed: ChangedSettings)
   const dropped = Object.keys(state.held?.secrets ?? {}).filter((name) => !Object.hasOwn(secrets, name));
   const goes = new Set([...Object.keys(state.sealed), ...dropped].filter((name) => !stays.has(name)));
   return {
-    values: withTokenLabel(state.held?.values ?? {}, changed),
+    values: withTokenLabel(state, changed),
     secrets,
     seal,
     remove: startOver ? { allBut: [...stays] } : [...goes],
