@@ -1908,29 +1908,21 @@ describe("PostgresStorageProvider", () => {
     mockQuery.mockClear();
     const answer = (rows: unknown[]) => [{ rows: [] }, { rows }] as never;
     const version = { version: "2", document: "d", signature: "s" };
-    mockQuery.mockResolvedValueOnce(
-      answer([
-        { ...version, name: "A_NAME", sealed: "one" },
-        { ...version, name: "B_NAME", sealed: "two" },
-      ]),
-    );
+    mockQuery.mockResolvedValueOnce(answer([{ ...version, sealed: '{ "A_NAME" : "one", "B_NAME" : "two" }' }]));
     expect(await provider.readNewestSettings()).toEqual({
-      ...version,
-      version: 2,
+      newest: { ...version, version: 2 },
       sealed: { A_NAME: "one", B_NAME: "two" },
     });
-    mockQuery.mockResolvedValueOnce(answer([{ ...version, name: null, sealed: null }]));
-    expect((await provider.readNewestSettings())?.sealed).toEqual({});
-    mockQuery.mockResolvedValueOnce(answer([]));
-    expect(await provider.readNewestSettings()).toBeNull();
+    mockQuery.mockResolvedValueOnce(answer([{ version: null, document: null, signature: null, sealed: "{}" }]));
+    expect(await provider.readNewestSettings()).toEqual({ newest: null, sealed: {} });
     mockQuery.mockResolvedValueOnce(answer([{ rolsuper: true }]));
     expect(await provider.storeRoleIsSuperuser()).toBe(true);
 
     const reads = (mockQuery.mock.calls as unknown as [SettingsRead][]).map(([read]) => read);
-    expect(reads.map((read) => read.query_timeout)).toEqual([2000, 2000, 2000, 2000]);
+    expect(reads.map((read) => read.query_timeout)).toEqual([2000, 2000, 2000]);
     expect(reads.every((read) => read.text.startsWith("SET LOCAL statement_timeout = 2000; SELECT "))).toBe(true);
     expect(reads[0].text).toContain("FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1");
-    expect(reads[3].text).toContain("rolname = current_user");
+    expect(reads[2].text).toContain("rolname = current_user");
   });
 
   test("the settings versions are listed up to the limit and read one at a time, above zero only", async () => {
@@ -2289,7 +2281,8 @@ describe("PostgresStorageProvider", () => {
         '"studio".storage_owner_claims_moved_subject',
       ];
       mockQuery.mockImplementation(async (sent: string | SettingsRead) => {
-        if (typeof sent !== "string") return [{ rows: [] }, { rows: [{ rolsuper: false }] }];
+        if (typeof sent !== "string")
+          return [{ rows: [] }, { rows: [{ version: null, sealed: "{}", rolsuper: false }] }];
         const sql = sent;
         if (sql.includes("pg_namespace")) return { rows: [{ role: "libredb_studio", present: true }] };
         // A fresh schema: every index is missing, so initialize() creates them.

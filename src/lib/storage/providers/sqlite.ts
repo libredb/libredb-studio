@@ -37,7 +37,7 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { newestFromRows, type NewestSettingsRow, versionAfter, versionFromRow } from "../settings-row";
+import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow } from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -795,14 +795,15 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     return connectionEnginesOf(rows);
   }
 
-  async readNewestSettings(): Promise<StoredSettings | null> {
+  async readNewestSettings(): Promise<StoredSettings> {
     this.ensureDb();
-    const rows = this.db!.prepare(
-      `SELECT v.version, v.document, v.signature, CAST(s.name AS TEXT) AS name, CAST(s.sealed AS TEXT) AS sealed
-       FROM (SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1) v
-       LEFT JOIN settings_secrets s ON 1 = 1`,
-    ).all() as NewestSettingsRow[];
-    return newestFromRows(rows);
+    const row = this.db!.prepare(
+      `SELECT v.version, v.document, v.signature,
+         (SELECT json_group_object(CAST(name AS TEXT), CAST(sealed AS TEXT)) FROM settings_secrets) AS sealed
+       FROM (SELECT 1) one
+       LEFT JOIN (SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1) v ON 1 = 1`,
+    ).get() as StoredSettingsRow;
+    return settingsFromRow(row);
   }
 
   async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {

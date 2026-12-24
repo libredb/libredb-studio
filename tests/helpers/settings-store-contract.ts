@@ -63,10 +63,10 @@ async function withStore(
 
 export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
   {
-    name: "an empty store holds no version",
+    name: "an empty store holds no version and no sealed row",
     run: (open) =>
       withStore(open, async ({ provider }) => {
-        assert.equal(await provider.readNewestSettings(), null);
+        assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed: {} });
         assert.deepEqual(await provider.listSettingsVersions(20), []);
         assert.equal(await provider.readSettingsVersion(1), null);
       }),
@@ -78,7 +78,7 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
         const signature = randomUUID();
         await provider.saveSettings(write(0, { document: DOCUMENT, signature }));
         const row = { version: 1, document: DOCUMENT, signature };
-        assert.deepEqual(await provider.readNewestSettings(), { ...row, sealed: {} });
+        assert.deepEqual(await provider.readNewestSettings(), { newest: row, sealed: {} });
         assert.deepEqual(await provider.listSettingsVersions(20), [row]);
         assert.deepEqual(await provider.readSettingsVersion(1), row);
       }),
@@ -88,15 +88,38 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
     run: (open) =>
       withStore(open, async ({ provider }) => {
         await provider.saveSettings(write(0));
-        assert.deepEqual((await provider.readNewestSettings())?.sealed, {});
         const seal = { FIRST_NAME: randomUUID(), SECOND_NAME: randomUUID() };
         await provider.saveSettings(write(1, { seal }));
         assert.deepEqual(await provider.readNewestSettings(), {
-          version: 2,
-          document: "document 2",
-          signature: "signature 2",
+          newest: { version: 2, document: "document 2", signature: "signature 2" },
           sealed: seal,
         });
+      }),
+  },
+  {
+    name: "sealed rows with no version beside them are read",
+    run: (open) =>
+      withStore(open, async ({ provider, insertRaw }) => {
+        const sealed = { FIRST_NAME: randomUUID(), SECOND_NAME: randomUUID() };
+        for (const [name, value] of Object.entries(sealed)) {
+          // oxlint-disable-next-line no-await-in-loop -- one row at a time.
+          await insertRaw("settings_secrets", { name, sealed: value });
+        }
+        assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed });
+        await provider.saveSettings(write(0, { remove: ["FIRST_NAME"] }));
+        const { sealed: left } = await provider.readNewestSettings();
+        assert.deepEqual(left, { SECOND_NAME: sealed.SECOND_NAME });
+      }),
+  },
+  {
+    name: "any name and a sealed value of 1 MB read back as they were saved",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        const names = ["__proto__", 'a,"{}', "two\nlines", "back\\slash", "zo\u00eb\u4e16", ""];
+        const entries = [...names.map((name) => [name, `{"${name}"}`]), ["LONG", "s".repeat(1024 * 1024)]];
+        await provider.saveSettings(write(0, { seal: Object.fromEntries(entries) }));
+        const { sealed } = await provider.readNewestSettings();
+        assert.deepEqual(new Map(Object.entries(sealed)), new Map(entries as [string, string][]));
       }),
   },
   {
@@ -107,9 +130,9 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
         await provider.saveSettings(write(0, { seal: before }));
         const seal = { REPLACED: randomUUID(), ADDED: randomUUID() };
         await provider.saveSettings(write(1, { seal, remove: ["REMOVED", "NEVER_STORED"] }));
-        const newest = await provider.readNewestSettings();
+        const { newest, sealed } = await provider.readNewestSettings();
         assert.equal(newest?.version, 2);
-        assert.deepEqual(newest?.sealed, { ...seal, KEPT: before.KEPT });
+        assert.deepEqual(sealed, { ...seal, KEPT: before.KEPT });
       }),
   },
   {
@@ -150,9 +173,9 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
         assert.equal(won.length, 1);
         assert.equal(refused.length, 7);
         assert.deepEqual(await versionsOf(store.provider), [2, 1]);
-        const newest = await store.provider.readNewestSettings();
+        const { newest, sealed } = await store.provider.readNewestSettings();
         assert.equal(newest?.document, `save ${won[0]}`);
-        assert.deepEqual(newest?.sealed, { WINNER: `save ${won[0]}` });
+        assert.deepEqual(sealed, { WINNER: `save ${won[0]}` });
       }),
   },
   {
@@ -163,7 +186,7 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
           // oxlint-disable-next-line no-await-in-loop -- one row at a time.
           await insertRaw("settings_versions", { version, document: "outside", signature: "outside" });
         }
-        assert.equal(await provider.readNewestSettings(), null);
+        assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed: {} });
         assert.deepEqual(await versionsOf(provider), []);
         assert.equal(await provider.readSettingsVersion(0), null);
         assert.equal(await provider.readSettingsVersion(-5), null);
@@ -190,7 +213,7 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
       withStore(open, async ({ provider, insertRaw }) => {
         const row = { version: HIGHEST_SETTINGS_VERSION, document: "outside", signature: "outside" };
         await insertRaw("settings_versions", row);
-        assert.deepEqual(await provider.readNewestSettings(), { ...row, sealed: {} });
+        assert.deepEqual(await provider.readNewestSettings(), { newest: row, sealed: {} });
         await assert.rejects(provider.saveSettings(write(HIGHEST_SETTINGS_VERSION)), RangeError);
         assert.deepEqual(await versionsOf(provider), [HIGHEST_SETTINGS_VERSION]);
       }),

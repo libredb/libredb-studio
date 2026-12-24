@@ -103,7 +103,7 @@ describe("SQLite settings tables", () => {
       }),
     ));
 
-  test("a row above what a number holds, or with a binary document, does not throw", () =>
+  test("a row above what a number holds, with a binary document or with no name does not throw", () =>
     withFile((file) =>
       withProvider(file, async (provider) => {
         // Both columns are TEXT, and SQLite keeps a BLOB in one as it was given.
@@ -112,12 +112,17 @@ describe("SQLite settings tables", () => {
             "INSERT INTO settings_versions (version, document, signature) VALUES (?, ?, ?)",
           );
           insert.run(3, Buffer.from("binary document"), Buffer.from("binary signature"));
-          database
-            .prepare("INSERT INTO settings_secrets (name, sealed) VALUES (?, ?)")
-            .run("A_NAME", Buffer.from("binary seal"));
+          const secret = database.prepare("INSERT INTO settings_secrets (name, sealed) VALUES (?, ?)");
+          secret.run("A_NAME", Buffer.from("binary seal"));
+          secret.run(Buffer.from("B_NAME"), "seal");
+          // SQLite lets a TEXT primary key be NULL, and json_group_object leaves such a row out.
+          secret.run(null, "nameless");
         });
         const row = { version: 3, document: "binary document", signature: "binary signature" };
-        expect(await provider.readNewestSettings()).toEqual({ ...row, sealed: { A_NAME: "binary seal" } });
+        expect(await provider.readNewestSettings()).toEqual({
+          newest: row,
+          sealed: { A_NAME: "binary seal", B_NAME: "seal" },
+        });
         expect(await provider.listSettingsVersions(20)).toEqual([row]);
         expect(await provider.readSettingsVersion(3)).toEqual(row);
 
@@ -126,12 +131,29 @@ describe("SQLite settings tables", () => {
             .prepare("INSERT INTO settings_versions (version, document, signature) VALUES (?, ?, ?)")
             .run(BigInt("9223372036854775807"), "outside", "outside"),
         );
-        const newest = await provider.readNewestSettings();
+        const { newest } = await provider.readNewestSettings();
         expect(newest?.document).toBe("outside");
         expect(newest?.version).toBeGreaterThan(Number.MAX_SAFE_INTEGER);
         await expect(
           provider.saveSettings({ base: 3, document: "d", signature: "s", seal: {}, remove: [] }),
         ).rejects.toMatchObject({ name: "SettingsConflict", version: newest?.version });
+      }),
+    ));
+
+  test("the newest settings are one row, however many sealed rows there are", () =>
+    withFile((file) =>
+      withProvider(file, async (provider) => {
+        const seal = { A_NAME: "one", B_NAME: "two", C_NAME: "three" };
+        await provider.saveSettings({ base: 0, document: "d", signature: "s", seal, remove: [] });
+        const prepare = spyOn(Database.prototype, "prepare");
+        try {
+          expect((await provider.readNewestSettings()).sealed).toEqual(seal);
+          const statements = prepare.mock.calls.map(([sql]) => sql);
+          expect(statements).toHaveLength(1);
+          expect(outside(file, (database) => database.prepare(statements[0]).all())).toHaveLength(1);
+        } finally {
+          prepare.mockRestore();
+        }
       }),
     ));
 
@@ -144,7 +166,7 @@ describe("SQLite settings tables", () => {
           .run("ada@example.com", "saved_queries", "[]");
       });
       await withProvider(file, async (provider) => {
-        expect(await provider.readNewestSettings()).toBeNull();
+        expect(await provider.readNewestSettings()).toEqual({ newest: null, sealed: {} });
         expect(await provider.getCollection("ada@example.com", "saved_queries")).toEqual([]);
         expect(await provider.readEnvelopeState()).toBe("v1-accepted");
       });
@@ -163,9 +185,7 @@ describe("SQLite settings tables", () => {
       outside(file, (database) => database.exec(STORE_2_6_0.sqlite));
       await withProvider(file, async (provider) => {
         expect(await provider.readNewestSettings()).toEqual({
-          version: 1,
-          document: "d",
-          signature: "s",
+          newest: { version: 1, document: "d", signature: "s" },
           sealed: seal,
         });
       });

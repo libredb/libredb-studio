@@ -20,7 +20,8 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { Client } from "pg";
+import { spyOn } from "bun:test";
+import { Client, Pool } from "pg";
 import { PostgresStorageProvider } from "../../src/lib/storage/providers/postgres";
 import type { ServerStorageProvider } from "../../src/lib/storage/types";
 import { SETTINGS_STORE_CONTRACT, type SettingsContractStore } from "../helpers/settings-store-contract";
@@ -88,19 +89,41 @@ function serverCases(url: string, roleUrl: string): LiveCase[] {
           );
           const settings = { base: 0, document: "d", signature: "s", seal: { A_NAME: "sealed" }, remove: [] };
           await withProvider(url, async (provider) => {
-            assert.equal(await provider.readNewestSettings(), null);
+            assert.deepEqual(await provider.readNewestSettings(), { newest: null, sealed: {} });
             assert.deepEqual(await provider.getCollection("ada", "saved_queries"), []);
             await provider.saveSettings(settings);
           });
           await client.query(STORE_2_6_0.postgres);
           await withProvider(url, async (provider) => {
             assert.deepEqual(await provider.readNewestSettings(), {
-              version: 1,
-              document: "d",
-              signature: "s",
+              newest: { version: 1, document: "d", signature: "s" },
               sealed: { A_NAME: "sealed" },
             });
           });
+        }),
+    },
+    {
+      name: "the newest settings are one row, however many sealed rows there are",
+      run: () =>
+        withProvider(url, async (provider) => {
+          const { newest } = await provider.readNewestSettings();
+          const seal = { B_NAME: "two", C_NAME: "three" };
+          await provider.saveSettings({
+            base: newest?.version ?? 0,
+            document: "d",
+            signature: "s",
+            seal,
+            remove: [],
+          });
+          const query = spyOn(Pool.prototype, "query");
+          try {
+            assert.deepEqual((await provider.readNewestSettings()).sealed, { A_NAME: "sealed", ...seal });
+            assert.equal(query.mock.results.length, 1);
+            const [, read] = (await query.mock.results[0].value) as unknown as { rows: unknown[] }[];
+            assert.equal(read.rows.length, 1);
+          } finally {
+            query.mockRestore();
+          }
         }),
     },
     {
@@ -115,7 +138,7 @@ function serverCases(url: string, roleUrl: string): LiveCase[] {
       run: () =>
         withProvider(url, async (provider) => {
           const before = await provider.readNewestSettings();
-          assert.notEqual(before, null);
+          assert.notEqual(before.newest, null);
           await withClient(url, async (holder) => {
             await holder.query("BEGIN");
             await holder.query("LOCK TABLE settings_versions IN ACCESS EXCLUSIVE MODE");

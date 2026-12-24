@@ -455,7 +455,7 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
   // The settings tables: the caller signs each document and seals each secret before it gets here, so each method is the
   // inner store's, unchanged.
 
-  readNewestSettings(): Promise<StoredSettings | null> {
+  readNewestSettings(): Promise<StoredSettings> {
     return this.inner.readNewestSettings();
   }
 

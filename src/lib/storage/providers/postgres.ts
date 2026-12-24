@@ -36,7 +36,7 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { newestFromRows, type NewestSettingsRow, versionAfter, versionFromRow } from "../settings-row";
+import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow } from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -948,13 +948,14 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     return connectionEnginesOf(rows as { user_id: string; data: string }[]);
   }
 
-  async readNewestSettings(): Promise<StoredSettings | null> {
+  async readNewestSettings(): Promise<StoredSettings> {
     const rows = await this.readWithinLimit(
-      `SELECT v.version, v.document, v.signature, s.name, s.sealed
-       FROM (SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT 1) v
-       LEFT JOIN ${this.tables.settingsSecrets} s ON 1 = 1`,
+      `SELECT v.version, v.document, v.signature,
+         (SELECT COALESCE(json_object_agg(name, sealed)::text, '{}') FROM ${this.tables.settingsSecrets}) AS sealed
+       FROM (SELECT 1) one
+       LEFT JOIN (SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT 1) v ON 1 = 1`,
     );
-    return newestFromRows(rows as NewestSettingsRow[]);
+    return settingsFromRow((rows as StoredSettingsRow[])[0]);
   }
 
   async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {

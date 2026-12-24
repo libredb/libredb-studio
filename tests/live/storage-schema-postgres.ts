@@ -237,9 +237,9 @@ async function exerciseTables(url: string, superuser: string): Promise<void> {
     reads.storage_owner_claims = (await provider.readOwnerClaims("schema-check"))[0]?.state === "pending";
 
     await provider.saveSettings({ base: 0, document: "d", signature: "s", seal: { A_NAME: "sealed" }, remove: [] });
-    const settings = await provider.readNewestSettings();
-    reads.settings_versions = settings?.version === 1 && settings.document === "d";
-    reads.settings_secrets = settings?.sealed.A_NAME === "sealed";
+    const { newest, sealed } = await provider.readNewestSettings();
+    reads.settings_versions = newest?.version === 1 && newest.document === "d";
+    reads.settings_secrets = sealed.A_NAME === "sealed";
 
     const placed = await asSuperuser(superuser, async (client) => {
       const { rows } = await client.query(

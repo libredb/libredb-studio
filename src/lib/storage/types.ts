@@ -657,8 +657,11 @@ export interface SettingsVersionRow {
   readonly signature: string;
 }
 
-/** The newest version with every row of `settings_secrets`, by name. */
-export interface StoredSettings extends SettingsVersionRow {
+/** What the two settings tables hold. */
+export interface StoredSettings {
+  /** The highest version; null when there is none. */
+  readonly newest: SettingsVersionRow | null;
+  /** Every row of `settings_secrets`, by name, whether a version stands beside it or not. */
   readonly sealed: Readonly<Record<string, string>>;
 }
 
@@ -684,14 +687,15 @@ export class SettingsConflict extends Error {
 /**
  * The deployment's settings (docs/STORAGE.md, "The settings tables"). The store judges no document and no signature: it
  * hands back the text it was given. Versions start at 1, and a row at 0 or below, which Studio never writes, is not
- * read. A sealed value is sealed by the caller, so the credential decorator forwards every method unchanged.
+ * read. A sealed value is sealed by the caller, so the credential decorator forwards every method unchanged. No sealed
+ * row goes by itself: `readNewestSettings` shows all of them, and a save names the ones to remove.
  */
 export interface SettingsStore {
   /**
-   * The highest version with every sealed value, in one statement; null when there is none. On PostgreSQL it rejects
+   * The highest version and every sealed value, in one statement that returns one row. On PostgreSQL it rejects
    * when the statement has no answer after 2 seconds; opening a connection for it comes before that and has no limit.
    */
-  readNewestSettings(): Promise<StoredSettings | null>;
+  readNewestSettings(): Promise<StoredSettings>;
   /** The newest `limit` versions, newest first. */
   listSettingsVersions(limit: number): Promise<SettingsVersionRow[]>;
   readSettingsVersion(version: number): Promise<SettingsVersionRow | null>;
