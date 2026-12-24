@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import { AGENT_MINIMUM_WINDOW } from "@/lib/agent/context/window/ranges";
 import { providerOf } from "@/lib/llm/model-defaults";
@@ -9,7 +9,6 @@ import type { EditedRow, FieldExtras } from "./SettingField";
 import { ModelTest } from "./ModelTest";
 import { SettingsCard } from "./SettingsCard";
 import { SeenAfterReload } from "./SettingsNotices";
-import { SignInAgain } from "./SignInAgain";
 import { PROVIDER_LABELS } from "./value-words";
 
 /** What a person needs to know to fill the card in for a provider. */
@@ -183,15 +182,7 @@ export function ModelCard({
   onReadAgain: () => void;
 }) {
   const { edit, isOff } = card;
-  const { record, signedInRecently, warnings } = answer;
-  // The key, the provider and the address.
-  const guarded = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn);
-  // The fields are closed only for a sign-in that was too old before anybody typed. One that grows old meanwhile leaves
-  // them open, also over a visit to another section: closing a field takes the text out of the person's hands.
-  const [wasRecent, setWasRecent] = useState(
-    signedInRecently || guarded.some(({ name }) => edit.drafts[name] !== undefined),
-  );
-  if (signedInRecently && !wasRecent) setWasRecent(true);
+  const { record, warnings } = answer;
 
   const rows = FIELD_ORDER.flatMap((name) => settings.filter((setting) => setting.name === name));
   const names = rows.map(({ name }) => name);
@@ -217,9 +208,6 @@ export function ModelCard({
   }
 
   const texts = fieldTexts(edit, shown, isOff);
-  const canChangeKey = guarded.some(({ lockedBy, stored }) => lockedBy === null || stored !== null);
-  const needsSignIn = !signedInRecently && !isOff && canChangeKey && edit.notice?.next !== "sign-in";
-  const isClosed = !signedInRecently && !wasRecent;
   const beside = warnings.find(({ id }) => id === "key-beside-store")?.sentence;
   const isEffortUnused =
     provider !== "openai" && !rows.some(({ name, stored }) => name === "LLM_MODEL_EFFORT" && stored);
@@ -228,17 +216,6 @@ export function ModelCard({
     LLM_API_KEY: { ...texts.LLM_API_KEY, warning: beside },
     LLM_MODEL_EFFORT: { ...texts.LLM_MODEL_EFFORT, isClosed: isEffortUnused },
   };
-  for (const { name } of guarded) extras[name] = { ...extras[name], isClosed };
-
-  const signIn = needsSignIn && (
-    <div className="p-4">
-      <SignInAgain
-        sentence={SIGN_IN}
-        onSignedOut={Object.keys(edit.drafts).length > 0 ? edit.signedOut : undefined}
-        onBack={onReadAgain}
-      />
-    </div>
-  );
 
   return (
     <SettingsCard
@@ -246,18 +223,9 @@ export function ModelCard({
       settings={shown}
       extras={extras}
       onType={type}
-      beforeFields={
-        <>
-          <ModelState answer={answer} isOff={isOff} />
-          {!wasRecent && signIn}
-        </>
-      }
-      beforeSave={
-        <>
-          <ModelTest settings={rows} edit={edit} isOff={isOff} record={record} />
-          {wasRecent && signIn}
-        </>
-      }
+      signIn={{ sentence: SIGN_IN, isRecent: answer.signedInRecently, onBack: onReadAgain }}
+      beforeFields={<ModelState answer={answer} isOff={isOff} />}
+      beforeSave={<ModelTest settings={rows} edit={edit} isOff={isOff} record={record} />}
       afterSave={<AfterSave {...answer.states} />}
     />
   );

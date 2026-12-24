@@ -371,6 +371,16 @@ describe("with the MCP settings in the store", () => {
     expect(await verifyMcpToken(token)).toMatchObject({ sub: "bob", role: "user", aud: harness.MCP_TEST_URL });
   });
 
+  test("GET says of a setting that could not be read that nobody has to fix it", async () => {
+    restoreChannel();
+    restoreChannel = useStoredMcpChannel("unread", {});
+    await signIn("bob", "user");
+    expect(await (await GET()).json()).toMatchObject({ state: "misconfigured", isUnread: true });
+    restoreChannel();
+    restoreChannel = useStoredMcpChannel("refused", {});
+    expect(await (await GET()).json()).not.toHaveProperty("isUnread");
+  });
+
   // The lifetime is asked only here: the address, the label and the switch are in the environment of the second case.
   test.each([
     ["everything in a record that is not in force", { url: null, label: null, enabled: null }, [...MCP_NAMES]],

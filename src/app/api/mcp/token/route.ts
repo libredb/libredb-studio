@@ -78,6 +78,7 @@ export async function GET(): Promise<Response> {
   return NextResponse.json(
     {
       state: status.state,
+      isUnread: status.isUnread,
       problems: failedRead === null ? [...status.problems] : [...status.problems, UNREADABLE[failedRead]],
       url: status.url,
       tokenTtlDays: status.tokenTtlDays,

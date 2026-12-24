@@ -593,6 +593,16 @@ describe("the stored settings", () => {
     },
   );
 
+  test("a problem that only waits for the store is told from one that somebody has to fix", () => {
+    const known = { [MCP_ENABLED_ENV]: "true", [MCP_URL_ENV]: STORED_URL };
+    store({ ...known, [MCP_TOKEN_LABEL_ENV]: { unknown: "unread" } });
+    expect(mcpChannelStatus()).toMatchObject({ state: "misconfigured", isUnread: true });
+    store({ ...known, [MCP_TOKEN_LABEL_ENV]: { unknown: "invalid" } });
+    expect(mcpChannelStatus().isUnread).toBeUndefined();
+    store({ [MCP_ENABLED_ENV]: "true", [MCP_TOKEN_LABEL_ENV]: { unknown: "unread" } });
+    expect(mcpChannelStatus().isUnread).toBeUndefined();
+  });
+
   test("a hold comes before the stored switch", () => {
     process.env.KUBERNETES_ACCESS_REVIEW = "on";
     // The store is given nothing, so a reader that asked it would throw.

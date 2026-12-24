@@ -22,7 +22,7 @@ import type { SealedStorageProvider } from "@/lib/storage/types";
 import { captureConsole } from "../../helpers/console-lines";
 import { FakeSettingsStore } from "../../helpers/fake-settings-store";
 import { MCP_ACCEPTED, MCP_READERS, MCP_REFUSED } from "../../helpers/mcp-setting-texts";
-import { changedOutsideStudio } from "../../helpers/settings-record";
+import { changedOutsideStudio, settingsRecord } from "../../helpers/settings-record";
 
 const seconds = () => Math.floor(Date.now() / 1000);
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => null);
@@ -173,6 +173,13 @@ describe("what a save takes", () => {
     const { settings } = await save({ set: { [ENABLED]: "true" } });
     const needing = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn).map(({ name }) => name);
     expect(needing.sort()).toEqual([ADDRESS, LABEL, "LLM_API_KEY", "LLM_API_URL", "LLM_PROVIDER"].sort());
+  });
+
+  test("a save of another setting leaves a held label with spaces around it as it stands", async () => {
+    store.rows = [settingsRecord(1, { values: { [ADDRESS]: ONE, [LABEL]: " team-a " } })];
+    restart();
+    await save({ set: { RATE_LIMIT_AI_MAX: "50" } });
+    expect(newest().values).toEqual({ [ADDRESS]: ONE, [LABEL]: " team-a ", RATE_LIMIT_AI_MAX: "50" });
   });
 
   test("the switch and the lifetime need none, and starting over does", async () => {

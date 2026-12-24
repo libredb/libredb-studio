@@ -154,6 +154,47 @@ export function agentRows(limits: Limits = {}): SettingRow[] {
   return settings.map((setting) => editedRow(setting, limits));
 }
 
+/** What a server holds of MCP: texts saved on the page, the environment, the launcher's address and what holds MCP off. */
+export interface Mcp extends Limits {
+  readonly launcher?: string;
+  readonly hold?: string;
+}
+
+export const MCP_ENABLED = "LIBREDB_MCP_ENABLED";
+export const MCP_ADDRESS = "LIBREDB_MCP_URL";
+export const MCP_LABEL = "LIBREDB_MCP_TOKEN_LABEL";
+export const MCP_LIFETIME = "LIBREDB_MCP_TOKEN_TTL_DAYS";
+
+/** The four rows of MCP in the order of the server. */
+export function mcpRows({ launcher, hold, ...limits }: Mcp = {}): SettingRow[] {
+  const row = (name: string, label: string, control: SettingControl, byDefault: string | null) => {
+    const { default: _none, ...known } = editedRow({ name, group: "mcp", label, default: "", control }, limits);
+    const isGiven = known.isSet;
+    return {
+      ...known,
+      needsRecentSignIn: decidesAboutASecret(name),
+      default: byDefault,
+      value: isGiven ? known.value : byDefault,
+      source: isGiven || byDefault !== null ? known.source : ("unset" as const),
+    };
+  };
+  const enabled = row(MCP_ENABLED, "MCP server", { kind: "switch" }, "false");
+  const address = row(MCP_ADDRESS, "MCP address", { kind: "address" }, launcher ?? null);
+  return [
+    hold === undefined
+      ? enabled
+      : {
+          ...enabled,
+          lockedBy: enabled.lockedBy ?? hold,
+          stored: enabled.stored && { ...enabled.stored, inForce: false, usedOnce: `${hold} is off` },
+          problem: `${hold} is on, so MCP stays off.`,
+        },
+    launcher === undefined || address.isSet ? address : { ...address, source: "launcher", isSet: true },
+    row(MCP_LABEL, "Token label", { kind: "text" }, null),
+    tokenLifetimeRow(limits),
+  ];
+}
+
 /** What a server holds of the AI model: texts saved on the page, whether a key is saved, and the environment. */
 export interface Model {
   readonly saved?: Readonly<Record<string, string>>;

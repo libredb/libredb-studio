@@ -365,6 +365,16 @@ describe("control 1.4: a token of the label this Studio holds, over a record it 
     },
   );
 
+  test("works on where the refused record shows the same label with spaces around it, which no reader counts", async () => {
+    await save({ set: SET_UP });
+    const token = await tokenOf();
+    store.rows = [store.rows[0], settingsRecord(2, { values: { ...SET_UP, [LABEL]: " team-a " }, changed: [LABEL] })];
+    store.rows = [store.rows[0], changedOutsideStudio(store.rows[1], '"by":"', OUTSIDE)];
+    await save({ startOver: true, set: SET_UP });
+    restart();
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+  });
+
   test("works on where the refused record shows the same label", async () => {
     await save({ set: SET_UP });
     const token = await tokenOf();

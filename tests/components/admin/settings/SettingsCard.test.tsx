@@ -567,8 +567,13 @@ describe("a limit and its window", () => {
       stored: storedValue({ value: "true", held: "true", inForce: false, usedOnce: `${holding} is off` }),
       problem,
     });
-    const { form, field } = await card(settingsAnswer({ settings: [held] }), undefined, "MCP");
-    expect(described(field("MCP server"))).toEqual(["What MCP server does.", problem]);
+    const { form } = await card(settingsAnswer({ settings: [held] }), undefined, "MCP");
+    expect(
+      within(form)
+        .getAllByText(new RegExp(`${holding} is on`))
+        .map((line) => line.textContent),
+    ).toEqual([problem]);
+    expect(form.textContent).not.toContain("in the environment.");
     expect(within(form).getByText(`Another value is saved here. It is used once ${holding} is off.`)).not.toBeNull();
   });
 

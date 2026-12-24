@@ -268,10 +268,7 @@ export interface RevertChange {
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
-  /**
-   * Only on the MCP token label, where the write makes a new one; `then` is null, as no text is
-   * known yet. With `lockedBy` the label in force does not change, so this ends no token.
-   */
+  /** Only on the MCP token label, where the write makes a new one; `then` is null, as no text is known yet. */
   readonly renewed?: true;
 }
 
