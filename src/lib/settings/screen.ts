@@ -26,7 +26,7 @@ import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
-import { acceptedText } from "./accepted";
+import { UNSEEN_CHARACTER } from "./accepted";
 import type { SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
 import {
   type EditableSettingName,
@@ -39,6 +39,7 @@ import { isSettingName } from "./document";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
+import { judgeStoredText } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { type Problems, problemsOf } from "./validate";
 import { lockedBy, readSetting } from "./values";
@@ -116,12 +117,6 @@ function mayBeShown(value: string): boolean {
   return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
 }
 
-/**
- * Characters a person does not see, or that turn the direction of the text round them, so that a text reads as another
- * one. A file name may hold some of them (src/lib/api/object-download.ts), such as the joiner inside an emoji.
- */
-const UNSEEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-
 const HIDDEN_AND_UNUSABLE =
   "Studio cannot use this value, and does not show it, because it may hold a password or a key.";
 
@@ -150,7 +145,7 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
   if (newest === undefined && held === undefined) return null;
   const shown = (text: string | undefined): string | null =>
     text !== undefined && mayBeShown(text) && !UNSEEN_CHARACTER.test(text) ? text : null;
-  const usable = held !== undefined && !("problem" in acceptedText(name, held));
+  const usable = held !== undefined && judgeStoredText(name, held).problem === null;
   return { value: shown(newest), held: shown(held), inForce: usable && lockedBy(name) === null };
 }
 

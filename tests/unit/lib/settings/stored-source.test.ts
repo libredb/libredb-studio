@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import type { ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
-import { lockOf, storedSource } from "@/lib/settings/stored-source";
+import { judgeStoredText, lockOf, storedSource } from "@/lib/settings/stored-source";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { settingSource } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -100,6 +101,31 @@ describe("what the record says", () => {
       }),
     );
     for (const name of [P, U, "LLM_MODEL", UPLOAD] as const) expect(source(name), name).toEqual(INVALID);
+  });
+
+  test("a model's name the page would refuse is unknown, and the environment stays free", () => {
+    for (const name of ["m".repeat(257), "../x"]) {
+      expect(storedSource(recordOf({ LLM_MODEL: name }))("LLM_MODEL"), name).toEqual(INVALID);
+      process.env.LLM_MODEL = name;
+      expect(settingSource(storedSource(recordOf({})))("LLM_MODEL")).toEqual({ from: "environment", text: name });
+      delete process.env.LLM_MODEL;
+    }
+  });
+});
+
+describe("one judgement of a stored text", () => {
+  test("it answers the text a save would store, and what keeps the stored one from being used", () => {
+    expect(judgeStoredText(UPLOAD, "5")).toEqual({ text: "5", problem: null });
+    expect(judgeStoredText(UPLOAD, "05")).toEqual({ text: "5", problem: unknownSettingSentence(UPLOAD, "invalid") });
+    // The third letter is a Cyrillic one.
+    expect(judgeStoredText(U, "https://ap\u0456.test/v1")).toEqual({
+      text: "https://xn--ap-ioc.test/v1",
+      problem: unknownSettingSentence(U, "invalid"),
+    });
+    expect(judgeStoredText(UPLOAD, "2 GiB")).toEqual({
+      text: null,
+      problem: "Type a whole number of bytes, or 0: uploads are off.",
+    });
   });
 });
 

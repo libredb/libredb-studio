@@ -9,6 +9,7 @@ import { EGRESS_VARIABLE, egressDecision } from "@/lib/db/egress-decision";
 import { acceptedText } from "./accepted";
 import type { StoredSettingName } from "./definitions";
 import { readModelKey, type StoredRecord } from "./model-key";
+import { unknownSettingSentence } from "./unknown";
 import { environmentText, lockedBy, type SettingReading, type SettingSource } from "./values";
 
 /** The variable that keeps a stored value of `name` out of force, or null. */
@@ -28,6 +29,24 @@ function holdsAddress(values: StoredRecord["values"]): boolean {
   return provider === "ollama" || provider === "custom";
 }
 
+/** What this version makes of a stored text. */
+export interface StoredText {
+  /** The text a save would store, or null where it would refuse the stored one. */
+  readonly text: string | null;
+  /** Why no reader is given the stored text, or null where it is used. */
+  readonly problem: string | null;
+}
+
+/**
+ * The one judgement of a stored text. A save stores the accepted text, so another spelling of it is not used: the
+ * reader, the guard and the destination of the key could each take it for something else.
+ */
+export function judgeStoredText(name: StoredSettingName, text: string): StoredText {
+  const accepted = acceptedText(name, text);
+  if ("problem" in accepted) return { text: null, problem: accepted.problem };
+  return { text: accepted.text, problem: accepted.text === text ? null : unknownSettingSentence(name, "invalid") };
+}
+
 function storedReading(record: StoredRecord, name: StoredSettingName): SettingReading {
   if (name === "LLM_API_KEY") return readModelKey(record);
   // A stored secret is never "not set", also where this version has no use for it.
@@ -42,9 +61,6 @@ export function storedSource(record: StoredRecord): SettingSource {
   return (name) => {
     const reading = storedReading(record, name);
     if (reading.from !== "store") return reading;
-    const accepted = acceptedText(name, reading.text);
-    // A save stores the accepted text, so another spelling of it is not one: the reader, the guard and the destination
-    // of the key could each take it for something else.
-    return "text" in accepted && accepted.text === reading.text ? reading : { from: "unknown", reason: "invalid" };
+    return judgeStoredText(name, reading.text).problem === null ? reading : { from: "unknown", reason: "invalid" };
   };
 }

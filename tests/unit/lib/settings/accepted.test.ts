@@ -19,7 +19,7 @@ const READER_DEFAULTS: Record<EditableSettingName, string> = {
 
 const EMPTY = "Type a value, or use the default.";
 const TOO_LONG = "A value is at most 4096 characters long.";
-const CONTROL = "A value cannot hold a line break or another control character.";
+const UNSEEN = "This text holds a character that cannot be seen. Type it instead of pasting it.";
 
 describe.each([
   ["OBJECT_DOWNLOAD_MAX_BYTES", "Type a whole number of bytes, or 0: downloads are off."],
@@ -43,9 +43,9 @@ describe.each([
     ["2 GiB", notANumber],
     ["9007199254740992", notANumber],
     ["9007199254740993", notANumber],
-    ["1\n2", CONTROL],
-    ["1\u00002", CONTROL],
-    ["1\u20282", CONTROL],
+    ["1\n2", UNSEEN],
+    ["1\u00002", UNSEEN],
+    ["1\u20282", UNSEEN],
   ])("refuses %j", (typed, problem) => {
     expect(acceptedText(name, typed)).toEqual({ problem });
   });
@@ -76,6 +76,7 @@ const NO_TOKENS = "Type a whole number of tokens, 1 or more.";
 const NO_ADDRESS = "Type an address that begins with http:// or https://.";
 const UNREADABLE = "Studio cannot read this address. Check the host and the port.";
 const ADDRESS_TOO_LONG = "This address is longer than 4096 characters once it is written out in full.";
+const DOTS = "A model's name has no part that is only dots.";
 const WITH_USER = "An address cannot hold a user name or a password. A key goes into the key field.";
 const WITH_QUERY = "An address cannot hold a query or a fragment.";
 const LINK_LOCAL = "Studio does not send questions to a link-local address.";
@@ -90,6 +91,10 @@ const TAKEN: readonly (readonly [ModelSettingName, string, string])[] = [
   ["LLM_MODEL_EFFORT", " XHigh", "xhigh"],
   ["LLM_API_KEY", " !~aB9 ", "!~aB9"],
   ["LLM_MODEL", " Org/Model 7:latest ", "Org/Model 7:latest"],
+  ["LLM_MODEL", "models/gemini-2.5-flash", "models/gemini-2.5-flash"],
+  ["LLM_MODEL", "meta-llama/Llama-3.1-8B-Instruct", "meta-llama/Llama-3.1-8B-Instruct"],
+  ["LLM_MODEL", "hf.co/x/y-GGUF:Q4_K_M", "hf.co/x/y-GGUF:Q4_K_M"],
+  ["LLM_MODEL", "@cf/meta/llama-3-8b", "@cf/meta/llama-3-8b"],
   ["LLM_CONTEXT_WINDOW", "1", "1"],
   ["LLM_CONTEXT_WINDOW", " 0032768 ", "32768"],
   ["LLM_API_URL", "https://proxy.test/v1", "https://proxy.test/v1"],
@@ -111,6 +116,15 @@ const REFUSED: readonly (readonly [ModelSettingName, string, string])[] = [
   ["LLM_API_KEY", "two words", NO_KEY],
   ["LLM_API_KEY", "caf\u00e9", NO_KEY],
   ["LLM_API_KEY", "Bearer abc", NO_KEY],
+  ["LLM_API_KEY", "abc\ndef", NO_KEY],
+  ["LLM_API_KEY", "abc\u200b", NO_KEY],
+  ["LLM_MODEL", "../../../other/models/x", DOTS],
+  ["LLM_MODEL", "%2e%2E/x", DOTS],
+  ["LLM_MODEL", "models\\..\\x", DOTS],
+  ["LLM_MODEL", "models/.%2e", DOTS],
+  ["LLM_MODEL", "models/./x", DOTS],
+  ["LLM_MODEL", "models/..?x", DOTS],
+  ["LLM_MODEL", "models/..#x", DOTS],
   ["LLM_CONTEXT_WINDOW", "0", NO_TOKENS],
   ["LLM_CONTEXT_WINDOW", "00", NO_TOKENS],
   ["LLM_CONTEXT_WINDOW", "32k", NO_TOKENS],
@@ -146,12 +160,25 @@ describe("the settings of the model", () => {
     expect(acceptedText(name, typed)).toEqual({ problem });
   });
 
-  test("a text as long as a setting holds is taken, and one character more is not", () => {
-    const model = "m".repeat(SETTING_TEXT_MAX);
+  test.each([
+    ["a control character", "\u0007"],
+    ["a line separator", "\u2028"],
+    ["a mark that turns the direction", "\u202e"],
+    ["a zero-width space", "\u200b"],
+    ["a filler that looks like a space", "\u3164"],
+    ["an annotation mark", "\ufff9"],
+    ["half a character", "\ud800"],
+  ])("a name and an address that hold %s are refused", (_which, character) => {
+    expect(acceptedText("LLM_MODEL", `gpt${character}-4o`)).toEqual({ problem: UNSEEN });
+    expect(acceptedText("LLM_API_URL", `https://proxy${character}.test/v1`)).toEqual({ problem: UNSEEN });
+  });
+
+  test("the longest texts are taken, and one character more is not", () => {
+    const model = "m".repeat(256);
     const address = "http://h/".padEnd(SETTING_TEXT_MAX, "a");
     expect(acceptedText("LLM_MODEL", model)).toEqual({ text: model });
     expect(acceptedText("LLM_API_URL", address)).toEqual({ text: address });
-    expect(acceptedText("LLM_MODEL", `${model}m`)).toEqual({ problem: TOO_LONG });
+    expect(acceptedText("LLM_MODEL", `${model}m`)).toEqual({ problem: "This name is longer than 256 characters." });
     expect(acceptedText("LLM_API_URL", `${address}a`)).toEqual({ problem: TOO_LONG });
   });
 

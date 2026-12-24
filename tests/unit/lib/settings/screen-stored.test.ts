@@ -278,6 +278,15 @@ describe("a row", () => {
     });
   });
 
+  test("a spelling a save would not have stored is not in force, and its row says so", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "05" } })];
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      source: "store",
+      stored: { inForce: false },
+      problem: `The stored value of ${UPLOAD} cannot be used. An administrator can change it on Admin, Settings.`,
+    });
+  });
+
   test("a stored text that may hold a password is not shown", async () => {
     const secret = randomUUID();
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: `https://ada:${secret}@example.com` } })];
@@ -294,6 +303,8 @@ describe("a row", () => {
     ["an isolate", "\u2066"],
     ["a zero-width space", "\u200b"],
     ["a word joiner", "\u2060"],
+    ["a filler that looks like a space", "\u3164"],
+    ["an annotation mark", "\ufff9"],
   ])("a stored text that holds %s is not shown", async (_which, character) => {
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: `5${character}5` } })];
     expect(rowOf(await answer(), UPLOAD)).toMatchObject({

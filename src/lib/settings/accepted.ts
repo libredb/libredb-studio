@@ -15,7 +15,11 @@ export { SETTING_TEXT_MAX };
 
 export type Accepted = { readonly text: string } | { readonly problem: string };
 
-const CONTROL_CHARACTER = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+/**
+ * Characters a person does not see, or that turn the direction of the text round them, so that a text reads as another
+ * one. A file name may hold some of them (src/lib/api/object-download.ts), such as the joiner inside an emoji.
+ */
+export const UNSEEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /** A key goes into a header of a request, which holds no other character. */
 const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
@@ -69,15 +73,31 @@ function acceptedAddress(typed: string): Accepted {
   return { text };
 }
 
+const MODEL_NAME_MAX = 256;
+
+/** A part of a model's name that is only dots, also written as `%2e`: in the path of a request it names another path. */
+const DOTS = /^(?:\.|%2e)+$/i;
+
+/** The name of a model. Every version of the settings holds it again, so it is shorter than other texts may be. */
+function acceptedModelName(typed: string): Accepted {
+  if (typed.length > MODEL_NAME_MAX) return { problem: `This name is longer than ${MODEL_NAME_MAX} characters.` };
+  // A path also ends at a `?` and a `#`.
+  if (typed.split(/[/\\?#]/).some((part) => DOTS.test(part))) {
+    return { problem: "A model's name has no part that is only dots." };
+  }
+  return { text: typed };
+}
+
 /** `text` as it is stored, the space around it left out, or what is wrong with it. */
 export function acceptedText(name: StoredSettingName, text: string): Accepted {
   const typed = text.trim();
   if (typed === "") return { problem: "Type a value, or use the default." };
   if (typed.length > SETTING_TEXT_MAX) return TOO_LONG;
-  if (CONTROL_CHARACTER.test(typed)) {
-    return { problem: "A value cannot hold a line break or another control character." };
-  }
   const control = controlOf(name);
+  // The sentence for a key covers them, and nobody types a key.
+  if (control.kind !== "secret" && UNSEEN_CHARACTER.test(typed)) {
+    return { problem: "This text holds a character that cannot be seen. Type it instead of pasting it." };
+  }
   switch (control.kind) {
     case "number":
       return acceptedNumber(control, typed);
@@ -92,6 +112,6 @@ export function acceptedText(name: StoredSettingName, text: string): Accepted {
             problem: "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer.",
           };
     case "text":
-      return { text: typed };
+      return acceptedModelName(typed);
   }
 }
