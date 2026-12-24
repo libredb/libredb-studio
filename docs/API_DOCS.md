@@ -324,11 +324,13 @@ Each `POST` that changes something or is refused is one `settings` audit event w
 `POST /api/admin/settings/model-test` asks the model one fixed question that offers one tool, with no question of a user, schema or row in it, and saves nothing:
 
 ```json
-{ "set": { "LLM_MODEL": "gpt-4o" }, "unset": ["LLM_CONTEXT_WINDOW"] }
+{ "baseVersion": 7, "set": { "LLM_MODEL": "gpt-4o" }, "unset": ["LLM_CONTEXT_WINDOW"] }
 ```
 
 `set` and `unset` are those of a save, for the settings of the AI model alone, and the test runs with what a save of them would give.
 With neither, or with both empty, it tests what is in force, also on a server that stores no settings.
+`baseVersion` is the `record.version` of the answer the test was made on, which is 0 on a server that stores no settings, and a test of what is in force names it too.
+Where this Studio is at another version, also once it has read the store again, nothing is tested, so a key in the body goes only to the address the person saw.
 A key in the environment and a saved key never go to a provider or an address from the body: the first locks both, and the second is sent only to the place it was typed for.
 A key in the body is used for this test and kept nowhere.
 
@@ -350,7 +352,7 @@ Nothing else the server sent is answered, logged or audited, except that Studio'
 | `unreachable` | Any other error of the server, no usable answer, or one longer than 1 MiB |
 
 A refusal is one of [Saving settings](#saving-settings) with the same status and `reason`, and nothing was sent.
-There is no `settings-conflict`, because a test names no version, and `settings-invalid` also answers a setting of another part of Studio.
+`settings-conflict` is checked before the names and the values, and `settings-invalid` also answers a setting of another part of Studio.
 The test ends when the caller ends its request.
 
 Each test and each refusal is one `settings` audit event with the action `model-test`.

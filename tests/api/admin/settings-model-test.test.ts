@@ -21,7 +21,7 @@ import type { ModelTestAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import * as modelTest from "@/lib/settings/model-test";
 import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
-import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import type { SealedStorageProvider } from "@/lib/storage/types";
@@ -60,6 +60,7 @@ const SIGN_IN_AGAIN = "Nothing was tested: this needs a sign-in from the last 10
 
 type Texts = Readonly<Record<string, string>>;
 interface Draft {
+  readonly baseVersion?: number;
   readonly set?: Texts;
   readonly unset?: readonly string[];
 }
@@ -125,8 +126,9 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
-function post(body: unknown, signal?: AbortSignal): Promise<Response> {
-  const text = typeof body === "string" ? body : JSON.stringify(body);
+/** Posts a text as it is, and a draft on the version the store is at unless it names another. */
+function post(body: string | Draft, signal?: AbortSignal): Promise<Response> {
+  const text = typeof body === "string" ? body : JSON.stringify({ baseVersion: store.rows.length, ...body });
   return POST(new Request(ROUTE, { method: "POST", body: text, signal }));
 }
 
@@ -151,7 +153,7 @@ const events = () =>
     .filter(({ type }) => type === "settings");
 
 /** Posts, and holds the status, the one event, that nothing is cached and that both tables are as they were. */
-async function posted<Body>(body: unknown, status: number, event: Event): Promise<Body> {
+async function posted<Body>(body: string | Draft, status: number, event: Event): Promise<Body> {
   const before = structuredClone({ rows: store.rows, sealed: store.sealed });
   const seen = events().length;
   const response = await post(body);
@@ -176,7 +178,7 @@ async function posted<Body>(body: unknown, status: number, event: Event): Promis
 }
 
 /** Holds a refusal to its answer and its event, and that no server was asked. */
-async function refused(body: unknown, status: number, expected: SettingsRefusal, event: Event): Promise<void> {
+async function refused(body: string | Draft, status: number, expected: SettingsRefusal, event: Event): Promise<void> {
   expect(await posted<SettingsRefusal>(body, status, event)).toEqual(expected);
   expect([...askedSaved, ...askedDrafted]).toEqual([]);
 }
@@ -250,7 +252,12 @@ describe("access", () => {
 describe("what a draft may be", () => {
   test("a body that is none", async () => {
     const none: SettingsRefusal = { error: "Invalid request body", reason: "settings-invalid", problems: {} };
-    for (const body of ["", "null", "[]", { set: [] }, { set: { [M]: 1 } }, { unset: M }, { unset: [1] }]) {
+    const parts = [{ set: [] }, { set: { [M]: 1 } }, { unset: M }, { unset: [1] }];
+    const versions = [{}, ...["0", -1, 0.5, null].map((baseVersion) => ({ baseVersion }))];
+    const bodies = [...parts.map((part) => ({ baseVersion: 0, ...part })), ...versions].map((body) =>
+      JSON.stringify(body),
+    );
+    for (const body of ["", "null", "[]", ...bodies]) {
       // oxlint-disable-next-line no-await-in-loop -- one request after the other.
       await refused(body, 400, none, { reason: "settings_invalid", target: "version 0" });
     }
@@ -258,7 +265,7 @@ describe("what a draft may be", () => {
 
   test("a body over 256 KiB, and one of that length", async () => {
     const limit = 256 * 1024;
-    const body = (bytes: number) => "{}".padEnd(bytes, " ");
+    const body = (bytes: number) => '{"baseVersion":0}'.padEnd(bytes, " ");
     const error = "The request body is larger than this route reads.";
     const tooLarge: SettingsRefusal = { error, reason: "settings-invalid", problems: {} };
     await refused(body(limit + 1), 413, tooLarge, { reason: "settings_invalid", target: "version 0" });
@@ -365,6 +372,117 @@ describe("what a draft may be", () => {
         reason: "settings-record-refused",
       },
       { reason: "settings_record_refused", target: "version unknown", settings: M },
+    );
+  });
+});
+
+describe("control 3.52: a test is made on the version the person saw", () => {
+  const conflict = (version: number): SettingsRefusal => ({
+    error: `Nothing was tested: the stored settings are at version ${version} now.`,
+    reason: "settings-conflict",
+    version,
+  });
+
+  test("an older and a later version reach no server, whatever the draft is", async () => {
+    await setUpWithKey();
+    await setUp({ [M]: "model-b" });
+    const drafts: [Draft, string | undefined][] = [
+      [{}, undefined],
+      [{ set: { [K]: aKey() } }, K],
+      [{ set: { [U]: draftedAddress() } }, U],
+      [{ set: { [U]: draftedAddress(), [K]: aKey() } }, `${U}, ${K}`],
+      // The version comes before what is wrong with the draft.
+      [{ set: { [UPLOAD]: "5" } }, UPLOAD],
+    ];
+    for (const baseVersion of [0, 1, 3]) {
+      for (const [draft, settings] of drafts) {
+        clearRateLimitState();
+        // oxlint-disable-next-line no-await-in-loop -- one request after the other.
+        await refused({ ...draft, baseVersion }, 409, conflict(2), { reason: "settings_conflict", settings });
+      }
+    }
+  });
+
+  test("a key typed for one address does not go to the one another administrator saved meanwhile", async () => {
+    await setUp({ [P]: "custom", [U]: savedAddress(), [M]: "model-a" });
+    const typed = aKey();
+    const seen = { baseVersion: 1, set: { [K]: typed } };
+    await setUp({ [U]: draftedAddress() });
+    await refused(seen, 409, conflict(2), { reason: "settings_conflict", settings: K });
+    await works({ ...seen, baseVersion: 2 }, K);
+    expect(askedDrafted).toEqual([typed]);
+  });
+
+  test("a save through another server on the store is read once, and tested", async () => {
+    await setUpWithKey();
+    const here = installedStoredSettings();
+    const beside = createStoredSettings({ open: async () => store });
+    installStoredSettings(beside);
+    await beside.readNow();
+    const key = aKey();
+    await setUp({ [U]: draftedAddress(), [M]: "model-b", [K]: key });
+    installStoredSettings(here);
+    const reads = store.reads;
+    await works({ baseVersion: 2 }, undefined);
+    expect([store.reads - reads, askedDrafted, askedSaved]).toEqual([1, [key], []]);
+    // On the version this server is at, the store is not read again.
+    await works({ baseVersion: 2, set: { [M]: "model-c" } }, M);
+    expect([store.reads - reads, askedDrafted]).toEqual([1, [key, key]]);
+  });
+
+  test("a store that does not answer that read leaves nothing tested", async () => {
+    await setUpWithKey();
+    store.failWith(new Error("down"));
+    for (const draft of [{}, { set: { [K]: aKey() } }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request after the other.
+      await refused(
+        { ...draft, baseVersion: 2 },
+        503,
+        { error: "Nothing was tested: the settings store did not answer.", reason: "settings-store-unavailable" },
+        { reason: "settings_unavailable", settings: "set" in draft ? K : undefined },
+      );
+    }
+  });
+
+  test("a server that stores no settings is at 0, and a version of a store is not its", async () => {
+    installStoredSettings(null);
+    Object.assign(process.env, { [P]: "custom", [U]: savedAddress(), LIBREDB_STORED_SETTINGS: "false" });
+    const reason = "settings-switched-off";
+    await refused(
+      { baseVersion: 1 },
+      409,
+      { error: SETTINGS_READ_ONLY_SENTENCES[reason], reason },
+      { reason: "settings_unavailable", target: "environment" },
+    );
+    await works({ baseVersion: 0 }, undefined, { target: "environment" });
+  });
+
+  test("a store that never answered is at no version Studio knows", async () => {
+    store.failWith(new Error("down"));
+    await refused(
+      { baseVersion: 1 },
+      503,
+      { error: "Nothing was tested: the settings store did not answer.", reason: "settings-store-unavailable" },
+      { reason: "settings_unavailable", target: "version unknown" },
+    );
+  });
+
+  test("over a record that is not in force the version is the newest in the store", async () => {
+    await setUpWithKey();
+    await setUp({ [M]: "model-b" });
+    store.rows = [store.rows[0], changedOutsideStudio(store.rows[1], "model-b", "model-z")];
+    installStoredSettings(createStoredSettings({ open: async () => store }));
+    const event = { target: "version unknown", settings: M };
+    const draft = { set: { [M]: "model-c" } };
+    await refused({ ...draft, baseVersion: 1 }, 409, conflict(2), { ...event, reason: "settings_conflict" });
+    await refused(
+      { ...draft, baseVersion: 2 },
+      409,
+      {
+        error: "Nothing was tested: the stored settings are not in force. Decide about them first.",
+        reason: "settings-record-refused",
+      },
+      { ...event, reason: "settings_record_refused" },
     );
   });
 });

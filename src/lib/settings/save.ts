@@ -16,6 +16,7 @@ import {
   carryOut,
   changedSettings,
   plannedChange,
+  readBaseVersion,
   readChange,
   refusedBody,
   refusedChange,
@@ -30,11 +31,10 @@ type SaveRequest = Required<SettingsSave>;
 
 function readRequest(body: unknown): SaveRequest | null {
   if (!isJsonObject(body)) return null;
-  const { baseVersion, startOver = false } = body;
-  // Not held to the numbers JavaScript counts exactly: a row above them is answered as its nearest one and named here.
-  if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
+  const { startOver = false } = body;
+  const baseVersion = readBaseVersion(body);
   const change = readChange(body);
-  if (change === null || typeof startOver !== "boolean") return null;
+  if (baseVersion === null || change === null || typeof startOver !== "boolean") return null;
   return { ...change, baseVersion, startOver };
 }
 

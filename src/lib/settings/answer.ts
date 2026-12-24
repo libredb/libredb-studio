@@ -217,6 +217,9 @@ export interface SettingsSave {
   readonly startOver?: boolean;
 }
 
+/** The body of POST /api/admin/settings/model-test: a save that is tested and not carried out. */
+export type SettingsModelTest = Omit<SettingsSave, "startOver">;
+
 /** The body of POST /api/admin/settings/copy. */
 export interface SettingsCopy {
   /** `record.version` of the answer the copy was chosen on. */

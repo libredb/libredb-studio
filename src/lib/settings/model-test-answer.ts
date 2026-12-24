@@ -4,19 +4,22 @@
  *
  * A change goes through the steps of a save (./change.ts) up to the values and is never written, so what a save refuses
  * is not tested either: no typed address is asked while the key is in the environment, and the saved key goes to the
- * place it was typed for alone. Every test and every refusal is one `settings` audit event, which names the settings and
- * the result and neither a value nor an address.
+ * place it was typed for alone. A test names the version it was made on, as a save does, so a typed key goes only to the
+ * address the person saw. Every test and every refusal is one `settings` audit event, which names the settings and the
+ * result and neither a value nor an address.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
 import { isJsonObject } from "@/lib/api/json-object-body";
 import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
-import type { SettingsRefusal } from "./answer";
+import type { SettingsModelTest, SettingsRefusal } from "./answer";
 import {
   changedSettings,
+  conflict,
   invalid,
   namesFor,
+  readBaseVersion,
   readChange,
   recordRefused,
   refusedBody,
@@ -45,17 +48,38 @@ const CANCELLED: ScreenAnswer = {
   body: { error: "The test was cancelled.", reason: "settings-test-cancelled" } satisfies SettingsRefusal,
 };
 
+type ModelTestRequest = Required<SettingsModelTest>;
+
+function readRequest(body: unknown): ModelTestRequest | null {
+  if (!isJsonObject(body)) return null;
+  const baseVersion = readBaseVersion(body);
+  const change = readChange(body);
+  return baseVersion === null || change === null ? null : { ...change, baseVersion };
+}
+
 const namesOf = ({ set, unset }: RequestedChange): string[] => [...Object.keys(set), ...unset];
 
-/** The settings to test: what is in force for a change that is empty, and otherwise what a save of it would give. */
-function sourceOf(change: RequestedChange, session: UserPayload): SettingSource | RefusedChange {
-  if (namesOf(change).length === 0) return readSetting;
+/**
+ * The settings to test: what is in force for a change that is empty, and otherwise what a save of it would give. Both
+ * only on the version this Studio is at.
+ */
+async function sourceOf(change: ModelTestRequest, session: UserPayload): Promise<SettingSource | RefusedChange> {
+  const { baseVersion } = change;
+  const isEmpty = namesOf(change).length === 0;
   const readOnly = refusedServer();
-  if (readOnly !== null) return readOnly;
+  // Such a server is at version 0. A page that names another one was opened before a restart changed that.
+  if (readOnly !== null) return isEmpty && baseVersion === 0 ? readSetting : readOnly;
+  const service = storedSettings();
+  // Another server on the store may have saved since this one looked, so the store is read before that is a conflict.
+  if (baseVersion !== service.snapshot().storeVersion && !(await service.readNow())) return unavailable(NOT_READ);
+  const state = service.snapshot();
+  const { storeVersion } = state;
+  if (baseVersion !== storeVersion) {
+    return conflict(storeVersion, `Nothing was tested: the stored settings are at version ${storeVersion} now.`);
+  }
+  if (isEmpty) return readSetting;
   const notAllowed = refusedChange(change, session, "tested");
   if (notAllowed !== null) return notAllowed;
-  // The guard of the route has just had the store checked, and nothing is written, so it is not read again.
-  const state = storedSettings().snapshot();
   if (state.refused !== null) return recordRefused(NOT_IN_FORCE);
   if (state.held === null) return unavailable(NOT_READ);
   const changed = changedSettings(startingRecord(state), change);
@@ -77,8 +101,10 @@ export async function modelTestAnswer(
   session: UserPayload,
   signal: AbortSignal,
 ): Promise<ScreenAnswer> {
-  const change = read.ok && isJsonObject(read.body) ? readChange(read.body) : null;
+  const change = read.ok ? readRequest(read.body) : null;
   const names = change === null ? {} : namesFor(namesOf(change));
+  const source = change === null ? refusedBody(read) : await sourceOf(change, session);
+  // After the source, which may have read a newer version.
   const asked = { type: "settings", action: "model-test", user: session.username, target: target() } as const;
   // The answer is decided already, and an audit sink that fails must not turn it around.
   const record = (outcome: Pick<AuditEvent, "result" | "details" | "duration" | "reason">): void => {
@@ -89,7 +115,6 @@ export async function modelTestAnswer(
     }
   };
 
-  const source = change === null ? refusedBody(read) : sourceOf(change, session);
   if ("answer" in source) {
     record({ result: "failure", reason: source.audit, ...names });
     return source.answer;

@@ -91,6 +91,12 @@ export interface RequestedChange {
   readonly startOver?: boolean;
 }
 
+/** The `baseVersion` of a body, or null where it is no version. */
+export function readBaseVersion({ baseVersion }: Record<string, unknown>): number | null {
+  // Not held to the numbers JavaScript counts exactly: a row above them is answered as its nearest one and named here.
+  return typeof baseVersion === "number" && Number.isInteger(baseVersion) && baseVersion >= 0 ? baseVersion : null;
+}
+
 const isText = (value: unknown): value is string => typeof value === "string";
 
 /** The `set` and `unset` of a body, or null where they are not of their kind. */
