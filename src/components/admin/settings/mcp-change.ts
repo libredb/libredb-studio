@@ -133,8 +133,8 @@ export function goingBackEndsMcpTokens(
   rows: readonly SettingRow[],
   changes: readonly RevertChange[],
 ): McpTokensEnd | null {
-  const set = Object.fromEntries(changes.flatMap(({ name, then }) => (then === null ? [] : [[name, then]])));
-  const unset = changes.filter(({ then }) => then === null).map(({ name }) => name);
+  const set = Object.fromEntries(changes.flatMap(({ name, after }) => (after === null ? [] : [[name, after]])));
+  const unset = changes.filter(({ after }) => after === null).map(({ name }) => name);
   const isRenewed = changes.some(({ renewed, lockedBy }) => renewed === true && lockedBy === null);
   return tokensEnd(rows, { set, unset }, isRenewed);
 }

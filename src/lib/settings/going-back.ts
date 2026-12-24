@@ -32,7 +32,7 @@ import {
   unavailable,
 } from "./change";
 import { decidesAboutASecret, isEditableSetting, SETTINGS } from "./definitions";
-import type { SettingsDocument } from "./document";
+import { byName, type SettingsDocument } from "./document";
 import { lockOf } from "./locks";
 import { MODEL_KEY, type StoredRecord } from "./model-key";
 import { newestValues, storedSettings, storesSecret } from "./screen";
@@ -131,14 +131,14 @@ async function versionToTake(
 /** The listed settings in the order of the page, with their labels. */
 const LABELS: ReadonlyMap<string, string> = new Map(SETTINGS.map(({ name, label }) => [name, label]));
 
-function revertChange(name: string, before: Texts, after: Texts): RevertChange {
+function revertChange(name: string, held: Texts, stored: Texts): RevertChange {
   const label = LABELS.get(name) ?? null;
-  if (!isEditableSetting(name)) return { name, label, now: null, then: null, shown: false, lockedBy: null };
-  const [now, then] = [before, after].map(({ [name]: text }) =>
+  if (!isEditableSetting(name)) return { name, label, now: null, after: null, shown: false, lockedBy: null };
+  const [now, after] = [held, stored].map(({ [name]: text }) =>
     text === undefined ? null : judgeStoredText(name, text).text,
   );
-  const shown = (now !== null || before[name] === undefined) && (then !== null || after[name] === undefined);
-  return { name, label, now: shown ? now : null, then: shown ? then : null, shown, lockedBy: lockOf(name) };
+  const shown = (now !== null || held[name] === undefined) && (after !== null || stored[name] === undefined);
+  return { name, label, now: shown ? now : null, after: shown ? after : null, shown, lockedBy: lockOf(name) };
 }
 
 /**
@@ -152,12 +152,12 @@ function revertChanges(state: SettingsSnapshot, { wanted, planned, mcpLabel }: G
   const gone = changedSecrets(state, planned).filter((name) => name !== MODEL_KEY && secrets[name] === undefined);
   const names = new Set([...differing(before, after), ...gone]);
   const listed = [...LABELS.keys()].filter((name) => names.has(name));
-  const unlisted = [...names].filter((name) => !LABELS.has(name)).toSorted();
+  const unlisted = [...names].filter((name) => !LABELS.has(name)).toSorted(byName);
   return [...listed, ...unlisted].map((name) => {
     const change = revertChange(name, before, after);
     // The write makes a label of its own, so the one in `planned` is nobody's to read. One that cannot be used is a problem.
     const renewed = mcpLabel === "new" && name === MCP_TOKEN_LABEL_ENV && !Object.hasOwn(problems, name);
-    return renewed ? { ...change, then: null, renewed } : change;
+    return renewed ? { ...change, after: null, renewed } : change;
   });
 }
 

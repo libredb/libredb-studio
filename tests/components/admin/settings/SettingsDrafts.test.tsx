@@ -139,7 +139,7 @@ const adminWithLinks = (
 /** Admin, open on Settings with `text` typed for uploads. */
 async function typed(text = "5") {
   const view = render(admin("settings"));
-  const field = () => view.findByLabelText("Largest upload") as Promise<HTMLInputElement>;
+  const field = async () => (await view.findByLabelText("Largest upload")) as HTMLInputElement;
   fireEvent.change(await field(), { target: { value: text } });
   const go = (section: "settings" | "accounts") => act(async () => view.rerender(admin(section)));
   return { view, field, go };

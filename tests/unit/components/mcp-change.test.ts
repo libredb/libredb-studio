@@ -240,14 +240,14 @@ describe("recordEndsMcpTokens, for a record that is replaced as a whole", () => 
 });
 
 describe("goingBackEndsMcpTokens, by the changes of a preview", () => {
-  const address = (then: string | null, now: string | null = ONE) => revertChange({ name: MCP_ADDRESS, now, then });
-  const newLabel = { name: MCP_LABEL, now: "team-a", then: null, renewed: true } as const;
+  const address = (after: string | null, now: string | null = ONE) => revertChange({ name: MCP_ADDRESS, now, after });
+  const newLabel = { name: MCP_LABEL, now: "team-a", after: null, renewed: true } as const;
 
   test("a new label, or none, ends them", () => {
     const rows = mcpRows({ saved: SET_UP });
     expect(goingBackEndsMcpTokens(rows, [address(TWO), revertChange(newLabel)])).toBe("renewed");
     expect(goingBackEndsMcpTokens(rows, [revertChange({ name: MCP_LABEL, now: "team-a" })])).toBe("ended");
-    expect(goingBackEndsMcpTokens(rows, [revertChange({ name: MCP_LIFETIME, now: "7", then: "30" })])).toBeNull();
+    expect(goingBackEndsMcpTokens(rows, [revertChange({ name: MCP_LIFETIME, now: "7", after: "30" })])).toBeNull();
     expect(goingBackEndsMcpTokens(rows, [])).toBeNull();
   });
 

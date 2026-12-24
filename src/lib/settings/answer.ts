@@ -271,16 +271,16 @@ export interface RevertChange {
   /** Null for a name this version does not know. */
   readonly label: string | null;
   /**
-   * What this Studio holds now, or the store where it holds nothing, and what would be stored. Either can be out of force
-   * behind a variable. Null for the default, and for both where `shown` is false.
+   * What this Studio holds now, or the store where it holds nothing, and what is stored after going back. Either can be
+   * out of force behind a variable. Null for the default, and for both where `shown` is false.
    */
   readonly now: string | null;
-  readonly then: string | null;
+  readonly after: string | null;
   /** False where one of the two is not shown: a save would refuse it, or this version does not edit the name. */
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
-  /** Only on the MCP token label, where the write makes a new one; `then` is null, as no text is known yet. */
+  /** Only on the MCP token label, where the write makes a new one; `after` is null, as no text is known yet. */
   readonly renewed?: true;
 }
 

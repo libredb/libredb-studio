@@ -87,6 +87,9 @@ const SHOWN_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** Whether `name` has the form of a setting's name: any other one that nobody signed can be anything. */
 export const isSettingName = (name: string): boolean => SHOWN_NAME.test(name);
 
+/** Puts names, each there once, in the order of their characters, which the language of a host does not change. */
+export const byName = (one: string, other: string): number => (one < other ? -1 : 1);
+
 /** Several times what any Studio has settings, so that a page never draws whatever somebody wrote into the store. */
 const SHOWN_NAMES_MAX = 1000;
 
