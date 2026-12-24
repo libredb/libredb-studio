@@ -543,7 +543,10 @@ describe("what is refused before the first byte", () => {
       for (const action of ["stat", "download"]) {
         const unknown = await post({ connection, path: PATH, kind: "file", action });
         expect(unknown.status).toBe(503);
-        expect(await unknown.json()).toEqual({ error: unknownSettingSentence(LIMIT, "unread") });
+        expect(await unknown.json()).toEqual({
+          error: unknownSettingSentence(LIMIT, "unread"),
+          code: "SETTINGS_UNKNOWN",
+        });
       }
     } finally {
       remove();

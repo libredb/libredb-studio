@@ -75,6 +75,13 @@ describe("the values shown of a document nobody vouches for", () => {
     expect(shownValues(JSON.stringify({ v: 9, values: longest }))).toEqual(longest);
   });
 
+  test("are none where there are more than Studio has settings", () => {
+    const named = (count: number) =>
+      JSON.stringify({ values: Object.fromEntries(Array.from({ length: count }, (_, at) => [`A_${at}`, "1"])) });
+    expect(Object.keys(shownValues(named(1000)) ?? {})).toHaveLength(1000);
+    expect(shownValues(named(1001))).toBeNull();
+  });
+
   test("are none where the text holds no values to read", () => {
     for (const text of ["{", "[]", "null", "{}", '{"values":[]}', '{"values":"a"}']) {
       expect(shownValues(text)).toBeNull();

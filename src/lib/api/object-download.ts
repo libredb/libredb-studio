@@ -75,14 +75,18 @@ const BROKEN_OFF = "The download broke off before its end.";
 /**
  * The most bytes one download holds, `OBJECT_DOWNLOAD_MAX_BYTES` as a whole number of bytes; 0 where downloads are off.
  *
- * @throws {ObjectRouteError} 503, when a limit is stored and cannot be told (src/lib/settings/values.ts).
+ * @throws {ObjectRouteError} 503 `SETTINGS_UNKNOWN`, when a limit is stored and cannot be told.
  * @throws {Error} When it is set to anything else, since a bound nobody can read must not be guessed at.
  */
 export function downloadMaxBytes(source: SettingSource = readSetting): number {
   const reading = source("OBJECT_DOWNLOAD_MAX_BYTES");
   if (reading.from === "default") return OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES;
   if (reading.from === "unknown") {
-    throw new ObjectRouteError(unknownSettingSentence("OBJECT_DOWNLOAD_MAX_BYTES", reading.reason), 503);
+    throw new ObjectRouteError(
+      unknownSettingSentence("OBJECT_DOWNLOAD_MAX_BYTES", reading.reason),
+      503,
+      ApiErrorCode.SETTINGS_UNKNOWN,
+    );
   }
   const raw = reading.text;
   const bytes = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;

@@ -733,7 +733,10 @@ describe("what is refused before the package is called", () => {
       ]) {
         const unknown = await post({ connection, ...fields });
         expect(unknown.status).toBe(503);
-        expect(await unknown.json()).toEqual({ error: unknownSettingSentence(LIMIT, "invalid") });
+        expect(await unknown.json()).toEqual({
+          error: unknownSettingSentence(LIMIT, "invalid"),
+          code: "SETTINGS_UNKNOWN",
+        });
       }
     } finally {
       remove();

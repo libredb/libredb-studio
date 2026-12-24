@@ -5,17 +5,18 @@
  *
  * Every method a route file exports is read on its own, since one file can hold a method that checks and one that does
  * not. It passes where the check is certain: called as a statement of its body, awaited or returned, outside every
- * branch, loop, `catch`, callback and right side of `&&`, `||` and `??`. The check is `settingsUpToDate` itself or a
- * guard of GUARDS, by the module it is imported from, and a function of the same file is followed. A method that can
- * return or throw before the check stands in ENDS_BEFORE_THE_CHECK, and one without the check in
- * READS_NO_EDITABLE_SETTING, each with its reason.
+ * branch, loop, `catch`, callback and right side of `&&`, `||` and `??`, and outside a `try` whose `catch` goes on. The
+ * check is `settingsUpToDate` itself or a guard of GUARDS, by the module it is imported from, and a function of the same
+ * file is followed. A method that can return or throw before the check stands in ENDS_BEFORE_THE_CHECK, and one without
+ * the check in READS_NO_EDITABLE_SETTING, each with its reason.
  *
  * What the scan does not follow, it reports as a method without the check: a re-export, a handler another file or a call
  * makes, a function of another module that is no guard here, a promise that is stored and awaited later.
  *
- * What it cannot see: a setting read before the check in the same method, a call that throws before it, whether a
- * reason below is true, a function declaration that is assigned to again, and what is no route: a page, a server action,
- * a timer. The drive of an agent run, which a timer can start, is held here by name.
+ * What it cannot see: a setting read before the check in the same method, in a default parameter or when the module
+ * loads, a call that throws before the check, an `async function*` that is called and never run, whether a reason below
+ * is true, a function declaration that is assigned to again, and what is no route: a page, a server action, a timer. The
+ * drive of an agent run, which a timer can start, is held here by name.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -43,9 +44,9 @@ const READS_NO_EDITABLE_SETTING: Readonly<Record<string, string>> = {
   "POST /api/auth/logout": "ends a session, from the session and the sign-in mode alone",
   "GET /api/auth/me": "answers who is signed in, from the session alone",
   "GET /api/auth/oidc/login": "starts the sign-in at the identity provider, whose settings are only variables",
-  "GET /api/auth/oidc/callback": "ends the sign-in at the identity provider; its limiter is the anon bucket",
+  "GET /api/auth/oidc/callback": "ends the sign-in at the identity provider, whose settings are only variables",
   "GET /api/auth/openshift/login": "starts the sign-in at the cluster, whose settings are only variables",
-  "GET /api/auth/openshift/callback": "ends the sign-in at the cluster; its limiter is the anon bucket",
+  "GET /api/auth/openshift/callback": "ends the sign-in at the cluster, whose settings are only variables",
   "GET /api/connections/managed": "lists the operator's connections, from the seed sources and the session",
   "GET /api/engines": "answers the catalog of the engines the boot admitted",
   "GET /api/storage/config": "answers the storage mode, which only a variable sets",
@@ -91,6 +92,10 @@ function canEnd(node: ts.Node): boolean {
   if (ts.isFunctionLike(node) || ts.isClassDeclaration(node) || ts.isClassExpression(node)) return false;
   return node.forEachChild((child) => canEnd(child) || undefined) ?? false;
 }
+
+/** Whether nothing after `statement` runs. */
+const endsHere = (statement: ts.Statement): boolean =>
+  ts.isReturnStatement(statement) || ts.isThrowStatement(statement);
 
 /** One parsed file, with `checks` the imported functions, as `module#function`, that are known to check. */
 class ReadFile {
@@ -197,7 +202,7 @@ class ReadFile {
       const found = this.#statement(statement);
       ends ||= found.ends;
       if (found.checked) return { checked: true, ends };
-      if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+      if (endsHere(statement)) break;
     }
     return { checked: false, ends };
   }
@@ -206,7 +211,10 @@ class ReadFile {
     if (ts.isBlock(statement)) return this.#block(statement);
     if (ts.isTryStatement(statement)) {
       const tried = this.#block(statement.tryBlock);
-      return tried.checked ? tried : { checked: false, ends: canEnd(statement) };
+      // What throws before the check reaches the catch, and a method that goes on from there has not checked.
+      const last = statement.catchClause?.block.statements.at(-1);
+      const goesOn = statement.catchClause !== undefined && (last === undefined || !endsHere(last));
+      return tried.checked && !goesOn ? tried : { checked: false, ends: canEnd(statement) };
     }
     let found = UNREAD;
     if (ts.isReturnStatement(statement) && statement.expression !== undefined) {
@@ -378,6 +386,10 @@ describe("the scan", () => {
     ["in a branch", "export async function GET(r) { if (r.url) { await settingsUpToDate(); } }"],
     ["in a loop", "export async function GET(r) { for (const a of r.all) { await settingsUpToDate(); } }"],
     ["in a catch", "export async function GET() { try { other(); } catch { await settingsUpToDate(); } }"],
+    [
+      "in a try whose catch goes on",
+      "export async function GET() { try { other(); await settingsUpToDate(); } catch {} }",
+    ],
     ["in a callback", "export async function GET() { await other(async () => { await settingsUpToDate(); }); }"],
     ["right of an operator", "export async function GET(r) { r.url && (await settingsUpToDate()); }"],
     ["in one arm of a condition", "export async function GET(r) { r.url ? await settingsUpToDate() : null; }"],

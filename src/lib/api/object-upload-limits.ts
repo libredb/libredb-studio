@@ -48,14 +48,18 @@ const UPLOADS_OFF = "Uploads are turned off on this server: its administrator se
 /**
  * The most bytes one uploaded file holds, `OBJECT_UPLOAD_MAX_BYTES` as a whole number of bytes; 0 where uploads are off.
  *
- * @throws {ObjectRouteError} 503, when a limit is stored and cannot be told (src/lib/settings/values.ts).
+ * @throws {ObjectRouteError} 503 `SETTINGS_UNKNOWN`, when a limit is stored and cannot be told.
  * @throws {Error} When it is set to anything else, since a bound nobody can read must not be guessed at.
  */
 export function uploadMaxBytes(source: SettingSource = readSetting): number {
   const reading = source("OBJECT_UPLOAD_MAX_BYTES");
   if (reading.from === "default") return OBJECT_UPLOAD_DEFAULT_MAX_BYTES;
   if (reading.from === "unknown") {
-    throw new ObjectRouteError(unknownSettingSentence("OBJECT_UPLOAD_MAX_BYTES", reading.reason), 503);
+    throw new ObjectRouteError(
+      unknownSettingSentence("OBJECT_UPLOAD_MAX_BYTES", reading.reason),
+      503,
+      ApiErrorCode.SETTINGS_UNKNOWN,
+    );
   }
   const raw = reading.text;
   const bytes = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
