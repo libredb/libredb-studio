@@ -5,7 +5,7 @@
  *
  * The names stand unquoted: tests/unit/env-documentation.test.ts takes a quoted one for a read of the environment.
  */
-import type { SettingGroup } from "./answer";
+import type { SettingControl, SettingGroup } from "./answer";
 
 /**
  * What may be shown of a setting, stated for each by hand and never guessed from its name:
@@ -23,6 +23,8 @@ export interface SettingDefinition {
   readonly class: SettingClass;
   /** For a value the build writes into Studio, which the environment of the server does not change. */
   readonly fixedAtBuild?: true;
+  /** How the page edits it; a setting without one is changed only in the environment. */
+  readonly control?: SettingControl;
 }
 
 const DEFINITIONS = {
@@ -253,12 +255,14 @@ const DEFINITIONS = {
     label: "Largest download",
     help: "Largest stored object that can be downloaded, in bytes; 0 turns downloads off.",
     class: "public",
+    control: { kind: "number", min: 1, max: null, zero: "downloads are off", unit: "bytes" },
   },
   OBJECT_UPLOAD_MAX_BYTES: {
     group: "file-limits",
     label: "Largest upload",
     help: "Largest file that can be uploaded to a store, in bytes; 0 turns uploads off.",
     class: "public",
+    control: { kind: "number", min: 1, max: null, zero: "uploads are off", unit: "bytes" },
   },
   ALLOW_CUSTOM_CONNECTIONS: {
     group: "policy",
@@ -854,3 +858,21 @@ export type ListedSetting = SettingDefinition & { readonly name: SettingName };
 export const SETTINGS: readonly ListedSetting[] = Object.entries<SettingDefinition>(DEFINITIONS).map(
   ([name, definition]) => ({ ...definition, name: name as SettingName }),
 );
+
+/** The settings the page edits: those with a control. */
+export type EditableSettingName = {
+  [Name in SettingName]: (typeof DEFINITIONS)[Name] extends { readonly control: SettingControl } ? Name : never;
+}[SettingName];
+
+/** The control of each setting the page edits. */
+export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(
+  SETTINGS.flatMap(({ name, control }) => (control === undefined ? [] : [[name as EditableSettingName, control]])),
+);
+
+export function controlOf(name: EditableSettingName): SettingControl {
+  return DEFINITIONS[name].control;
+}
+
+export function isEditableSetting(name: string): name is EditableSettingName {
+  return EDITABLE_SETTINGS.has(name as EditableSettingName);
+}

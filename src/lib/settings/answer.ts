@@ -19,6 +19,17 @@ export type SettingGroup =
   | "cluster"
   | "governance";
 
+/** How the page edits a setting; other kinds and units join with the first setting that has them. */
+export interface SettingControl {
+  readonly kind: "number";
+  readonly min: number;
+  /** Null where the only bound is the largest whole number JavaScript holds exactly. */
+  readonly max: number | null;
+  /** What 0 does where it is accepted beside the range, or null where it is not. */
+  readonly zero: string | null;
+  readonly unit: "bytes";
+}
+
 /** One setting of the server as an administrator sees it. */
 export interface SettingRow {
   /** The name of its environment variable. */
