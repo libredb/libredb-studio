@@ -517,6 +517,15 @@ describe("a copy that is refused", () => {
   });
 });
 
+test("a server whose boot installed no service answers 500 and stores nothing", async () => {
+  installStoredSettings(null);
+  process.env[UPLOAD] = "5";
+  const response = await post({ baseVersion: 0, names: [UPLOAD] });
+  expect(response.status).toBe(500);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(store.rows).toEqual([]);
+});
+
 test("nothing repeats a key: no answer, event, log line or document", async () => {
   const marker = randomUUID();
   const texts: string[] = [];
