@@ -11,7 +11,7 @@ import * as realUploadLimits from "@/lib/api/object-upload-limits";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import type { SettingRow, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
-import { SETTINGS } from "@/lib/settings/definitions";
+import { EDITABLE_SETTINGS, SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
 import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
@@ -339,10 +339,12 @@ describe("control 3.52: a save that is refused writes nothing", () => {
   test("more names than the page has settings, set and cleared ones together", async () => {
     const unreadable: SettingsRefusal = { error: "Invalid request body", reason: "settings-invalid", problems: {} };
     const event = { reason: "settings_invalid", target: "version unknown" } as const;
+    const names = Array.from({ length: EDITABLE_SETTINGS.size + 1 }, (_, index) => `NAME_${index}`);
+    const setting = (some: string[]) => Object.fromEntries(some.map((name) => [name, "5"]));
     for (const more of [
-      { set: { [UPLOAD]: "5", [DOWNLOAD]: "5", LATER: "x" } },
-      { set: { [UPLOAD]: "5", [DOWNLOAD]: "5" }, unset: [UPLOAD] },
-      { unset: [UPLOAD, DOWNLOAD, UPLOAD] },
+      { set: setting(names) },
+      { set: setting(names.slice(1)), unset: names.slice(0, 1) },
+      { unset: names },
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- each refusal compares the events before and after it.
       await refused({ baseVersion: 0, ...more }, 400, unreadable, event);
