@@ -17,6 +17,8 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import { ownAddress } from "@/lib/llm/model-defaults";
+import { LLMConfigError } from "@/lib/llm/types";
+import * as modelReaders from "@/lib/llm/utils/config";
 import type { SettingRow, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
@@ -429,6 +431,25 @@ describe("control 3.52: the key after a save", () => {
       end();
       rmSync(ledger, { recursive: true, force: true });
     }
+  });
+});
+
+test("the refusal of a save shows no value of a variable that its row hides", async () => {
+  const secret = randomUUID();
+  process.env[M] = `https://ada:${secret}@h.test/x`;
+  // As src/lib/agent/model-adapter.ts words it.
+  spies.push(
+    spyOn(modelReaders, "validModelEffort").mockImplementation(({ modelEffort, model }) => {
+      if (modelEffort === undefined) return undefined;
+      throw new LLMConfigError(`LLM_MODEL_EFFORT "${modelEffort}" was refused for the model "${model}" (openai).`);
+    }),
+  );
+  await refused({ set: { [P]: "openai", [E]: "low" } }, 400, {
+    error: UNUSABLE,
+    reason: "settings-invalid",
+    problems: {
+      [E]: `Studio cannot use the value of ${M}, and does not show it, because it may hold a password or a key.`,
+    },
   });
 });
 

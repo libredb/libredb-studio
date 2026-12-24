@@ -16,7 +16,7 @@ import type { SettingsRefusal } from "./answer";
 import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTINGS } from "./definitions";
 import { isSettingName } from "./document";
 import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
-import { answerInMemory, storedSettings } from "./screen";
+import { answerInMemory, shownSentence, storedSettings } from "./screen";
 import type { SettingsAction, SettingsSnapshot } from "./stored";
 import { lockOf } from "./stored-source";
 import { type Problems, problemsOf } from "./validate";
@@ -345,7 +345,11 @@ export async function carryOut(order: ChangeOrder, session: UserPayload): Promis
 
   const planned = await order.plan(state);
   if ("answer" in planned) return stop(planned);
-  if (Object.keys(planned.problems).length > 0) return stop(invalid(planned.problems));
+  const problems = Object.entries(planned.problems).map(([name, problem]) => [
+    name,
+    shownSentence(problem, name as EditableSettingName),
+  ]);
+  if (problems.length > 0) return stop(invalid(Object.fromEntries(problems)));
   const changed = changedNames(state, planned);
   // Over a record that is not in force, writing the same values again is what puts them in force.
   if (changed.all.size === 0 && state.refused === null) {

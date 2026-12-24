@@ -222,6 +222,19 @@ describe("the states of the AI model and the agent", () => {
     }
   });
 
+  test("a directory whose name may hold a password is not shown, whatever is wrong with its ledger", async () => {
+    const secret = randomUUID();
+    const directory = path.join(ledger, `ada-${secret}@host`);
+    fs.mkdirSync(directory);
+    fs.writeFileSync(path.join(directory, "version.txt"), "another");
+    process.env.LLM_PROVIDER = "ollama";
+    // Another spelling of the path than the one the sentence quotes.
+    process.env.WORKFLOW_LOCAL_DATA_DIR = `${ledger}//ada-${secret}@host`;
+    const answer = await settingsAnswer(SESSION);
+    expect(answer.states.agent).toEqual({ on: false, sentence: HIDDEN("WORKFLOW_LOCAL_DATA_DIR") });
+    expect(JSON.stringify(answer)).not.toContain(secret);
+  });
+
   test("a value that is not shown on its row is not shown here", async () => {
     const secret = randomUUID();
     process.env.LLM_PROVIDER = "ollama";

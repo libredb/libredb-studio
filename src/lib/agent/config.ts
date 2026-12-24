@@ -316,7 +316,7 @@ const ledgerVersionUnreadableMessage = (file: string, cause: string): string =>
   `the agent's durable ledger keeps its version at "${file}" and it cannot be read (${cause}); point ${AGENT_LOCAL_DATA_DIR_ENV} at a readable directory or repair that file`;
 
 const ledgerIncompatibleMessage = (file: string, found: string): string =>
-  `the agent's durable ledger at "${file}" records a version this release cannot read (${found}); it was written by an incompatible @workflow/world-local, so move the ledger directory aside or delete that file to start a fresh one`;
+  `the agent's durable ledger at "${file}" records a version this release cannot read (${found}); it was written by an incompatible @workflow/world-local, so point ${AGENT_LOCAL_DATA_DIR_ENV} at another directory, move this one aside or delete that file to start a fresh one`;
 
 const ledgerSilentMessage = (directory: string, waitMs: number): string =>
   `the agent's durable ledger at "${directory}" did not answer within ${waitMs / 1000} seconds; check that the directory ${AGENT_LOCAL_DATA_DIR_ENV} names, and the volume it lies on, can be reached`;
