@@ -20,7 +20,7 @@ const inStoreOf = (stored: StoredValue | null): Side =>
 const inForceOf = (stored: StoredValue | null): Side =>
   stored === null ? NOTHING : { text: stored.held, leftOut: stored.heldLeftOut };
 
-/** What a decision for one side saves, and a sentence for each setting it has to leave out. */
+/** What a decision for one side saves, and why it has to leave out each of the others. */
 function takeOver(settings: readonly SettingRow[], sideOf: (stored: StoredValue | null) => Side) {
   const sides = settings.map(({ name, label, stored }) => ({ name, label, ...sideOf(stored) }));
   return {
@@ -28,9 +28,11 @@ function takeOver(settings: readonly SettingRow[], sideOf: (stored: StoredValue 
     set: Object.fromEntries(
       sides.flatMap(({ name, text, leftOut }) => (text === null || leftOut !== null ? [] : [[name, text]])),
     ),
-    leftOut: sides.flatMap(({ label, leftOut }) => (leftOut === null ? [] : [`Leaves out ${label}: ${leftOut}`])),
+    leftOut: sides.flatMap(({ label, leftOut }) => (leftOut === null ? [] : [`${label}: ${leftOut}`])),
   };
 }
+
+const hasAny = (set: Readonly<Record<string, string>>): boolean => Object.keys(set).length > 0;
 
 /** What this Studio does until the decision, by the version it holds. */
 function meanwhile(held: number | null): string {
@@ -76,16 +78,19 @@ export function SettingsRecordPanel({
       label: "Keep the values in force",
       what: [
         `Saves the values of version ${record.heldVersion}, which this Studio still holds, as a new version.`,
-        ...inForce.leftOut,
+        ...inForce.leftOut.map((why) => `Leaves out ${why}`),
       ].join(" "),
       set: inForce.set,
-      isOffered: holdsRecord && Object.keys(inForce.set).length > 0,
+      isOffered: holdsRecord && hasAny(inForce.set),
     },
     {
       label: "Put the values in the store in force",
-      what: ["Saves the values in the store, as shown here, as a new version.", ...inStore.leftOut].join(" "),
+      what: [
+        "Saves the values in the store, as shown here, as a new version.",
+        ...inStore.leftOut.map((why) => `Leaves out ${why}`),
+      ].join(" "),
       set: inStore.set,
-      isOffered: Object.keys(inStore.set).length > 0,
+      isOffered: hasAny(inStore.set),
     },
     {
       label: "Discard them",
@@ -94,6 +99,11 @@ export function SettingsRecordPanel({
       isOffered: true,
     },
   ].filter(({ isOffered }) => isOffered);
+  // Why a way that seems to be there is not offered.
+  const closed = [
+    { sentence: "Nothing of the store can be put in force.", ...inStore },
+    { sentence: "Nothing in force can be saved again.", ...inForce },
+  ].filter(({ set, leftOut }) => !hasAny(set) && leftOut.length > 0);
 
   return (
     <section
@@ -151,6 +161,11 @@ export function SettingsRecordPanel({
       {!signedInRecently && !isSignedOut && (
         <SignInAgain onSignedOut={hasDrafts ? edit.signedOut : undefined} onBack={onReadAgain} />
       )}
+      {closed.map(({ sentence, leftOut }) => (
+        <p key={sentence} className="text-sm break-words text-fg-secondary">
+          {[sentence, ...leftOut].join(" ")}
+        </p>
+      ))}
       <ul className="space-y-3">
         {ways.map(({ label, what, set }, index) => (
           <li key={label} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">

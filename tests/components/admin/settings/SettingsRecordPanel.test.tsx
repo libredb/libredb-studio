@@ -158,11 +158,14 @@ describe("what is offered", () => {
     expect(sent).toEqual([{ baseVersion: 8, set: { THIRD: "1" }, startOver: true }]);
   });
 
-  test("a button with nothing to send is not offered", async () => {
+  test("a button with nothing to send is not offered, and the panel says why", async () => {
     const hidden = "its value is not shown here.";
     const { region } = await panel(refused({ [UPLOAD]: { valueLeftOut: hidden, heldLeftOut: hidden } }));
     expect(ways(region)).toEqual([DISCARD]);
     expect(within(region).getAllByText("None to show")).toHaveLength(2);
+    const why = (start: RegExp) => within(region).getByText(start).textContent;
+    expect(why(/^Nothing of the store/)).toBe(`Nothing of the store can be put in force. Largest upload: ${hidden}`);
+    expect(why(/^Nothing in force/)).toBe(`Nothing in force can be saved again. Largest upload: ${hidden}`);
   });
 
   test("names what else a decision drops, without a reason that is not true of all", async () => {
