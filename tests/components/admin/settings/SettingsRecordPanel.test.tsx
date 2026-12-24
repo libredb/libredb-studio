@@ -97,11 +97,28 @@ describe("what is offered", () => {
       .map((row) => [...row.children].map((cell) => cell.textContent));
     expect(cells).toEqual([
       ["Setting", "In the store", "In force now"],
-      [`Largest download${DOWNLOAD}`, "3", ""],
-      [`Largest upload${UPLOAD}`, "9", "5"],
+      [`Largest download${DOWNLOAD}`, "3 bytes", ""],
+      [`Largest upload${UPLOAD}`, "9 bytes", "5 bytes"],
     ]);
     expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(true);
     expect(view.container.textContent).not.toMatch(/going back|go back/i);
+  });
+
+  test("the values are said in the words of their fields", async () => {
+    const agent = settingRow({
+      name: "LIBREDB_AGENT_ENABLED",
+      group: "agent",
+      label: "Agent",
+      control: { kind: "switch" },
+      stored: storedValue({ value: "false", held: "constructor" }),
+    });
+    const { region } = await panel(refused({}, {}, { settings: [agent] }));
+    const row = within(region).getByRole("row", { name: /LIBREDB_AGENT_ENABLED/ });
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Off", "constructor"]);
   });
 
   test("a restarted Studio has nothing to keep", async () => {

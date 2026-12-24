@@ -83,11 +83,11 @@ function numberInWords({ zero, unit }: NumberControl, text: string): string | nu
   }
 }
 
-const meaning = (control: SettingControl, text: string): string | null =>
+export const meaning = (control: SettingControl, text: string): string | null =>
   control.kind === "number" ? numberInWords(control, text) : null;
 
 /** The texts a switch is stored as, and what they say. */
-const SWITCH: Readonly<Record<string, string>> = { true: "On", false: "Off" };
+export const SWITCH: Readonly<Record<string, string>> = { true: "On", false: "Off" };
 
 /** The values a field offers to choose from, or null for one that is typed into. */
 function choicesOf(control: SettingControl): readonly string[] | null {
@@ -282,7 +282,7 @@ export function SettingField(props: SettingFieldProps) {
         )}
         {stored !== null && stored.usedOnce !== null && (
           <TextWithButton
-            sentence={`Another value is saved here. It is used once ${stored.usedOnce}.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
+            sentence={`${setting.copy?.stored === "same" ? "Studio holds the same value." : "Another value is saved here."} It is used once ${stored.usedOnce}.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
             action="Remove it"
             actionLabel={`Remove it: the saved value of ${label}`}
             isOff={isOff}

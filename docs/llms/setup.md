@@ -40,6 +40,37 @@ A result goes when a field of the card changes.
 Once somebody else has saved settings, nothing is tested until **Load again** has read them.
 The test does not measure the [context window](#the-context-window).
 
+## From the environment to the page
+
+Settings that stand in the environment, such as in a `.env` file, move to Studio in three steps on **Admin, Settings**.
+You can stop after each one: until a line is gone and Studio has restarted, the environment goes on winning.
+
+1. Choose **Copy all to Studio**, or **Copy to Studio** on one card, and copy the values.
+   Nothing changes by it, because a line in the environment wins over a value saved in Studio.
+2. Delete the lines the page names under **Lines that can go**, and only those.
+   A line deleted before its value was copied leaves the default in force.
+3. Restart Studio.
+   The same values are in force then, and their fields can be changed.
+
+Several Studio servers can share one store.
+A server without these lines uses the copied values at once.
+Delete the lines of every server and restart them all.
+
+A line under **Lines to correct** holds a value that cannot be used or copied as it is written.
+Correct it in the environment, or delete it where the page says so.
+
+In a container the lines change only with a new container.
+Studio's data directory has to be on a volume that lasts, or the copied values go with the old one.
+Keep the key somewhere until the model answers.
+
+The key goes together with its provider and its address: delete `LLM_API_KEY` first, or in one step with `LLM_PROVIDER` and `LLM_API_URL`.
+If the lines of the provider and the address are gone and the line of the key is still there, the saved provider and address are not used, as [On the page](#on-the-page) says.
+If you copied the key too, delete the line of `LLM_API_KEY`.
+Otherwise put the lines of `LLM_PROVIDER` and `LLM_API_URL` back.
+Then restart Studio.
+
+A copy needs a sign-in from the last 10 minutes for five settings: `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`.
+
 ## A local model, through Ollama
 
 A local model needs no key, and nothing leaves the machine.

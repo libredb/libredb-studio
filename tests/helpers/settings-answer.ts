@@ -1,8 +1,16 @@
 /** Answers of GET and POST /api/admin/settings as the page's tests make them up, typed by src/lib/settings/answer.ts. */
-import type { SettingControl, SettingRow, SettingsAnswer, SettingsRecord, StoredValue } from "@/lib/settings/answer";
+import type {
+  EnvironmentCopy,
+  SettingControl,
+  SettingRow,
+  SettingsAnswer,
+  SettingsRecord,
+  StoredValue,
+} from "@/lib/settings/answer";
 import { decidesAboutASecret } from "@/lib/settings/definitions";
 
 export const SETTINGS_PATH = "/api/admin/settings";
+export const COPY_PATH = "/api/admin/settings/copy";
 export const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 export const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
 
@@ -24,6 +32,23 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
     problem: null,
     ...row,
   };
+}
+
+/** A setting whose variable is set and which `copy` says how to copy: by default the store holds nothing of it. */
+export function environmentRow({
+  copy,
+  ...row
+}: Omit<Partial<SettingRow>, "copy"> &
+  Pick<SettingRow, "name" | "group" | "label"> & { readonly copy?: Partial<EnvironmentCopy> }): SettingRow {
+  return settingRow({
+    source: "environment",
+    isSet: true,
+    lockedBy: row.name,
+    control: { kind: "text" },
+    needsRecentSignIn: decidesAboutASecret(row.name),
+    copy: { stored: "none", problem: null, removable: false, ...copy },
+    ...row,
+  });
 }
 
 /** Both sides of a stored setting; a side can be saved again as it stands unless `stored` says why not. */

@@ -4,6 +4,7 @@ import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/answer";
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
+import { inFieldWords } from "./value-words";
 
 /** The id of the panel's heading, which gets the keyboard where a request finds that there is a decision to make. */
 export const RECORD_HEADING = "settings-record-heading";
@@ -41,10 +42,10 @@ function meanwhile(held: number | null): string {
   return `Until you decide or restart it, this Studio goes on ${before}.`;
 }
 
-function Text({ text, leftOut, isSecret }: Side & { isSecret: boolean }) {
-  if (isSecret) return <span className="text-fg-tertiary">Not shown</span>;
+function Text({ row, side: { text, leftOut } }: { row: SettingRow; side: Side }) {
+  if (row.secret) return <span className="text-fg-tertiary">Not shown</span>;
   if (text === null) return leftOut === null ? null : <span className="text-fg-tertiary">None to show</span>;
-  return <code className="font-mono text-xs break-all text-fg">{text}</code>;
+  return <code className="font-mono text-xs break-all text-fg">{inFieldWords(row, text)}</code>;
 }
 
 const KEY_MAY_STAY =
@@ -145,21 +146,23 @@ export function SettingsRecordPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ name, label, secret, stored }) => (
-                <TableRow key={name}>
+              {rows.map((row) => (
+                <TableRow key={row.name}>
                   <TableHead scope="row" className="h-auto space-y-1 p-2 align-top font-normal whitespace-normal">
-                    <div className="text-fg">{label}</div>
-                    <code className="block font-mono text-xs break-all text-fg-tertiary">{name}</code>
-                    {edit.problems[name] !== undefined && <p className="text-xs text-danger">{edit.problems[name]}</p>}
+                    <div className="text-fg">{row.label}</div>
+                    <code className="block font-mono text-xs break-all text-fg-tertiary">{row.name}</code>
+                    {edit.problems[row.name] !== undefined && (
+                      <p className="text-xs text-danger">{edit.problems[row.name]}</p>
+                    )}
                   </TableHead>
                   {hasStoreValues && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text {...inStoreOf(stored)} isSecret={secret} />
+                      <Text row={row} side={inStoreOf(row.stored)} />
                     </TableCell>
                   )}
                   {holdsRecord && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text {...inForceOf(stored)} isSecret={secret} />
+                      <Text row={row} side={inForceOf(row.stored)} />
                     </TableCell>
                   )}
                 </TableRow>

@@ -7,7 +7,7 @@ import { signInPath } from "@/lib/api/session-ended";
 import { withBasePath } from "@/lib/config/base-path";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { cn } from "@/lib/utils";
-import { isFocusLost } from "./use-kept-focus";
+import { giveFocus, isFocusLost } from "./use-kept-focus";
 import { useShownAgain } from "./use-shown-again";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
@@ -41,7 +41,7 @@ const NOTICE_TEXT: Record<SettingsNotice["kind"], string> = {
 
 /** Gives the keyboard to the link that takes the place of the button that was pressed for it. */
 function takeLostFocus(link: HTMLAnchorElement | null) {
-  if (isFocusLost()) link?.focus();
+  if (isFocusLost()) giveFocus(link);
 }
 
 /** Leads to the sign-in without leaving the page; `onBack` is called when the person is back on this one. */

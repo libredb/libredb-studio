@@ -157,7 +157,7 @@ function secretsGone(before: SettingsAnswer, after: SettingsAnswer, { unset = []
 }
 
 /** Whether `answer` shows a record in force that was read just now, and not one from the memory of the server. */
-function isInForce({ record }: SettingsAnswer): boolean {
+export function isInForce({ record }: SettingsAnswer): boolean {
   return (record.state === "applied" || record.state === "empty") && record.sentence === null;
 }
 
@@ -167,7 +167,7 @@ function isTyped({ set = {}, startOver }: Change): boolean {
 }
 
 /** `parts` one after the other. An answer from before the routes of the settings can lack its full stop, and gets it. */
-function sentences(...parts: (string | false)[]): string {
+export function sentences(...parts: (string | false)[]): string {
   return parts
     .filter((part) => part !== false)
     .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
@@ -188,9 +188,13 @@ function conflictSentence({ record }: SettingsAnswer, change: Change, isHeld: bo
     : `${what} Check the values and try again.`;
 }
 
-async function request(init?: RequestInit): Promise<ScreenRead<SettingsAnswer>> {
+/** Sends a request that is answered with the settings; `path` is another one where the change is no save. */
+export async function requestSettings(
+  init?: RequestInit,
+  path = "/api/admin/settings",
+): Promise<ScreenRead<SettingsAnswer>> {
   try {
-    const read = await readScreenAnswer<Partial<SettingsAnswer>>(await appFetch("/api/admin/settings", init));
+    const read = await readScreenAnswer<Partial<SettingsAnswer>>(await appFetch(path, init));
     if (!read.ok) return read;
     const { settings, record } = read.body;
     if (!Array.isArray(settings) || typeof record !== "object" || record === null) {
@@ -292,7 +296,7 @@ export function useAdminSettings() {
       // The save of an earlier visit decides about its text before the settings are read.
       const earlier = held();
       if (earlier !== null) await earlier;
-      const read = await request();
+      const read = await requestSettings();
       if (ignore) return;
       if (read.ok) {
         settle(read.body);
@@ -355,7 +359,7 @@ export function useAdminSettings() {
     const refusal = () => sentences(failure.sentence, hasDrafts() && "Your text is still here.");
     const again = () => (isTyped(change) && hasDrafts() ? "Your text is still here: save it again." : "Try again.");
 
-    const read = await request();
+    const read = await requestSettings();
     if (!read.ok) {
       unsettled.current = open;
       return read.failure.status === 401 ? sayEnded(names) : say("failed", refusal(), "read-again");
@@ -415,7 +419,7 @@ export function useAdminSettings() {
 
   async function send(sent: Sent) {
     const { change, names, base } = sent;
-    const read = await request({
+    const read = await requestSettings({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ baseVersion: base, ...change } satisfies SettingsSave),
@@ -466,7 +470,7 @@ export function useAdminSettings() {
       const open = unsettled.current;
       unsettled.current = null;
       if (open !== null) return lookUp(open);
-      const read = await request();
+      const read = await requestSettings();
       if (read.ok) {
         isShown = true;
         return show(read.body);
@@ -555,6 +559,10 @@ export function useAdminSettings() {
     startOver,
     signedOut,
     takeRefusal,
+    // For another request of the page (use-environment-copy.ts).
+    alone,
+    show: (answer: SettingsAnswer) => show(answer),
+    latest: answered,
   };
 }
 
