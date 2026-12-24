@@ -29,6 +29,23 @@ export interface SettingDefinition {
   readonly control?: SettingControl;
 }
 
+const LIMIT = { kind: "number", min: 1, max: 1_000_000, zero: "no limit", unit: "requests" } as const;
+const LIMIT_WINDOW = { kind: "number", min: 1, max: 86_400, zero: null, unit: "s" } as const;
+// A sign-in limit also counts the mistakes of the administrator who saved it. These bounds leave room for a mistyped
+// password and, where the window is saved here too, end a lockout after 15 minutes, so that a saved value can be undone
+// on the page.
+const SIGN_IN_LIMIT = {
+  ...LIMIT,
+  min: 3,
+  unit: "attempts",
+  reason: { below: "A lower limit could keep you out of Studio after one or two failed sign-ins." },
+} as const;
+const SIGN_IN_WINDOW = {
+  ...LIMIT_WINDOW,
+  max: 900,
+  reason: { above: "A longer window could keep you out of Studio for more than 15 minutes." },
+} as const;
+
 const DEFINITIONS = {
   LLM_PROVIDER: {
     group: "ai",
@@ -152,96 +169,112 @@ const DEFINITIONS = {
     label: "Failed sign-ins per address",
     help: "How many failed sign-ins one address may make per window; 0 means no limit.",
     class: "public",
+    control: SIGN_IN_LIMIT,
   },
   RATE_LIMIT_LOGIN_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of failed sign-ins per address",
     help: "How long failed sign-ins of one address are counted together, in seconds.",
     class: "public",
+    control: SIGN_IN_WINDOW,
   },
   RATE_LIMIT_LOGIN_ACCOUNT_MAX: {
     group: "rate-limits",
     label: "Failed sign-ins per account",
     help: "How many failed sign-ins one account may have per window; 0 means no limit.",
     class: "public",
+    control: SIGN_IN_LIMIT,
   },
   RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of failed sign-ins per account",
     help: "How long failed sign-ins of one account are counted together, in seconds.",
     class: "public",
+    control: SIGN_IN_WINDOW,
   },
   RATE_LIMIT_PASSKEY_MAX: {
     group: "rate-limits",
     label: "Failed passkey sign-ins",
     help: "How many failed passkey sign-ins one address may make per window; 0 means no limit.",
     class: "public",
+    control: SIGN_IN_LIMIT,
   },
   RATE_LIMIT_PASSKEY_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of failed passkey sign-ins",
     help: "How long failed passkey sign-ins of one address are counted together, in seconds.",
     class: "public",
+    control: SIGN_IN_WINDOW,
   },
   RATE_LIMIT_AI_MAX: {
     group: "rate-limits",
     label: "AI requests",
     help: "How many requests to a model one person may start per window; 0 means no limit.",
     class: "public",
+    control: LIMIT,
   },
   RATE_LIMIT_AI_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of AI requests",
     help: "How long the AI requests of one person are counted together, in seconds.",
     class: "public",
+    control: LIMIT_WINDOW,
   },
   RATE_LIMIT_QUERY_MAX: {
     group: "rate-limits",
     label: "Database requests",
     help: "How many database requests one person may send per window; 0 means no limit.",
     class: "public",
+    control: LIMIT,
   },
   RATE_LIMIT_QUERY_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of database requests",
     help: "How long the database requests of one person are counted together, in seconds.",
     class: "public",
+    control: LIMIT_WINDOW,
   },
   RATE_LIMIT_UPLOAD_MAX: {
     group: "rate-limits",
     label: "Upload requests",
     help: "How many parts of files one person may upload per window; 0 means no limit.",
     class: "public",
+    control: LIMIT,
   },
   RATE_LIMIT_UPLOAD_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of upload requests",
     help: "How long the upload requests of one person are counted together, in seconds.",
     class: "public",
+    control: LIMIT_WINDOW,
   },
   RATE_LIMIT_IMPORT_MAX: {
     group: "rate-limits",
     label: "Connection imports",
     help: "How many connection imports one person may start per window; 0 means no limit.",
     class: "public",
+    control: LIMIT,
   },
   RATE_LIMIT_IMPORT_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of connection imports",
     help: "How long the connection imports of one person are counted together, in seconds.",
     class: "public",
+    control: LIMIT_WINDOW,
   },
   RATE_LIMIT_PASTE_MAX: {
     group: "rate-limits",
     label: "Pasted connection strings",
     help: "How many pasted connection strings of one person are read per window; 0 means no limit.",
     class: "public",
+    control: LIMIT,
   },
   RATE_LIMIT_PASTE_WINDOW_SEC: {
     group: "rate-limits",
     label: "Window of pasted connection strings",
     help: "How long the pasted connection strings of one person are counted together, in seconds.",
     class: "public",
+    control: LIMIT_WINDOW,
   },
   RATE_LIMIT_ANON_MAX: {
     group: "rate-limits",

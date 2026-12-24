@@ -5,7 +5,7 @@
  */
 import "../../../setup-dom";
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
@@ -14,14 +14,17 @@ import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../
 import {
   DOWNLOAD,
   limitRows,
+  rateLimitRows,
   SETTINGS_PATH,
   settingsAnswer,
   settingsRecord,
+  settingRow,
+  signInLimitRow,
   UPLOAD,
 } from "../../../helpers/settings-answer";
 
 /** The card over `answer`; every save is recorded and answered by `reply`. */
-async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: answer }) {
+async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: answer }, group = "File limits") {
   const sent: SettingsSave[] = [];
   mockGlobalFetch({
     [SETTINGS_PATH]: async (request) => {
@@ -31,10 +34,10 @@ async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: a
     },
   });
   const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
-  const form = await view.findByRole("form", { name: "File limits" });
+  const form = await view.findByRole("form", { name: group });
   const field = (label: string) => within(form).getByLabelText(label) as HTMLInputElement;
   const type = (label: string, text: string) => fireEvent.change(field(label), { target: { value: text } });
-  const save = within(form).getByRole("button", { name: "Save File limits" });
+  const save = within(form).getByRole("button", { name: `Save ${group}` });
   const notice = form.querySelector<HTMLElement>('[aria-live="polite"]');
   if (notice === null) throw new Error("The card has no live region.");
   return { view, form, field, type, save, sent, notice };
@@ -82,6 +85,33 @@ describe("a field", () => {
     expect(meaning()).toBe("0: uploads are off");
     type("Largest upload", "2 GB");
     expect(meaning()).toBe("Saved now: 5 bytes");
+  });
+
+  test("a number of tokens is counted in tokens", async () => {
+    const control = { kind: "number", min: 1, max: null, zero: null, unit: "tokens" } as const;
+    const { field, type } = await card(
+      over([settingRow({ name: "WINDOW", group: "file-limits", label: "Window", default: "32768", control })]),
+    );
+    expect(described(field("Window"))).toEqual(["What Window does.", "Default: 32768 tokens"]);
+    type("Window", "1");
+    expect(described(field("Window"))).toContain("1 token");
+  });
+
+  test("a number of milliseconds is also said in minutes and seconds", async () => {
+    const control = { kind: "number", min: 1, max: 179_999, zero: null, unit: "ms" } as const;
+    const { field, type } = await card(
+      over([settingRow({ name: "TIMEOUT", group: "file-limits", label: "Timeout", default: "90000", control })]),
+    );
+    expect(described(field("Timeout"))).toContain("Default: 90000 milliseconds, 1 minute 30 seconds");
+    for (const [typed, words] of [
+      ["1", "1 millisecond"],
+      ["999", "999 milliseconds"],
+      ["1500", "1500 milliseconds, 1.5 seconds"],
+      ["61100", "61100 milliseconds, 1 minute 1.1 seconds"],
+    ]) {
+      type("Timeout", typed);
+      expect(described(field("Timeout")), typed).toContain(words);
+    }
   });
 
   test("beside a text that is not saved it says what is, such as the value another person saved", async () => {
@@ -319,5 +349,99 @@ describe("a field the environment locks", () => {
     }));
     const { field } = await card(over(rows));
     expect(described(field("Largest upload"))).toContain("Not shown, because it may hold a password or a key.");
+  });
+});
+
+describe("a limit and its window", () => {
+  const limits = (rows: readonly SettingRow[], reply?: MockFetchResponse) => card(over(rows), reply, "Rate limits");
+
+  /** The child of the card that holds the field with each label. */
+  function linesOf({ form, field }: Awaited<ReturnType<typeof card>>, labels: readonly string[]) {
+    return labels.map((label) => [...form.children].findIndex((line) => line.contains(field(label))));
+  }
+
+  test("stand on one line, and each file limit on a line of its own", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const [limit, window] = linesOf(await limits(rateLimitRows()), ["AI requests", "Window of AI requests"]);
+      expect(limit).toBeGreaterThan(0);
+      expect(window).toBe(limit);
+      cleanup();
+      const [download, upload] = linesOf(await card(over(limitRows())), ["Largest download", "Largest upload"]);
+      expect(upload).toBe(download + 1);
+      // React says here that two lines of a card have the same key.
+      expect(errors.mock.calls).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test("say once in their card how to let a refused person in before the window ends", async () => {
+    const sentence =
+      "A window that is already running keeps its end, also when you shorten it. To let a refused person in now, raise the limit above what they have used, or save 0 until the window has ended.";
+    const { view, form } = await limits(rateLimitRows());
+    expect(view.getAllByText(/already running/).map((element) => element.textContent)).toEqual([sentence]);
+    expect(form.textContent).toContain(sentence);
+    cleanup();
+    expect((await card(over(limitRows()))).view.queryByText(/already running/)).toBeNull();
+  });
+
+  test("say what their numbers mean, in requests and in time", async () => {
+    const { field, type } = await limits(rateLimitRows());
+    const meaning = (label: string) => described(field(label)).filter((line) => line !== "Not saved yet.")[1];
+    expect(meaning("AI requests")).toBe("Default: 20 requests");
+    expect(meaning("Window of AI requests")).toBe("Default: 60 seconds, 1 minute");
+    for (const [typed, words] of [
+      ["1", "1 request"],
+      ["1048576", "1048576 requests"],
+      ["0", "0: no limit"],
+    ]) {
+      type("AI requests", typed);
+      expect(meaning("AI requests")).toBe(words);
+    }
+    for (const [typed, words] of [
+      ["1", "1 second"],
+      ["59", "59 seconds"],
+      ["300", "300 seconds, 5 minutes"],
+      ["3661", "3661 seconds, 1 hour 1 minute 1 second"],
+      ["86400", "86400 seconds, 24 hours"],
+      ["0", "Default: 60 seconds, 1 minute"],
+      ["9".repeat(30), "Default: 60 seconds, 1 minute"],
+    ]) {
+      type("Window of AI requests", typed);
+      expect(meaning("Window of AI requests")).toBe(words);
+    }
+  });
+
+  test("failed sign-ins are counted in attempts", async () => {
+    const { field, type } = await limits([signInLimitRow()]);
+    expect(described(field("Failed sign-ins"))[1]).toBe("Default: 5 attempts");
+    type("Failed sign-ins", "1");
+    expect(described(field("Failed sign-ins"))).toContain("1 attempt");
+  });
+
+  test("a number of the environment that is not in use is not put in words", async () => {
+    const problem = "Studio uses 86400 instead of this value.";
+    const [limit, window] = rateLimitRows({ environment: { RATE_LIMIT_AI_WINDOW_SEC: "1000000" } });
+    const { field } = await limits([limit, { ...window, problem }]);
+    expect(field("Window of AI requests").value).toBe("1000000");
+    expect(described(field("Window of AI requests"))).toEqual([
+      "What Window of AI requests does.",
+      "Default: 60 seconds, 1 minute",
+      problem,
+      "Set by RATE_LIMIT_AI_WINDOW_SEC in the environment.",
+    ]);
+  });
+
+  test("a variable locks its own field, and the other one is saved alone", async () => {
+    const { field, type, save, sent } = await limits(rateLimitRows({ environment: { RATE_LIMIT_AI_MAX: "50" } }));
+    expect(field("AI requests").disabled).toBe(true);
+    expect(described(field("AI requests"))).toContain("Set by RATE_LIMIT_AI_MAX in the environment.");
+    expect(field("Window of AI requests").disabled).toBe(false);
+    type("Window of AI requests", "120");
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(sent).toEqual([{ baseVersion: 3, set: { RATE_LIMIT_AI_WINDOW_SEC: "120" }, unset: [] }]),
+    );
   });
 });

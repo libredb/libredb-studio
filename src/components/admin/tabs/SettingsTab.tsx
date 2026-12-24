@@ -22,6 +22,12 @@ const cardId = (group: SettingGroup) => `settings-card-${group}`;
 const EVERY_SETTING = "Every setting of this server: what it was given, or what applies without it.";
 const IN_ENVIRONMENT = "set its variable in the environment of the server and restart Studio.";
 
+/** What the cards of some groups say under their heading. */
+const INTROS: Partial<Record<SettingGroup, string>> = {
+  "rate-limits":
+    "A window that is already running keeps its end, also when you shorten it. To let a refused person in now, raise the limit above what they have used, or save 0 until the window has ended.",
+};
+
 /**
  * Every setting of the server (GET /api/admin/settings): cards for those that are changed here, and below them all of
  * them by group and with a search, each with its value or that it is set and where the value comes from. Above the cards
@@ -48,7 +54,7 @@ export function SettingsTab() {
         </h2>
         <p className="text-xs text-fg-tertiary">
           {canEdit
-            ? `${EVERY_SETTING} A change saved in a card is in force at once on this server. To change any other setting, ${IN_ENVIRONMENT}`
+            ? `${EVERY_SETTING} A change saved in a card needs no restart. To change any other setting, ${IN_ENVIRONMENT}`
             : `${EVERY_SETTING} To change one, ${IN_ENVIRONMENT}`}
         </p>
         {view.kind === "ready" && <SavedLast record={view.answer.record} />}
@@ -131,7 +137,15 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
         <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} onReadAgain={readAgain} />
       )}
       {cards.map(({ group, label, settings: rows }) => (
-        <SettingsCard key={group} id={cardId(group)} label={label} settings={rows} edit={edit} isOff={isOff} />
+        <SettingsCard
+          key={group}
+          id={cardId(group)}
+          label={label}
+          settings={rows}
+          edit={edit}
+          isOff={isOff}
+          intro={INTROS[group]}
+        />
       ))}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
       <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />

@@ -101,6 +101,36 @@ describe("POST /api/auth/login", () => {
     }
   });
 
+  test("a stored limit applies to the next sign-in, and a higher one lets a refused person in at once", async () => {
+    const attempt = (password: string) =>
+      POST(
+        createMockRequest("/api/auth/login", {
+          method: "POST",
+          body: { email: "admin@libredb.org", password },
+        }) as never,
+      );
+    const before = process.env.RATE_LIMIT_LOGIN_MAX;
+    delete process.env.RATE_LIMIT_LOGIN_MAX;
+    let remove = () => {};
+    try {
+      for (let failed = 1; failed <= 3; failed++) {
+        // oxlint-disable-next-line no-await-in-loop -- one attempt after another from the same address.
+        expect((await attempt("wrong-password")).status).toBe(401);
+      }
+      remove = useStoredSettings({ RATE_LIMIT_LOGIN_MAX: "3" });
+      const refused = await attempt("LibreDB.2026");
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      remove();
+      remove = useStoredSettings({ RATE_LIMIT_LOGIN_MAX: "4" });
+      expect((await attempt("LibreDB.2026")).status).toBe(200);
+    } finally {
+      remove();
+      if (before === undefined) delete process.env.RATE_LIMIT_LOGIN_MAX;
+      else process.env.RATE_LIMIT_LOGIN_MAX = before;
+    }
+  });
+
   test("returns 401 when wrong password is provided", async () => {
     const req = createMockRequest("/api/auth/login", {
       method: "POST",

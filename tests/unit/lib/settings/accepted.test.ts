@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
+import { BUCKETS } from "@/lib/api/rate-limit";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
 import {
   EDITABLE_SETTINGS,
@@ -18,6 +19,22 @@ const READER_DEFAULTS: Record<EditableSettingName, string> = {
   LIBREDB_AGENT_THREAD_CONTEXT: "true",
   AGENT_MODEL_TURN_TIMEOUT_MS: String(AGENT_MODEL_TURN_TIMEOUT_MS),
   LIBREDB_AI_ON_USER_CONNECTIONS: "false",
+  RATE_LIMIT_LOGIN_MAX: String(BUCKETS.login_client.maxDefault),
+  RATE_LIMIT_LOGIN_WINDOW_SEC: String(BUCKETS.login_client.windowDefault),
+  RATE_LIMIT_LOGIN_ACCOUNT_MAX: String(BUCKETS.login_account.maxDefault),
+  RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC: String(BUCKETS.login_account.windowDefault),
+  RATE_LIMIT_PASSKEY_MAX: String(BUCKETS.passkey_client.maxDefault),
+  RATE_LIMIT_PASSKEY_WINDOW_SEC: String(BUCKETS.passkey_client.windowDefault),
+  RATE_LIMIT_AI_MAX: String(BUCKETS.ai.maxDefault),
+  RATE_LIMIT_AI_WINDOW_SEC: String(BUCKETS.ai.windowDefault),
+  RATE_LIMIT_QUERY_MAX: String(BUCKETS.query.maxDefault),
+  RATE_LIMIT_QUERY_WINDOW_SEC: String(BUCKETS.query.windowDefault),
+  RATE_LIMIT_UPLOAD_MAX: String(BUCKETS.upload.maxDefault),
+  RATE_LIMIT_UPLOAD_WINDOW_SEC: String(BUCKETS.upload.windowDefault),
+  RATE_LIMIT_IMPORT_MAX: String(BUCKETS.import.maxDefault),
+  RATE_LIMIT_IMPORT_WINDOW_SEC: String(BUCKETS.import.windowDefault),
+  RATE_LIMIT_PASTE_MAX: String(BUCKETS.paste.maxDefault),
+  RATE_LIMIT_PASTE_WINDOW_SEC: String(BUCKETS.paste.windowDefault),
   OBJECT_DOWNLOAD_MAX_BYTES: String(OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES),
   OBJECT_UPLOAD_MAX_BYTES: String(OBJECT_UPLOAD_DEFAULT_MAX_BYTES),
 };
@@ -87,6 +104,54 @@ describe.each(["LIBREDB_AGENT_ENABLED", "LIBREDB_AGENT_THREAD_CONTEXT", "LIBREDB
   },
 );
 
+const SIGN_IN_LIMIT = "Type a whole number of attempts from 3 to 1000000, or 0: no limit.";
+const SIGN_IN_WINDOW = "Type a whole number of seconds from 1 to 900.";
+const LIMIT = "Type a whole number of requests from 1 to 1000000, or 0: no limit.";
+const WINDOW = "Type a whole number of seconds from 1 to 86400.";
+
+describe.each([
+  ["LOGIN", SIGN_IN_LIMIT, ["0", "3", "1000000"], ["1000001"], SIGN_IN_WINDOW, "900", []],
+  ["LOGIN_ACCOUNT", SIGN_IN_LIMIT, ["0", "3", "1000000"], ["1000001"], SIGN_IN_WINDOW, "900", []],
+  ["PASSKEY", SIGN_IN_LIMIT, ["0", "3", "1000000"], ["1000001"], SIGN_IN_WINDOW, "900", []],
+  ["AI", LIMIT, ["0", "1", "1000000"], ["1000001"], WINDOW, "86400", ["86401"]],
+  ["QUERY", LIMIT, ["0", "1", "1000000"], ["1000001"], WINDOW, "86400", ["86401"]],
+  ["UPLOAD", LIMIT, ["0", "1", "1000000"], ["1000001"], WINDOW, "86400", ["86401"]],
+  ["IMPORT", LIMIT, ["0", "1", "1000000"], ["1000001"], WINDOW, "86400", ["86401"]],
+  ["PASTE", LIMIT, ["0", "1", "1000000"], ["1000001"], WINDOW, "86400", ["86401"]],
+] as const)("the limit RATE_LIMIT_%s", (scope, limit, limits, notLimits, window, longest, notWindows) => {
+  test("takes a number in its range, or 0 for no limit, and says the range otherwise", () => {
+    const name = `RATE_LIMIT_${scope}_MAX` as const;
+    for (const text of limits) expect(acceptedText(name, text)).toEqual({ text });
+    for (const typed of [...notLimits, "-1", "2.5", "many"]) {
+      expect(acceptedText(name, typed), typed).toEqual({ problem: limit });
+    }
+  });
+
+  test("takes a window of a second or more up to its longest, and never 0", () => {
+    const name = `RATE_LIMIT_${scope}_WINDOW_SEC` as const;
+    for (const text of ["1", longest]) expect(acceptedText(name, text)).toEqual({ text });
+    for (const typed of ["0", ...notWindows, "-1", "1.5"]) {
+      expect(acceptedText(name, typed), typed).toEqual({ problem: window });
+    }
+  });
+});
+
+test.each(["LOGIN", "LOGIN_ACCOUNT", "PASSKEY"] as const)(
+  "the limit RATE_LIMIT_%s gives the reason only behind a number it explains",
+  (scope) => {
+    const tooFew = "A lower limit could keep you out of Studio after one or two failed sign-ins.";
+    const tooLong = "A longer window could keep you out of Studio for more than 15 minutes.";
+    for (const typed of ["1", "2"]) {
+      expect(acceptedText(`RATE_LIMIT_${scope}_MAX`, typed), typed).toEqual({ problem: `${SIGN_IN_LIMIT} ${tooFew}` });
+    }
+    for (const typed of ["901", "3600"]) {
+      expect(acceptedText(`RATE_LIMIT_${scope}_WINDOW_SEC`, typed), typed).toEqual({
+        problem: `${SIGN_IN_WINDOW} ${tooLong}`,
+      });
+    }
+  },
+);
+
 test("every editable setting has a control and every control an accepted default", () => {
   expect(Object.keys(READER_DEFAULTS).sort()).toEqual([...EDITABLE_SETTINGS.keys()].sort());
   for (const name of EDITABLE_SETTINGS.keys()) {
@@ -95,9 +160,9 @@ test("every editable setting has a control and every control an accepted default
 });
 
 test("a name is editable only where it has a control of its own", () => {
-  expect(["OBJECT_UPLOAD_MAX_BYTES", "JWT_SECRET", "toString", ""].filter(isEditableSetting)).toEqual([
-    "OBJECT_UPLOAD_MAX_BYTES",
-  ]);
+  expect(
+    ["OBJECT_UPLOAD_MAX_BYTES", "RATE_LIMIT_ANON_MAX", "JWT_SECRET", "toString", ""].filter(isEditableSetting),
+  ).toEqual(["OBJECT_UPLOAD_MAX_BYTES"]);
 });
 
 const CHOOSE_PROVIDER = "Choose one of: gemini, openai, ollama, custom.";

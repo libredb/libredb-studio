@@ -188,6 +188,11 @@ describe("the settings", () => {
     expect(SETTINGS_READERS.filter((module) => service.files.has(module))).toEqual([]);
   });
 
+  test("src/proxy.ts reaches the order of precedence through the rate limiter, and no other module of theirs", () => {
+    const settings = [...walkFrom("src/proxy.ts").files].filter((file) => file.startsWith("src/lib/settings/"));
+    expect(settings).toEqual(["src/lib/settings/values.ts"]);
+  });
+
   test.each(["src/lib/settings/values.ts", "src/lib/settings/unknown.ts", "src/lib/settings/document.ts"])(
     "%s imports nothing at run time, so the proxy and the npm library may reach it",
     (module) => {

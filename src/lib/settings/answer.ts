@@ -33,7 +33,9 @@ export interface NumberControl {
   readonly max: number | null;
   /** What 0 does where it is accepted beside the range, or null where it is not. */
   readonly zero: string | null;
-  readonly unit: "bytes" | "ms" | "tokens";
+  readonly unit: "bytes" | "tokens" | "ms" | "s" | "requests" | "attempts";
+  /** Why the page takes no number below `min` or above `max`, each as a sentence, where the variable takes one. */
+  readonly reason?: { readonly below?: string; readonly above?: string };
 }
 
 /** What the server store holds of one setting. */

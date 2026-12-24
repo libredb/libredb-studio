@@ -219,7 +219,7 @@ password for the *other* account from that same address, answers `429` for the r
 This matters for the common split of protecting the admin and leaving an automation-owned account
 on a password alone: behind one NAT or one ingress they draw on the same bucket, so an admin whose
 phone clock has drifted can stall the automation for five minutes. Give the automation its own
-egress address, or raise `RATE_LIMIT_LOGIN_MAX`, if that coupling is unacceptable.
+egress address, or raise `RATE_LIMIT_LOGIN_MAX`, in the environment or on Admin, Settings, if that coupling is unacceptable.
 
 Locked out of your own account? The secret is an environment variable, so recovery is the same as
 for a lost password: blank `ADMIN_TOTP_SECRET` and restart. There are no recovery codes, and none

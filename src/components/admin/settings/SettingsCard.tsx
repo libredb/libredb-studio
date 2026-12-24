@@ -6,6 +6,7 @@ import type { SettingRow } from "@/lib/settings/answer";
 import { fieldControl, SettingField, settingFieldId } from "./SettingField";
 import { RequestNotice } from "./SettingsNotices";
 import { RECORD_HEADING } from "./SettingsRecordPanel";
+import { cardLines } from "./setting-groups";
 import { isFocusLost, useKeptFocus } from "./use-kept-focus";
 
 /**
@@ -18,6 +19,7 @@ export function SettingsCard({
   settings,
   edit,
   isOff,
+  intro,
 }: {
   id: string;
   label: string;
@@ -25,6 +27,8 @@ export function SettingsCard({
   edit: AdminSettings;
   /** Whether nothing on the page can be changed now. */
   isOff: boolean;
+  /** A sentence under the heading. */
+  intro?: string;
 }) {
   const keepFocus = useKeptFocus(edit.saving);
   const names = settings.map(({ name }) => name);
@@ -65,29 +69,34 @@ export function SettingsCard({
     <form
       aria-labelledby={id}
       onSubmit={save}
-      className="divide-y divide-hairline rounded-xl border border-hairline bg-panel"
+      className="@container divide-y divide-hairline rounded-xl border border-hairline bg-panel"
     >
       <h3 id={id} tabIndex={-1} className="scroll-mt-4 p-4 text-sm font-semibold text-fg outline-none">
         {label}
       </h3>
-      {settings.map((setting) => {
-        const control = fieldControl(setting);
-        return (
-          control !== null && (
-            <SettingField
-              key={setting.name}
-              setting={setting}
-              control={control}
-              draft={edit.drafts[setting.name]}
-              refused={edit.problems[setting.name]}
-              isOff={isOff}
-              isBusy={edit.saving}
-              onType={(text) => edit.setDraft(setting.name, text)}
-              onClear={() => clear(setting.name)}
-            />
-          )
-        );
-      })}
+      {intro !== undefined && <p className="p-4 text-xs text-fg-secondary">{intro}</p>}
+      {cardLines(settings).map((line) => (
+        <div key={line[0].name} className={line.length > 1 ? "grid @3xl:grid-cols-2" : undefined}>
+          {line.map((setting) => {
+            const control = fieldControl(setting);
+            return (
+              control !== null && (
+                <SettingField
+                  key={setting.name}
+                  setting={setting}
+                  control={control}
+                  draft={edit.drafts[setting.name]}
+                  refused={edit.problems[setting.name]}
+                  isOff={isOff}
+                  isBusy={edit.saving}
+                  onType={(text) => edit.setDraft(setting.name, text)}
+                  onClear={() => clear(setting.name)}
+                />
+              )
+            );
+          })}
+        </div>
+      ))}
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         {/* Not `disabled` for want of a change, so that the keyboard stays on it after a save. */}
         <Button

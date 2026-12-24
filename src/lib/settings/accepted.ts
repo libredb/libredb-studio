@@ -26,12 +26,26 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
 
 const TOO_LONG: Accepted = { problem: `A value is at most ${SETTING_TEXT_MAX} characters long.` };
 
-const UNITS: Readonly<Record<NumberControl["unit"], string>> = { bytes: "bytes", tokens: "tokens", ms: "milliseconds" };
+const UNITS: Readonly<Record<NumberControl["unit"], string>> = {
+  bytes: "bytes",
+  tokens: "tokens",
+  ms: "milliseconds",
+  s: "seconds",
+  requests: "requests",
+  attempts: "attempts",
+};
 
-/** What to type for a number: what its 0 does, or its range where 0 is none. */
-function whatToType({ min, max, zero, unit }: NumberControl): string {
-  const range = max === null ? `, ${min} or more` : ` from ${min} to ${max}`;
-  return `Type a whole number of ${UNITS[unit]}${zero === null ? range : `, or 0: ${zero}`}.`;
+/**
+ * What to type instead of `number`, which is NaN for a text that is none: the range where it has an upper bound, what its
+ * 0 does, or else the smallest number, and why a number is out of the range where the control says so.
+ */
+function whatToType({ min, max, zero, unit, reason }: NumberControl, number: number): string {
+  const range = max === null ? "" : ` from ${min} to ${max}`;
+  const smallest = max === null ? `, ${min} or more` : "";
+  const rule = `Type a whole number of ${UNITS[unit]}${range}${zero === null ? smallest : `, or 0: ${zero}`}.`;
+  if (Number.isNaN(number)) return rule;
+  const why = number < min ? reason?.below : reason?.above;
+  return why === undefined ? rule : `${rule} ${why}`;
 }
 
 /** A whole number in the range of `control`, or its 0, written without leading zeros. */
@@ -40,7 +54,7 @@ function acceptedNumber(control: NumberControl, typed: string): Accepted {
   const number = /^\d+$/.test(typed) ? Number(typed) : Number.NaN;
   const inRange = number >= min && number <= (max ?? Number.MAX_SAFE_INTEGER);
   if (inRange || (number === 0 && zero !== null)) return { text: String(number) };
-  return { problem: whatToType(control) };
+  return { problem: whatToType(control, number) };
 }
 
 function acceptedChoice(values: readonly string[], typed: string): Accepted {

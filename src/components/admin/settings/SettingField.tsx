@@ -13,13 +13,46 @@ export const settingFieldId = (name: string) => `setting-${name}`;
 export const fieldControl = ({ control }: SettingRow): NumberControl | null =>
   control?.kind === "number" ? control : null;
 
-/** What a text means in words, or null where the text says it all or is no number. */
+/** `count` with its unit, such as "1 minute" or "5 minutes". */
+const counted = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+/** A time counted in seconds or in milliseconds, in hours, minutes and seconds. */
+function inTime(count: number, perSecond: 1 | 1000): string {
+  return [
+    { count: Math.floor(count / (3600 * perSecond)), unit: "hour" },
+    { count: Math.floor(count / (60 * perSecond)) % 60, unit: "minute" },
+    { count: (count % (60 * perSecond)) / perSecond, unit: "second" },
+  ]
+    .filter((part) => part.count > 0)
+    .map((part) => counted(part.count, part.unit))
+    .join(" ");
+}
+
+/** What a text means in words, or null where it is no number, or one too large to say exactly. */
 function meaning({ zero, unit }: NumberControl, text: string): string | null {
   const typed = text.trim();
   if (!/^\d+$/.test(typed)) return null;
   const number = Number(typed);
+  if (!Number.isSafeInteger(number)) return null;
   if (number === 0) return zero === null ? null : `0: ${zero}`;
-  return unit !== "bytes" || number < 1024 ? `${number} ${unit}` : `${typed} ${unit}, ${formatBytes(number)}`;
+  switch (unit) {
+    case "requests":
+      return counted(number, "request");
+    case "attempts":
+      return counted(number, "attempt");
+    case "s": {
+      const seconds = counted(number, "second");
+      return number < 60 ? seconds : `${seconds}, ${inTime(number, 1)}`;
+    }
+    case "ms": {
+      const milliseconds = counted(number, "millisecond");
+      return number < 1000 ? milliseconds : `${milliseconds}, ${inTime(number, 1000)}`;
+    }
+    case "tokens":
+      return counted(number, "token");
+    case "bytes":
+      return number < 1024 ? `${number} bytes` : `${typed} bytes, ${formatBytes(number)}`;
+  }
 }
 
 export interface SettingFieldProps {
@@ -46,7 +79,8 @@ export function SettingField(props: SettingFieldProps) {
   const saved = savedText(setting);
   const text = isLocked ? (setting.value ?? "") : (draft ?? saved);
   const source = setting.source === "unknown" ? "Not known" : sourceText(setting);
-  const inWords = meaning(control, text);
+  // The problem of a variable says what is used instead of its text, whose words would tell of a number not in force.
+  const inWords = isLocked && problem !== null ? null : meaning(control, text);
   const byDefault = setting.default === null ? null : (meaning(control, setting.default) ?? setting.default);
 
   const isReplaced = !isLocked && draft !== undefined && saved !== "";
@@ -75,7 +109,8 @@ export function SettingField(props: SettingFieldProps) {
   ].filter(({ line }) => line !== null && line !== undefined);
 
   return (
-    <div className="space-y-2 p-4">
+    // Beside another field its four parts share the rows of the line, so that both inputs stand at one height.
+    <div className="space-y-2 p-4 @3xl:row-span-4 @3xl:grid @3xl:grid-rows-subgrid @3xl:items-start">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Label htmlFor={id} className="text-fg">
           {label}
@@ -119,31 +154,33 @@ export function SettingField(props: SettingFieldProps) {
           </Button>
         )}
       </div>
-      {lines.map(({ part, tone, line }) => (
-        <p key={part} id={`${id}-${part}`} className={`text-xs break-words ${tone}`}>
-          {line}
-        </p>
-      ))}
-      {isLocked && stored !== null && (
-        <LockedText
-          sentence={`Another value is saved here. It is used once ${lockedBy} is gone from the environment.`}
-          action="Remove it"
-          actionLabel={`Remove it: the saved value of ${label}`}
-          isOff={isOff}
-          isBusy={isBusy}
-          onAction={onClear}
-        />
-      )}
-      {isLocked && draft !== undefined && (
-        <LockedText
-          sentence={`You typed "${draft}". It was not saved.`}
-          action="Remove it"
-          actionLabel={`Remove it: what you typed for ${label}`}
-          isOff={false}
-          isBusy={false}
-          onAction={() => onType(null)}
-        />
-      )}
+      <div className="space-y-2">
+        {lines.map(({ part, tone, line }) => (
+          <p key={part} id={`${id}-${part}`} className={`text-xs break-words ${tone}`}>
+            {line}
+          </p>
+        ))}
+        {isLocked && stored !== null && (
+          <LockedText
+            sentence={`Another value is saved here. It is used once ${lockedBy} is gone from the environment.`}
+            action="Remove it"
+            actionLabel={`Remove it: the saved value of ${label}`}
+            isOff={isOff}
+            isBusy={isBusy}
+            onAction={onClear}
+          />
+        )}
+        {isLocked && draft !== undefined && (
+          <LockedText
+            sentence={`You typed "${draft}". It was not saved.`}
+            action="Remove it"
+            actionLabel={`Remove it: what you typed for ${label}`}
+            isOff={false}
+            isBusy={false}
+            onAction={() => onType(null)}
+          />
+        )}
+      </div>
     </div>
   );
 }
