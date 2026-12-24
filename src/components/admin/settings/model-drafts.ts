@@ -4,7 +4,7 @@
  * saved key (src/lib/settings/model-key.ts); this only says it before the save.
  */
 import { addressIdentity, DEFAULT_PROVIDER, providerOf } from "@/lib/llm/model-defaults";
-import type { SettingRow } from "@/lib/settings/answer";
+import type { SettingRow, ShownKeyPlace } from "@/lib/settings/answer";
 import { comparedText, savedText, type SettingTexts, withText } from "./setting-texts";
 
 export const MODEL_KEY = "LLM_API_KEY";
@@ -29,10 +29,29 @@ export function modelProvider(drafts: SettingTexts, rows: readonly SettingRow[])
   return text.trim() === "" ? DEFAULT_PROVIDER : text.trim();
 }
 
-/** Whom a key typed or saved over these drafts goes to: the provider and the address the card shows. */
-function shownDestination(drafts: SettingTexts, rows: readonly SettingRow[]): string {
+/**
+ * The address a key is for, null where the card says that it is not shown. A variable counts only for its own setting:
+ * behind any other the server keeps a key for the saved address.
+ */
+function shownAddress(drafts: SettingTexts, rows: readonly SettingRow[]): string | null {
+  const row = rowOf(rows, "LLM_API_URL");
+  if (row?.lockedBy === "LLM_API_URL") return row.value;
+  const draft = row === undefined || row.lockedBy === null ? drafts.LLM_API_URL : undefined;
+  return draft ?? comparedText(row);
+}
+
+/**
+ * Whom a key typed or saved over these drafts goes to: the provider and the address the card shows. The page sends it
+ * with a key and compares by it, so that a key goes to nobody else.
+ */
+export function shownDestination(drafts: SettingTexts, rows: readonly SettingRow[]): ShownKeyPlace {
   const provider = modelProvider(drafts, rows);
-  return `${provider} ${addressIdentity(shownText("LLM_API_URL", drafts, rows), provider)}`;
+  const address = shownAddress(drafts, rows);
+  return { provider, address: address === null ? null : addressIdentity(address, provider) };
+}
+
+function isSameDestination(one: ShownKeyPlace, other: ShownKeyPlace): boolean {
+  return one.provider === other.provider && one.address === other.address;
 }
 
 /** Whether a key is typed; spaces are none. */
@@ -47,7 +66,8 @@ export function withoutKeyForAnother(
   before: readonly SettingRow[],
   after: readonly SettingRow[],
 ): SettingTexts {
-  if (!isKeyTyped(drafts) || shownDestination(drafts, before) === shownDestination(drafts, after)) return drafts;
+  if (!isKeyTyped(drafts)) return drafts;
+  if (isSameDestination(shownDestination(drafts, before), shownDestination(drafts, after))) return drafts;
   const { [MODEL_KEY]: _key, ...others } = drafts;
   return others;
 }
@@ -55,7 +75,7 @@ export function withoutKeyForAnother(
 /** Whether a save of these drafts would leave the saved key without the provider or the address it was typed for. */
 export function savingRemovesKey(drafts: SettingTexts, rows: readonly SettingRow[]): boolean {
   if ((rowOf(rows, MODEL_KEY)?.stored ?? null) === null || isKeyTyped(drafts)) return false;
-  return shownDestination({}, rows) !== shownDestination(drafts, rows);
+  return !isSameDestination(shownDestination({}, rows), shownDestination(drafts, rows));
 }
 
 /** Whom a saved key was typed for, by what is saved without `gone`: a variable counts only for its own setting. */
@@ -110,5 +130,6 @@ export function savedTextsMoveTypedKey(
   rows: readonly SettingRow[],
   saved: SettingTexts,
 ): boolean {
-  return isKeyTyped(drafts) && shownDestination(drafts, rows) !== shownDestination({ ...saved, ...drafts }, rows);
+  if (!isKeyTyped(drafts)) return false;
+  return !isSameDestination(shownDestination(drafts, rows), shownDestination({ ...saved, ...drafts }, rows));
 }

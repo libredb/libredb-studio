@@ -8,12 +8,18 @@ import {
   unexpected,
   unreachable,
 } from "@/components/admin/providers/screen-answer";
-import { MODEL_KEY, withoutKeyForAnother } from "@/components/admin/settings/model-drafts";
+import { MODEL_KEY, shownDestination, withoutKeyForAnother } from "@/components/admin/settings/model-drafts";
 import { useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
-import { comparedText, savedText, type SettingTexts, withText } from "@/components/admin/settings/setting-texts";
+import {
+  comparedText,
+  savedText,
+  saysWhatIsInForce,
+  type SettingTexts,
+  withText,
+} from "@/components/admin/settings/setting-texts";
 import { appFetch } from "@/lib/config/base-path";
 import { httpAddress, withoutTrailingSlashes } from "@/lib/llm/model-defaults";
-import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
+import type { SettingRow, SettingsAnswer, SettingsSave, ShownKeyPlace } from "@/lib/settings/answer";
 
 export type AdminSettingsView =
   | { readonly kind: "loading" }
@@ -95,12 +101,14 @@ function withoutNames(texts: SettingTexts, names: readonly string[]): SettingTex
 export interface CardChange {
   readonly set: SettingTexts;
   readonly unset: readonly string[];
+  /** With a typed key: whom the card shows it is for. */
+  readonly keyFor?: ShownKeyPlace;
 }
 
 /**
  * What a save sends for the settings in `rows`: what was typed, what is shown in place of a stored text in another
  * spelling, and the name of each emptied field, whose stored value goes. A secret goes by its own button alone, since its
- * field is always empty, and nothing is sent for a setting behind a variable.
+ * field is always empty, and nothing is sent for a setting behind a variable. A typed key goes with whom it is for.
  */
 export function changesOf(typed: SettingTexts, rows: readonly SettingRow[]): CardChange {
   const set: Record<string, string> = {};
@@ -112,16 +120,20 @@ export function changesOf(typed: SettingTexts, rows: readonly SettingRow[]): Car
     if (text.trim() !== "") set[name] = text;
     else if (stored !== null && !secret) unset.push(name);
   }
-  return { set, unset };
+  return Object.hasOwn(set, MODEL_KEY) ? { set, unset, keyFor: shownDestination(typed, rows) } : { set, unset };
 }
 
-/** What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. */
+/**
+ * What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. An
+ * answer that does not say what is in force holds nothing.
+ */
 function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: SettingTexts = {}): SettingTexts {
   return Object.fromEntries(
     Object.entries(typed).filter(([name, text]) => {
+      if (done[name] === text) return false;
       const row = rowOf(answer, name);
       const saved = comparedText(row);
-      return (saved === null || !isStoredAs(row, text, saved)) && done[name] !== text;
+      return !saysWhatIsInForce(answer) || saved === null || !isStoredAs(row, text, saved);
     }),
   );
 }
@@ -251,6 +263,7 @@ export function useAdminSettings() {
     latest,
     change: changeDrafts,
     answered,
+    lastInForce,
     keepAnswer,
     isKeyTakenOut,
     tellKeyTakenOut,
@@ -271,19 +284,21 @@ export function useAdminSettings() {
   /**
    * Every answer the page shows passes through here. It lets go of the texts that `answer` holds and of `done`, those a
    * change carried out, and of a typed key that would now go to another provider or address. That is judged by all the
-   * texts, because an address goes in the same step in which `answer` turns out to hold it.
+   * texts, because an address goes in the same step in which `answer` turns out to hold it. An answer that does not say
+   * what is in force decides nothing about the key; the next one that does is compared with the last one that did.
    */
   const settle = useCallback(
     (answer: SettingsAnswer, done?: SettingTexts) => {
-      const before = answered();
+      const before = lastInForce();
       keepAnswer(answer);
       const typed = latest();
       const isKeyDone = done !== undefined && done[MODEL_KEY] === typed[MODEL_KEY];
-      const left = before === null || isKeyDone ? typed : withoutKeyForAnother(typed, before.settings, answer.settings);
+      const isLeft = before === null || isKeyDone || !saysWhatIsInForce(answer);
+      const left = isLeft ? typed : withoutKeyForAnother(typed, before.settings, answer.settings);
       if (left !== typed) tellKeyTakenOut(true);
       changeDrafts(() => unsavedDrafts(left, answer, done));
     },
-    [answered, keepAnswer, latest, tellKeyTakenOut, changeDrafts],
+    [lastInForce, keepAnswer, latest, tellKeyTakenOut, changeDrafts],
   );
 
   useEffect(() => {
@@ -390,6 +405,8 @@ export function useAdminSettings() {
       unsettled.current = open;
       return say("failed", refusal(), "read-again");
     }
+    // Over the same version nobody saved, and the server says what else is not as the page showed it.
+    if (failure.reason === "settings-conflict" && version === base) return say("conflict", refusal());
     if (failure.reason === "settings-conflict" || (isRefused && isStoreSilent && version !== base)) {
       return say("conflict", conflictSentence(answer, isTyped, isHeld === true, isLeft));
     }

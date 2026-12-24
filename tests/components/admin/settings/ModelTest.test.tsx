@@ -117,7 +117,8 @@ describe("what is tested", () => {
     type("API key", key);
     await press(found("ready", "It works."));
     const set = { LLM_MODEL: "model-b", LLM_API_KEY: key };
-    expect(tests[0].body).toEqual({ baseVersion: 3, set, unset: ["LLM_CONTEXT_WINDOW"] });
+    const keyFor = { provider: "openai", address: "" };
+    expect(tests[0].body).toEqual({ baseVersion: 3, set, unset: ["LLM_CONTEXT_WINDOW"], keyFor });
     saveReply = { json: over(OPENAI, version(4)) };
     fireEvent.submit(form);
     await waitFor(() => expect<unknown[]>(saves).toEqual([tests[0].body]));

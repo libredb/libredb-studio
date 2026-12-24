@@ -1,8 +1,13 @@
 /** The texts of the fields of Admin, Settings: what is saved for a setting, and what is typed over it. */
-import type { SettingRow } from "@/lib/settings/answer";
+import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 
 /** Texts of settings, by the name of the setting. */
 export type SettingTexts = Readonly<Record<string, string>>;
+
+/** Whether `answer` says which values are in force: a store that was not read, and a refused record, leave that open. */
+export function saysWhatIsInForce({ record }: SettingsAnswer): boolean {
+  return record.state !== "unread" && record.state !== "refused";
+}
 
 /** The text of a setting's field before anybody types: what Studio holds for it, empty where that is nothing. */
 export function savedText(setting: SettingRow | undefined): string {

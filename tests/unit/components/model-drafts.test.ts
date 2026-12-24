@@ -13,7 +13,7 @@ import {
 import { changesOf } from "@/hooks/use-admin-settings";
 import type { SettingTexts } from "@/components/admin/settings/setting-texts";
 import type { SettingRow } from "@/lib/settings/answer";
-import { type Model, modelRows } from "../../helpers/settings-answer";
+import { type Model, modelRows, storedValue } from "../../helpers/settings-answer";
 
 const PROVIDER = "LLM_PROVIDER";
 const KEY = "LLM_API_KEY";
@@ -21,6 +21,7 @@ const MODEL = "LLM_MODEL";
 const ADDRESS = "LLM_API_URL";
 const EFFORT = "LLM_MODEL_EFFORT";
 const WINDOW = "LLM_CONTEXT_WINDOW";
+const GUARD = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
 
 const typedKey = randomUUID();
 
@@ -59,6 +60,7 @@ describe("another provider", () => {
     expect(changesOf(drafts, rows)).toEqual({
       set: { [PROVIDER]: "openai", [KEY]: typedKey, [MODEL]: "model-b" },
       unset: [],
+      keyFor: { provider: "openai", address: "" },
     });
   });
 
@@ -117,11 +119,61 @@ test("a saved text the page does not show is no text of the field, so emptying t
   expect(changesOf(drafts, rows)).toEqual({ set: {}, unset: [MODEL] });
 });
 
+describe("whom a typed key is for", () => {
+  const typed = { [KEY]: typedKey };
+  const addressRow = (rows: SettingRow[], change: Partial<SettingRow>) =>
+    rows.map((row) => (row.name === ADDRESS ? { ...row, ...change } : row));
+  const HIDDEN = {
+    ...storedValue({ inForce: false }),
+    heldLeftOut: "its value cannot be used, and is not shown here.",
+  };
+  const saved = modelRows(WHOLE);
+  const none = modelRows({ saved: { [PROVIDER]: "openai" } });
+  const PROXY = "https://proxy.test/v1";
+  const cases: [string, SettingTexts, SettingRow[], string | null][] = [
+    ["the saved address", {}, saved, PROXY],
+    [
+      "a typed one, in the one form that is compared",
+      { [ADDRESS]: " HTTPS://B.test:443/v1/ " },
+      saved,
+      "https://b.test/v1",
+    ],
+    ["none once the field is emptied", { [ADDRESS]: "" }, saved, ""],
+    ["none where the provider's own is typed", { [ADDRESS]: "https://api.openai.com/v1/" }, saved, ""],
+    [
+      "a variable's",
+      { [ADDRESS]: "https://b.test" },
+      modelRows({ ...WHOLE, environment: { [ADDRESS]: PROXY } }),
+      PROXY,
+    ],
+    ["a variable's that is not shown", {}, addressRow(none, { lockedBy: ADDRESS, value: null, isSet: true }), null],
+    ["a saved one that is not shown", {}, addressRow(none, { stored: HIDDEN }), null],
+    ["another typed over that", { [ADDRESS]: PROXY }, addressRow(none, { stored: HIDDEN }), PROXY],
+    ["none once that is cleared", { [ADDRESS]: "" }, addressRow(none, { stored: HIDDEN }), ""],
+    ["the saved one behind the private network guard", {}, addressRow(saved, { lockedBy: GUARD, value: null }), PROXY],
+  ];
+
+  test.each(cases)("%s", (_title, drafts, rows, address) => {
+    expect(changesOf({ ...typed, ...drafts }, rows).keyFor).toEqual({ provider: "openai", address });
+  });
+
+  test("is said of nothing but a key that is sent", () => {
+    for (const drafts of [{}, { [MODEL]: "b" }, { [KEY]: "  " }]) {
+      expect(changesOf(drafts, saved)).not.toHaveProperty("keyFor");
+    }
+  });
+});
+
 describe("any other field", () => {
   test("another address leaves the typed key and every other text", () => {
     const rows = modelRows(WHOLE);
     const drafts = edited({ name: ADDRESS, text: "https://b.test" }, { [KEY]: typedKey }, rows);
-    expect(changesOf(drafts, rows)).toEqual({ set: { [KEY]: typedKey, [ADDRESS]: "https://b.test" }, unset: [] });
+    const keyFor = { provider: "openai", address: "https://b.test" };
+    expect(changesOf(drafts, rows)).toEqual({
+      set: { [KEY]: typedKey, [ADDRESS]: "https://b.test" },
+      unset: [],
+      keyFor,
+    });
   });
 
   test("an emptied field clears a saved value, and sends nothing where none is saved", () => {

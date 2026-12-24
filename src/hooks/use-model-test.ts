@@ -47,7 +47,7 @@ async function ask({ change, version }: ModelTestSubject, signal: AbortSignal): 
     const response = await appFetch("/api/admin/settings/model-test", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // As a save names it, so a typed key goes only to the address the person sees.
+      // As a save names them, so a typed key goes only to the provider and the address the person sees.
       body: JSON.stringify({ baseVersion: version, ...change } satisfies SettingsModelTest),
       signal,
     });

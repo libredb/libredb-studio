@@ -329,6 +329,12 @@ describe("a conflict", () => {
     version: 8,
   });
 
+  test("over the same version it is in the server's words, since nobody saved", async () => {
+    const error = "Nothing was saved: the stored settings are in force again.";
+    const { result } = await saveFive(refusal(409, "settings-conflict", error, { version: 3 }), ok(saved(3, "77")));
+    expect(result.current.notice).toMatchObject({ kind: "conflict", sentence: `${error} Your text is still here.` });
+  });
+
   test("shows the other version, keeps the text and saves over the new version next", async () => {
     const { result } = await saveFive(conflict, ok(saved(8, "77", "ada@example.com")));
     expect(result.current.notice).toEqual({
@@ -649,7 +655,8 @@ describe("the AI model and its key", () => {
 
   test("a saved key leaves its field, and one typed while the save ran stays", async () => {
     const first = await saveModel({ [KEY]: typedKey }, ok(model(4, { key: true })));
-    expect(sent).toEqual([{ baseVersion: 3, set: { [KEY]: typedKey }, unset: [] }]);
+    const keyFor = { provider: "gemini", address: "" };
+    expect(sent).toEqual([{ baseVersion: 3, set: { [KEY]: typedKey }, unset: [], keyFor }]);
     expect(first.result.current.drafts).toEqual({});
     first.unmount();
 

@@ -199,7 +199,8 @@ describe("a setup", () => {
     const saved = { LLM_PROVIDER: "custom", LLM_API_URL: "http://model.test/v1", LLM_MODEL: "model-b" };
     posts = [{ json: over({ saved, key: true }, version(4)) }];
     await submit();
-    expect(sent).toEqual([{ baseVersion: 3, set: { ...saved, LLM_API_KEY: key }, unset: [] }]);
+    const keyFor = { provider: "custom", address: "http://model.test/v1" };
+    expect(sent).toEqual([{ baseVersion: 3, set: { ...saved, LLM_API_KEY: key }, unset: [], keyFor }]);
     expect(inside.getByText("Saved. Version 4 is in force.")).not.toBeNull();
     expect(
       inside.getByText("People who have Studio open see the change to the agent after they load the page again."),

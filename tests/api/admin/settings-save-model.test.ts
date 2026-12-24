@@ -32,6 +32,7 @@ import type { SealedStorageProvider } from "@/lib/storage/types";
 import { startAnsweringModelServer } from "../../helpers/answering-model-server";
 import { setEgressFlag } from "../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../helpers/fake-settings-store";
+import { withKeyFor } from "../../helpers/key-for";
 import { changedOutsideStudio, settingsRecord } from "../../helpers/settings-record";
 
 const seconds = () => Math.floor(Date.now() / 1000);
@@ -115,8 +116,10 @@ afterEach(() => {
 
 const aKey = () => `sk-${randomUUID()}`;
 
+/** Posts as a page does that shows what is stored now. */
 function post(body: object): Promise<Response> {
-  return POST(new Request(SETTINGS_URL, { method: "POST", body: JSON.stringify(body) }));
+  const sent = withKeyFor(body, store.rows.length === 0 ? {} : newest().values);
+  return POST(new Request(SETTINGS_URL, { method: "POST", body: JSON.stringify(sent) }));
 }
 
 /** Saves over the newest version. */
