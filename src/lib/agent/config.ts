@@ -318,6 +318,9 @@ const ledgerVersionUnreadableMessage = (file: string, cause: string): string =>
 const ledgerIncompatibleMessage = (file: string, found: string): string =>
   `the agent's durable ledger at "${file}" records a version this release cannot read (${found}); it was written by an incompatible @workflow/world-local, so move the ledger directory aside or delete that file to start a fresh one`;
 
+const ledgerSilentMessage = (directory: string, waitMs: number): string =>
+  `the agent's durable ledger at "${directory}" did not answer within ${waitMs / 1000} seconds; check that the directory ${AGENT_LOCAL_DATA_DIR_ENV} names, and the volume it lies on, can be reached`;
+
 const unsanctionedTargetMessage = (raw: string): string =>
   `LibreDB Studio: unsupported ${AGENT_WORLD_TARGET_ENV} value "${raw}"; the agent runtime accepts only: ${ACCEPTED_TARGETS}`;
 
@@ -796,6 +799,17 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
   if (backend === "postgres") return { available: true, ledgerVerified: false };
 
   return probeLedgerDirectory(resolveAgentLedgerDirectory());
+}
+
+/**
+ * What is known without the ledger, for a caller that gave `resolveAgentAvailability` up after `waitMs`. Only the
+ * `local` backend asks a directory, so it is that directory which did not answer.
+ */
+export function availabilityWhileLedgerIsSilent(waitMs: number): AgentAvailability {
+  const withoutIO = availabilityWithoutIO();
+  if (!withoutIO.available) return withoutIO;
+  const detail = ledgerSilentMessage(resolveAgentLedgerDirectory(), waitMs);
+  return { available: false, reason: "LEDGER_UNAVAILABLE", detail };
 }
 
 /**

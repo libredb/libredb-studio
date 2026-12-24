@@ -14,8 +14,7 @@ import { storagePoolConfig } from "@/lib/storage/pool-config";
 import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
 import type { SettingsWarning } from "./answer";
-
-const WAIT_MS = 2000;
+import { WAIT_MS, within } from "./wait";
 
 const SEEDS_UNCHECKED: SettingsWarning = {
   id: "seed-role-unchecked",
@@ -37,19 +36,6 @@ interface SignIn {
 
 /** The sign-in of a seed: null too for a host or a user its address leaves to the driver. */
 type SeedSignIn = { readonly [part in keyof SignIn]: SignIn[part] | null };
-
-/** What `asked` answers, or a rejection once `waitMs` have passed. */
-async function within<T>(asked: Promise<T>, waitMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`No answer within ${waitMs} ms`)), waitMs);
-  });
-  try {
-    return await Promise.race([asked, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function roleWarning(
   store: Pick<SettingsStore, "storeRoleIsSuperuser"> | null,

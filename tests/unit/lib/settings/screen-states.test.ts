@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as agentConfiguration from "@/lib/agent/config";
@@ -159,6 +160,67 @@ describe("the states of the AI model and the agent", () => {
       expect([answer.states.ai.on, answer.states.agent.on]).toEqual([on, on]);
     },
   );
+
+  describe("while the directory of the ledger does not answer", () => {
+    let silence: PromiseWithResolvers<void>;
+    let directory: { mockRestore(): void };
+
+    beforeEach(() => {
+      process.env.LLM_PROVIDER = "ollama";
+      silence = Promise.withResolvers();
+      directory = spyOn(fsPromises, "writeFile").mockImplementation(() => silence.promise);
+    });
+    afterEach(() => {
+      directory.mockRestore();
+      silence.resolve();
+    });
+
+    test("the page is answered after 2 seconds and says so, and a later answer counts the next time", async () => {
+      const late = `the agent's durable ledger at "${ledger}" did not answer within 2 seconds; check that the directory WORKFLOW_LOCAL_DATA_DIR names, and the volume it lies on, can be reached`;
+      expect((await settingsAnswer(SESSION)).states).toEqual({ ai: READY, agent: { on: false, sentence: late } });
+      silence.resolve();
+      expect(await states()).toEqual({ ai: READY, agent: READY });
+    });
+
+    test("so is one that can only be read", async () => {
+      process.env.STORAGE_PROVIDER = "local";
+      installStoredSettings(null);
+      const { agent } = (await settingsAnswer(SESSION)).states;
+      expect(agent.sentence).toContain("did not answer within 2 seconds");
+    });
+
+    test("a save that switched the agent off meanwhile is what the answer says, without a second wait", async () => {
+      const asked = spyOn(agentConfiguration, "resolveAgentAvailability");
+      const answer = settingsAnswer(SESSION);
+      await Bun.sleep(1000);
+      store.rows.push(settingsRecord(1, { values: { LIBREDB_AGENT_ENABLED: "false" } }));
+      await installedStoredSettings()?.readNow();
+      const { record, states: said } = await answer;
+      const questions = asked.mock.calls.length;
+      asked.mockRestore();
+      expect(questions).toBe(1);
+      expect(record.version).toBe(1);
+      expect(said.agent.sentence).toStartWith("LIBREDB_AGENT_ENABLED is set to a negative value");
+    });
+  });
+
+  test("a quick answer leaves no timer behind", async () => {
+    process.env.LLM_PROVIDER = "ollama";
+    const set = spyOn(globalThis, "setTimeout");
+    const cleared = spyOn(globalThis, "clearTimeout");
+    try {
+      await settingsAnswer(SESSION);
+      const waits = set.mock.results
+        .filter((_, at) => set.mock.calls[at][1] === 2000)
+        .map(({ value }) => value as ReturnType<typeof setTimeout>);
+      expect(waits.length).toBeGreaterThan(0);
+      const ended = cleared.mock.calls.map(([timer]) => timer);
+      expect(waits.filter((timer) => !ended.includes(timer))).toEqual([]);
+    } finally {
+      set.mockRestore();
+      cleared.mockRestore();
+    }
+  });
 
   test("a value that is not shown on its row is not shown here", async () => {
     const secret = randomUUID();

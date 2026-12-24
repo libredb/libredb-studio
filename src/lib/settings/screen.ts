@@ -8,7 +8,12 @@
  * where the setting is not a secret and, for one of the environment, mayBeShown finds no sign of a password or a key in
  * it, or, for a stored one, a save would take it. So what the page may show is decided here and nowhere in the browser.
  */
-import { type AgentAvailability, agentHoldSentence, resolveAgentAvailability } from "@/lib/agent/config";
+import {
+  type AgentAvailability,
+  agentHoldSentence,
+  availabilityWhileLedgerIsSilent,
+  resolveAgentAvailability,
+} from "@/lib/agent/config";
 import { windowRange, windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
@@ -46,6 +51,7 @@ import { judgeStoredText, lockOf } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { modelConfig, type Problems, problemsOf } from "./validate";
 import { environmentText, readSetting, type SettingReading } from "./values";
+import { WAIT_MS, within } from "./wait";
 import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
@@ -479,6 +485,12 @@ function answerFrom(
   };
 }
 
+/** The agent's availability, or null where the directory of its ledger did not answer in time. */
+function agentInTime(): Promise<AgentAvailability | null> {
+  // It never fails by itself, so what is caught here is the limit.
+  return within(resolveAgentAvailability(), WAIT_MS).catch(() => null);
+}
+
 /** Whether the readers answer from the same rows in both, so that what was asked with `a` still holds with `b`. */
 function hasSameRows(a: SettingsSnapshot, b: SettingsSnapshot): boolean {
   return a.held === b.held && a.refused === b.refused && a.sealed === b.sealed;
@@ -487,7 +499,8 @@ function hasSameRows(a: SettingsSnapshot, b: SettingsSnapshot): boolean {
 /**
  * The answer from what the service holds once everything else is known, for a store that `answered` or did not. The
  * agent's availability waits for a directory and reads the settings before that, so it is asked again where another
- * request read the store meanwhile: one answer never holds two versions.
+ * request read the store meanwhile: one answer never holds two versions. A directory that did not answer in time is not
+ * asked again, and what is known without it is read together with the rows.
  */
 async function answerAsHeld(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
   const service = storedSettings();
@@ -495,9 +508,10 @@ async function answerAsHeld(answered: boolean, session: UserPayload): Promise<Se
   for (;;) {
     const before = service.snapshot();
     // oxlint-disable-next-line no-await-in-loop -- asked again only where the rows changed under the answer.
-    const agent = await resolveAgentAvailability();
+    const inTime = await agentInTime();
     const snapshot = service.snapshot();
-    if (!hasSameRows(before, snapshot)) continue;
+    if (inTime !== null && !hasSameRows(before, snapshot)) continue;
+    const agent = inTime ?? availabilityWhileLedgerIsSilent(WAIT_MS);
     return answerFrom({ ...snapshot, failing: snapshot.failing || !answered }, { warnings, agent }, session);
   }
 }
@@ -513,7 +527,8 @@ export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
  */
 export async function settingsAnswer(session: UserPayload): Promise<SettingsAnswer> {
   if (settingsReadOnly() !== null) {
-    return answerFrom(null, { warnings: [], agent: await resolveAgentAvailability() }, session);
+    const agent = (await agentInTime()) ?? availabilityWhileLedgerIsSilent(WAIT_MS);
+    return answerFrom(null, { warnings: [], agent }, session);
   }
   const service = storedSettings();
   const answered = !service.snapshot().failing && (await service.readNow());

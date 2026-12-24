@@ -8,6 +8,10 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
@@ -409,6 +413,22 @@ describe("control 3.52: the key after a save", () => {
     expect(newest().changed).toContain(K);
     // Studio saw no row, so one that the record does not name stays.
     expect(store.sealed).toEqual({ LATER_KEY: "sealed" });
+  });
+
+  test("a save is answered also while the directory of the agent's ledger does not answer", async () => {
+    const ledger = mkdtempSync(path.join(tmpdir(), "libredb-save-ledger-"));
+    process.env.WORKFLOW_LOCAL_DATA_DIR = ledger;
+    const { promise: silence, resolve: end } = Promise.withResolvers<void>();
+    spies.push(spyOn(fsPromises, "writeFile").mockImplementation(() => silence));
+    try {
+      const { states, record } = await save({ set: { [P]: "ollama" } });
+      expect(record.version).toBe(1);
+      expect(states.ai.on).toBe(true);
+      expect(states.agent.sentence).toContain("did not answer within 2 seconds");
+    } finally {
+      end();
+      rmSync(ledger, { recursive: true, force: true });
+    }
   });
 });
 
