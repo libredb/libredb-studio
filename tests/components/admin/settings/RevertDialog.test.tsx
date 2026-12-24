@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
-import { appFetch, onSessionEnded } from "@/lib/config/base-path";
+import { appFetch, onSessionEnded, reportSessionEnded } from "@/lib/config/base-path";
 import type { RevertPreview, SettingsAnswer, SettingsRevert } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
@@ -186,8 +186,8 @@ describe("the preview", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "API addressLLM_API_URLIt changes. Its value is not shown, because it may hold a password or a key.",
-      "A_NEW_NAMEIt changes. This Studio does not know the setting, so its value is not shown.",
+      "API addressLLM_API_URLIts value is not shown, because it may hold a password or a key.",
+      "A_NEW_NAMEThis Studio does not know the setting, so its value is not shown.",
     ]);
   });
 
@@ -210,17 +210,37 @@ describe("the preview", () => {
 
   test("says what becomes of the saved key", async () => {
     const stays = await opened({ key: "stays" });
-    expect(within(stays.dialog).getByText("The saved key stays.")).not.toBeNull();
+    expect(within(stays.dialog).getByText("The saved key of the AI model stays.")).not.toBeNull();
     cleanup();
     const goes = await opened({ key: "removed" });
     expect(
       within(goes.dialog).getByText(
-        "Going back removes the saved key: it was typed for another provider or address. Type it again afterwards.",
+        "Going back removes the saved key of the AI model: it was typed for another provider or address. Type it again afterwards.",
       ),
     ).not.toBeNull();
     cleanup();
     const none = await opened();
     expect(none.dialog.textContent).not.toMatch(/saved key/);
+  });
+
+  test("says that the AI model has no key, where the version changes its settings and none is set", async () => {
+    const SENTENCE =
+      "No key of the AI model is saved, and no version holds one. Type it afterwards if the model needs one.";
+    const row = (name: string, isSet: boolean) =>
+      settingRow({ name, group: "ai", label: name, secret: name === "LLM_API_KEY", isSet });
+    const withKey = (isSet: boolean) => ({
+      ...NOW,
+      settings: [...NOW.settings, row("LLM_PROVIDER", false), row("LLM_API_KEY", isSet)],
+    });
+    const changes = [revertChange({ name: "LLM_PROVIDER", label: "Model provider", then: "one" })];
+    const none = await opened({ changes }, withKey(false));
+    expect(within(none.dialog).getByText(SENTENCE)).not.toBeNull();
+    cleanup();
+    const set = await opened({ changes }, withKey(true));
+    expect(within(set.dialog).queryByText(SENTENCE)).toBeNull();
+    cleanup();
+    const other = await opened({}, withKey(false));
+    expect(within(other.dialog).queryByText(SENTENCE)).toBeNull();
   });
 
   test("names what cannot be used in the version, and offers nothing to click", async () => {
@@ -401,7 +421,7 @@ describe("what keeps it from being carried out", () => {
     previews = [{ json: revertPreview({ key: "removed" }) }];
     fireEvent.click(confirm(dialog));
     expect(await within(dialog).findByText(error)).not.toBeNull();
-    expect(within(dialog).getByText(/^Going back removes the saved key/)).not.toBeNull();
+    expect(within(dialog).getByText(/^Going back removes the saved key of the AI model/)).not.toBeNull();
   });
 
   test("a version that is gone since leaves its sentence and nothing to click", async () => {
@@ -478,6 +498,49 @@ describe("what keeps it from being carried out", () => {
     expect(hasConfirm(not.dialog)).toBe(true);
   });
 
+  test("a version that is saved and not read back yet is not called unknown, and can be looked at again", async () => {
+    const error = "Version 4 is saved, but Studio could not read it back. Load the settings again.";
+    const { dialog } = await opened();
+    posts = [refusal(503, "settings-store-unavailable", error, { version: 4 })];
+    settings = [new Error("offline")];
+    fireEvent.click(confirm(dialog));
+    expect(await within(dialog).findByText(error)).not.toBeNull();
+    settings = [{ json: BACK }];
+    previews = [{ json: revertPreview({ base: 4, changes: [] }) }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
+    expect(await within(dialog).findByText("This version holds what is stored now.")).not.toBeNull();
+    expect(hasConfirm(dialog)).toBe(false);
+  });
+
+  test("while the preview is read again a click on the old one sends nothing", async () => {
+    const { dialog } = await opened();
+    posts = [refusal(503, "settings-store-unavailable", "It did not answer.", { nothingSaved: true })];
+    settings = [new Error("offline")];
+    fireEvent.click(confirm(dialog));
+    const again = await within(dialog).findByRole("button", { name: "Load again" });
+    let answer = (_reply: MockFetchResponse) => {};
+    settings = [{ json: NOW }];
+    previews = [new Promise((resolve) => (answer = resolve))];
+    fireEvent.click(again);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    fireEvent.click(confirm(dialog));
+    await act(async () => answer({ json: revertPreview() }));
+    await waitFor(() => expect(confirm(dialog).getAttribute("aria-disabled")).toBe("false"));
+    expect(sent).toHaveLength(1);
+  });
+
+  test("no answer: the version in force that went back there before is not taken for this one", async () => {
+    const before = {
+      ...NOW,
+      history: [historyLine({ version: 3, action: "revert", wentBackTo: 1 }), ...HISTORY.slice(1)],
+    };
+    const { view, dialog } = await opened({}, before);
+    posts = [new Error("offline")];
+    fireEvent.click(confirm(dialog));
+    expect(await within(dialog).findByText(/^Going back was not confirmed, and version 3 is still/)).not.toBeNull();
+    expect(view.queryByRole("alertdialog")).not.toBeNull();
+  });
+
   test("no answer, and somebody else's version since: it is not taken for this one", async () => {
     const { view, dialog } = await opened();
     posts = [new Error("offline")];
@@ -550,6 +613,8 @@ describe("the sign-in it needs", () => {
     fireEvent.click(confirm(dialog));
     expect(await within(dialog).findByText(/^Your session has ended\./)).not.toBeNull();
     expect(isClosed(dialog)).toBe(true);
+    // What the gate around Admin asks before it takes the page away.
+    act(() => expect(reportSessionEnded()).toBe(true));
     // Back before the sign-in.
     previews = [ENDED];
     await shownAgain();
@@ -612,7 +677,7 @@ describe("over a record that is not in force", () => {
     const { dialog } = await opened({ key: "removed" }, refused(null));
     expect(
       within(dialog).getByText(
-        "Going back removes the saved key: Studio cannot tell that it was typed for the provider and address of version 1. Type it again afterwards.",
+        "Going back removes the saved key of the AI model: Studio cannot tell that it was typed for the provider and address of version 1. Type it again afterwards.",
       ),
     ).not.toBeNull();
   });

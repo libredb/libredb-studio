@@ -156,7 +156,9 @@ export function useGoingBack(edit: AdminSettings) {
     const isCertain = failure.nothingSaved === true;
     if (!read.ok) {
       if (read.failure.status === 401) return say(ENDED);
-      return say({ said: isCertain ? sentence : `${sentence} So it is not known whether Studio went back.` });
+      // An answer of Studio says itself how far it came.
+      const said = reason === null ? `${sentence} So it is not known whether Studio went back.` : sentence;
+      return say({ said, next: "look-again" });
     }
     if (!isCertain && isCarriedOut(read.body, preview)) return done(read.body, open);
     const what = isCertain

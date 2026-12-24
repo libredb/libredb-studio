@@ -86,13 +86,14 @@ export function RevertDialog({
           </div>
           {next === "look-again" && <LoadAgain isBusy={running !== null} onClick={goingBack.lookAgain} />}
           {isSignedOut && <SignInElsewhere onBack={goingBack.lookAgain} />}
-          {preview !== null && <Preview preview={preview} answer={answer} />}
           {canGoBack && hasDrafts && (
             <p>What you typed and did not save stays on the cards, as a change to the new version.</p>
           )}
           {needsSignIn && !isSignedOut && (
             <SignInAgain onSignedOut={goingBack.signedOut} onBack={goingBack.lookAgain} />
           )}
+          {/* Last, since its list can be longer than the screen. */}
+          {preview !== null && <Preview preview={preview} answer={answer} />}
         </section>
         <AlertDialogFooter>
           <AlertDialogCancel
@@ -121,10 +122,11 @@ export function RevertDialog({
 }
 
 function Preview({ preview, answer }: { preview: RevertPreview; answer: SettingsAnswer }) {
-  const { version, nowKnown, changes, key, problems } = preview;
+  const { version, nowKnown, changes, problems } = preview;
   const isRefused = answer.record.state === "refused";
   const rowOf = (name: string) => answer.settings.find((row) => row.name === name);
   const refused = Object.entries(problems);
+  const ofKey = keyText(preview, answer);
 
   if (changes.length === 0 && refused.length === 0 && !isRefused) return <p>This version holds what is stored now.</p>;
   return (
@@ -145,6 +147,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
           </ul>
         </div>
       )}
+      {refused.length === 0 && ofKey !== null && <p className="break-words">{ofKey}</p>}
       {!nowKnown && changes.length > 0 && (
         <p>{`Studio cannot read what is stored now, so these are the values of version ${version} alone.`}</p>
       )}
@@ -165,17 +168,25 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
           ))}
         </ul>
       )}
-      {refused.length === 0 && key !== "none" && <p className="break-words">{keyText(preview, isRefused)}</p>}
     </>
   );
 }
 
-function keyText({ key, version }: RevertPreview, isRefused: boolean): string {
-  if (key === "stays") return "The saved key stays.";
-  const why = isRefused
-    ? `Studio cannot tell that it was typed for the provider and address of version ${version}`
-    : "it was typed for another provider or address";
-  return `Going back removes the saved key: ${why}. Type it again afterwards.`;
+/** What the AI model has for a key afterwards, or null where that is no question of this version. */
+function keyText({ key, version, changes }: RevertPreview, { record, settings }: SettingsAnswer): string | null {
+  if (key === "stays") return "The saved key of the AI model stays.";
+  if (key === "removed") {
+    const why =
+      record.state === "refused"
+        ? `Studio cannot tell that it was typed for the provider and address of version ${version}`
+        : "it was typed for another provider or address";
+    return `Going back removes the saved key of the AI model: ${why}. Type it again afterwards.`;
+  }
+  const ofModel = settings.filter(({ group }) => group === "ai");
+  const isAboutModel = ofModel.some(({ name }) => changes.some((change) => change.name === name));
+  const lacksKey = ofModel.some(({ secret, isSet }) => secret && !isSet);
+  if (!isAboutModel || !lacksKey) return null;
+  return "No key of the AI model is saved, and no version holds one. Type it afterwards if the model needs one.";
 }
 
 function Change({
@@ -206,7 +217,7 @@ function Change({
           <Side title={`Version ${version}`} text={then} row={row} />
         </dl>
       ) : (
-        <p className="text-xs">{`It changes. ${hidden}`}</p>
+        <p className="text-xs">{hidden}</p>
       )}
       {lockedBy !== null && (
         <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server.`}</p>
