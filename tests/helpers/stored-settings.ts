@@ -1,12 +1,12 @@
 /**
  * A stand-in for the stored settings service, put where src/lib/settings/values.ts looks for the real one.
  *
- * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for, and a
- * name the test did not give is an error, so no reader is served by accident. In place of values a reason makes every
- * setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of
+ * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for,
+ * `{ unknown: reason }` is one whose value is not known, and a name the test did not give is an error, so no reader is
+ * served by accident. In place of values a reason makes every setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of
  * the event loop later, before it resolves: what a test changes there reaches only a caller that waited for the check.
  */
-import type { EditableSettingName } from "@/lib/settings/definitions";
+import type { StoredSettingName } from "@/lib/settings/definitions";
 import {
   type SettingReading,
   STORED_SETTINGS_KEY,
@@ -14,7 +14,7 @@ import {
   type UnknownReason,
 } from "@/lib/settings/values";
 
-type StoredTexts = Readonly<Partial<Record<EditableSettingName, string | null>>>;
+type StoredTexts = Readonly<Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>>;
 
 const holder = globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader };
 
@@ -37,7 +37,8 @@ export function useStoredSettings(
       if (typeof stored === "string") return { from: "unknown", reason: stored };
       const text = stored[name];
       if (text === undefined) throw new Error(`The test gave no stored value for ${name}.`);
-      return text === null ? { from: "default" } : { from: "store", text };
+      if (text === null) return { from: "default" };
+      return typeof text === "string" ? { from: "store", text } : { from: "unknown", reason: text.unknown };
     },
     upToDate: async () => {
       checks += 1;

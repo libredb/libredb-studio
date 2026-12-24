@@ -870,6 +870,13 @@ export type EditableSettingName = {
   [Name in SettingName]: (typeof DEFINITIONS)[Name] extends { readonly control: SettingControl } ? Name : never;
 }[SettingName];
 
+/** The settings of the AI model. The store may hold them, but the page does not edit them yet. */
+export type ModelSettingName =
+  "LLM_PROVIDER" | "LLM_API_KEY" | "LLM_MODEL" | "LLM_API_URL" | "LLM_MODEL_EFFORT" | "LLM_CONTEXT_WINDOW";
+
+/** A setting the store may hold: one the page edits, or one of the model's. */
+export type StoredSettingName = EditableSettingName | ModelSettingName;
+
 /** The control of each setting the page edits. */
 export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(
   SETTINGS.flatMap(({ name, control }) => (control === undefined ? [] : [[name as EditableSettingName, control]])),

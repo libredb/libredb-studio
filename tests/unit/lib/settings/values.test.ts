@@ -1,9 +1,11 @@
 /**
  * Where a setting's value comes from (src/lib/settings/values.ts): the environment, then the stored settings, then the
- * reader's default. Each case runs over every setting the page edits, so a new one joins by itself.
+ * reader's default. Each case runs over every setting the store may hold: those the page edits, so a new one joins by
+ * itself, and those of the model.
  */
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { EDITABLE_SETTINGS } from "@/lib/settings/definitions";
+import { EDITABLE_SETTINGS, type ModelSettingName, type StoredSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {
   environmentText,
@@ -16,21 +18,47 @@ import {
 } from "@/lib/settings/values";
 import { settingsChecks, useStoredSettings } from "../../../helpers/stored-settings";
 
-const REASONS: readonly UnknownReason[] = ["unread", "refused", "invalid"];
+/** Every reason with its sentence. A new one does not compile until it stands here. */
+const SENTENCES: Readonly<Record<UnknownReason, (name: string) => string>> = {
+  unread: (name) => `Studio could not read its stored settings, so it does not know ${name}. Try again in a moment.`,
+  refused: (name) =>
+    `The stored settings are not in force, so Studio does not know ${name}. An administrator decides about them on Admin, Settings.`,
+  invalid: (name) => `The stored value of ${name} cannot be used. An administrator can change it on Admin, Settings.`,
+  "key-elsewhere": () =>
+    "The saved key was typed for another provider or address, so Studio does not send it. An administrator can type it again or remove it on Admin, Settings.",
+  "key-gone": () =>
+    "The saved key is not the one that was saved with these settings, so Studio does not send it. An administrator can type it again or remove it on Admin, Settings.",
+  "address-held": () =>
+    "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL.",
+};
+const REASONS = Object.keys(SENTENCES) as UnknownReason[];
 
-describe.each([...EDITABLE_SETTINGS.keys()])("%s", (name) => {
-  const before = process.env[name];
-  let remove = () => {};
-  beforeEach(() => {
-    delete process.env[name];
-  });
-  afterEach(() => {
-    remove();
-    remove = () => {};
-    if (before === undefined) delete process.env[name];
-    else process.env[name] = before;
-  });
+const MODEL: readonly ModelSettingName[] = [
+  "LLM_PROVIDER",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+  "LLM_API_URL",
+  "LLM_MODEL_EFFORT",
+  "LLM_CONTEXT_WINDOW",
+];
+const STORED: readonly StoredSettingName[] = [...EDITABLE_SETTINGS.keys(), ...MODEL];
 
+const before = new Map(STORED.map((name) => [name, process.env[name]]));
+let remove = () => {};
+// All of them, because the variable of one setting can lock another, and bun loads the `.env` of a checkout.
+beforeEach(() => {
+  for (const name of STORED) delete process.env[name];
+});
+afterEach(() => {
+  remove();
+  remove = () => {};
+  for (const [name, value] of before) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+describe.each([...STORED])("%s", (name) => {
   test("the environment wins over the store, unchanged", () => {
     remove = useStoredSettings({ [name]: "7" });
     process.env[name] = " 5 ";
@@ -75,12 +103,78 @@ describe.each([...EDITABLE_SETTINGS.keys()])("%s", (name) => {
     expect(draft(name)).toEqual({ from: "environment", text: "5" });
   });
 
-  test("an unknown value has a sentence for each reason, which names the setting", () => {
-    expect(REASONS.map((reason) => unknownSettingSentence(name, reason))).toEqual([
-      `Studio could not read its stored settings, so it does not know ${name}. Try again in a moment.`,
-      `The stored settings are not in force, so Studio does not know ${name}. An administrator decides about them on Admin, Settings.`,
-      `The stored value of ${name} cannot be used. An administrator can change it on Admin, Settings.`,
-    ]);
+  test("an unknown value has a sentence for each reason", () => {
+    for (const reason of REASONS) expect(unknownSettingSentence(name, reason)).toBe(SENTENCES[reason](name));
+  });
+});
+
+describe("the model's key, provider and address", () => {
+  const KEY = "LLM_API_KEY";
+  const PROVIDER = "LLM_PROVIDER";
+  const ADDRESS = "LLM_API_URL";
+
+  test("a key in the environment decides the provider and the address", () => {
+    // The stand-in throws for a name it was not given, so neither of the two is asked for.
+    remove = useStoredSettings({ LLM_MODEL: "stored-model" });
+    process.env[KEY] = randomUUID();
+    expect(readSetting(PROVIDER)).toEqual({ from: "default" });
+    expect(readSetting(ADDRESS)).toEqual({ from: "default" });
+    expect(readSetting("LLM_MODEL")).toEqual({ from: "store", text: "stored-model" });
+  });
+
+  test("an unknown provider or address does not matter behind a key in the environment", () => {
+    remove = useStoredSettings("refused");
+    process.env[KEY] = randomUUID();
+    expect(readSetting(PROVIDER)).toEqual({ from: "default" });
+    expect(readSetting(ADDRESS)).toEqual({ from: "default" });
+    expect(readSetting("LLM_MODEL")).toEqual({ from: "unknown", reason: "refused" });
+  });
+
+  test("a provider or an address in the environment locks only itself", () => {
+    const stored = { [KEY]: randomUUID(), [PROVIDER]: "openai", [ADDRESS]: "https://stored.test/v1" };
+    remove = useStoredSettings(stored);
+    process.env[PROVIDER] = "custom";
+    expect(readSetting(KEY)).toEqual({ from: "store", text: stored[KEY] });
+    expect(readSetting(ADDRESS)).toEqual({ from: "store", text: stored[ADDRESS] });
+    delete process.env[PROVIDER];
+    process.env[ADDRESS] = "https://environment.test/v1";
+    expect(readSetting(KEY)).toEqual({ from: "store", text: stored[KEY] });
+    expect(readSetting(PROVIDER)).toEqual({ from: "store", text: "openai" });
+  });
+
+  // Which of the three variables is set, and what locks the key, the provider and the address then.
+  test.each([
+    [[], [null, null, null]],
+    [[ADDRESS], [null, null, ADDRESS]],
+    [[PROVIDER], [null, PROVIDER, null]],
+    [
+      [PROVIDER, ADDRESS],
+      [null, PROVIDER, ADDRESS],
+    ],
+    [[KEY], [KEY, KEY, KEY]],
+    [
+      [KEY, ADDRESS],
+      [KEY, KEY, ADDRESS],
+    ],
+    [
+      [KEY, PROVIDER],
+      [KEY, PROVIDER, KEY],
+    ],
+    [
+      [KEY, PROVIDER, ADDRESS],
+      [KEY, PROVIDER, ADDRESS],
+    ],
+  ])("with %j in the environment the locks are %j", (set, locks) => {
+    for (const name of set) process.env[name] = "a value";
+    expect([lockedBy(KEY), lockedBy(PROVIDER), lockedBy(ADDRESS)]).toEqual(locks);
+    for (const name of ["LLM_MODEL", "LLM_MODEL_EFFORT", "LLM_CONTEXT_WINDOW"] as const) {
+      expect(lockedBy(name)).toBeNull();
+    }
+  });
+
+  test("a blank variable locks nothing", () => {
+    process.env[KEY] = "  ";
+    for (const name of MODEL) expect(lockedBy(name)).toBeNull();
   });
 });
 
@@ -91,14 +185,14 @@ describe("settingsUpToDate", () => {
 
   test("waits for the check of the installed service", async () => {
     const order: string[] = [];
-    const remove = useStoredSettings({}, () => order.push("checked"));
+    const takeOff = useStoredSettings({}, () => order.push("checked"));
     try {
       await settingsUpToDate();
       order.push("went on");
       expect(order).toEqual(["checked", "went on"]);
       expect(settingsChecks()).toBe(1);
     } finally {
-      remove();
+      takeOff();
     }
     await settingsUpToDate();
     expect(settingsChecks()).toBe(1);
