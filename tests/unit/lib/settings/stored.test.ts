@@ -214,6 +214,50 @@ describe("when the store is read", () => {
   });
 });
 
+describe("the wait", () => {
+  /** The delays the service asks its timers for, and how to end each: no time passes by itself. */
+  function timersByHand(): { delay: number | undefined; end: () => void }[] {
+    const asked: { delay: number | undefined; end: () => void }[] = [];
+    spies.push(
+      spyOn(globalThis, "setTimeout").mockImplementation(((end: () => void, delay?: number) => {
+        asked.push({ delay, end });
+        return undefined;
+      }) as unknown as typeof setTimeout),
+    );
+    return asked;
+  }
+
+  test("is 2 seconds when none is given", async () => {
+    const timers = timersByHand();
+    const service = createStoredSettings({ open: async () => store });
+    await service.upToDate();
+    await service.readNow();
+    expect(new Set(timers.map((timer) => timer.delay))).toEqual(new Set([2000]));
+  });
+
+  test("of a read afresh is one, also when it begins its own check after the one that ran", async () => {
+    const { service } = studio();
+    const release = store.hang();
+    void service.upToDate();
+    await turns();
+    const timers = timersByHand();
+    let answer: boolean | undefined;
+    void service.readNow().then((read) => {
+      answer = read;
+    });
+    const [wait] = timers;
+    // Its own check hangs too.
+    release();
+    store.hang();
+    await turns();
+    expect(store.reads).toBe(2);
+    expect(answer).toBeUndefined();
+    wait.end();
+    await turns();
+    expect(answer).toBe(false);
+  });
+});
+
 describe("a store that does not answer", () => {
   test("holds the first caller for the wait and nobody after it", async () => {
     const { service } = studio();
@@ -303,6 +347,13 @@ describe("a store that does not answer", () => {
     await turns();
     expect(linesWith("did not answer")).toHaveLength(1);
     expect(linesWith("connect ETIMEDOUT")).toHaveLength(1);
+  });
+
+  test("a good check is still good after the wait has passed", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    await Bun.sleep(WAIT * 1.5);
+    expect(service.snapshot().failing).toBe(false);
   });
 
   test("an error is quoted up to 300 characters, and one without a message by its code", async () => {
@@ -615,6 +666,13 @@ describe("control 3.51: a record Studio did not sign is not applied", () => {
     store.rows = [{ ...genuine(1), signature: "outside" }];
     await service.readNow();
     expect(linesWith("not applied")).toEqual([refusal(CHANGED, "The defaults stay in force", 1, "changed")]);
+  });
+
+  test("a record that claims a newer form is refused as changed when nobody signed it", async () => {
+    store.rows = [{ ...genuine(1, { v: 2 }), signature: "outside" }];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.snapshot().refused?.reason).toBe("changed");
   });
 
   test("an unusable key is another failure than a store that does not answer", async () => {
