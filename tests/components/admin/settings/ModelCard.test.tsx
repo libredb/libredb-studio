@@ -163,6 +163,24 @@ describe("a setup", () => {
     expect(await second.inside.findByText(`The model cannot be asked yet: ${missing}`)).not.toBeNull();
   });
 
+  test("says who sees the change later only where the agent runs", async () => {
+    const seenLater = "People who have Studio open see the change to the agent after they load the page again.";
+    const { type, submit, inside, view } = await card(over(OPENAI));
+    posts = [{ json: over({ saved: { ...OPENAI.saved, LLM_MODEL: "model-b" } }, version(4)) }];
+    type("Model", "model-b");
+    await submit();
+    expect(inside.getByText(seenLater)).not.toBeNull();
+    view.unmount();
+
+    const second = await card(over(OPENAI));
+    const states = { ai: { on: true, sentence: null }, agent: { on: false, sentence: null }, mcp };
+    posts = [{ json: over({ saved: { ...OPENAI.saved, LLM_MODEL: "model-b" } }, { ...version(4), states }) }];
+    second.type("Model", "model-b");
+    await second.submit();
+    expect(second.inside.getByText(/^Saved\. Version 4 is in force\./)).not.toBeNull();
+    expect(second.inside.queryByText(seenLater)).toBeNull();
+  });
+
   test("the address has no source where the chosen provider has none of its own", async () => {
     const { choose, field } = await card(over());
     const badge = () => field("API address").closest(".space-y-2")?.querySelector("code + *")?.textContent;

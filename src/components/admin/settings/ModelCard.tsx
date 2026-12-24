@@ -162,13 +162,10 @@ function ModelState({ answer, isOff }: { answer: SettingsAnswer; isOff: boolean 
   );
 }
 
-/** What a save of the model leaves to know: that it cannot be asked yet, or who sees the change later. */
-function AfterSave({ ai }: { ai: SettingsAnswer["states"]["ai"] }) {
-  return ai.on ? (
-    <SeenAfterReload />
-  ) : (
-    <p className="text-sm break-words text-warning">{`The model cannot be asked yet: ${ai.sentence}`}</p>
-  );
+/** What a save of the model leaves to know: that it cannot be asked yet or, where the agent runs, who sees it later. */
+function AfterSave({ ai, agent }: SettingsAnswer["states"]) {
+  if (ai.on) return agent.on && <SeenAfterReload />;
+  return <p className="text-sm break-words text-warning">{`The model cannot be asked yet: ${ai.sentence}`}</p>;
 }
 
 /**
@@ -260,7 +257,7 @@ export function ModelCard({
         </>
       }
       beforeSave={wasRecent && signIn}
-      afterSave={<AfterSave ai={answer.states.ai} />}
+      afterSave={<AfterSave {...answer.states} />}
     />
   );
 }
