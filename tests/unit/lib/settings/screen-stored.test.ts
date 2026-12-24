@@ -242,6 +242,128 @@ test("a refused record in a store that no longer answers says both", async () =>
   });
 });
 
+describe("the history", () => {
+  test("holds the newest 20 of 25, newest first, each with who, when and which names", async () => {
+    store.rows = Array.from({ length: 25 }, (_, index) => settingsRecord(index + 1, { changed: [UPLOAD, "LATER"] }));
+    const { history } = await answer();
+    expect(history?.map(({ version }) => version)).toEqual(Array.from({ length: 20 }, (_, index) => 25 - index));
+    expect(history?.[0]).toEqual({
+      version: 25,
+      state: "genuine",
+      at: settingsRecordTime(25),
+      by: "ada@example.com",
+      action: "save",
+      wentBackTo: null,
+      changed: [UPLOAD, "LATER"],
+    });
+  });
+
+  test("a version that went back names the other, and an action of a later Studio is answered as it is", async () => {
+    store.rows = [settingsRecord(1), settingsRecord(2, { action: "revert", wentBackTo: 1 })];
+    store.rows.push(settingsRecord(3, { action: "merge" }));
+    expect((await answer()).history).toMatchObject([
+      { version: 3, action: "merge", wentBackTo: null },
+      { version: 2, action: "revert", wentBackTo: 1 },
+      { version: 1, action: "save", wentBackTo: null },
+    ]);
+  });
+
+  test("a changed or a newer version shows its number and nothing it says", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const says = { by: marker, action: marker, changed: [marker], values: { [UPLOAD]: marker } };
+    const row = settingsRecord(1, { ...says, secrets: { A_SECRET: "one" } });
+    store.rows = [changedOutsideStudio(row, "one", "two"), settingsRecord(2, { v: 2, ...says }), settingsRecord(3)];
+    const read = await answer();
+    const nothing = { at: null, by: null, action: null, wentBackTo: null, changed: [] };
+    expect(read.history?.slice(1)).toEqual([
+      { version: 2, state: "newer", ...nothing },
+      { version: 1, state: "changed", ...nothing },
+    ]);
+    expect(JSON.stringify(read)).not.toContain(marker);
+  });
+
+  test("no line holds a value or a digest", async () => {
+    const [value, digest, unknown] = [randomUUID(), randomUUID(), randomUUID()];
+    const says = { values: { [UPLOAD]: value, LATER: unknown }, secrets: { A_SECRET: digest } };
+    store.rows = [settingsRecord(1, says), settingsRecord(2)];
+    const text = JSON.stringify(await answer());
+    expect([value, digest, unknown].filter((marker) => text.includes(marker))).toEqual([]);
+  });
+
+  test("is there over a refused record too, each version judged by itself", async () => {
+    const row = settingsRecord(2, { values: { [UPLOAD]: "5" } });
+    store.rows = [settingsRecord(1), changedOutsideStudio(row, '"5"', '"6"')];
+    const { record, history } = await answer();
+    expect(record.state).toBe("refused");
+    expect(history?.map(({ state }) => state)).toEqual(["changed", "genuine"]);
+  });
+
+  test("is empty in a store that holds no version", async () => {
+    expect((await answer()).history).toEqual([]);
+  });
+
+  test("is null from a store that does not answer, which is not asked for it", async () => {
+    store.rows = [settingsRecord(1)];
+    store.failWith(new Error("connection refused"));
+    expect((await answer()).history).toBeNull();
+    expect((await answer()).history).toBeNull();
+    expect(store.versionReads).toBe(0);
+  });
+
+  test("is null when only its own read fails, and the rest of the answer stands", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    store.listSettingsVersions = () => Promise.reject(new Error("canceling statement due to statement timeout"));
+    const read = await answer();
+    expect(read.history).toBeNull();
+    expect(read.record).toMatchObject({ state: "applied", version: 1, sentence: null });
+    expect(rowOf(read, UPLOAD).value).toBe("5");
+  });
+
+  test("a version another replica saves after the record was read is the one the whole answer is about", async () => {
+    store.rows = [settingsRecord(1)];
+    const list = store.listSettingsVersions.bind(store);
+    store.listSettingsVersions = (limit) => {
+      if (store.rows.length === 1) store.rows.push(settingsRecord(2, { values: { [UPLOAD]: "5" } }));
+      return list(limit);
+    };
+    const read = await answer();
+    expect(read.record).toMatchObject({ state: "applied", version: 2, heldVersion: 2 });
+    expect(read.history?.map(({ version }) => version)).toEqual([2, 1]);
+    expect(rowOf(read, UPLOAD).value).toBe("5");
+  });
+
+  test("a version another request reads while the list is on its way is in the list too", async () => {
+    store.rows = [settingsRecord(1)];
+    const list = store.listSettingsVersions.bind(store);
+    store.listSettingsVersions = async (limit) => {
+      const listed = await list(limit);
+      if (store.rows.length === 1) {
+        store.rows.push(settingsRecord(2));
+        await installedStoredSettings()?.readNow();
+      }
+      return listed;
+    };
+    const read = await answer();
+    expect(read.record.version).toBe(2);
+    expect(read.history?.map(({ version }) => version)).toEqual([2, 1]);
+  });
+
+  test("a store that goes away after its list showed another version leaves the values read last, without a list", async () => {
+    store.rows = [settingsRecord(1)];
+    const list = store.listSettingsVersions.bind(store);
+    store.listSettingsVersions = (limit) => {
+      store.rows.push(settingsRecord(2));
+      const listed = list(limit);
+      store.failWith(new Error("connection refused"));
+      return listed;
+    };
+    const read = await answer();
+    expect(read.history).toBeNull();
+    expect(read.record).toMatchObject({ version: 1, heldVersion: 1 });
+    expect(read.record.sentence).toStartWith("The settings store did not answer");
+  });
+});
+
 describe("a row", () => {
   const CONTROL = { kind: "number", min: 1, max: null, zero: "uploads are off", unit: "bytes" } as const;
 
@@ -587,8 +709,9 @@ describe("a server that stores no settings", () => {
     expect(read.readOnly).toEqual({ reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] });
     expect(read.record).toMatchObject({ state: "none", version: 0, heldVersion: null, sentence: null });
     expect(read.warnings).toEqual([]);
+    expect(read.history).toEqual([]);
     expect(read.settings.filter(({ stored }) => stored !== null)).toEqual([]);
-    expect(store.reads).toBe(0);
+    expect([store.reads, store.versionReads]).toEqual([0, 0]);
   });
 
   test("a server that stores them without the service is a defect of the boot", async () => {

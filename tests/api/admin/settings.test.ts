@@ -14,8 +14,10 @@ import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catal
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { FakeSettingsStore } from "../../helpers/fake-settings-store";
+import { settingsRecord } from "../../helpers/settings-record";
 
 const ADMIN: realAuth.UserPayload = { role: "admin", username: "admin" };
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => ADMIN);
@@ -71,6 +73,7 @@ afterEach(() => {
   for (const sink of sinks) sink.mockRestore();
   for (const name of Object.keys(process.env)) if (!(name in savedEnv)) delete process.env[name];
   Object.assign(process.env, savedEnv);
+  resetStorageEncryptionKey();
   forgetServerCatalog();
   installStoredSettings(null);
 });
@@ -125,6 +128,22 @@ describe("GET /api/admin/settings: the answer", () => {
     const shown = new Map(settings.map((setting) => [setting.name, setting.value]));
     expect(SETTINGS.filter(({ name }) => !shown.has(name))).toEqual([]);
     for (const [name, value] of Object.entries(environment)) expect(shown.get(name)).toBe(value);
+  });
+
+  test("answers the versions of the store, and 200 without them from one that does not answer", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+    resetStorageEncryptionKey();
+    const store = new FakeSettingsStore();
+    store.rows = [settingsRecord(1), settingsRecord(2)];
+    installStoredSettings(createStoredSettings({ open: async () => store }));
+    const { history } = await answered(await GET(request()));
+    expect(history?.map(({ version, by }) => [version, by])).toEqual([
+      [2, "ada@example.com"],
+      [1, "ada@example.com"],
+    ]);
+    store.failWith(new Error("connection refused"));
+    expect((await answered(await GET(request()))).history).toBeNull();
   });
 
   test("no answer, audit line or log line holds a secret, or the password or key inside an address", async () => {

@@ -154,6 +154,25 @@ export interface FeatureState {
   readonly sentence: string | null;
 }
 
+/** One version of the stored settings. It holds the names of settings and never a value. */
+export interface HistoryLine {
+  readonly version: number;
+  /**
+   * `genuine` as this Studio signed it, `changed` when it was changed outside Studio or signed under another encryption
+   * key, `newer` when a newer Studio saved it in a form this one cannot read. Nobody vouches for what the last two say,
+   * so their other members are null and `changed` is empty.
+   */
+  readonly state: "genuine" | "changed" | "newer";
+  readonly at: string | null;
+  readonly by: string | null;
+  /** What it was saved for, a word this Studio may not know when a newer one saved it. */
+  readonly action: string | null;
+  /** The version whose values it took, or null. */
+  readonly wentBackTo: number | null;
+  /** The names whose stored text it changed. */
+  readonly changed: readonly string[];
+}
+
 /** Something about the store an administrator should know. It never holds up a save. */
 export interface SettingsWarning {
   readonly id:
@@ -178,6 +197,11 @@ export interface SettingsAnswer {
   readonly states: { readonly ai: FeatureState; readonly agent: FeatureState };
   /** Empty on a server where nothing can be saved. */
   readonly warnings: readonly SettingsWarning[];
+  /**
+   * The newest 20 versions in the store, newest first, so the first one is `record.version`; empty on a server that
+   * stores no settings, and null when the store did not answer.
+   */
+  readonly history: readonly HistoryLine[] | null;
   readonly settings: readonly SettingRow[];
 }
 

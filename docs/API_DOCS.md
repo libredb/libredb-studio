@@ -206,9 +206,10 @@ When the server fails after the answer began, the answer ends there without an e
 
 ## Saving settings
 
-`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), whether the AI model and the agent work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
+`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), the newest 20 versions (`history`), whether the AI model and the agent work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
+A line of `history` says when and by whom a version was saved, what for and which names it changed, and never a value; a version that is not as Studio signed it, or that a newer Studio saved, has only its number and its `state`.
 The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
-While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`.
+While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`, and `history` is null.
 
 `POST /api/admin/settings` saves all of its body or nothing, and answers as GET does:
 
