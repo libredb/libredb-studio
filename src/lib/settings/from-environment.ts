@@ -47,10 +47,24 @@ function calledAt(address: string): string {
   }).join("\n");
 }
 
+/** The spellings of a switch that each of its readers takes for the same; one of them knows more than these. */
+const SWITCH_TEXTS: ReadonlyMap<string, string> = new Map([
+  ...["true", "on", "1"].map((spelling) => [spelling, "true"] as const),
+  ...["false", "off", "0"].map((spelling) => [spelling, "false"] as const),
+]);
+
+/** What a person would type on the page for `written`: only a switch has one text there for several spellings. */
+function asTyped(name: EditableSettingName, written: string): string {
+  if (controlOf(name).kind !== "switch") return written;
+  return SWITCH_TEXTS.get(written.trim().toLowerCase()) ?? written;
+}
+
 /** Whether the readers take `written`, as the variable holds it, for the same as `text`, its accepted form. */
 function readsTheSame(name: EditableSettingName, written: string, text: string): boolean {
   switch (controlOf(name).kind) {
+    // The page's range of a number ends where its reader would use another one, and each reader leaves the space out.
     case "number":
+    case "switch":
       return true;
     case "choice":
       // The reader of the effort leaves the space out, the one of the provider takes its default for such a name.
@@ -83,7 +97,7 @@ export function copyOf(name: EditableSettingName, problems: Problems): CopiedTex
   if (written === undefined) return null;
   // The store keeps a copy for good and the page shows it. A key is sealed and shown nowhere.
   if (name !== MODEL_KEY && !mayBeShown(written)) return { problem: NOT_SHOWN };
-  const accepted = acceptedText(name, written);
+  const accepted = acceptedText(name, asTyped(name, written));
   const kept = keptByGuard(name, "text" in accepted ? accepted.text : "");
   if (kept !== null) return { problem: kept };
   if ("problem" in accepted) return accepted;
@@ -91,7 +105,7 @@ export function copyOf(name: EditableSettingName, problems: Problems): CopiedTex
     return { problem: name === "LLM_API_URL" ? ANOTHER_ADDRESS : SPACE_IS_USED };
   }
   const problem = problems[name];
-  return problem === undefined ? accepted : { problem };
+  return problem === undefined ? accepted : { problem: shownSentence(problem) };
 }
 
 /** Whether a copy of the key takes this one with it: not an address the guard keeps in the environment. */

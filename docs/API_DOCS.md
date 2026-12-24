@@ -267,7 +267,8 @@ Each row of the answer has a `copy`, null where the variable is not set, the pag
 - `stored` says whether the store holds nothing (`none`), something else (`other`) or already what a copy would leave there (`same`).
 - `problem` says why the setting cannot be copied.
   A value that would mean something else once it is stored has one, such as a model's name with a space before it, and is never changed instead.
-  So has a value the page does not show because it may hold a password or a key; its variable goes on working.
+  Of a switch, `on` and `1` are stored as `true`, `off` and `0` as `false`, and another spelling has a problem.
+  A value the page does not show has one too, because it may hold a password or a key; its variable goes on working.
 - `removable` says that the variable can go from the server that answered: once every variable marked so is deleted there, everything in force on it stays as it is.
 
 `LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.

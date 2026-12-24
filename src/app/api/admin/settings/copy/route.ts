@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "@/lib/api/bounded-json";
 import { createErrorResponse } from "@/lib/api/errors";
-import { readJsonObject } from "@/lib/api/json-object-body";
 import { adminRequiredResponse, auditRoleDenial, guardRoute } from "@/lib/api/require-session";
+import { SETTINGS_BODY_MAX_BYTES } from "@/lib/settings/change";
 import { copySettings } from "@/lib/settings/copy";
 
 const ROUTE = "POST /api/admin/settings/copy";
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     return uncached(adminRequiredResponse());
   }
   try {
-    const { status, body } = await copySettings(await readJsonObject(request), guard.session);
+    const { status, body } = await copySettings(await readBoundedJson(request, SETTINGS_BODY_MAX_BYTES), guard.session);
     return uncached(NextResponse.json(body, { status }));
   } catch (error) {
     return uncached(createErrorResponse(error, { route: ROUTE }));

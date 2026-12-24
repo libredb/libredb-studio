@@ -9,8 +9,9 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { isAgentSwitchedOff } from "@/lib/agent/config";
 import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
-import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { clearRateLimitState, limitFor } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import { comparisonCount } from "@/lib/auth-compare";
@@ -196,6 +197,15 @@ test("a copied value is used once the variable is gone", async () => {
   expect(uploadMaxBytes()).toBe(6);
   delete process.env[UPLOAD];
   expect(uploadMaxBytes()).toBe(5);
+});
+
+test("a switch is copied as the text a save stores, and a rate limit as the number in use", async () => {
+  Object.assign(process.env, { LIBREDB_AGENT_ENABLED: "off", RATE_LIMIT_QUERY_MAX: "0050" });
+  const answer = await copy("LIBREDB_AGENT_ENABLED", "RATE_LIMIT_QUERY_MAX");
+  expect(newest().values).toEqual({ LIBREDB_AGENT_ENABLED: "false", RATE_LIMIT_QUERY_MAX: "50" });
+  expect(await deleteLines(answer)).toEqual(["LIBREDB_AGENT_ENABLED", "RATE_LIMIT_QUERY_MAX"]);
+  await installed();
+  expect([isAgentSwitchedOff(), limitFor("query").max]).toEqual([true, 50]);
 });
 
 test("the copied key goes to the same server with the same words once the three lines are gone", async () => {
@@ -415,7 +425,7 @@ describe("a copy that is refused", () => {
         [E]: "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the gemini provider.",
         [M]: "LLM_MODEL is not set in the environment of the server, so there is nothing to copy.",
       }),
-      { reason: "settings_invalid", target: "version 0", details: [DOWNLOAD, UPLOAD, E, M].join(", ") },
+      { reason: "settings_invalid", target: "version 0", settings: [DOWNLOAD, UPLOAD, E, M].join(", ") },
     );
   });
 
@@ -448,6 +458,19 @@ describe("a copy that is refused", () => {
     expect(newest().values).toEqual({ [P]: "openai", [E]: "low" });
   });
 
+  test("a body larger than a save may have", async () => {
+    process.env[UPLOAD] = "5";
+    const limit = 256 * 1024;
+    const body = JSON.stringify({ baseVersion: 0, names: [UPLOAD] });
+    expect((await post(body.padEnd(limit))).status).toBe(200);
+    store.rows = [];
+    restart();
+    await refused(body.padEnd(limit + 1), 413, invalid({}, "The request body is larger than this route reads."), {
+      reason: "settings_invalid",
+      target: "version unknown",
+    });
+  });
+
   test("a body that is not one of a copy", async () => {
     process.env[UPLOAD] = "5";
     const bodies: unknown[] = [
@@ -474,7 +497,7 @@ describe("a copy that is refused", () => {
       { baseVersion: 0, names: [UPLOAD, "JWT_SECRET", UPLOAD] },
       400,
       invalid({ JWT_SECRET: "This page does not edit this setting.", [UPLOAD]: "This setting is named twice." }),
-      { reason: "settings_invalid", details: `${UPLOAD}, 1 unknown name` },
+      { reason: "settings_invalid", settings: `${UPLOAD}, 1 unknown name` },
     );
   });
 
@@ -531,7 +554,11 @@ describe("a copy that is refused", () => {
     await refused(
       { baseVersion: 1, names: [UPLOAD] },
       503,
-      { error: "Nothing was saved: the settings store did not answer.", reason: "settings-store-unavailable" },
+      {
+        error: "Nothing was saved: the settings store did not answer.",
+        reason: "settings-store-unavailable",
+        nothingSaved: true,
+      },
       { reason: "settings_unavailable" },
     );
   });

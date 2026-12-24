@@ -8,9 +8,12 @@
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { agentModelTurnTimeoutMs, isAgentSwitchedOff, isThreadContextEnabled } from "@/lib/agent/config";
 import { createAgentModel } from "@/lib/agent/model-adapter";
 import { downloadMaxBytes } from "@/lib/api/object-download";
 import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
+import { limitFor, type RateLimitBucket } from "@/lib/api/rate-limit";
+import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
 import { createLLMProvider } from "@/lib/llm/factory";
 import { resolveConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { acceptedText } from "@/lib/settings/accepted";
@@ -34,6 +37,10 @@ const E = "LLM_MODEL_EFFORT";
 const W = "LLM_CONTEXT_WINDOW";
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
+const AGENT = "LIBREDB_AGENT_ENABLED";
+const CONTEXT = "LIBREDB_AGENT_THREAD_CONTEXT";
+const OWN = "LIBREDB_AI_ON_USER_CONNECTIONS";
+const TIMEOUT = "AGENT_MODEL_TURN_TIMEOUT_MS";
 
 type Texts = Readonly<Partial<Record<EditableSettingName, string>>>;
 
@@ -108,6 +115,9 @@ async function asked(): Promise<unknown[]> {
   return requests;
 }
 
+const most = (bucket: RateLimitBucket) => () => limitFor(bucket).max;
+const windowOf = (bucket: RateLimitBucket) => () => limitFor(bucket).windowSeconds;
+
 /** What the readers of a setting make of it. */
 const READ_AS: Readonly<Record<EditableSettingName, () => unknown>> = {
   [P]: asked,
@@ -118,6 +128,26 @@ const READ_AS: Readonly<Record<EditableSettingName, () => unknown>> = {
   [W]: () => validContextWindow(resolveConfig()),
   [DOWNLOAD]: () => downloadMaxBytes(),
   [UPLOAD]: () => uploadMaxBytes(),
+  [AGENT]: () => isAgentSwitchedOff(),
+  [CONTEXT]: () => isThreadContextEnabled(),
+  [OWN]: () => aiOnUserConnectionsEnabled(),
+  [TIMEOUT]: () => agentModelTurnTimeoutMs(),
+  RATE_LIMIT_LOGIN_MAX: most("login_client"),
+  RATE_LIMIT_LOGIN_WINDOW_SEC: windowOf("login_client"),
+  RATE_LIMIT_LOGIN_ACCOUNT_MAX: most("login_account"),
+  RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC: windowOf("login_account"),
+  RATE_LIMIT_PASSKEY_MAX: most("passkey_client"),
+  RATE_LIMIT_PASSKEY_WINDOW_SEC: windowOf("passkey_client"),
+  RATE_LIMIT_AI_MAX: most("ai"),
+  RATE_LIMIT_AI_WINDOW_SEC: windowOf("ai"),
+  RATE_LIMIT_QUERY_MAX: most("query"),
+  RATE_LIMIT_QUERY_WINDOW_SEC: windowOf("query"),
+  RATE_LIMIT_UPLOAD_MAX: most("upload"),
+  RATE_LIMIT_UPLOAD_WINDOW_SEC: windowOf("upload"),
+  RATE_LIMIT_IMPORT_MAX: most("import"),
+  RATE_LIMIT_IMPORT_WINDOW_SEC: windowOf("import"),
+  RATE_LIMIT_PASTE_MAX: most("paste"),
+  RATE_LIMIT_PASTE_WINDOW_SEC: windowOf("paste"),
 };
 
 describe("copyOf", () => {
@@ -125,6 +155,26 @@ describe("copyOf", () => {
     process.env[M] = "  ";
     expect([...EDITABLE_SETTINGS.keys()].filter((name) => copied(name) !== null)).toEqual([]);
   });
+
+  const SWITCH = [
+    ["true", "true"],
+    [" On\n", "true"],
+    ["1", "true"],
+    ["FALSE", "false"],
+    ["off", "false"],
+    ["0", "false"],
+  ] as const;
+  // The largest numbers are the ones the readers cut a larger one down to.
+  const MOST = [
+    ["0", "0"],
+    [" 050\n", "50"],
+    ["1000000", "1000000"],
+  ] as const;
+  const SIGN_IN_WINDOW = [
+    ["0200", "200"],
+    ["900", "900"],
+  ] as const;
+  const WINDOW = [...SIGN_IN_WINDOW, ["1", "1"], ["86400", "86400"]] as const;
 
   /** For each setting, texts that are copied with the text that is stored, and beside them the rest of the setup. */
   const COPIED: Readonly<Record<EditableSettingName, readonly (readonly [string, string, Texts?])[]>> = {
@@ -167,6 +217,30 @@ describe("copyOf", () => {
       ["0", "0"],
       ["\t7\n", "7"],
     ],
+    [AGENT]: SWITCH,
+    [CONTEXT]: SWITCH,
+    [OWN]: SWITCH,
+    [TIMEOUT]: [
+      ["1", "1"],
+      [" 0120000 ", "120000"],
+      ["179999", "179999"],
+    ],
+    RATE_LIMIT_LOGIN_MAX: MOST,
+    RATE_LIMIT_LOGIN_WINDOW_SEC: SIGN_IN_WINDOW,
+    RATE_LIMIT_LOGIN_ACCOUNT_MAX: MOST,
+    RATE_LIMIT_LOGIN_ACCOUNT_WINDOW_SEC: SIGN_IN_WINDOW,
+    RATE_LIMIT_PASSKEY_MAX: MOST,
+    RATE_LIMIT_PASSKEY_WINDOW_SEC: SIGN_IN_WINDOW,
+    RATE_LIMIT_AI_MAX: MOST,
+    RATE_LIMIT_AI_WINDOW_SEC: WINDOW,
+    RATE_LIMIT_QUERY_MAX: MOST,
+    RATE_LIMIT_QUERY_WINDOW_SEC: WINDOW,
+    RATE_LIMIT_UPLOAD_MAX: MOST,
+    RATE_LIMIT_UPLOAD_WINDOW_SEC: WINDOW,
+    RATE_LIMIT_IMPORT_MAX: MOST,
+    RATE_LIMIT_IMPORT_WINDOW_SEC: WINDOW,
+    RATE_LIMIT_PASTE_MAX: MOST,
+    RATE_LIMIT_PASTE_WINDOW_SEC: WINDOW,
   };
 
   const cases = Object.entries(COPIED).flatMap(([name, texts]) =>
@@ -209,14 +283,14 @@ describe("copyOf", () => {
     [K, " sk-1", OTHERWISE],
     [M, " gpt-4o", OTHERWISE],
     [P, "opnai", "Choose one of: gemini, openai, ollama, custom."],
-    [K, "two words", "A key holds only letters, digits and ASCII signs, without a space."],
+    [K, "two words", "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer."],
     [
       K,
       "your_api_key_here",
       "This is the example text of .env.example and no key. Delete the line LLM_API_KEY from the environment of the server to type the key here.",
     ],
     [M, "https://h.test/m", "Type the name of a model, not an address."],
-    [M, "gpt\u200B", "A value cannot hold a character that is not visible, such as a zero-width space."],
+    [M, "gpt\u200B", "This text holds a character that cannot be seen. Type it instead of pasting it."],
     // The chat puts its path behind the text as it stands.
     [U, "https://h.test/v1 ", ELSEWHERE],
     [U, "https://h.test/v1?", HIDDEN],
@@ -235,10 +309,30 @@ describe("copyOf", () => {
     [U, "http://169.254.169.254/v1", "Studio does not send questions to a link-local address."],
     [E, "low", "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the gemini provider."],
     [W, "0032768", 'LLM_CONTEXT_WINDOW is "0032768". It must be a whole number of tokens above zero, such as 32768.'],
-    [W, "0", "Type a whole number of tokens."],
+    [W, "0", "Type a whole number of tokens, 1 or more."],
     [UPLOAD, "1e5", TYPE_BYTES],
     [UPLOAD, "2 GiB", TYPE_BYTES],
     [UPLOAD, "-1", TYPE_BYTES],
+    // The reader cuts the first down to its largest, takes the 12 of the second and counts the third as 1.
+    ["RATE_LIMIT_QUERY_MAX", "5000000", "Type a whole number of requests from 1 to 1000000, or 0: no limit."],
+    ["RATE_LIMIT_QUERY_MAX", "12 a minute", "Type a whole number of requests from 1 to 1000000, or 0: no limit."],
+    ["RATE_LIMIT_QUERY_WINDOW_SEC", "0", "Type a whole number of seconds from 1 to 86400."],
+    [
+      "RATE_LIMIT_LOGIN_MAX",
+      "2",
+      "Type a whole number of attempts from 3 to 1000000, or 0: no limit. A lower limit could keep you out of Studio after one or two failed sign-ins.",
+    ],
+    [
+      "RATE_LIMIT_LOGIN_WINDOW_SEC",
+      "3600",
+      "Type a whole number of seconds from 1 to 900. A longer window could keep you out of Studio for more than 15 minutes.",
+    ],
+    [TIMEOUT, "180000", "Type a whole number of milliseconds from 1 to 179999."],
+    [TIMEOUT, "5e3", "Type a whole number of milliseconds from 1 to 179999."],
+    // Only one of the three switches knows these two.
+    [OWN, "yes", "Choose true or false."],
+    [OWN, '"true"', "Choose true or false."],
+    [AGENT, "no", "Choose true or false."],
   ])("%s=%j is not copied", (name, written, problem) => {
     process.env[name] = written;
     expect(copied(name)).toEqual({ problem });
@@ -284,6 +378,15 @@ describe("copyOf", () => {
     }
   });
 
+  test("a reader's sentence that quotes the hidden value of another setting is not handed on", () => {
+    const model = `m#${randomUUID()}`;
+    Object.assign(process.env, { [M]: model, [E]: "low" });
+    expect(copyOf(E, { [E]: `The effort "low" was refused for the model "${model}".` })).toEqual({
+      problem:
+        "Studio cannot use the value of LLM_MODEL, and does not show it, because it may hold a password or a key.",
+    });
+  });
+
   test("a key has no value that is shown, so the shape of a credential does not stop it", () => {
     process.env[K] = "ada:b@h.test/m#1";
     expect(copied(K)).toEqual({ text: "ada:b@h.test/m#1" });
@@ -308,6 +411,17 @@ describe("copyOf", () => {
 });
 
 describe("environmentCopies", () => {
+  // Whoever gives them controls has to say here how each of their texts is copied.
+  test("the settings of MCP have no control yet, so nothing is copied for them", async () => {
+    Object.assign(process.env, {
+      LIBREDB_MCP_ENABLED: "true",
+      LIBREDB_MCP_URL: "https://studio.test/api/mcp",
+      LIBREDB_MCP_TOKEN_LABEL: "a label",
+      LIBREDB_MCP_TOKEN_TTL_DAYS: "7",
+    });
+    expect([...(await copies()).keys()]).toEqual([]);
+  });
+
   /** What is in force, as every reader of the model has it: the address by where a call goes. */
   function inForce(): unknown {
     try {
@@ -449,7 +563,7 @@ describe("environmentCopies", () => {
     setEgressFlag("true");
     expect((await offered())[K]).toEqual(copyRow("none"));
     process.env[K] = "two words";
-    expect((await offered())[K].problem).toStartWith("A key holds only");
+    expect((await offered())[K].problem).toStartWith("A key has no spaces");
   });
 
   test("nothing is offered while nobody can say what is stored", async () => {

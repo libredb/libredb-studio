@@ -4,16 +4,17 @@
  *
  * Nothing in force on this server changes by it, because a variable wins over a stored value, and nothing changes either
  * once the variables that `environmentCopies` calls removable are gone. A server on the same store without the variables
- * uses the copied values at once. The key goes together with its provider and its address:
- * it is sealed for the two in force, and a stored one that is not in force is removed, since it would come into force
- * with the key's variable gone.
+ * uses the copied values at once. The key goes together with its provider and its address: it is sealed for the two in
+ * force, and a stored one that is not in force is removed, since it would come into force with the key's variable gone.
  */
-import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
+import type { BoundedJson } from "@/lib/api/bounded-json";
+import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import type { UserPayload } from "@/lib/auth";
 import { secretsMatch } from "@/lib/auth-compare";
 import type { SettingsCopy } from "./answer";
 import {
   answerRefusal,
+  bodyTooLarge,
   carryOut,
   type ChangedSettings,
   changedSettings,
@@ -38,8 +39,8 @@ const nothingToCopy = (name: string) =>
 const isText = (value: unknown): value is string => typeof value === "string";
 
 /** Null for a body that is not one of a copy. */
-function readRequest(body: Record<string, unknown> | null): SettingsCopy | null {
-  if (body === null) return null;
+function readRequest(body: unknown): SettingsCopy | null {
+  if (!isJsonObject(body)) return null;
   const { baseVersion, names } = body;
   if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
   if (!Array.isArray(names) || names.length === 0 || !names.every(isText)) return null;
@@ -70,9 +71,9 @@ function copiedSettings(held: StoredRecord, names: readonly EditableSettingName[
   return { ...result, problems: { ...result.problems, ...problems } };
 }
 
-/** Carries out the copy in `body`, null for a body that is no JSON object, for the administrator of `session`. */
-export async function copySettings(body: Record<string, unknown> | null, session: UserPayload): Promise<ScreenAnswer> {
-  const request = readRequest(body);
+/** Carries out the copy in the body `read` for the administrator of `session`. */
+export async function copySettings(read: BoundedJson, session: UserPayload): Promise<ScreenAnswer> {
+  const request = read.ok ? readRequest(read.body) : null;
   const names = request?.names ?? [];
   const asked = { action: "copy", base: request?.baseVersion ?? null, names } as const;
   const readOnly = settingsReadOnly();
@@ -80,6 +81,7 @@ export async function copySettings(body: Record<string, unknown> | null, session
     const sentence = SETTINGS_READ_ONLY_SENTENCES[readOnly];
     return answerRefusal(refuse(409, "settings_unavailable", readOnly, sentence), asked, session);
   }
+  if (!read.ok && read.status === 413) return answerRefusal(bodyTooLarge(), asked, session);
   if (request === null) return answerRefusal(invalid({}, INVALID_REQUEST_BODY), asked, session);
   // As names alone, since the lock of a variable does not stop its own copy.
   const refused = refusedChange({ set: {}, unset: names }, session);
