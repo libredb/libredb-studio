@@ -169,10 +169,22 @@ The outcome event in the audit log is a failure with the reason `schema_migratio
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
 `status` and `code` are there only when the server stated them, and `message` is cut at 512 characters and says so.
-A message that holds the model's key, a user name or a password of `LLM_API_URL` or a credential of the connection is replaced whole, and a key the server masked in part is written `***`.
+A message that holds the model's key, a user name, a password or the query of `LLM_API_URL` or a credential of the connection is replaced whole, and a word that shows a part of a key is written `***`.
+A `code` that holds or shows any of these is left out.
 A message that repeats 24 or more characters in a row of what the request held (the question, an attachment, a query or a result) is replaced whole too, and its status and code stay.
 The headers are never recorded.
 A connection that failed may name the server's address.
 
 Only an administrator's session is sent the field, and only for a run of its own, because no other session can read one.
 For anyone else the answer has no `modelError` and does not say that one was recorded.
+
+The three `/api/ai/` routes answer `LLM_STREAM` with the server's words, and the log holds the same text.
+The same rule holds there for the model's key and for the user name, the password and the query of `LLM_API_URL`, and the HTTP status, where it is known, stands before the sentence that replaces a text.
+It also holds for the 422 of `POST /api/agent/runs`, which quotes why the server refused the check before a run.
+An answer or a log line shows that address without its user name, password, query and fragment, so a text that only quotes the address keeps its other words.
+Where the path of the address holds 8 or more characters in a row of the key, only its scheme, host and port are shown.
+
+The key is found as it is, percent-encoded, in Base64 at the end of the encoded value, and with JSON escapes.
+A word shows a part of a key when it has three or more stars or bullets in a row, dots beside the start or the end of the configured key, or 8 or more characters in a row of that key.
+Not found are, among others, a key in upper case or in hex, a key split by blanks into pieces of fewer than 8 characters, one masked with other characters that leaves fewer than 8 in a row, and a value of the query that the server names without the rest of the query.
+When the server fails after the answer began, the answer ends there without an error text, and only the log says why.

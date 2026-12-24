@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createAgentModel } from "@/lib/agent/model-adapter";
 import { PROBE_TOOL_NAME, probeAgentModel } from "@/lib/agent/capability-probe";
 import { modelWindowAnswer, windowForQuestion } from "@/lib/agent/model-window";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import {
   type StandInModelServer,
@@ -116,7 +117,7 @@ describe("what the stand-in answers", () => {
   test("the capability probe is answered without the script", async () => {
     await start();
 
-    expect((await probeAgentModel(await createAgentModel())).supported).toBe(true);
+    expect((await probeAgentModel(await createAgentModel(), { config: resolveConfig() })).supported).toBe(true);
     expect(server.requests.map((request) => request.purpose)).toEqual(["probe"]);
   });
 

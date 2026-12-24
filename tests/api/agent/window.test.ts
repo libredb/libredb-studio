@@ -2,6 +2,7 @@
  * GET /api/agent/window (#3883): how many tokens the configured model is served with, for the panel's model line.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import * as realAuth from "@/lib/auth";
 import * as answers from "../../fixtures/agent/window/server-answers";
@@ -106,6 +107,32 @@ describe("GET /api/agent/window", () => {
       asked: { address: origin, paths: ["/v1/models"] },
     });
   });
+
+  test("a path that holds the key is not shown", async () => {
+    mockGetSession.mockResolvedValue({ role: "admin", username: "root" });
+    const key = randomUUID();
+    process.env.LLM_API_KEY = key;
+    process.env.LLM_API_URL = `${origin}/${key}/v1`;
+    const text = await (await GET()).text();
+    expect(asked).toContain(`GET /${key}/v1/models`);
+    expect(JSON.parse(text).asked.address).toBe(origin);
+    expect(JSON.parse(text).asked.paths).toContain("***");
+    expect(text).not.toContain(key);
+  });
+
+  test.each(["", "http://"])(
+    "an address that is no URL shows none of its user name and password: %p",
+    async (scheme) => {
+      mockGetSession.mockResolvedValue({ role: "admin", username: "root" });
+      const [user, password] = [randomUUID(), randomUUID()];
+      process.env.LLM_API_URL = `${scheme}${user}:${password}@model.internal:port/v1`;
+
+      const text = await (await GET()).text();
+
+      expect(JSON.parse(text).asked.address).toBe("(an address Studio cannot read)");
+      for (const secret of [user, password]) expect(text).not.toContain(secret);
+    },
+  );
 
   test("an Ollama model that is not in memory is reported as that, and never loaded", async () => {
     process.env.LLM_PROVIDER = "ollama";

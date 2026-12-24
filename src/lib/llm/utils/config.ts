@@ -244,14 +244,61 @@ export function validateConfig(config: LLMConfig): void {
 // Utility Functions
 // ============================================================================
 
+/** The address as a URL, or null where it is none that a model's server can be called at. */
+export function httpAddress(address: string): URL | null {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  return url !== null && /^https?:$/.test(url.protocol) ? url : null;
+}
+
+/** So many characters of the key in a row are a part of it wherever they stand. */
+export const PART_OF_KEY = 8;
+
+/** Every part of the key of `PART_OF_KEY` characters. None for a shorter key. */
+export function partsOfKey(key: string): ReadonlySet<string> {
+  const parts = new Set<string>();
+  for (let at = 0; at + PART_OF_KEY <= key.length; at += 1) parts.add(key.slice(at, at + PART_OF_KEY));
+  return parts;
+}
+
+/** A text with every %XX of an ASCII character read, whichever characters its writer escaped and in either case. */
+export const percentRead = (text: string): string =>
+  text.replace(/%([0-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+
+/** Whether a path holds a part of the key, as it is or percent-encoded. */
+export function pathHoldsKey(path: string, key = ""): boolean {
+  const parts = [...partsOfKey(key)];
+  return [path, percentRead(path)].some((read) => parts.some((part) => read.includes(part)));
+}
+
+/** The scheme and the host of an address, whether it can be read as a URL or not. */
+const BEFORE_PATH = /^(?:[^/]*\/\/)?[^/]*/;
+
 /**
- * Get safe config for logging (API key masked)
+ * The address as a log line or a sentence shows it: without a user name, a password, a query and a fragment, and as its
+ * origin alone where its path holds the key. The host is not looked at: a key is often the word a server is named by.
+ */
+export function shownAddress(address: string, key: string | undefined): string {
+  const holdsKey = pathHoldsKey(address.replace(BEFORE_PATH, ""), key);
+  if (!holdsKey && !/[@?#]/.test(address)) return address;
+  const url = httpAddress(address);
+  // Which part of it is a password cannot be told, so none of it is shown.
+  if (url === null) return "(an address Studio cannot read)";
+  if (holdsKey) return url.origin;
+  url.username = "";
+  url.password = "";
+  url.search = "";
+  url.hash = "";
+  return url.href;
+}
+
+/**
+ * Get safe config for logging (API key masked, the address as `shownAddress` gives it)
  */
 export function getSafeConfigForLogging(config: LLMConfig): Record<string, string | undefined> {
   return {
     provider: config.provider,
     model: config.model,
-    apiUrl: config.apiUrl,
+    apiUrl: config.apiUrl === undefined ? undefined : shownAddress(config.apiUrl, config.apiKey),
     apiKey: config.apiKey ? "***" : undefined,
     modelEffort: config.modelEffort,
     contextWindow: config.contextWindow,

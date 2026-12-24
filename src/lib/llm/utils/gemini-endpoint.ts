@@ -33,7 +33,7 @@ export const GEMINI_DEFAULT_API_VERSION = "v1beta";
 export const GEMINI_DEFAULT_BASE_URL = `https://generativelanguage.googleapis.com/${GEMINI_DEFAULT_API_VERSION}`;
 
 /** Version segments Google serves, so a configured one is preserved rather than doubled. */
-const API_VERSION_SUFFIX = /\/v1(?:alpha|beta)?$/;
+export const API_VERSION_SUFFIX = /\/v1(?:alpha|beta)?$/;
 
 function withoutTrailingSlashes(apiUrl: string | undefined): string | undefined {
   const trimmed = apiUrl?.trim().replace(/\/+$/, "");

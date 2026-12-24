@@ -12,9 +12,11 @@ import {
   LLMRateLimitError,
   LLMStreamError,
   LLMConfigError,
+  LLMOwnStreamError,
+  refusedStream,
 } from "../types";
 import { createStreamFromSSEResponse } from "../utils/streaming";
-import { validModelEffort } from "../utils/config";
+import { shownAddress, validModelEffort } from "../utils/config";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
@@ -139,7 +141,7 @@ export class CustomProvider extends BaseLLMProvider {
       throw new LLMRateLimitError("Rate limit exceeded. Please try again later.", "custom");
     }
 
-    throw new LLMStreamError(`Custom API error: ${errorMessage}`, "custom");
+    throw refusedStream(`Custom API error: ${errorMessage}`, "custom", response.status);
   }
 
   /**
@@ -158,8 +160,8 @@ export class CustomProvider extends BaseLLMProvider {
 
     // Connection errors
     if (message.includes("econnrefused") || message.includes("fetch failed") || message.includes("network")) {
-      return new LLMStreamError(
-        `Cannot connect to custom endpoint at ${this.baseUrl}. Make sure the service is running.`,
+      return new LLMOwnStreamError(
+        `Cannot connect to custom endpoint at ${shownAddress(this.baseUrl, this.config.apiKey)}. Make sure the service is running.`,
         "custom",
       );
     }

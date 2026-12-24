@@ -13,6 +13,7 @@ import {
   LLMRateLimitError,
   LLMSafetyError,
   LLMStreamError,
+  refusedStream,
 } from "../types";
 import { resolveGeminiChatBaseUrl } from "../utils/gemini-endpoint";
 import { encodeText, streamFromAsyncIterable } from "../utils/streaming";
@@ -129,6 +130,7 @@ export class GeminiProvider extends BaseLLMProvider {
     }
 
     // Generic stream error
-    return new LLMStreamError(error.message, "gemini");
+    const status = "status" in error && typeof error.status === "number" ? error.status : undefined;
+    return refusedStream(error.message, "gemini", status);
   }
 }

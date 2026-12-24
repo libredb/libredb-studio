@@ -51,6 +51,7 @@ import type { AgentCapabilityRefusal } from "./capability-probe";
 import { probeAgentModel } from "./capability-probe";
 import { type AgentModel, createAgentModel } from "./model-adapter";
 import { LLMConfigError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 
 export type AgentCapabilityGateVerdict =
@@ -109,9 +110,10 @@ export function resetAgentCapabilityCache(): void {
  * sentence instead (503 `LLM_CONFIG`).
  */
 export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabilityGateVerdict> {
+  const config = resolveConfig();
   let model: AgentModel;
   try {
-    model = await createAgentModel();
+    model = await createAgentModel({ config });
   } catch (error) {
     if (error instanceof LLMConfigError && error.reason === "effort_refused") throw error;
     logger.warn("Model could not be built for the capability gate; starting the run anyway", {
@@ -129,7 +131,7 @@ export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabili
 
   let result: Awaited<ReturnType<typeof probeAgentModel>>;
   try {
-    result = await probeAgentModel(model);
+    result = await probeAgentModel(model, { config });
   } catch (error) {
     // A configuration error is not inconclusive: the model refused what the configuration
     // sends (an `LLM_MODEL_EFFORT` it does not take), and the run's first turn would raise the

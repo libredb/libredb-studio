@@ -9,7 +9,7 @@
  */
 
 import type { LLMConfig } from "@/lib/llm/types";
-import { resolveConfig, validContextWindow } from "@/lib/llm/utils/config";
+import { pathHoldsKey, resolveConfig, shownAddress, validContextWindow } from "@/lib/llm/utils/config";
 import { decideWindow, type ModelWindow } from "./context/window/model-window";
 import type { WindowReading, WindowReadOptions } from "./context/window/readers";
 import type { ModelServerProduct } from "./context/window/source";
@@ -78,13 +78,16 @@ export type ModelWindowAnswer = {
 export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   const config = resolveConfig();
   const setting = validContextWindow(config);
-  const key = JSON.stringify([config.provider, config.apiUrl, config.model, setting]);
+  const key = JSON.stringify([config.provider, config.apiUrl, config.apiKey, config.model, setting]);
   if (keptAnswer?.key === key && keptAnswer.expiresAt > Date.now()) return keptAnswer.answer;
 
   const answer = readConfiguredWindow(config, {}).then((reading): ModelWindowAnswer => {
     const about = {
       model: config.model,
-      asked: { address: reading.address, paths: reading.asked },
+      asked: {
+        address: shownAddress(reading.address, config.apiKey),
+        paths: reading.asked.map((path) => (pathHoldsKey(path, config.apiKey) ? "***" : path)),
+      },
       ...(reading.server === undefined ? {} : { server: reading.server }),
     };
     return reading.outcome === "not-loaded"

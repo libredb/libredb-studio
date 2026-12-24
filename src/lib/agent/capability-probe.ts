@@ -54,7 +54,15 @@
 
 import { APICallError, streamText, ToolChoiceViolationError, tool } from "ai";
 import { z } from "zod";
-import { type LLMConfigError, type LLMProviderType, LLMAuthError, LLMError, LLMStreamError } from "@/lib/llm/types";
+import {
+  type LLMConfig,
+  type LLMConfigError,
+  type LLMProviderType,
+  LLMAuthError,
+  LLMError,
+  LLMStreamError,
+} from "@/lib/llm/types";
+import { withoutModelSecrets } from "@/lib/llm/utils/model-secrets";
 // The labels moved out so the panel can name a missing capability without importing
 // this module — and with it the AI SDK — into the browser (#331 T4).
 import { describeAgentCapability } from "./capability-labels";
@@ -77,7 +85,7 @@ export type AgentModelCapability = keyof AgentModelCapabilities;
  *
  * `detail` is a sentence the PROBE wrote, which quotes untrusted text inside
  * itself — the endpoint's own error message, or a tool name the model made up,
- * each collapsed and clipped first. It is deliberately not the raw text: the
+ * each through `quoted` first. It is deliberately not the raw text: the
  * sentence is what carries the provenance, so that whatever composes it into a
  * longer message cannot re-attribute it (see `refusalMessage`).
  */
@@ -120,6 +128,8 @@ export type AgentCapabilityProbeResult =
   | { readonly supported: false; readonly refusal: AgentCapabilityRefusal };
 
 export interface AgentCapabilityProbeOptions {
+  /** The configuration the model was built from: a refusal quotes no key and no credential of its address. */
+  readonly config: LLMConfig;
   /** Bounds the probe; a run-level deadline is the intended source. */
   readonly abortSignal?: AbortSignal;
 }
@@ -182,11 +192,13 @@ const refusalMessage = (
   return `The model "${modelId}" (${provider}) cannot drive an agent run: the capability probe could not establish ${shortfall}. ${detailClause}Configure a different model and start the run again.`;
 };
 
-const unknownToolDetail = (toolName: string): string =>
-  `The model called a tool that was not offered: "${clip(toolName)}".`;
+const unknownToolDetail = (toolName: string, config: LLMConfig): string =>
+  `The model called a tool that was not offered: "${quoted(toolName, config)}".`;
 
-const endpointRefusalDetail = (status: number, message: string): string =>
-  asSentence(`The endpoint refused the tool request with HTTP ${status}: ${clip(message) || "no message given"}`);
+const endpointRefusalDetail = (status: number, message: string, config: LLMConfig): string => {
+  const said = quoted(message, config) || "no message given";
+  return asSentence(`The endpoint refused the tool request with HTTP ${status}: ${said}`);
+};
 
 const abortedMessage = (modelId: string): string =>
   `The capability probe for "${modelId}" was aborted before it reached a verdict.`;
@@ -194,15 +206,18 @@ const abortedMessage = (modelId: string): string =>
 /**
  * One sentence, with no doubled full stop when the text it quotes ended in one.
  *
- * Strips at most ONE period, not a run of them: `clip` marks a truncated quote
+ * Strips at most ONE period, not a run of them: `quoted` marks a truncated quote
  * with a trailing ellipsis, and swallowing that would hide from the reader that
  * there was more.
  */
 const asSentence = (text: string): string => `${text.replace(/\.$/, "")}.`;
 
-/** Collapses whitespace and bounds length: this text comes from outside. */
-function clip(text: string): string {
-  const collapsed = text.replace(/\s+/g, " ").trim();
+/**
+ * A text from outside as a refusal quotes it: without the secrets of the call, on one line and bounded. The secrets are
+ * looked for in the whole text, because a key the cut goes through would no longer be found.
+ */
+function quoted(text: string, config: LLMConfig): string {
+  const collapsed = withoutModelSecrets(text, config).replace(/\s+/g, " ").trim();
   if (collapsed.length <= DETAIL_LIMIT) return collapsed;
   return `${collapsed.slice(0, DETAIL_LIMIT)}...`;
 }
@@ -340,7 +355,7 @@ type ProbeFailureVerdict =
 const REQUEST_REFUSED_STATUSES: readonly number[] = [400, 422];
 
 /** Decides whether a failed probe request says anything about the MODEL. */
-function classifyProbeFailure(failure: unknown, provider: LLMProviderType): ProbeFailureVerdict {
+function classifyProbeFailure(failure: unknown, provider: LLMProviderType, config: LLMConfig): ProbeFailureVerdict {
   const mapped = mapAgentModelError(failure, provider);
   // A refused key can come with status 400 too, and it says nothing about the model.
   if (mapped instanceof LLMAuthError || !APICallError.isInstance(failure)) return { conclusive: false, error: mapped };
@@ -349,7 +364,7 @@ function classifyProbeFailure(failure: unknown, provider: LLMProviderType): Prob
   if (!REQUEST_REFUSED_STATUSES.includes(status)) return { conclusive: false, error: mapped };
   // The status is part of the detail because the message may be empty — an HTML
   // error page or a bare body leaves the SDK nothing to extract.
-  return { conclusive: true, status, detail: endpointRefusalDetail(status, failure.message) };
+  return { conclusive: true, status, detail: endpointRefusalDetail(status, failure.message, config) };
 }
 
 /**
@@ -425,9 +440,9 @@ function refuse(
  */
 export async function probeAgentModel(
   agentModel: AgentModel,
-  options: AgentCapabilityProbeOptions = {},
+  { config, abortSignal }: AgentCapabilityProbeOptions,
 ): Promise<AgentCapabilityProbeResult> {
-  const observation = await observeProbe(agentModel, options.abortSignal);
+  const observation = await observeProbe(agentModel, abortSignal);
 
   if (observation.aborted) throw new LLMStreamError(abortedMessage(agentModel.modelId), agentModel.provider);
 
@@ -443,7 +458,7 @@ export async function probeAgentModel(
   if (observation.effortRefused !== undefined) throw observation.effortRefused;
 
   if (observation.failure !== undefined) {
-    const verdict = classifyProbeFailure(observation.failure, agentModel.provider);
+    const verdict = classifyProbeFailure(observation.failure, agentModel.provider, config);
     // A stream that broke after a complete tool call is still inconclusive: the
     // transport just failed, and starting a run on it would fail next.
     if (!verdict.conclusive) throw verdict.error;
@@ -456,7 +471,8 @@ export async function probeAgentModel(
     return { supported: true, capabilities };
   }
 
-  const detail = observation.unknownToolName === undefined ? undefined : unknownToolDetail(observation.unknownToolName);
+  const { unknownToolName } = observation;
+  const detail = unknownToolName === undefined ? undefined : unknownToolDetail(unknownToolName, config);
   // The endpoint ran the request to completion; whatever it sent is what the model,
   // or its transport, actually did.
   return refuse(agentModel, capabilities, { answered: true, ...(detail === undefined ? {} : { detail }) });
