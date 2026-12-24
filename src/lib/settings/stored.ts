@@ -24,19 +24,11 @@ import {
 } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import { readDocument, type SettingsDocument, shownValues } from "./document";
+import type { RefusedReason } from "./screen-sentences";
 import { type SettingReading, STORED_SETTINGS_KEY, type StoredSettingsReader } from "./values";
 
 /** What a version was saved for. */
 export type SettingsAction = "save" | "revert" | "copy" | "start-over" | "discard";
-
-/**
- * Why the newest record is not in force:
- * - `changed`: this server's key did not sign it as it stands, or it signed no record of this number;
- * - `deleted`: the store holds an earlier version than this process, or none;
- * - `older`: a record that is not later than the one this process holds stands under its number or a higher one;
- * - `newer`: a newer Studio wrote it in a form this one cannot read.
- */
-export type RefusedReason = "changed" | "deleted" | "older" | "newer";
 
 /** The record in force. */
 export interface HeldSettings {

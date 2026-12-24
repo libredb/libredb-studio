@@ -3,7 +3,15 @@
  * run-time import, so the server's check (./screen-guard.ts) and the page both take the sentences from it, and the
  * browser bundle holds none of what the check reads.
  */
-import type { RefusedReason } from "./stored";
+
+/**
+ * Why the newest record is not in force:
+ * - `changed`: this server's key did not sign it as it stands, or it signed no record of this number;
+ * - `deleted`: the store holds an earlier version than this process, or none;
+ * - `older`: a record that is not later than the one this process holds stands under its number or a higher one;
+ * - `newer`: a newer Studio wrote it in a form this one cannot read.
+ */
+export type RefusedReason = "changed" | "deleted" | "older" | "newer";
 
 export type SettingsReadOnlyReason = "settings-governance" | "settings-local-storage" | "settings-switched-off";
 

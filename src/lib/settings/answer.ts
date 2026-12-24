@@ -2,8 +2,7 @@
  * What `GET` and `POST /api/admin/settings` take and answer (./screen), imported by the page as types only, so the list
  * of settings itself never reaches the browser.
  */
-import type { SettingsReadOnlyReason } from "./screen-sentences";
-import type { RefusedReason } from "./stored";
+import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
 
 /** The part of Studio a setting belongs to, in the order the page shows them. */
 export type SettingGroup =
