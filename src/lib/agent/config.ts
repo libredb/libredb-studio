@@ -539,12 +539,6 @@ export function isAgentRuntimeEnabled(source: SettingSource = readSetting): bool
   return availabilityWithoutIO(source).available;
 }
 
-/** The sentence of the setting that is not known while the agent is off for that reason, else null. No I/O. */
-export function agentSettingsUnknown(): string | null {
-  const availability = availabilityWithoutIO();
-  return !availability.available && availability.reason === "SETTINGS_UNKNOWN" ? availability.detail : null;
-}
-
 /**
  * The reasons a setting can bring about in a running server, so a question can be under way while the agent is off for
  * one of them. Whatever ends a question works then too. A hold is decided by the environment at the start.

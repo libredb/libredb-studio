@@ -26,14 +26,15 @@
 import { logger } from "@/lib/logger";
 import { settingsUpToDate } from "@/lib/settings/values";
 import {
-  agentSettingsUnknown,
+  type AgentAvailability,
   agentResumeSweepIntervalMs,
   agentStaleRunAfterMs,
-  isAgentRuntimeEnabled,
+  availabilityWithoutIO,
   resolveAgentDurableBackend,
 } from "./config";
 import { AgentRunUnavailableError } from "./run-store";
 import type { AgentRunService, AgentRunStatusReport } from "./run-service";
+import { unknownSwitch } from "./switches";
 
 /** The outcome of one sweep pass, for the operator's log line. */
 export interface ResumeSweepOutcome {
@@ -110,7 +111,8 @@ function reportUnavailableRun(error: AgentRunUnavailableError): void {
  *
  * `mayDrive` is asked before each drive, once a stale run is found. While it says no the
  * pass ends and the run stays as it is: a drive would end it as failed, and a later pass
- * can still have it answered.
+ * can still have it answered. A run on a person's own connection waits alone for the same
+ * reason, while it is not known whether the agent may use such connections.
  */
 export async function sweepStaleRuns(options: {
   readonly service: AgentRunService;
@@ -138,6 +140,7 @@ export async function sweepStaleRuns(options: {
     }
     if (report === null || !isStaleRun(report, now(), staleAfterMs)) continue;
     if (options.mayDrive !== undefined && !(await options.mayDrive())) break;
+    if (unknownSwitch(report.record.connectionId) !== null) continue;
 
     try {
       await options.drive(runId);
@@ -188,8 +191,8 @@ export interface ResumeSweepRuntime {
 
 /**
  * One full sweep against the real service and drive. Every dependency is
- * injectable: `runtime` supplies the drive and the service, `enabled` is the
- * availability gate, and `sweep` is the pass itself. `startAgentResumeSweep` is
+ * injectable: `runtime` supplies the drive and the service, `availability` is
+ * the gate, and `sweep` is the pass itself. `startAgentResumeSweep` is
  * the timer around the real version.
  *
  * It works with the settings read last, so an idle server leaves the store alone. It has them checked in two places
@@ -198,13 +201,16 @@ export interface ResumeSweepRuntime {
  */
 export async function runResumeSweepOnce(
   runtime: () => Promise<ResumeSweepRuntime> = () => import("./runtime"),
-  enabled: () => boolean = isAgentRuntimeEnabled,
+  availability: () => AgentAvailability = availabilityWithoutIO,
   sweep: typeof sweepOnce = sweepOnce,
 ): Promise<ResumeSweepOutcome> {
-  if (!enabled()) {
-    if (agentSettingsUnknown() !== null) await settingsUpToDate();
-    if (!enabled()) return { claimed: 0, skipped: 0, unavailable: 0 };
+  // Read once and again only after a check, because a reading prints a line for a value it does not know.
+  let gate = availability();
+  if (!gate.available && gate.reason === "SETTINGS_UNKNOWN") {
+    await settingsUpToDate();
+    gate = availability();
   }
+  if (!gate.available) return { claimed: 0, skipped: 0, unavailable: 0 };
   try {
     const { driveAgentRun, getAgentRunService } = await runtime();
     const service = await getAgentRunService();
@@ -213,7 +219,7 @@ export async function runResumeSweepOnce(
       drive: driveAgentRun,
       mayDrive: async () => {
         await settingsUpToDate();
-        return enabled();
+        return availability().available;
       },
     });
     // Only a claim or a skip makes the line: an unavailable run is left as it is on
