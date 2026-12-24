@@ -4,8 +4,9 @@
  * Every /api/mcp request presents a scoped bearer token, and the Studio session cookie opens
  * nothing on this path: a refusal is a 401 with WWW-Authenticate and no redirect, and it is
  * audited on the stdout channel, metered through the anon bucket. Driven through the real
- * proxy() here; the route's own half of the boundary is below it. Every request carries an
- * explicit Host and HOSTNAME is fixed, as csrf-origin.test.ts builds requests.
+ * proxy() here, and through proxy and route together where the route decides; the route's own
+ * half of the boundary is below it. Every request carries an explicit Host and HOSTNAME is
+ * fixed, as csrf-origin.test.ts builds requests.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -30,6 +31,7 @@ import { grantedSnapshot } from "../helpers/governance/granted-snapshot";
 import { countMethod, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../helpers/mcp-fixtures";
 import { legacyPost, readJsonRpc, routeServe } from "../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
+import { mcpAnswer } from "./helpers/mcp-gate";
 import { mcpRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -219,7 +221,7 @@ describe("control 1.4: through proxy(), a refusal on /api/mcp is audited", () =>
       await proxy(mcpRequest("POST"));
       restoreChannel();
       restoreChannel = useMcpChannel({ label: null });
-      await proxy(mcpRequest("POST", { authorization: "Bearer any-bearer-written-in-words" }));
+      await mcpAnswer(mcpRequest("POST", { authorization: "Bearer any-bearer-written-in-words" }));
       expect(permissionDeniedLines(spy).map((line) => line.reason)).toEqual([
         "mcp_token_invalid",
         "mcp_channel_unconfigured",
@@ -235,7 +237,7 @@ describe("control 1.4: through proxy(), a refusal on /api/mcp is audited", () =>
     restoreChannel = useMcpChannel({ url: null });
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect((await proxy(mcpRequest("POST", { authorization: `Bearer ${token}` }))).status).toBe(401);
+      expect((await mcpAnswer(mcpRequest("POST", { authorization: `Bearer ${token}` }))).response.status).toBe(401);
       expect(permissionDeniedLines(spy).map((line) => line.reason)).toEqual(["mcp_channel_unconfigured"]);
     } finally {
       spy.mockRestore();

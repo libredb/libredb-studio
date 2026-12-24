@@ -16,6 +16,7 @@ import {
   McpConfigError,
   isMcpHeldByGovernance,
   mcpChannelStatus,
+  mcpSetInEnvironment,
   readMcpSwitch,
   readMcpTokenLabel,
   readMcpTokenTtlDays,
@@ -320,5 +321,24 @@ describe("the openshift sign-in hold", () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = mode;
     process.env[MCP_ENABLED_ENV] = "true";
     expect(readMcpSwitch()).toEqual({ state: "on" });
+  });
+});
+
+describe("whether the environment holds the address and the token label", () => {
+  const URL = "https://studio.example/api/mcp";
+  const LABEL = "a-label-in-words";
+
+  test.each([
+    ["both", URL, LABEL, true],
+    ["an address that is unusable, and a label", "https://studio.example/elsewhere", LABEL, true],
+    ["only the address", URL, undefined, false],
+    ["only the label", undefined, LABEL, false],
+    ["a blank address", "   ", LABEL, false],
+    ["a blank label", URL, "   ", false],
+    ["neither", undefined, undefined, false],
+  ])("with %s", (_name, url, label, expected) => {
+    if (url !== undefined) process.env[MCP_URL_ENV] = url;
+    if (label !== undefined) process.env[MCP_TOKEN_LABEL_ENV] = label;
+    expect(mcpSetInEnvironment()).toBe(expected);
   });
 });

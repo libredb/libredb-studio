@@ -21,6 +21,8 @@ export const MCP_TOKEN_LABEL_ENV = "LIBREDB_MCP_TOKEN_LABEL";
 export const MCP_TOKEN_TTL_DAYS_ENV = "LIBREDB_MCP_TOKEN_TTL_DAYS";
 export const MCP_TOKEN_TTL_DAYS_DEFAULT = 30;
 export const MCP_TOKEN_TTL_DAYS_MAX = 365;
+/** The methods src/app/api/mcp/route.ts serves; Next.js answers a HEAD with its GET. */
+export const MCP_ROUTE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "POST", "DELETE"]);
 
 export const MCP_ENABLED_INVALID_MESSAGE =
   "LIBREDB_MCP_ENABLED has an unrecognized value; use true, on or 1 to enable MCP, or false, off or 0 to disable it";
@@ -89,6 +91,14 @@ export function readMcpSwitch(): McpSwitchReading {
   if (OFF_VALUES.has(value)) return { state: "off" };
   if (ON_VALUES.has(value)) return { state: "on" };
   return { state: "invalid", raw };
+}
+
+/**
+ * Whether the environment alone holds the address and the token label, usable or not; a blank value counts as none.
+ * src/proxy.ts asks it to know whether it can decide a request itself, so it reads process.env and nothing else.
+ */
+export function mcpSetInEnvironment(): boolean {
+  return [MCP_URL_ENV, MCP_TOKEN_LABEL_ENV].every((name) => (process.env[name] ?? "").trim() !== "");
 }
 
 function refused(problem: string): { readonly ok: false; readonly problem: string } {

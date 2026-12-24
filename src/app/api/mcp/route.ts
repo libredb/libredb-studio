@@ -22,8 +22,9 @@ export const dynamic = "force-dynamic";
 /**
  * /api/mcp (#246): an MCP client of the user's own, authenticated by a scoped bearer token.
  *
- * Every method first runs the checks src/proxy.ts already ran, because the proxy is an
- * optimisation and not the authorization boundary: Origin and Host, then the bearer. No cookie is
+ * Every method first runs Origin and Host, then the bearer, whatever src/proxy.ts checked before:
+ * the proxy is an optimisation and not the authorization boundary, and it leaves the Host and the
+ * bearer to this route unless the environment holds the address and the token label. No cookie is
  * read on this path, so a Studio session opens nothing here. The kill switch is read after
  * identity, so an unauthenticated caller learns nothing about it, and the version check follows
  * it. A POST is then metered and pre-processed before the handler `mcpHandlerFor` picks for its body sees it.
