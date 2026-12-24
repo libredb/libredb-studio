@@ -245,6 +245,7 @@ Open the line under the answer: it lists each query that ran, names the model, a
 | *The answer was cut at the model's limit.* | the output limit of the model server |
 | *This question and its data did not fit the model's context window* | [the window](#the-context-window) the server gives the model |
 | *... cannot read the database by itself. It can write queries.* | the request above: the server refuses the tools, or the call that comes back cannot be read |
+| *An administrator switched the agent off, so this answer stopped.* | `stopReason` is `agent-switched-off`: `LIBREDB_AGENT_ENABLED` was turned off while the question was open |
 | *The model server did not answer.* | the server and `LLM_API_URL`; an administrator finds what the server said under **Details** |
 | Questions that work alone and fail in a batch | sustained load slows the machine down: measure on a rested one |
 

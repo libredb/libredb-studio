@@ -197,7 +197,8 @@ export interface ResumeSweepRuntime {
  *
  * It works with the settings read last, so an idle server leaves the store alone. It has them checked in two places
  * only: while the agent is off because a setting is not known, since a process whose first read failed would otherwise
- * resume nothing until somebody sends it a request, and before it drives a stale run it has found.
+ * resume nothing until somebody sends it a request, and before it drives a stale run it has found. So an idle server
+ * that knows the agent to be off learns only with its next request that it was switched on again.
  */
 export async function runResumeSweepOnce(
   runtime: () => Promise<ResumeSweepRuntime> = () => import("./runtime"),

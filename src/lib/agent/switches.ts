@@ -2,8 +2,8 @@
  * The two switches an administrator can turn while questions are being answered: the agent's own, and the one for AI on
  * the connections people keep on the server.
  *
- * A switch that is known to be off ends the work under way too, before its next request to the model and before its next
- * statement. A stored value that is not known stops no question that began while it was known, and begins none.
+ * A switch that is known to be off ends the work under way too, before its next request to the model and before its
+ * next statement. A stored value that is not known stops no question that began while it was known, and begins none.
  */
 import { RefusedBeforeSendError } from "@/lib/db/errors";
 import { USER_CONNECTIONS_AI_ENV } from "@/lib/config/user-connections-ai";

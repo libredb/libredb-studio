@@ -47,13 +47,27 @@ The reasons, one per operator action:
 | `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
 
-While the reason is `SETTINGS_UNKNOWN`, no model server is asked anything, and the resume sweep has the stored settings checked at each pass until they are known.
-The sweep also has them checked before it drives a run it has found, and leaves the run for a later pass while the agent is off.
-The other agent routes answer 503 with that sentence, so an open conversation stays in the panel.
-Only Stop still works, because it asks no model.
+### When the agent is off or a setting is not known
+
+While the reason is `SETTINGS_UNKNOWN`, no question begins, and the agent's routes answer 503 with the sentence of the setting, so an open conversation stays in the panel.
 A question that is being answered goes on with the configuration it began with.
 A question that was accepted and not begun ends as failed with the reason `internal`, and the server log names the setting.
-A run nobody drives any more, because its process died, waits until the settings are known, and the sweep then drives it again.
+
+While the agent is off for a reason that is known, its routes answer 404 with the code `AGENT_OFF`, or `LLM_UNCONFIGURED` where no model is set up.
+The panel then says that an administrator switched the agent off, or that no model is set up, and keeps the conversation.
+The conversations are listed again once the agent is on.
+**Stop** works in all of these states; only under a hold is it off too.
+
+Two switches also end a question that is being answered: `LIBREDB_AGENT_ENABLED`, and `LIBREDB_AI_ON_USER_CONNECTIONS` for a question on a connection the user keeps on the server.
+Studio asks them before each request to the model and before each session a run opens on its connection, so a running statement ends first.
+A question that was accepted and not begun ends the same way.
+The run is recorded as failed, with the `stopReason` `agent-switched-off` or `own-connections-switched-off`, and the panel says which one it was.
+Another server on the same store learns of a change at its next look at the settings, which it takes at most every 5 seconds.
+
+A run nobody drives any more, because its process died, is taken over by the resume sweep.
+The sweep has the stored settings checked while a setting is not known, and before it drives a run it has found.
+It leaves the run for a later pass while the agent is off, and a run on a user's own connection also while the switch for those is not known.
+A server that nobody uses and that knows the agent to be off learns only with its next request that the agent was switched on again.
 
 ## The context window
 
@@ -529,6 +543,8 @@ Every route needs a signed-in session.
 
 `DELETE /api/agent/runs/<runId>` writes the wish to stop on the run's ledger, and from then on the run ends as `cancelled`, also when an answer, a report or a failure arrives after it.
 What it had read and said until then stays.
+
+It works also while the agent is off or a setting is not known ([when the agent is off](#when-the-agent-is-off-or-a-setting-is-not-known)).
 
 Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
 A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.

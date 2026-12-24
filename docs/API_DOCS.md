@@ -173,6 +173,12 @@ The agent routes give this answer to every signed-in person before they look any
 While the stored value of `LIBREDB_AGENT_ENABLED` is not known, the agent routes answer the same, and the `/api/ai` routes go on.
 `/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
 
+## While the agent is off
+
+Every `/api/agent` route except `/api/agent/config` answers 404 to every signed-in person, and `code` tells it from a run or a conversation that does not exist, which has none.
+`AGENT_OFF` says that the agent is switched off on this server, and `LLM_UNCONFIGURED` that no model is set up.
+`DELETE /api/agent/runs/[runId]` still stops a run, unless a mode of the server holds the agent off ([AGENT.md](AGENT.md#turning-it-on)).
+
 ## What the model's server said
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
