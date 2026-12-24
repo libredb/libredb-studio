@@ -965,7 +965,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **An older version of the stored settings is genuine too.**
   Whoever can write to the store can delete the newest versions, or all of them.
   A running Studio notices and keeps its values; one that starts afterwards, or that had nothing in force when they were deleted, cannot tell, and uses the older version or none.
-  An older version put back together with its sealed key brings that key back after a restart, so revoke a key that must not be used again at its provider.
+  An older version put back together with its sealed key brings that key back after a restart, and so does its sealed key alone once somebody goes back to that version on a Studio that started on a record that is not in force, so revoke a key that must not be used again at its provider.
 - **A record that another Studio with the same key signed counts as genuine.**
   Give each installation a `STORAGE_ENCRYPTION_KEY` of its own; a test installation with a copied `.env` shares the key.
 - **A record signed while a server's clock was far ahead stays later than all others.**

@@ -330,7 +330,7 @@ The new version has exactly the values of the older one, those behind a variable
 Where the version has a label, the one this Studio holds stays, whatever the version's is, so the tokens of now work on.
 A new one is made where the address in force changes, where this Studio holds no label, and where a record that is not in force shows another one or none.
 A version without a label removes it.
-So no token of an earlier time is accepted again, unless a variable holds the label ([Saving settings](#saving-settings)).
+So no token of an earlier time is accepted again, unless a variable holds the label, or held the address in force while the stored one changed behind it ([Saving settings](#saving-settings)).
 A version names its key and does not hold it, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.
