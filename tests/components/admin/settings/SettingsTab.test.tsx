@@ -19,6 +19,7 @@ import {
   settingsAnswer,
   settingsRecord,
   UPLOAD,
+  storedValue,
 } from "../../../helpers/settings-answer";
 
 const ROWS: readonly SettingRow[] = [
@@ -145,6 +146,48 @@ describe("Admin, Settings", () => {
     expect(valueCell(view, "LLM_API_KEY")).toBe(`SetEnvironment`);
     expect(valueCell(view, "JWT_SECRET")).toBe(`SetGenerated at first start`);
     expect(valueCell(view, "LLM_API_URL")).toBe(`SetEnvironmentNot shown, because it may hold a password or a key.`);
+  });
+
+  test("offers no field for a setting of the model, saved or not, and says how to change it", async () => {
+    const view = await shown([
+      settingRow({
+        name: "LLM_PROVIDER",
+        group: "ai",
+        label: "Model provider",
+        source: "store",
+        value: "openai",
+        isSet: true,
+        control: { kind: "choice", values: ["gemini", "openai"] },
+        stored: storedValue({ value: "openai", held: "openai" }),
+      }),
+      settingRow({ name: "LLM_API_KEY", group: "ai", label: "API key", secret: true, control: { kind: "secret" } }),
+    ]);
+    expect(valueCell(view, "LLM_PROVIDER")).toBe("openaiSaved here");
+    expect(valueCell(view, "LLM_API_KEY")).toBe("Not set");
+    expect(view.container.querySelectorAll("input, select, [role=combobox]")).toHaveLength(1);
+    expect(view.getAllByText(/restart Studio/).map((sentence) => sentence.textContent)).toEqual([CHANGE]);
+  });
+
+  test("gives a group its card only where the page has a field for each of its settings", async () => {
+    const ai = { group: "ai", source: "unset" } as const;
+    const settings = [
+      settingRow({ ...ai, name: "LLM_MODEL", label: "Model", control: { kind: "text" } }),
+      settingRow({
+        ...ai,
+        name: "LLM_CONTEXT_WINDOW",
+        label: "Context window",
+        control: { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
+      }),
+      ...limitRows(),
+    ];
+    const view = await shown(settings, settingsAnswer({ settings }));
+    expect(view.getAllByRole("form").map((form) => form.getAttribute("aria-labelledby"))).toEqual([
+      "settings-card-file-limits",
+    ]);
+    expect(view.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Change it under File limits",
+      "Change it under File limits",
+    ]);
   });
 
   test("shows where a saved value comes from, and that one Studio cannot tell is not known", async () => {

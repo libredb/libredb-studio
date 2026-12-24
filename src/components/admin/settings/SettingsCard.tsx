@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow } from "@/lib/settings/answer";
-import { SettingField, settingFieldId } from "./SettingField";
+import { fieldControl, SettingField, settingFieldId } from "./SettingField";
 import { RequestNotice } from "./SettingsNotices";
 import { RECORD_HEADING } from "./SettingsRecordPanel";
 import { isFocusLost, useKeptFocus } from "./use-kept-focus";
@@ -69,13 +69,14 @@ export function SettingsCard({
       <h3 id={id} tabIndex={-1} className="scroll-mt-4 p-4 text-sm font-semibold text-fg outline-none">
         {label}
       </h3>
-      {settings.map(
-        (setting) =>
-          setting.control !== null && (
+      {settings.map((setting) => {
+        const control = fieldControl(setting);
+        return (
+          control !== null && (
             <SettingField
               key={setting.name}
               setting={setting}
-              control={setting.control}
+              control={control}
               draft={edit.drafts[setting.name]}
               refused={edit.problems[setting.name]}
               isOff={isOff}
@@ -83,8 +84,9 @@ export function SettingsCard({
               onType={(text) => edit.setDraft(setting.name, text)}
               onClear={() => clear(setting.name)}
             />
-          ),
-      )}
+          )
+        );
+      })}
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         {/* Not `disabled` for want of a change, so that the keyboard stays on it after a save. */}
         <Button

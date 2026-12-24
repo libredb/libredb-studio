@@ -4,25 +4,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { savedText } from "@/hooks/use-admin-settings";
-import type { SettingControl, SettingRow } from "@/lib/settings/answer";
+import type { NumberControl, SettingRow } from "@/lib/settings/answer";
 import { sourceText } from "./SettingsTable";
 
 export const settingFieldId = (name: string) => `setting-${name}`;
 
+/** The control of a setting this field can edit, or null. */
+export const fieldControl = ({ control }: SettingRow): NumberControl | null =>
+  control?.kind === "number" ? control : null;
+
 /** What a text means in words, or null where the text says it all or is no number. */
-function meaning(control: SettingControl, text: string): string | null {
-  if (control.kind !== "number") return null;
-  const { zero, unit } = control;
+function meaning({ zero, unit }: NumberControl, text: string): string | null {
   const typed = text.trim();
   if (!/^\d+$/.test(typed)) return null;
   const number = Number(typed);
   if (number === 0) return zero === null ? null : `0: ${zero}`;
-  return number < 1024 ? `${number} ${unit}` : `${typed} ${unit}, ${formatBytes(number)}`;
+  return unit !== "bytes" || number < 1024 ? `${number} ${unit}` : `${typed} ${unit}, ${formatBytes(number)}`;
 }
 
 export interface SettingFieldProps {
   readonly setting: SettingRow;
-  readonly control: SettingControl;
+  readonly control: NumberControl;
   /** What was typed and is not saved, or undefined. */
   readonly draft: string | undefined;
   /** Why what was typed was refused, or undefined. */

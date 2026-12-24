@@ -4,6 +4,7 @@ import { RefreshCw, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
+import { fieldControl } from "@/components/admin/settings/SettingField";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
 import { isAboutPage, RequestNotice, SignInElsewhere, StoreNotices } from "@/components/admin/settings/SettingsNotices";
 import { RECORD_HEADING, SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
@@ -114,7 +115,10 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
     void edit.readAgain();
   }
 
-  const cards = bySettingGroup(settings.filter(({ control }) => control !== null));
+  // A group gets its card once the page has a field for each of its settings.
+  const cards = bySettingGroup(settings.filter(({ control }) => control !== null)).filter(({ settings: rows }) =>
+    rows.every((setting) => fieldControl(setting) !== null),
+  );
   return (
     <>
       <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readAgain} />
@@ -130,12 +134,12 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
         <SettingsCard key={group} id={cardId(group)} label={label} settings={rows} edit={edit} isOff={isOff} />
       ))}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
-      <SettingsList settings={settings} canEdit={readOnly === null} />
+      <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />
     </>
   );
 }
 
-function SettingsList({ settings, canEdit }: { settings: readonly SettingRow[]; canEdit: boolean }) {
+function SettingsList({ settings, cards }: { settings: readonly SettingRow[]; cards: readonly SettingGroup[] }) {
   const [query, setQuery] = useState("");
   const found = matchingSettings(settings, query);
 
@@ -173,7 +177,7 @@ function SettingsList({ settings, canEdit }: { settings: readonly SettingRow[]; 
           <SettingsTable
             labelledBy={`settings-${group}`}
             settings={rows}
-            changedIn={canEdit ? { id: cardId(group), label } : null}
+            changedIn={cards.includes(group) ? { id: cardId(group), label } : null}
           />
         </section>
       ))}
