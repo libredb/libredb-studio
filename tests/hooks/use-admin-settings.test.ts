@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { type SettingsNotice, useAdminSettings } from "@/hooks/use-admin-settings";
+import { ACCOUNT_STORE_UNAVAILABLE_BODY } from "@/lib/api/account-store-error";
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
@@ -471,6 +472,23 @@ describe("a save nobody confirmed is looked up", () => {
     await act(() => result.current.save([UPLOAD]));
     expect(result.current.notice?.sentence).toBe(
       "The save was not confirmed, and nothing is saved yet. Your text is still here: save it again.",
+    );
+  });
+
+  test("a refusal without a full stop gets one, as that of the check of the account before every route", async () => {
+    const silent = { status: 503, json: ACCOUNT_STORE_UNAVAILABLE_BODY };
+    const { result, unmount } = await saveFive(silent, silent);
+    expect(result.current.notice?.sentence).toBe("Account store unavailable. Your text is still here.");
+    unmount();
+
+    const shown = await page(ok(EMPTY), silent);
+    await act(() => shown.result.current.readAgain());
+    const sentence = "The settings could not be read. Account store unavailable.";
+    expect(shown.result.current.notice?.sentence).toBe(sentence);
+    gets = [silent];
+    act(() => shown.result.current.refresh());
+    await waitFor(() =>
+      expect(shown.result.current.view).toEqual({ kind: "failed", sentence: "Account store unavailable.", next: null }),
     );
   });
 

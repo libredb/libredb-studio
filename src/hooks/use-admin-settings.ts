@@ -160,8 +160,12 @@ function isTyped({ set = {}, startOver }: Change): boolean {
   return startOver !== true && Object.keys(set).length > 0;
 }
 
+/** `parts` one after the other. An answer from before the routes of the settings can lack its full stop, and gets it. */
 function sentences(...parts: (string | false)[]): string {
-  return parts.filter((part) => part !== false).join(" ");
+  return parts
+    .filter((part) => part !== false)
+    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
+    .join(" ");
 }
 
 /** What a refusal over another version than the store's comes to, once that one was read. */
@@ -290,7 +294,7 @@ export function useAdminSettings() {
         return setView({ kind: "ready", answer: read.body });
       }
       if (read.failure.status !== 401 || !hasDrafts()) {
-        return setView({ kind: "failed", sentence: read.failure.sentence, next: null });
+        return setView({ kind: "failed", sentence: sentences(read.failure.sentence), next: null });
       }
       const sentence = `${ENDED} What you typed is still here: sign in again in a new tab, then come back.`;
       setView({ kind: "failed", sentence, next: "sign-in" });
@@ -438,7 +442,7 @@ export function useAdminSettings() {
       const read = await request();
       if (read.ok) return show(read.body);
       if (read.failure.status === 401) return sayEnded(names);
-      const sentence = `The settings could not be read. ${read.failure.sentence}`;
+      const sentence = sentences("The settings could not be read.", read.failure.sentence);
       setNotice({ kind: "failed", sentence, next: "read-again", names: [] });
     });
   }
