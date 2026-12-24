@@ -101,6 +101,13 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
+const MCP_NAMES = [
+  "LIBREDB_MCP_ENABLED",
+  "LIBREDB_MCP_URL",
+  "LIBREDB_MCP_TOKEN_LABEL",
+  "LIBREDB_MCP_TOKEN_TTL_DAYS",
+] as const;
+
 const aKey = () => `sk-${randomUUID()}`;
 
 function post(body: unknown): Promise<Response> {
@@ -524,6 +531,27 @@ describe("a copy that is refused", () => {
     mockGetSession.mockImplementation(async () => admin(seconds() - 590));
     await copy(U);
     expect(newest().values).toEqual({ [UPLOAD]: "5", [U]: PROXY });
+  });
+
+  test("the address and the label of MCP need such a sign-in too, and its switch and lifetime none", async () => {
+    const [enabled, address, label, lifetime] = MCP_NAMES;
+    const given = "https://one.test/api/mcp";
+    Object.assign(process.env, { [enabled]: "true", [address]: given, [label]: "team-a", [lifetime]: "7" });
+    mockGetSession.mockImplementation(async () => admin(seconds() - 601));
+    for (const name of [address, label]) {
+      // oxlint-disable-next-line no-await-in-loop -- one event for each.
+      await refused(
+        { baseVersion: 0, names: [enabled, name] },
+        403,
+        {
+          error: "Nothing was saved: this needs a sign-in from the last 10 minutes.",
+          reason: "settings-sign-in-again",
+        },
+        { reason: "settings_sign_in_again" },
+      );
+    }
+    await copy(enabled, lifetime);
+    expect(newest().values).toEqual({ [enabled]: "true", [lifetime]: "7" });
   });
 
   test("another version, a record that is not in force, and a store that does not answer", async () => {

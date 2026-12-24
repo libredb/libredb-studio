@@ -7,6 +7,7 @@ import type { BoundedJson } from "@/lib/api/bounded-json";
 import { isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import type { UserPayload } from "@/lib/auth";
+import { MCP_TOKEN_LABEL_ENV } from "@/lib/mcp/config";
 import { HIGHEST_SETTINGS_VERSION } from "@/lib/storage/types";
 import type { RevertChange, RevertPreview, SettingsRevert } from "./answer";
 import {
@@ -16,7 +17,6 @@ import {
   type ChangedSettings,
   changedSettings,
   conflict,
-  decidesAboutASecret,
   differing,
   invalid,
   type PlannedChange,
@@ -31,13 +31,14 @@ import {
   startingRecord,
   unavailable,
 } from "./change";
-import { isEditableSetting, SETTINGS } from "./definitions";
+import { decidesAboutASecret, isEditableSetting, SETTINGS } from "./definitions";
 import type { SettingsDocument } from "./document";
+import { lockOf } from "./locks";
 import { MODEL_KEY } from "./model-key";
 import { newestValues, storedSettings, storesSecret } from "./screen";
 import { versionSentence } from "./screen-sentences";
 import type { SettingsSnapshot } from "./stored";
-import { judgeStoredText, lockOf } from "./stored-source";
+import { judgeStoredText } from "./stored-source";
 
 type Texts = Readonly<Record<string, string>>;
 
@@ -45,6 +46,8 @@ export interface GoingBack {
   readonly planned: PlannedChange;
   /** What becomes of the model's key. */
   readonly key: "none" | "stays" | "removed";
+  /** Whether the MCP token label of `planned` is a new one in place of the version's. */
+  readonly newLabel: boolean;
   readonly needsRecentSignIn: boolean;
 }
 
@@ -72,14 +75,17 @@ export function goingBackTo(target: SettingsDocument, state: SettingsSnapshot): 
     { ...start, values: picked(start.values, isEditableSetting) },
     { set, unset, startOver },
   );
+  // Nobody typed the label for this change: it is the version's, and tokens of its time may have been ended since.
   // The names this Studio does not know are the version's too, as they stand.
   const values = { ...known.record.values, ...picked(target.values, isUnknown) };
-  const changed: ChangedSettings = { ...known, record: { ...known.record, values } };
+  const changed: ChangedSettings = { ...known, record: { ...known.record, values }, typedLabel: false };
 
   const stays = changed.record.secrets[MODEL_KEY] !== undefined;
   const key = stays ? "stays" : storesSecret(MODEL_KEY, state) ? "removed" : "none";
   const needsRecentSignIn = startOver || differing(start.values, target.values).some(decidesAboutASecret);
-  return { planned: plannedChange(state, changed), key, needsRecentSignIn };
+  const planned = plannedChange(state, changed);
+  const newLabel = planned.values[MCP_TOKEN_LABEL_ENV] !== values[MCP_TOKEN_LABEL_ENV];
+  return { planned, key, newLabel, needsRecentSignIn };
 }
 
 const isVersion = (value: unknown): value is number =>
@@ -113,7 +119,11 @@ function revertChange(name: string, before: Texts, after: Texts): RevertChange {
  * What `goingBackTo` changes of the values this Studio holds, or of those the store shows where it holds none. The values
  * a problem kept out of the plan are among them, and the secrets that go, but for the model's key.
  */
-function revertChanges(target: SettingsDocument, state: SettingsSnapshot, planned: PlannedChange): RevertChange[] {
+function revertChanges(
+  target: SettingsDocument,
+  state: SettingsSnapshot,
+  { planned, newLabel }: GoingBack,
+): RevertChange[] {
   const { values, secrets, problems } = planned;
   const before = state.held?.values ?? newestValues(state);
   const after = { ...values, ...picked(target.values, (name) => Object.hasOwn(problems, name)) };
@@ -121,7 +131,12 @@ function revertChanges(target: SettingsDocument, state: SettingsSnapshot, planne
   const names = new Set([...differing(before, after), ...gone]);
   const listed = [...LABELS.keys()].filter((name) => names.has(name));
   const unlisted = [...names].filter((name) => !LABELS.has(name)).toSorted();
-  return [...listed, ...unlisted].map((name) => revertChange(name, before, after));
+  return [...listed, ...unlisted].map((name) => {
+    const change = revertChange(name, before, after);
+    // The write makes a label of its own, so the one in `planned` is nobody's to read. One that cannot be used is a problem.
+    const renewed = newLabel && name === MCP_TOKEN_LABEL_ENV && !Object.hasOwn(problems, name);
+    return renewed ? { ...change, then: null, renewed } : change;
+  });
 }
 
 /** What `POST` would do for the version in `text`, a part of the address. It changes nothing and is no audit event. */
@@ -139,14 +154,15 @@ export async function revertPreview(text: string | null): Promise<ScreenAnswer> 
   if ("answer" in taken) return taken.answer;
   const { document } = taken;
   const state = service.snapshot();
-  const { planned, key, needsRecentSignIn } = goingBackTo(document, state);
+  const back = goingBackTo(document, state);
+  const { planned, key, needsRecentSignIn } = back;
   const preview: RevertPreview = {
     version,
     at: document.at,
     by: document.by,
     base: state.storeVersion,
     nowKnown: state.held !== null || state.refused?.shown !== null,
-    changes: revertChanges(document, state, planned),
+    changes: revertChanges(document, state, back),
     key,
     problems: shownProblems(planned.problems),
     needsRecentSignIn,

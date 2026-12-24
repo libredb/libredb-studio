@@ -16,6 +16,7 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
     defaultsByProvider: null,
     fixedAtBuild: false,
     control: null,
+    needsRecentSignIn: false,
     lockedBy: null,
     stored: null,
     copy: null,
@@ -93,6 +94,13 @@ export function signInLimitRow(limits: Limits = {}): SettingRow {
   return editedRow({ ...setting, control }, limits);
 }
 
+/** How long a new MCP token stays valid, which is counted in days. */
+export function tokenLifetimeRow(limits: Limits = {}): SettingRow {
+  const control = { kind: "number", min: 1, max: 365, zero: null, unit: "days" } as const;
+  const setting = { name: "LIBREDB_MCP_TOKEN_TTL_DAYS", group: "mcp", label: "Token lifetime", default: "30" } as const;
+  return editedRow({ ...setting, control }, limits);
+}
+
 export function limitRows(limits: Limits = {}): SettingRow[] {
   return [
     limitRow(DOWNLOAD, "Largest download", "downloads are off", limits),
@@ -119,7 +127,11 @@ export function settingsAnswer(answer: Partial<SettingsAnswer> = {}): SettingsAn
     readOnly: null,
     record: settingsRecord(),
     signedInRecently: true,
-    states: { ai: { on: true, sentence: null }, agent: { on: true, sentence: null } },
+    states: {
+      ai: { on: true, sentence: null },
+      agent: { on: true, sentence: null },
+      mcp: { on: true, sentence: null },
+    },
     warnings: [],
     history: [],
     settings: limitRows(),

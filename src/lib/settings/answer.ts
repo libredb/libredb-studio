@@ -33,7 +33,7 @@ export interface NumberControl {
   readonly max: number | null;
   /** What 0 does where it is accepted beside the range, or null where it is not. */
   readonly zero: string | null;
-  readonly unit: "bytes" | "tokens" | "ms" | "s" | "requests" | "attempts";
+  readonly unit: "bytes" | "tokens" | "ms" | "s" | "days" | "requests" | "attempts";
   /** Why the page takes no number below `min` or above `max`, each as a sentence, where the variable takes one. */
   readonly reason?: { readonly below?: string; readonly above?: string };
 }
@@ -103,6 +103,8 @@ export interface SettingRow {
   readonly fixedAtBuild: boolean;
   /** How the page edits it; null for a setting that is changed only in the environment. */
   readonly control: SettingControl | null;
+  /** Whether a change of it on the page needs a sign-in from the last 10 minutes. */
+  readonly needsRecentSignIn: boolean;
   /** The variable that keeps a value saved on the page out of force, or null. */
   readonly lockedBy: string | null;
   /**
@@ -150,7 +152,7 @@ export interface SettingsRecord {
 /** Whether a feature works on this server, asked of the code the feature itself asks. */
 export interface FeatureState {
   readonly on: boolean;
-  /** What is missing or keeps it off, or null while it is on. */
+  /** What is missing or keeps it off; null while it is on, and for MCP also while only its switch is off. */
   readonly sentence: string | null;
 }
 
@@ -191,10 +193,11 @@ export interface SettingsAnswer {
    */
   readonly signedInRecently: boolean;
   /**
-   * The AI model, as a question asks it, and the agent, as GET /api/agent/config tells an administrator. Both also name a
-   * variable no call can succeed with, and the agent a context window it does not start with.
+   * The AI model, as a question asks it, the agent, as GET /api/agent/config tells an administrator, and MCP, as GET
+   * /api/mcp/token does. The first two also name a variable no call can succeed with, and the agent a context window it
+   * does not start with.
    */
-  readonly states: { readonly ai: FeatureState; readonly agent: FeatureState };
+  readonly states: { readonly ai: FeatureState; readonly agent: FeatureState; readonly mcp: FeatureState };
   /** Empty on a server where nothing can be saved. */
   readonly warnings: readonly SettingsWarning[];
   /**
@@ -253,6 +256,11 @@ export interface RevertChange {
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
+  /**
+   * Only on the MCP token label, where the write makes a new one in place of the version's; `then` is null, as no text is
+   * known yet. With `lockedBy` the label in force does not change, so this ends no token.
+   */
+  readonly renewed?: true;
 }
 
 /** The answer of `GET /api/admin/settings/revert`: what going back to a version changes. */

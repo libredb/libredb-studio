@@ -11,19 +11,29 @@ import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { MCP_TOKEN_LABEL_ENV, readMcpUrl } from "@/lib/mcp/config";
+import { newMcpTokenLabel } from "@/lib/mcp/token-label";
 import { HIGHEST_SETTINGS_VERSION, type SettingsWrite } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import type { SettingsRefusal } from "./answer";
-import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTINGS } from "./definitions";
+import {
+  decidesAboutASecret,
+  EDITABLE_SETTINGS,
+  type EditableSettingName,
+  isEditableSetting,
+  SETTINGS,
+} from "./definitions";
 import { isSettingName } from "./document";
+import { lockFor, lockOf } from "./locks";
 import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
 import { answerInMemory, storedSettings } from "./screen";
 import { settingsReadOnly } from "./screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
 import { shownSentence } from "./shown";
 import type { SettingsAction, SettingsSnapshot } from "./stored";
-import { lockOf } from "./stored-source";
+import { storedSource } from "./stored-source";
 import { type Problems, problemsOf } from "./validate";
+import { settingSource } from "./values";
 
 type Texts = Readonly<Record<string, string>>;
 
@@ -144,15 +154,13 @@ function locked(names: readonly EditableSettingName[], purpose: ChangePurpose): 
   const own: string[] = [];
   const byAnother = new Map<string, string[]>();
   for (const name of names) {
-    const variable = lockOf(name);
-    if (variable === name) own.push(name);
-    else if (variable !== null) byAnother.set(variable, [...(byAnother.get(variable) ?? []), name]);
+    const lock = lockFor(name);
+    if (lock?.variable === name) own.push(name);
+    else if (lock !== null) byAnother.set(lock.words, [...(byAnother.get(lock.words) ?? []), name]);
   }
-  const sentences = [...byAnother].map(([variable, held]) => {
-    // The other variables are the model's key, which locks by being there, and the private network guard, which is a switch.
-    const state = isEditableSetting(variable) ? "set" : "on";
-    return `${listed.format(held)} cannot be changed here while ${variable} is ${state} in the environment of the server.`;
-  });
+  const sentences = [...byAnother].map(
+    ([words, held]) => `${listed.format(held)} cannot be changed here while ${words} in the environment of the server.`,
+  );
   if (own.length > 0) {
     const are = own.length === 1 ? "is" : "are";
     sentences.unshift(
@@ -164,13 +172,6 @@ function locked(names: readonly EditableSettingName[], purpose: ChangePurpose): 
     names: names.filter((name) => lockOf(name) !== null),
   });
 }
-
-const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
-  SETTINGS.filter((setting) => setting.class === "public").map(({ name }) => name),
-);
-
-/** Whether `name` is a secret or decides where one is sent, which one this Studio does not know may do. */
-export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);
 
 export const signInAgain = (purpose: ChangePurpose = "saved"): RefusedChange =>
   refuse(
@@ -232,6 +233,8 @@ export interface ChangedSettings {
   readonly problems: Problems;
   /** Whether the result takes the place of the whole store, with the rows nobody here can see. */
   readonly startOver: boolean;
+  /** Whether a person typed the MCP token label for this change; without it `plannedChange` judges the one in `record`. */
+  readonly typedLabel?: boolean;
 }
 
 /** The outcome of a change that `refusedChange` let pass, made on `held`. */
@@ -263,7 +266,33 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
   // Starting over keeps nothing nobody asked for, so a sealed row that no record names goes too.
   const keeps = (name: string) => (name === MODEL_KEY ? key === "stays" || (key === "none" && !startOver) : !startOver);
   const kept = (texts: Texts): Texts => Object.fromEntries(Object.entries(texts).filter(([name]) => keeps(name)));
-  return { record: { values, secrets: kept(held.secrets), sealed: kept(held.sealed) }, typedKey, problems, startOver };
+  const record = { values, secrets: kept(held.secrets), sealed: kept(held.sealed) };
+  // Starting over sends the whole record, the label of which nobody typed for it.
+  const typedLabel = !startOver && Object.hasOwn(set, MCP_TOKEN_LABEL_ENV);
+  return { record, typedKey, problems, startOver, typedLabel };
+}
+
+/** The address MCP has with `values` in the store, null for none that can be used. */
+function mcpAddressWith(values: Texts): string | null {
+  const url = readMcpUrl(settingSource(storedSource({ values, secrets: {}, sealed: {} })));
+  return url.ok ? url.value : null;
+}
+
+/**
+ * `values` with the MCP token label of the result. A token is bound to the label and the address, so a label that stays
+ * while the address changes would let tokens of an earlier time work again once their address is back. The label
+ * therefore stays only where a person typed it for this change, or where it is the one this Studio holds and the address
+ * in force stays too; any other gives way to a new one. Over a refused record it also has to be the one that record
+ * shows: another Studio may have replaced the label there, and a record that shows none does not say that it did not.
+ */
+function withTokenLabel(state: SettingsSnapshot, { record: { values }, typedLabel = false }: ChangedSettings): Texts {
+  const label = values[MCP_TOKEN_LABEL_ENV];
+  if (label === undefined || typedLabel) return values;
+  const held = state.held?.values ?? {};
+  const isHeld = label === held[MCP_TOKEN_LABEL_ENV];
+  const isNewest = state.refused === null || state.refused.shown?.[MCP_TOKEN_LABEL_ENV] === label;
+  if (isHeld && isNewest && mcpAddressWith(held) === mcpAddressWith(values)) return values;
+  return { ...values, [MCP_TOKEN_LABEL_ENV]: newMcpTokenLabel() };
 }
 
 /** `problems` as a person may read them: the sentence of a reader can quote a value that is shown nowhere. */
@@ -283,10 +312,11 @@ export interface PlannedChange {
 }
 
 /**
- * What a change of any kind writes over the store as `state` has it: a key that came with it is sealed for the values of
- * the result, and every sealed row the result neither keeps nor writes goes. Starting over leaves it to the store to
- * find those, because the store hands over no row at all once they are too long together. Any other change names them:
- * the rows Studio saw, and those of the secrets that the record in force names and the new one does not.
+ * What a change of any kind writes over the store as `state` has it: the MCP token label is the one `withTokenLabel`
+ * gives, a key that came with it is sealed for the values of the result, and every sealed row the result neither keeps
+ * nor writes goes. Starting over leaves it to the store to find those, because the store hands over no row at all once
+ * they are too long together. Any other change names them: the rows Studio saw, and those of the secrets that the record
+ * in force names and the new one does not.
  */
 export function plannedChange(state: SettingsSnapshot, changed: ChangedSettings): PlannedChange {
   const { record, typedKey, problems, startOver } = changed;
@@ -297,7 +327,7 @@ export function plannedChange(state: SettingsSnapshot, changed: ChangedSettings)
   const dropped = Object.keys(state.held?.secrets ?? {}).filter((name) => !Object.hasOwn(secrets, name));
   const goes = new Set([...Object.keys(state.sealed), ...dropped].filter((name) => !stays.has(name)));
   return {
-    values: record.values,
+    values: withTokenLabel(state, changed),
     secrets,
     seal,
     remove: startOver ? { allBut: [...stays] } : [...goes],

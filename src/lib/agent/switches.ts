@@ -9,7 +9,7 @@ import { RefusedBeforeSendError } from "@/lib/db/errors";
 import { USER_CONNECTIONS_AI_ENV } from "@/lib/config/user-connections-ai";
 import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
-import type { StoredSettingName } from "@/lib/settings/definitions";
+import type { EditableSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { readSetting, settingsUpToDate } from "@/lib/settings/values";
 import { AGENT_ENABLED_ENV, isAgentSwitchedOff } from "./config";
@@ -53,7 +53,7 @@ export async function refuseSwitchedOff(connectionId: string): Promise<void> {
 
 /** The sentence of the switch that is not known, so that no work on this connection begins, or null. */
 export function unknownSwitch(connectionId: string): string | null {
-  const names: readonly StoredSettingName[] = isOwnConnectionId(connectionId)
+  const names: readonly EditableSettingName[] = isOwnConnectionId(connectionId)
     ? [AGENT_ENABLED_ENV, USER_CONNECTIONS_AI_ENV]
     : [AGENT_ENABLED_ENV];
   for (const name of names) {

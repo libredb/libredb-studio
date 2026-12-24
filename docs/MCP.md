@@ -7,7 +7,7 @@ MCP is separate from Studio's in-app agent ([AGENT.md](./AGENT.md)); the two sha
 
 ## Enabling it
 
-MCP is off by default and is set by four variables, read on every request:
+MCP is off by default and has four settings, read on every request:
 
 | Variable | What it sets |
 | --- | --- |
@@ -16,10 +16,11 @@ MCP is off by default and is set by four variables, read on every request:
 | `LIBREDB_MCP_TOKEN_LABEL` | Any non-empty value; the token signing key is derived from `JWT_SECRET` under it. |
 | `LIBREDB_MCP_TOKEN_TTL_DAYS` | How many days a token is valid, 1 to 365, 30 by default. |
 
-While `LIBREDB_MCP_URL` is not set, a Studio started with `npx` uses the launcher's own address, made from `--host` and `--port`.
+Each is a variable of the environment, or a value an administrator saves on the server with `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)); a variable wins over a saved value.
+While `LIBREDB_MCP_URL` is neither set nor saved, a Studio started with `npx` uses the launcher's own address, made from `--host` and `--port`.
 While the settings store has not answered since the start, or the record found at the start is refused, Studio does not use that address: every token gets HTTP 401 and minting one answers 409.
 The Helm chart writes all four from `mcp.enabled`, `mcp.url`, `mcp.tokenLabel` and `mcp.tokenTtlDays`, and refuses to render with `mcp.enabled=true` and no URL or label.
-Governance mode, the Kubernetes access review and a sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER` each hold MCP off, whatever the variables say.
+Governance mode, the Kubernetes access review and a sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER` each hold MCP off, whatever the settings say.
 
 ## Opting connections in
 
@@ -85,10 +86,16 @@ The screen reads its status from `GET /api/mcp/token`, which reads the seed file
 Its count of the connections a token reaches includes the user's own ticked connections while the server allows them.
 When a read fails the count is unknown, and the answer's problems name the read that failed, the seed file or the stored connections; the count sentence on the screen does not say which.
 
-A token carries its owner's role at minting time and is valid at most until it expires or the label changes.
+A token carries its owner's role at minting time and is valid at most until it expires or the label or the address changes.
+Turning MCP off refuses every token, and turning it on again accepts the same ones.
 With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
 Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
 Changing `LIBREDB_MCP_TOKEN_LABEL` revokes every token at once.
+A label that was used before accepts the unexpired tokens of its time again, so choose a new one each time.
+Saving another address on the server replaces a saved label with a new one, unless the same save names a label.
+Saving another address or label there needs a sign-in from the last ten minutes.
+While a variable holds the label, Studio cannot replace it: an address that was used before accepts the unexpired tokens of its time again.
+Change the variable to end them.
 Without server storage, or with OIDC sign-in, a token outlives the person's removal, so to offboard one, stop them signing in, then change the label once ten minutes have passed.
 A token of an account in the server store ends sooner, at its next call once the account is deleted, disabled, given another role, has its password reset or has a passkey removed.
 A token is a bearer credential: give an https address unless Studio runs on the same computer.

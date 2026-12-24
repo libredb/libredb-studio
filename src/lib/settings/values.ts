@@ -13,7 +13,7 @@
  *
  * It imports nothing at run time, because src/proxy.ts may reach it and must never load the store.
  */
-import type { StoredSettingName } from "./definitions";
+import type { EditableSettingName } from "./definitions";
 
 /** Why a stored value is not known. */
 export type UnknownReason =
@@ -35,7 +35,7 @@ export type SettingReading =
   | { readonly from: "default" }
   | { readonly from: "unknown"; readonly reason: UnknownReason };
 
-export type SettingSource = (name: StoredSettingName) => SettingReading;
+export type SettingSource = (name: EditableSettingName) => SettingReading;
 
 /** What a reader needs of the service that holds the stored settings. */
 export interface StoredSettingsReader {
@@ -65,7 +65,7 @@ export function environmentText(name: string): string | undefined {
  * The variable that keeps a stored value of `name` out of force, or null. Where the model's key is in the environment,
  * the provider and the address it is sent to come from there too, or are the defaults.
  */
-export function lockedBy(name: StoredSettingName): string | null {
+export function lockedBy(name: EditableSettingName): string | null {
   if (environmentText(name) !== undefined) return name;
   const decidesWhereTheKeyGoes = name === "LLM_PROVIDER" || name === "LLM_API_URL";
   return decidesWhereTheKeyGoes && environmentText("LLM_API_KEY") !== undefined ? "LLM_API_KEY" : null;

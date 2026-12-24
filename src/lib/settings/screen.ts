@@ -1,6 +1,6 @@
 /**
  * What GET /api/admin/settings answers: each setting of the server as this process holds it, and the stored settings as
- * a whole, and whether the AI model and the agent work with them.
+ * a whole, and whether the AI model, the agent and MCP work with them.
  *
  * It reads the environment, the constants the settings' own readers fall back to, what the boot recorded and, where this
  * server stores settings, the service that holds them (./stored.ts). For the agent it also asks whether the directory of
@@ -10,7 +10,7 @@
  */
 import {
   type AgentAvailability,
-  agentHoldSentence,
+  agentHold,
   availabilityWhileLedgerIsSilent,
   resolveAgentAvailability,
 } from "@/lib/agent/config";
@@ -28,7 +28,7 @@ import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
 import type { LLMConfig } from "@/lib/llm/types";
 import { providerInEffect, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
-import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHold } from "@/lib/mcp/config";
+import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpChannelStatus, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
@@ -45,15 +45,16 @@ import type {
   StoredValue,
 } from "./answer";
 import {
+  decidesAboutASecret,
   type EditableSettingName,
   isEditableSetting,
-  isMcpSetting,
   type ListedSetting,
   type SettingName,
   SETTINGS,
 } from "./definitions";
 import { isSettingName } from "./document";
 import { environmentCopies } from "./from-environment";
+import { lockOf } from "./locks";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { mayBeShown, shownSentence } from "./shown";
@@ -63,10 +64,10 @@ import {
   type SettingsSnapshot,
   type StoredSettingsService,
 } from "./stored";
-import { judgeStoredText, lockOf } from "./stored-source";
+import { judgeStoredText } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { modelConfig, type Problems, problemsOf } from "./validate";
-import { environmentText, readSetting, type SettingReading } from "./values";
+import { environmentText, launcherMcpUrl, readSetting } from "./values";
 import { WAIT_MS, within } from "./wait";
 import { settingsWarnings } from "./warnings";
 
@@ -124,7 +125,7 @@ const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
 
 /** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
-  LIBREDB_AGENT_ENABLED: agentHoldSentence,
+  LIBREDB_AGENT_ENABLED: () => agentHold()?.problem ?? null,
   LIBREDB_MCP_ENABLED: () => mcpHold()?.problem ?? null,
   STORAGE_PROVIDER: storageProviderProblem,
 };
@@ -156,7 +157,7 @@ function generatedSecrets(): ReadonlySet<SettingName> {
 
 /** Whether Studio answers its readers from the stored value of `name`. */
 function storedInForce(name: EditableSettingName): boolean {
-  return readSetting(name).from === "store";
+  return readSetting(name).from === "store" && lockOf(name) === null;
 }
 
 /** The names and texts of the newest record in the store, in force or not. */
@@ -232,23 +233,23 @@ function editedColumns(
     const unknown = unknownSettingSentence(name, reading.reason);
     return { ...known, source: "unknown", value: null, isSet: false, problem: unknown };
   }
-  if (reading.from !== "environment")
+  if (reading.from === "unknown" || reading.from === "store")
     return { ...known, source: "store", value: known.stored?.held ?? null, isSet: true };
   const value = !secret && mayBeShown(reading.text) ? reading.text : null;
-  return { ...known, source: "environment", value, isSet: true };
+  return { ...known, source: reading.from, value, isSet: true };
 }
 
-/** The value in force of a setting the page does not edit; of these the store holds only those of MCP. */
-function readingOf(name: SettingName): SettingReading {
-  if (isMcpSetting(name)) return readSetting(name);
-  const text = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
-  return text === null ? { from: "default" } : { from: "environment", text };
+/** The default of `name` where it is no constant: the address the launcher gave, unless that may hold a password. */
+function givenDefault(name: SettingName): string | null {
+  const given = name === "LIBREDB_MCP_URL" ? launcherMcpUrl() : null;
+  return given !== null && mayBeShown(given) ? given : null;
 }
 
 function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   const { name } = setting;
   const defaultsByProvider = PROVIDER_DEFAULTS[name] ?? null;
-  const byDefault = defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? null;
+  const byDefault =
+    defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? givenDefault(name);
   const secret = setting.class === "secret";
   const hold = HOLDS[name]?.() ?? null;
   const held = hold === null ? null : { problem: shownSentence(`${hold}.`) };
@@ -262,23 +263,20 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
     defaultsByProvider,
     fixedAtBuild: setting.fixedAtBuild ?? false,
     control: setting.control ?? null,
+    needsRecentSignIn: setting.control !== undefined && decidesAboutASecret(name),
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
-  const reading = readingOf(name);
+  const set = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
   const edited = { lockedBy: null, stored: null, copy: null, problem: limiterSentence(name), ...held };
-  if (reading.from === "unknown") {
-    const unknown = unknownSettingSentence(name, reading.reason);
-    return { ...row, ...edited, source: "unknown", value: null, isSet: false, problem: unknown };
-  }
-  if (reading.from === "default") {
+  if (set === null) {
     return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
   }
   return {
     ...row,
     ...edited,
-    source: facts.generated.has(name) ? "generated" : reading.from,
+    source: facts.generated.has(name) ? "generated" : "environment",
     // The browser's scripts hold what the build wrote, so there is nothing to keep back.
-    value: !secret && (row.fixedAtBuild || mayBeShown(reading.text)) ? reading.text : null,
+    value: !secret && (row.fixedAtBuild || mayBeShown(set)) ? set : null,
     isSet: true,
   };
 }
@@ -295,6 +293,7 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
     defaultsByProvider: null,
     fixedAtBuild: false,
     control: null,
+    needsRecentSignIn: false,
     lockedBy: null,
     stored: null,
     copy: null,
@@ -454,6 +453,15 @@ function windowProblem(): string | null {
   return windowRangeSentence({ total, basis: "setting" });
 }
 
+/** What GET /api/mcp/token tells of MCP; nothing where all that keeps it off is its switch. */
+function mcpState(): FeatureState {
+  const { state, problems } = mcpChannelStatus();
+  const switchedOff = state === "off" && mcpHold() === null && problems.length === 1;
+  if (state === "ready" || switchedOff) return { on: state === "ready", sentence: null };
+  const sentence = problems.map((problem) => problem.replace(/\.$/, "")).join("; ");
+  return { on: false, sentence: shownSentence(`${sentence}.`) };
+}
+
 /** What an answer needs that is waited for. */
 interface Awaited {
   readonly warnings: readonly SettingsWarning[];
@@ -481,7 +489,11 @@ function answerFrom(
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
     record: snapshot === null ? NO_RECORD : recordOf(snapshot),
     signedInRecently: signedInRecently(session),
-    states: { ai: stateOf(ai), agent: stateOf(agent.available ? (ai ?? windowProblem()) : agent.detail) },
+    states: {
+      ai: stateOf(ai),
+      agent: stateOf(agent.available ? (ai ?? windowProblem()) : agent.detail),
+      mcp: mcpState(),
+    },
     warnings,
     history: versions && versions.map(historyLine),
     settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],

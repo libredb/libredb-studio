@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { EDITABLE_SETTINGS, type McpSettingName, type StoredSettingName } from "@/lib/settings/definitions";
+import { EDITABLE_SETTINGS, type McpSettingName, type EditableSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {
   environmentText,
@@ -41,7 +41,7 @@ const MCP: readonly McpSettingName[] = [
   "LIBREDB_MCP_TOKEN_LABEL",
   "LIBREDB_MCP_TOKEN_TTL_DAYS",
 ];
-const STORED: readonly StoredSettingName[] = [...new Set([...EDITABLE_SETTINGS.keys(), ...MCP])];
+const STORED: readonly EditableSettingName[] = [...EDITABLE_SETTINGS.keys()];
 const VARIABLES: readonly string[] = [...STORED, MCP_DEFAULT_URL_ENV];
 
 const before = new Map(VARIABLES.map((name) => [name, process.env[name]]));

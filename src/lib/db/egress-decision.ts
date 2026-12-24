@@ -26,7 +26,7 @@
  * socket egress service every call of the session carries. Every open takes the
  * decision first in the one ordered open check (`./open-check`), and the provider factory (`./factory`) takes it before
  * it caches, dials or builds anything. Beside the connections, the stored settings
- * (`@/lib/settings/stored-source`) ask it whether a stored address of the AI model is used. No other module reads it.
+ * (`@/lib/settings/stored-source` and `@/lib/settings/locks`) ask it whether a stored address of the AI model is used. No other module reads it.
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the setting and who imports
  * this module.
  *

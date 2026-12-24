@@ -8,9 +8,17 @@ import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
 import { DEFAULT_PROVIDER, httpAddress, providerOf, PROVIDERS } from "@/lib/llm/model-defaults";
 import type { LLMConfig } from "@/lib/llm/types";
 import { resolveConfig, validContextWindow, validModelEffort } from "@/lib/llm/utils/config";
+import {
+  MCP_ENABLED_INVALID_MESSAGE,
+  type McpSetting,
+  readMcpSwitch,
+  readMcpTokenTtlDays,
+  readMcpUrl,
+} from "@/lib/mcp/config";
 import { EDITABLE_SETTINGS, type EditableSettingName } from "./definitions";
+import { lockOf } from "./locks";
 import { settingsReadOnly } from "./screen-guard";
-import { judgeStoredText, lockOf, storedSource } from "./stored-source";
+import { judgeStoredText, storedSource } from "./stored-source";
 import { environmentText, readSetting, settingSource, type SettingSource } from "./values";
 
 /** The names with a problem, each with its sentence. */
@@ -75,6 +83,19 @@ function checkAddressVariable(): void {
   );
 }
 
+function checkMcpSwitch(source: SettingSource): void {
+  if (readMcpSwitch(source).state === "invalid") throw new Error(MCP_ENABLED_INVALID_MESSAGE);
+}
+
+/** The check of a reader that says what is wrong in place of throwing. An address nobody gave is missing, not wrong. */
+function checkOfMcp(name: EditableSettingName, read: (source: SettingSource) => McpSetting<unknown>): ReaderCheck {
+  const check = (source: SettingSource) => {
+    const setting = read(source);
+    if (!setting.ok && "text" in source(name)) throw new Error(setting.problem);
+  };
+  return { name, check };
+}
+
 /**
  * The readers that throw for a text they cannot use. Those of the agent's settings never do: they fall back, with a line
  * in the log, and each text the page takes for them is one they use as it stands.
@@ -89,6 +110,9 @@ const READER_CHECKS: readonly ReaderCheck[] = [
     check: (source) => validModelEffort(modelConfig(knownOf(source))),
   },
   { name: "LLM_CONTEXT_WINDOW", check: (source) => validContextWindow(modelConfig(knownOf(source))) },
+  { name: "LIBREDB_MCP_ENABLED", check: checkMcpSwitch },
+  checkOfMcp("LIBREDB_MCP_URL", readMcpUrl),
+  checkOfMcp("LIBREDB_MCP_TOKEN_TTL_DAYS", readMcpTokenTtlDays),
   { name: "OBJECT_DOWNLOAD_MAX_BYTES", check: downloadMaxBytes },
   { name: "OBJECT_UPLOAD_MAX_BYTES", check: uploadMaxBytes },
 ];

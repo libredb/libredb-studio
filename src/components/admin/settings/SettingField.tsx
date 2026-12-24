@@ -40,6 +40,8 @@ function meaning({ zero, unit }: NumberControl, text: string): string | null {
       return counted(number, "request");
     case "attempts":
       return counted(number, "attempt");
+    case "days":
+      return counted(number, "day");
     case "s": {
       const seconds = counted(number, "second");
       return number < 60 ? seconds : `${seconds}, ${inTime(number, 1)}`;

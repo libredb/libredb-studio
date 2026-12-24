@@ -70,12 +70,14 @@ function readsTheSame(name: EditableSettingName, written: string, text: string):
       // The reader of the effort leaves the space out, the one of the provider takes its default for such a name.
       return name === "LLM_MODEL_EFFORT" || written.toLowerCase() === text;
     case "address":
-      return calledAt(written) === calledAt(text);
+      // The address of MCP is stored as its reader writes it, which is the one the tokens are bound to.
+      return name === "LIBREDB_MCP_URL" || calledAt(written) === calledAt(text);
     case "secret":
       // A header is sent without the space at its end, such as the line break of a file.
       return written.replace(/[ \t\r\n]+$/, "") === text;
     case "text":
-      return written === text;
+      // The reader of the token label leaves the space out, the one of the model's name uses it.
+      return name === "LIBREDB_MCP_TOKEN_LABEL" || written === text;
   }
 }
 

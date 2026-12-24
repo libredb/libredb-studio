@@ -12,7 +12,7 @@ import type { SettingControl, SettingGroup } from "./answer";
 /**
  * What may be shown of a setting, stated for each by hand and never guessed from its name:
  * - `secret`: its value never leaves the server;
- * - `identity`: shown; it decides where a secret is sent;
+ * - `identity`: shown; it decides where a secret is sent, or which one is accepted;
  * - `public`: shown.
  */
 export type SettingClass = "secret" | "identity" | "public";
@@ -151,24 +151,28 @@ const DEFINITIONS = {
     label: "MCP server",
     help: "Whether people may connect an AI client of their own to Studio.",
     class: "public",
+    control: { kind: "switch" },
   },
   LIBREDB_MCP_URL: {
     group: "mcp",
     label: "MCP address",
     help: "Address that MCP clients use and every MCP token is bound to.",
-    class: "public",
+    class: "identity",
+    control: { kind: "address" },
   },
   LIBREDB_MCP_TOKEN_LABEL: {
     group: "mcp",
     label: "Token label",
     help: "Text every MCP token is bound to; changing it ends all of them.",
-    class: "public",
+    class: "identity",
+    control: { kind: "text" },
   },
   LIBREDB_MCP_TOKEN_TTL_DAYS: {
     group: "mcp",
     label: "Token lifetime",
     help: "How many days a new MCP token stays valid.",
     class: "public",
+    control: { kind: "number", min: 1, max: 365, zero: null, unit: "days" },
   },
   RATE_LIMIT_LOGIN_MAX: {
     group: "rate-limits",
@@ -915,24 +919,8 @@ export type EditableSettingName = {
   [Name in SettingName]: (typeof DEFINITIONS)[Name] extends { readonly control: SettingControl } ? Name : never;
 }[SettingName];
 
-/** The settings of MCP, which the store may hold as well. */
-export type McpSettingName =
-  "LIBREDB_MCP_ENABLED" | "LIBREDB_MCP_URL" | "LIBREDB_MCP_TOKEN_LABEL" | "LIBREDB_MCP_TOKEN_TTL_DAYS";
-
-const MCP_SETTINGS: ReadonlySet<string> = new Set<McpSettingName>([
-  "LIBREDB_MCP_ENABLED",
-  "LIBREDB_MCP_URL",
-  "LIBREDB_MCP_TOKEN_LABEL",
-  "LIBREDB_MCP_TOKEN_TTL_DAYS",
-]);
-
-/** Whether `name` is a setting of MCP: the store may hold one, but no control says yet how it is edited or judged. */
-export function isMcpSetting(name: string): name is McpSettingName {
-  return MCP_SETTINGS.has(name);
-}
-
-/** A setting the store may hold. */
-export type StoredSettingName = EditableSettingName | McpSettingName;
+/** The settings of MCP, all of which the page edits. */
+export type McpSettingName = Extract<EditableSettingName, `LIBREDB_MCP_${string}`>;
 
 /** The control of each setting the page edits. */
 export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(
@@ -946,3 +934,13 @@ export function controlOf(name: EditableSettingName): SettingControl {
 export function isEditableSetting(name: string): name is EditableSettingName {
   return EDITABLE_SETTINGS.has(name as EditableSettingName);
 }
+
+const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
+  SETTINGS.filter((setting) => setting.class === "public").map(({ name }) => name),
+);
+
+/**
+ * Whether `name` is a secret, or decides where one is sent or which one is accepted; a name this Studio does not know
+ * may be either. A change of such a setting needs a recent sign-in.
+ */
+export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);

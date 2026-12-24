@@ -208,9 +208,10 @@ When the server fails after the answer began, the answer ends there without an e
 
 ## Saving settings
 
-`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), the newest 20 versions (`history`), whether the AI model and the agent work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
+`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), the newest 20 versions (`history`), whether the AI model, the agent and MCP work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
 A line of `history` says when and by whom a version was saved, what for and which names it changed, and never a value; a version that is not as Studio signed it, or that a newer Studio saved, has only its number and its `state`.
 The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
+`needsRecentSignIn` of a row says whether a change of it needs a sign-in from the last 10 minutes.
 While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`, and `history` is null.
 `history` is also null where the list does not agree with the newest version after three reads.
 
@@ -230,6 +231,17 @@ It is stored for the provider and the address it is saved with.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
 A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
 So is a context window smaller than the agent starts with, and `states.agent` says so.
+MCP turned on without an address or a label is saved too, and `states.mcp` says what is missing; its `sentence` is null also while MCP is off by its switch alone.
+
+Every MCP token is bound to `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`, so a change of either ends the tokens made before.
+A save that changes the address in force and names no label replaces the stored label with a new one, such as `studio-2026-12-24-k7qf`, and so does the first address that comes into force beside a stored label.
+A label in `set` is stored as it was typed, and typing one that was used before accepts the unexpired tokens of its time again.
+Starting over keeps a label only where it is the one this Studio holds, the refused record shows the same one and the address in force stays, and replaces any other; a record of a newer Studio shows none.
+A replaced label is part of the version, the audit event and the answer like any changed setting, and where no label is stored none is added.
+While a variable holds the label, Studio cannot replace it: an address that was used before accepts the unexpired tokens of its time again.
+Change the variable to end them.
+The address in force is that of the server that carries out the change: where the servers of one store have different variables, type a new label to end the tokens.
+
 A save answers for the texts it changes: what is wrong with a variable, or was wrong before, stays on its row and holds nothing up.
 A stored text is answered as a save would store it, and as null where a save would refuse it.
 One that is stored in another spelling is not in force until it is saved as it is answered.
@@ -243,9 +255,9 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 |---|---|---|---|
 | 400 | `settings-invalid` | The body, a name or a value cannot be used | `problems`, a sentence for each name |
 | 413 | `settings-invalid` | The body is over 256 KiB | |
-| 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER` or `LLM_API_URL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
+| 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` or `LIBREDB_MCP_TOKEN_LABEL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
 | 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
-| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, and `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address; removing the stored one is allowed | `names` |
+| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address of the model, and what holds the agent or MCP off (`GOVERNANCE_SOURCE`, `KUBERNETES_ACCESS_REVIEW` or `NEXT_PUBLIC_AUTH_PROVIDER`) for its switch; removing the stored one is allowed | `names` |
 | 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
 | 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |
@@ -275,13 +287,15 @@ Each row of the answer has a `copy`, null where the variable is not set, the pag
   A value the page does not show has one too, because it may hold a password or a key; its variable goes on working.
 - `removable` says that the variable can go from the server that answered: once every variable marked so is deleted there, everything in force on it stays as it is.
 
+The token label and the address of MCP are stored as Studio reads them, and a copied label stays as it is, so the MCP tokens work on over the copy and once the variables are gone.
+
 `LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.
 While `LLM_API_KEY` is in the environment and not copied, neither of the two is `removable`: without its variable the key would go to the default provider.
 Delete `LLM_API_KEY` first or together with `LLM_PROVIDER` and `LLM_API_URL`: while it is there, these two count only from the environment.
 With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address stays in the environment, and so does a provider that needs one and has none there.
 
 The refusals are those of a save without `settings-locked`, and the audit event has the action `copy`.
-`settings-invalid` also answers for a name whose variable is not set, and `settings-sign-in-again` for the key, the provider and the address.
+`settings-invalid` also answers for a name whose variable is not set, and `settings-sign-in-again` for the key, the provider and the address of the model, and for the address and the token label of MCP.
 Nothing is copied while the stored record is not in force.
 
 ### Going back to an earlier version
@@ -291,6 +305,8 @@ Nothing is copied while the stored record is not in force.
 - `changes` compares each value this Studio holds with that of the version, and where it holds none after a start on a record that is not in force, the value that record shows.
   Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
   A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
+  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label in place of the version's; `then` is null there, because no text is known yet.
+  With `lockedBy` beside it the label in force does not change, and the tokens of the address the version has work on.
   `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
 - `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
@@ -304,7 +320,8 @@ Nothing is copied while the stored record is not in force.
 `baseVersion` is the `base` of the preview, and `at` and `key` are what it said.
 Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
-The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it.
+The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
+That one stays only where the version has the label this Studio holds, a record that is not in force shows the same one, and the address in force stays; otherwise a new one is made, so no token of an earlier time is accepted again, unless a variable holds the label ([Saving settings](#saving-settings)).
 A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.
@@ -314,7 +331,7 @@ Both methods refuse as a save does, with these differences:
 
 - A `version` that is no whole number from 1 to 2147483647 is 400 `settings-invalid`.
 - A version the store does not hold, that is not as Studio signed it, or that a newer Studio saved is 409 `settings-record-refused`.
-- 403 `settings-sign-in-again` is for a version with another provider or address, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
+- 403 `settings-sign-in-again` is for a version with another provider or address of the model, or another address or token label of MCP, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
 - No variable refuses it, so there is no `settings-locked`.
 
 Each `POST` that changes something or is refused is one `settings` audit event with the action `revert`; its `details` names the version gone back to.

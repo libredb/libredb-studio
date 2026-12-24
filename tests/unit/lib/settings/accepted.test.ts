@@ -6,8 +6,10 @@ import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { BUCKETS } from "@/lib/api/rate-limit";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress } from "@/lib/llm/model-defaults";
+import { MCP_TOKEN_TTL_DAYS_DEFAULT } from "@/lib/mcp/config";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
 import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "@/lib/settings/definitions";
+import { MCP_ACCEPTED, MCP_READERS, MCP_REFUSED } from "../../../helpers/mcp-setting-texts";
 import type { ModelSettingName } from "../../../helpers/stored-settings";
 
 /** The default of each editable setting, null for one without; a new editable setting does not compile until it is here. */
@@ -22,6 +24,10 @@ const READER_DEFAULTS: Record<EditableSettingName, string | null> = {
   LIBREDB_AGENT_THREAD_CONTEXT: "true",
   AGENT_MODEL_TURN_TIMEOUT_MS: String(AGENT_MODEL_TURN_TIMEOUT_MS),
   LIBREDB_AI_ON_USER_CONNECTIONS: "false",
+  LIBREDB_MCP_ENABLED: "false",
+  LIBREDB_MCP_URL: null,
+  LIBREDB_MCP_TOKEN_LABEL: null,
+  LIBREDB_MCP_TOKEN_TTL_DAYS: String(MCP_TOKEN_TTL_DAYS_DEFAULT),
   RATE_LIMIT_LOGIN_MAX: String(BUCKETS.login_client.maxDefault),
   RATE_LIMIT_LOGIN_WINDOW_SEC: String(BUCKETS.login_client.windowDefault),
   RATE_LIMIT_LOGIN_ACCOUNT_MAX: String(BUCKETS.login_account.maxDefault),
@@ -93,19 +99,50 @@ describe("AGENT_MODEL_TURN_TIMEOUT_MS", () => {
   });
 });
 
-describe.each(["LIBREDB_AGENT_ENABLED", "LIBREDB_AGENT_THREAD_CONTEXT", "LIBREDB_AI_ON_USER_CONNECTIONS"] as const)(
-  "the switch %s",
-  (name) => {
-    test("is stored as true or false", () => {
-      expect(acceptedText(name, "true")).toEqual({ text: "true" });
-      expect(acceptedText(name, " false\n")).toEqual({ text: "false" });
-    });
+describe.each([
+  "LIBREDB_AGENT_ENABLED",
+  "LIBREDB_AGENT_THREAD_CONTEXT",
+  "LIBREDB_AI_ON_USER_CONNECTIONS",
+  "LIBREDB_MCP_ENABLED",
+] as const)("the switch %s", (name) => {
+  test("is stored as true or false", () => {
+    expect(acceptedText(name, "true")).toEqual({ text: "true" });
+    expect(acceptedText(name, " false\n")).toEqual({ text: "false" });
+  });
 
-    test.each(["on", "off", "1", "0", "yes", "TRUE", "maybe"])("takes no other spelling, such as %j", (typed) => {
-      expect(acceptedText(name, typed)).toEqual({ problem: "Choose true or false." });
-    });
-  },
-);
+  test.each(["on", "off", "1", "0", "yes", "TRUE", "maybe"])("takes no other spelling, such as %j", (typed) => {
+    expect(acceptedText(name, typed)).toEqual({ problem: "Choose true or false." });
+  });
+});
+
+describe("the settings of MCP", () => {
+  test.each(MCP_ACCEPTED)("%s takes %j as %j, and its reader makes the same of both", (name, typed, text) => {
+    expect(acceptedText(name, typed)).toEqual({ text });
+    expect(acceptedText(name, text)).toEqual({ text });
+    const read = (given: string) => MCP_READERS[name](() => ({ from: "store", text: given }));
+    expect(read(text)).toEqual(read(typed));
+    // The stored text is in the reader's own spelling.
+    expect(read(text)).toMatchObject(name === "LIBREDB_MCP_ENABLED" ? {} : { ok: true });
+    const reading = read(text);
+    if ("value" in reading) expect(String(reading.value)).toBe(text);
+  });
+
+  test.each(MCP_REFUSED)("%s refuses %j", (name, typed, problem) => {
+    expect(acceptedText(name, typed)).toEqual({ problem });
+  });
+
+  test("an address the reader refuses is refused, and one that is too long written out as well", () => {
+    for (const [name, typed] of MCP_REFUSED) {
+      if (name !== "LIBREDB_MCP_URL" || typed.trim() === "" || typed.includes("\u200b")) continue;
+      expect(
+        MCP_READERS[name](() => ({ from: "store", text: typed })),
+        typed,
+      ).toMatchObject({ ok: false });
+    }
+    const long = `https://studio.test/${"\u00e9".repeat(1000)}/api/mcp`;
+    expect(acceptedText("LIBREDB_MCP_URL", long)).toEqual({ problem: ADDRESS_TOO_LONG });
+  });
+});
 
 const SIGN_IN_LIMIT = "Type a whole number of attempts from 3 to 1000000, or 0: no limit.";
 const SIGN_IN_WINDOW = "Type a whole number of seconds from 1 to 900.";

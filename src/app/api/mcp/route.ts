@@ -9,10 +9,10 @@ import { auditMcpDenial, authenticateMcpRequest, mcpRevokedTokenResponse } from 
 import {
   isMcpHeldByGovernance,
   MCP_ENABLED_INVALID_MESSAGE,
-  MCP_PATH,
   type McpSwitchReading,
   readMcpSwitch,
 } from "@/lib/mcp/config";
+import { MCP_PATH } from "@/lib/mcp/setting-rules";
 import { mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
 import { preprocessMcpPost, recordInvalidArguments } from "@/lib/mcp/preprocess";
 import { mcpHandler, mcpHandlerFor } from "@/lib/mcp/server";
