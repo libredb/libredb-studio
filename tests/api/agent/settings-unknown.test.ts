@@ -184,7 +184,7 @@ describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
   });
 });
 
-test("a request prints the line about a misspelled provider once", async () => {
+test("a request to an agent that is off prints the line about a misspelled provider once", async () => {
   remove();
   remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
   process.env.LLM_PROVIDER = "opnai";
