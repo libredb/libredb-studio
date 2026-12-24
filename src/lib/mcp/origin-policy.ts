@@ -19,8 +19,8 @@ import { readMcpUrl } from "./config";
  * Origin check and the token. The allowlists are the localhost names and the ALLOWED_ORIGINS hosts,
  * never the request's Host or X-Forwarded-Host, which under rebinding carry the attacker's name.
  * The Host list also takes the canonical URL's host; the Origin list does not, because it runs
- * before the token, and an answer that changed with LIBREDB_MCP_URL would tell an unauthenticated
- * caller whether MCP is configured. MCP clients are not browsers and send no Origin, so only a
+ * before the token, and an answer that changed with the address would tell an unauthenticated
+ * caller which address is configured. MCP clients are not browsers and send no Origin, so only a
  * browser-based client needs its origin in ALLOWED_ORIGINS. The SDK's validators ignore ports,
  * refuse a present but unparseable Origin, and refuse a missing Host.
  */
