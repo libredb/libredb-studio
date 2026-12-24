@@ -52,6 +52,7 @@ import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtur
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMStreamError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { OVERFLOW_ANSWERS } from "../fixtures/llm/context-overflow";
 import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
@@ -3623,7 +3624,7 @@ describe("the window decides whether a run starts", () => {
         service: b.service,
         model: await createAgentModel(),
         resources: b.resources,
-        readWindow: windowForQuestion,
+        readWindow: (loadTimeoutMs) => windowForQuestion(resolveConfig(), loadTimeoutMs),
       });
 
       await expect(drove).rejects.toMatchObject({ name: "ModelWindowTooSmallError", windowTokens: 4_096 });
@@ -3659,7 +3660,7 @@ describe("the window decides whether a run starts", () => {
         service: b.service,
         model: await createAgentModel(),
         resources: b.resources,
-        readWindow: windowForQuestion,
+        readWindow: (loadTimeoutMs) => windowForQuestion(resolveConfig(), loadTimeoutMs),
       });
 
       await expect(drove).rejects.toThrow(LLMContextLengthError);

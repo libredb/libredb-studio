@@ -45,6 +45,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMContextLengthError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 import type { QueryResult } from "@/lib/types";
 import { sentQuestion } from "../helpers/agent-question";
@@ -942,8 +943,12 @@ describe("a server that writes the refused input into its error", () => {
 
     expect((failure as Error).message).toContain(repeated);
     const scrub = secretsTextScrub([]);
-    expect(modelErrorOf(failure, scrub)).toEqual({ status: 400, code: "invalid_input", message: WITHHELD });
-    const logged = loggedModelFailure(failure, scrub) as Error;
+    expect(modelErrorOf(failure, scrub, resolveConfig())).toEqual({
+      status: 400,
+      code: "invalid_input",
+      message: WITHHELD,
+    });
+    const logged = loggedModelFailure(failure, scrub, resolveConfig()) as Error;
     expect(logged.message).toBe(WITHHELD);
     expect(logged.stack).not.toContain(repeated);
   });
@@ -952,7 +957,10 @@ describe("a server that writes the refused input into its error", () => {
     const { failure } = await ask({
       script: () => ({ status: 400, body: { error: { message: "Unknown field: top_k" } } }),
     });
-    expect(modelErrorOf(failure, secretsTextScrub([]))).toEqual({ status: 400, message: "Unknown field: top_k" });
+    expect(modelErrorOf(failure, secretsTextScrub([]), resolveConfig())).toEqual({
+      status: 400,
+      message: "Unknown field: top_k",
+    });
   });
 });
 

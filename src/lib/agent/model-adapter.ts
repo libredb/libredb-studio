@@ -60,11 +60,22 @@ export interface AgentModel {
    * Carried here so every call can send it without reading the environment outside `src/lib/llm`.
    */
   readonly effort?: LLMModelEffort;
+  /**
+   * The address the model is asked at; absent where the configuration resolves to none, as for Gemini's own. It tells
+   * two servers with one model name apart, and it may name an internal host, so it is never logged, recorded or
+   * answered.
+   */
+  readonly apiUrl?: string;
 }
 
 export interface AgentModelOptions {
   /** Overrides handed to `resolveConfig`, the same shape `createLLMProvider` takes. */
   readonly config?: Partial<LLMConfig>;
+  /**
+   * A configuration that is resolved already, taken as it is in place of `config`: no setting is read again. An override
+   * cannot say that a setting is absent, so a drive hands its configuration on here.
+   */
+  readonly resolved?: LLMConfig;
   /**
    * The SDK providers document `fetch` as the interception point for tests and
    * proxies; injecting it keeps the suite off a global stub, which would leak
@@ -82,7 +93,7 @@ export interface AgentModelOptions {
  *         configured reasoning effort (`effort_refused`).
  */
 export async function createAgentModel(options: AgentModelOptions = {}): Promise<AgentModel> {
-  const config = resolveConfig(options.config);
+  const config = options.resolved ?? resolveConfig(options.config);
   validateConfig(config);
   const adapter = resolveAgentProviderAdapter(config.provider);
   const effort = validModelEffort(config);
@@ -94,6 +105,7 @@ export async function createAgentModel(options: AgentModelOptions = {}): Promise
       modelId: config.model,
       model: await adapter.createModel(config, options.fetch),
       ...(effort === undefined ? {} : { effort }),
+      ...(config.apiUrl === undefined ? {} : { apiUrl: config.apiUrl }),
     };
   } catch (error) {
     if (error instanceof LLMError) throw error;

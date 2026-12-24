@@ -18,6 +18,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as realRunStore from "@/lib/agent/run-store";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import * as realLlmConfig from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 import {
   ConnectionError,
@@ -67,7 +68,9 @@ const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unkn
 
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
-const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
+const readConfig = realLlmConfig.resolveConfig;
+const mockResolveConfig = mock(() => readConfig());
+const mockCreateAgentModel = mock(async (_options?: unknown) => ({ provider: "gemini", modelId: "gemini-3-pro" }));
 const mockAccountAllowsRun = mock<(username: string) => Promise<boolean>>(async () => true);
 
 type InvestigationCall = Pick<AgentInvestigationOptions, "resources" | "readWindow">;
@@ -85,6 +88,7 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   resolveServedConnection: servedResolveOver(mockResolveConnection),
 }));
 mock.module("@/lib/local-accounts", () => ({ ...realLocalAccounts, accountAllowsRun: mockAccountAllowsRun }));
+mock.module("@/lib/llm/utils/config", () => ({ ...realLlmConfig, resolveConfig: mockResolveConfig }));
 mock.module("@/lib/agent/model-adapter", () => ({ createAgentModel: mockCreateAgentModel }));
 mock.module("@/lib/agent/investigation", () => ({ runInvestigation: mockRunInvestigation }));
 
@@ -180,6 +184,43 @@ describe("driveAgentRun", () => {
     } finally {
       await server.stop(true);
     }
+  });
+
+  test("resolves the model configuration once, and its model and its error text are of that one", async () => {
+    const began = `sk-${crypto.randomUUID()}`;
+    process.env.LLM_API_KEY = began;
+    await openRun("arun_oneconfig");
+    mockResolveConfig.mockClear();
+    mockRunInvestigation.mockImplementationOnce(async () => {
+      process.env.LLM_API_KEY = `sk-${crypto.randomUUID()}`;
+      throw new LLMError(`Incorrect key ${began}`, "gemini");
+    });
+
+    const outcome = await driveAgentRunOutcome("arun_oneconfig");
+
+    expect(mockResolveConfig).toHaveBeenCalledTimes(1);
+    const resolved = mockResolveConfig.mock.results[0].value;
+    expect(mockCreateAgentModel).toHaveBeenLastCalledWith({ resolved });
+    expect(outcome).toMatchObject({ kind: "failed", modelConfig: resolved });
+    expect(JSON.stringify(await (await getAgentRunService()).status("arun_oneconfig"))).not.toContain(began);
+  });
+
+  test("a configuration that does not resolve ends the run as an unusable model does, with its own sentence", async () => {
+    const sentence = "The model settings could not be read.";
+    await openRun("arun_noconfig");
+    mockCreateAgentModel.mockClear();
+    mockResolveConfig.mockImplementationOnce(() => {
+      throw new LLMConfigError(sentence, "gemini");
+    });
+
+    await expect(driveAgentRun("arun_noconfig")).rejects.toThrow(sentence);
+
+    expect(mockCreateAgentModel).not.toHaveBeenCalled();
+    const finished = (await (await getAgentRunService()).status("arun_noconfig"))?.record.events.find(
+      (event) => event.kind === "run-finished",
+    );
+    expect(finished).toMatchObject({ status: "failed", reason: "model-unavailable" });
+    expect(finished).not.toHaveProperty("modelError");
   });
 
   test("refuses a run that does not exist", async () => {

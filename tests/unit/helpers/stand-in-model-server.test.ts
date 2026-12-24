@@ -130,30 +130,42 @@ describe("what the stand-in answers", () => {
 describe("the window the stand-in states", () => {
   test.each(["vllm", "llama.cpp"] as const)("as %s, and it can be changed while the server runs", async (states) => {
     await start({ states, window: 16_384 });
-    expect(await windowForQuestion(1_000)).toEqual({ total: 16_384, basis: "served", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 16_384,
+      basis: "served",
+      overflow: "error",
+    });
 
     server.window = 32_768;
-    expect((await windowForQuestion(1_000)).total).toBe(32_768);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(32_768);
   });
 
   test("not at all", async () => {
     await start({ states: "nothing" });
-    expect((await windowForQuestion(1_000)).basis).toBe("assumed");
+    expect((await windowForQuestion(resolveConfig(), 1_000)).basis).toBe("assumed");
   });
 
   test("as a llama.cpp router, only once a completion loaded the model", async () => {
     await start({ states: "llama.cpp", window: 4_096, loaded: false, script: [{ text: "Done." }] });
-    expect((await windowForQuestion(1_000)).basis).toBe("assumed");
+    expect((await windowForQuestion(resolveConfig(), 1_000)).basis).toBe("assumed");
 
     await turn("Hello.");
-    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 4_096,
+      basis: "served",
+      overflow: "error",
+    });
   });
 
   test("as an Ollama, only once the model was asked for", async () => {
     await start({ states: "ollama", window: 4_096, loaded: false });
 
     expect(await modelWindowAnswer()).toMatchObject({ notLoaded: true });
-    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "silent" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 4_096,
+      basis: "served",
+      overflow: "silent",
+    });
     expect(server.asked).toContain("POST /api/generate");
   });
 });
@@ -187,6 +199,6 @@ describe("a request that does not fit", () => {
     await start({ window: 32_768, capacity: 4_096, overflow: "cut", script: [{ text: "x" }] });
 
     expect((await turn(long)).input).toBeLessThan(100);
-    expect((await windowForQuestion(1_000)).total).toBe(32_768);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(32_768);
   });
 });

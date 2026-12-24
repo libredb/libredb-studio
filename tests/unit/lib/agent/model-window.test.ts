@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { modelWindowAnswer, WINDOW_ANSWER_TTL_MS, windowForQuestion } from "@/lib/agent/model-window";
 import { LLMConfigError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import * as answers from "../../../fixtures/agent/window/server-answers";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
 
@@ -49,9 +50,13 @@ describe("the window a question starts with", () => {
     let served = 32_768;
     routes["GET /v1/models"] = () => list({ max_model_len: served })();
 
-    expect(await windowForQuestion(1_000)).toEqual({ total: 32_768, basis: "served", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 32_768,
+      basis: "served",
+      overflow: "error",
+    });
     served = 8_192;
-    expect((await windowForQuestion(1_000)).total).toBe(8_192);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(8_192);
   });
 
   test("an Ollama model loaded with another size between two questions is seen", async () => {
@@ -60,16 +65,24 @@ describe("the window a question starts with", () => {
     routes["GET /api/ps"] = () => answers.ollamaLoaded("qwen3:0.6b", size);
     routes["POST /api/generate"] = () => answers.OLLAMA_LOAD_DONE;
 
-    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "silent" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 4_096,
+      basis: "served",
+      overflow: "silent",
+    });
     size = 32_768;
-    expect((await windowForQuestion(1_000)).total).toBe(32_768);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(32_768);
   });
 
   test("a declared window is asked for once", async () => {
     routes["GET /v1/models"] = list({ context_window: 131_072 });
 
-    await windowForQuestion(1_000);
-    expect(await windowForQuestion(1_000)).toEqual({ total: 131_072, basis: "declared", overflow: "error" });
+    await windowForQuestion(resolveConfig(), 1_000);
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 131_072,
+      basis: "declared",
+      overflow: "error",
+    });
     expect(asked).toEqual(["GET /v1/models"]);
   });
 
@@ -81,30 +94,42 @@ describe("the window a question starts with", () => {
       ],
     });
 
-    await windowForQuestion(1_000);
+    await windowForQuestion(resolveConfig(), 1_000);
     configure("custom", "n");
-    expect((await windowForQuestion(1_000)).total).toBe(65_536);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(65_536);
   });
 
   test("a llama.cpp router's window is read once its model is loaded, and the trained length never", async () => {
     configure("custom", "DeepSeek-R1-0528-Qwen3-8B-Q8_0");
     routes["GET /v1/models"] = () => answers.LLAMA_CPP_ROUTER_UNLOADED;
-    expect(await windowForQuestion(1_000)).toEqual({ total: 32_768, basis: "assumed", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 32_768,
+      basis: "assumed",
+      overflow: "error",
+    });
 
     routes["GET /v1/models"] = () => answers.LLAMA_CPP_ROUTER_LOADED;
-    expect(await windowForQuestion(1_000)).toEqual({ total: 4_096, basis: "served", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 4_096,
+      basis: "served",
+      overflow: "error",
+    });
   });
 
   test("a server that did not answer is asked again", async () => {
-    expect(await windowForQuestion(1_000)).toEqual({ total: 32_768, basis: "assumed", overflow: "error" });
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
+      total: 32_768,
+      basis: "assumed",
+      overflow: "error",
+    });
     routes["GET /v1/models"] = list({ context_window: 131_072 });
-    expect((await windowForQuestion(1_000)).total).toBe(131_072);
+    expect((await windowForQuestion(resolveConfig(), 1_000)).total).toBe(131_072);
   });
 
   test("LLM_CONTEXT_WINDOW takes part, and a value that is no number of tokens is refused before anything is asked", async () => {
     routes["GET /v1/models"] = list({ max_model_len: 32_768 });
     process.env.LLM_CONTEXT_WINDOW = "16384";
-    expect(await windowForQuestion(1_000)).toEqual({
+    expect(await windowForQuestion(resolveConfig(), 1_000)).toEqual({
       total: 16_384,
       basis: "setting",
       stated: 32_768,
@@ -114,9 +139,23 @@ describe("the window a question starts with", () => {
 
     asked.length = 0;
     process.env.LLM_CONTEXT_WINDOW = "32k";
-    await expect(windowForQuestion(1_000)).rejects.toThrow(LLMConfigError);
+    await expect(windowForQuestion(resolveConfig(), 1_000)).rejects.toThrow(LLMConfigError);
     expect(asked).toEqual([]);
   });
+});
+
+test("a question reads the window of the configuration it is handed, whatever is configured by then", async () => {
+  routes["GET /v1/models"] = () => ({
+    data: [
+      { id: "m", max_model_len: 32_768 },
+      { id: "n", max_model_len: 8_192 },
+    ],
+  });
+  const began = resolveConfig();
+  configure("custom", "n");
+  process.env.LLM_CONTEXT_WINDOW = "4096";
+
+  expect(await windowForQuestion(began, 1_000)).toEqual({ total: 32_768, basis: "served", overflow: "error" });
 });
 
 describe("the window the panel asks for", () => {
@@ -172,7 +211,7 @@ describe("the window the panel asks for", () => {
     expect(await modelWindowAnswer()).toMatchObject({ notLoaded: true });
 
     routes["GET /api/ps"] = () => answers.ollamaLoaded("qwen3:0.6b", 4_096);
-    await windowForQuestion(1_000);
+    await windowForQuestion(resolveConfig(), 1_000);
     expect(await modelWindowAnswer()).toMatchObject({ window: { total: 4_096 } });
   });
 

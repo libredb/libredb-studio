@@ -38,7 +38,7 @@
  * case the probe's docblock already warns about), so a cached refusal would outlive the
  * problem. Re-probing costs a round trip to someone whose runs are already failing.
  *
- * **The cache key is the model's identity**, its reasoning effort included, so a
+ * **The cache key is the model's identity**, its address and its reasoning effort included, so a
  * configuration change misses by construction. There is no invalidation hook to
  * forget to call, and no TTL to tune:
  * the thing that would change the answer also changes the key. The one case it cannot
@@ -88,8 +88,10 @@ function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
 const established = new Set<string>();
 
 // The reasoning effort is part of the identity because the probe sends it and a model can refuse
-// one effort while taking another (GPT-6.1 Sol has no "none").
-const identityOf = (model: AgentModel): string => `${model.provider}:${model.modelId}:${model.effort ?? ""}`;
+// one effort while taking another (GPT-6.1 Sol has no "none"). The address is, because two servers can
+// serve different models under one name.
+const identityOf = ({ provider, apiUrl, modelId, effort }: AgentModel): string =>
+  JSON.stringify([provider, apiUrl, modelId, effort]);
 
 /** Test seam. A process-wide cache is exactly the state a suite must be able to clear. */
 export function resetAgentCapabilityCache(): void {
@@ -113,7 +115,7 @@ export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabili
   const config = resolveConfig();
   let model: AgentModel;
   try {
-    model = await createAgentModel({ config });
+    model = await createAgentModel({ resolved: config });
   } catch (error) {
     if (error instanceof LLMConfigError && error.reason === "effort_refused") throw error;
     logger.warn("Model could not be built for the capability gate; starting the run anyway", {

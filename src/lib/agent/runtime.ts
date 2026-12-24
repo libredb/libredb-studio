@@ -39,7 +39,8 @@ import {
   secretsTextScrub,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { LLMAuthError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import { LLMAuthError, type LLMConfig, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { type ExecutionProfileDenyCode, ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
@@ -170,12 +171,18 @@ export async function getAgentRunService(): Promise<AgentRunService> {
 
 /**
  * How a drive ended for a caller that answers a body: the run's result, or the failure that ended it after the run's
- * connection resolved, as it was raised, beside the scrub of that connection. The outcome holds the scrub's forms, so
- * it is never logged or spread into a log context; the failure is answered or logged only through the scrub.
+ * connection resolved, as it was raised, beside the scrub of that connection and the model configuration the drive ran
+ * with, absent where the drive ended before it was resolved. The outcome holds the scrub's forms and the model's key, so
+ * it is never logged or spread into a log context; the failure is answered or logged only through the two.
  */
 export type AgentDriveOutcome =
   | { readonly kind: "finished"; readonly result: AgentInvestigationResult }
-  | { readonly kind: "failed"; readonly error: unknown; readonly scrub: ProviderTextScrub };
+  | {
+      readonly kind: "failed";
+      readonly error: unknown;
+      readonly scrub: ProviderTextScrub;
+      readonly modelConfig: LLMConfig | undefined;
+    };
 
 /**
  * Drives one run to its conclusion, for the callers that only log a failure (the start, unpause and resume paths):
@@ -187,7 +194,7 @@ export type AgentDriveOutcome =
 export async function driveAgentRun(runId: string): Promise<AgentInvestigationResult> {
   const outcome = await driveAgentRunOutcome(runId);
   if (outcome.kind === "finished") return outcome.result;
-  throw withholdProviderError(outcome.scrub, loggedModelFailure(outcome.error, outcome.scrub));
+  throw withholdProviderError(outcome.scrub, loggedModelFailure(outcome.error, outcome.scrub, outcome.modelConfig));
 }
 
 /**
@@ -254,6 +261,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   // through this scrub (`packageRefusalSentence`). The scrub covers every secret of the connection ("any"):
   // a provider package's read-only sessions open as the agent's credential where the seed states one.
   const scrub = connectionTextScrub(connection, undefined, "any");
+  let modelConfig: LLMConfig | undefined;
   try {
     // One decision answers at both ends: what the start route opened is asked again before the first model turn and
     // before anything opens. Only a run recorded before a change reaches the refusal, recorded `engine-unsupported`
@@ -276,10 +284,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     });
     runResources().artifacts.setRunAllowance(runId, ceilings.artifactAllowance);
 
+    // Resolved once: the settings may change while the question runs, and its model, its window and the key taken out of
+    // its error texts have to stay those of one configuration.
+    const resolved = resolveConfig();
+    modelConfig = resolved;
+
     const result = await runInvestigation(runId, {
       service,
-      model: await createAgentModel(),
-      readWindow: windowForQuestion,
+      model: await createAgentModel({ resolved }),
+      readWindow: (loadTimeoutMs) => windowForQuestion(resolved, loadTimeoutMs),
       resources: {
         connection,
         capabilities,
@@ -299,19 +312,21 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     });
     return { kind: "finished", result };
   } catch (error) {
-    await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub });
-    return { kind: "failed", error, scrub };
+    await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub, modelConfig });
+    return { kind: "failed", error, scrub, modelConfig };
   }
 }
 
 /**
  * What a drive's failure record may read a provider package's own words through: the run's engine record, whose
  * `grants.ownWords` says whether they reach the client, and core's scrub of the run's connection. Only a failure after
- * the connection resolved has one; a failure before it records no words.
+ * the connection resolved has one; a failure before it records no words. The words of the model's server are read with
+ * `modelConfig`, the configuration the drive ran with, undefined where it ended before that was resolved.
  */
 interface DriveFailureWords {
   readonly engine: EngineRecord;
   readonly scrub: ProviderTextScrub;
+  readonly modelConfig: LLMConfig | undefined;
 }
 
 /**
@@ -357,10 +372,10 @@ async function recordDriveFailure(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  const reason = classifyDriveFailure(error, words?.scrub ?? NO_CONNECTION);
+  const reason = classifyDriveFailure(error, words?.scrub ?? NO_CONNECTION, words?.modelConfig);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
   const modelWindow = modelWindowOf(error);
-  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub);
+  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub, words.modelConfig);
   try {
     await service.finish(runId, "failed", {
       reason,
@@ -457,7 +472,11 @@ const NO_CONNECTION = secretsTextScrub([]);
  * one message that also crosses is a provider package's own profile refusal sentence, recorded beside the label under
  * the engine's grant and through core's scrub (`packageRefusalSentence`), never read to choose it.
  */
-function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): AgentRunFailureReason {
+function classifyDriveFailure(
+  error: unknown,
+  connection: ProviderTextScrub,
+  modelConfig: LLMConfig | undefined,
+): AgentRunFailureReason {
   // `instanceof` rather than the marker checks `mapAgentModelError` needs: both of
   // these are this repository's own classes, so there is one copy of each in the
   // bundle. The SDK's errors are the ones that arrive in duplicate.
@@ -529,7 +548,7 @@ function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): Ag
       refused connection from a model that was pulled mid-run - while the
       reason returned to the run is unchanged. The text is scrubbed before it is cut: a server may repeat the key.
     */
-    const logged = loggedModelFailure(error, connection) as Error;
+    const logged = loggedModelFailure(error, connection, modelConfig) as Error;
     logger.warn("LLMError mapped to model-unavailable", {
       route: "agent/runtime",
       error: error.name,
