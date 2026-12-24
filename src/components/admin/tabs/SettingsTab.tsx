@@ -6,7 +6,7 @@ import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
 import { isAboutPage, RequestNotice, SignInElsewhere, StoreNotices } from "@/components/admin/settings/SettingsNotices";
-import { SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
+import { RECORD_HEADING, SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
 import { SettingsTable } from "@/components/admin/settings/SettingsTable";
 import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
 import { Button } from "@/components/ui/button";
@@ -45,9 +45,9 @@ export function SettingsTab() {
         <h2 id={HEADING} ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
           Settings
         </h2>
-        <p className="text-xs text-fg-muted">
+        <p className="text-xs text-fg-tertiary">
           {canEdit
-            ? `${EVERY_SETTING} A change saved in a card is in force at once. To change any other setting, ${IN_ENVIRONMENT}`
+            ? `${EVERY_SETTING} A change saved in a card is in force at once on this server. To change any other setting, ${IN_ENVIRONMENT}`
             : `${EVERY_SETTING} To change one, ${IN_ENVIRONMENT}`}
         </p>
         {view.kind === "ready" && <SavedLast record={view.answer.record} />}
@@ -61,7 +61,7 @@ export function SettingsTab() {
 function SavedLast({ record }: { record: SettingsRecord }) {
   if (record.state !== "applied" || record.at === null) return null;
   return (
-    <p className="text-xs text-fg-muted">
+    <p className="text-xs text-fg-tertiary">
       {`Version ${record.version}, saved by ${record.by} on `}
       <Time iso={record.at} />
     </p>
@@ -110,7 +110,7 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
   }
 
   function readAgain() {
-    keepFocus(HEADING);
+    keepFocus(RECORD_HEADING, HEADING);
     void edit.readAgain();
   }
 
@@ -156,14 +156,14 @@ function SettingsList({ settings, canEdit }: { settings: readonly SettingRow[]; 
             className="h-9 border-hairline-strong bg-panel dark:bg-panel pl-9"
           />
         </div>
-        <p aria-live="polite" className="text-xs text-fg-muted sm:ml-auto">
+        <p aria-live="polite" className="text-xs text-fg-tertiary sm:ml-auto">
           {found.length === settings.length
             ? `${settings.length} settings`
             : `${found.length} of ${settings.length} settings`}
         </p>
       </div>
       {found.length === 0 && (
-        <p className="text-sm break-words text-fg-muted">{`No setting matches "${query.trim()}".`}</p>
+        <p className="text-sm break-words text-fg-tertiary">{`No setting matches "${query.trim()}".`}</p>
       )}
       {bySettingGroup(found).map(({ group, label, settings: rows }) => (
         <section key={group} className="space-y-2">

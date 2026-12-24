@@ -249,7 +249,7 @@ describe("Admin, Settings", () => {
     ]);
     expect(view.getByText(/^Version 3, saved by admin@example\.com on$/)).not.toBeNull();
     expect(view.getAllByText(/restart Studio/).map((sentence) => sentence.textContent)).toEqual([
-      "Every setting of this server: what it was given, or what applies without it. A change saved in a card is in force at once. To change any other setting, set its variable in the environment of the server and restart Studio.",
+      "Every setting of this server: what it was given, or what applies without it. A change saved in a card is in force at once on this server. To change any other setting, set its variable in the environment of the server and restart Studio.",
     ]);
   });
 

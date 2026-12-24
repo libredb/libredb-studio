@@ -5,6 +5,9 @@ import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/ans
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 
+/** The id of the panel's heading, which gets the keyboard where a request finds that there is a decision to make. */
+export const RECORD_HEADING = "settings-record-heading";
+
 /** One side of a stored setting: its text, and why a save cannot take that over. Both are null where there is none. */
 interface Side {
   readonly text: string | null;
@@ -94,10 +97,10 @@ export function SettingsRecordPanel({
 
   return (
     <section
-      aria-labelledby="settings-record-heading"
+      aria-labelledby={RECORD_HEADING}
       className="space-y-4 rounded-xl border border-warning-tint/25 bg-warning-tint/10 p-4"
     >
-      <h3 id="settings-record-heading" className="text-sm font-semibold text-fg">
+      <h3 id={RECORD_HEADING} tabIndex={-1} className="scroll-mt-4 text-sm font-semibold text-fg outline-none">
         The stored settings need your decision
       </h3>
       <div className="space-y-1 text-sm break-words text-fg-secondary">

@@ -5,6 +5,7 @@ import {
   readScreenAnswer,
   type ScreenFailure,
   type ScreenRead,
+  unexpected,
   unreachable,
 } from "@/components/admin/providers/screen-answer";
 import { type SettingTexts, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
@@ -112,10 +113,36 @@ function conflictSentence({ record }: SettingsAnswer, change: Change, isHeld: bo
 
 async function request(init?: RequestInit): Promise<ScreenRead<SettingsAnswer>> {
   try {
-    return await readScreenAnswer<SettingsAnswer>(await appFetch("/api/admin/settings", init));
+    const read = await readScreenAnswer<Partial<SettingsAnswer>>(await appFetch("/api/admin/settings", init));
+    if (!read.ok) return read;
+    const { settings, record } = read.body;
+    if (!Array.isArray(settings) || typeof record !== "object" || record === null) {
+      return { ok: false, failure: unexpected(read.status) };
+    }
+    return { ...read, body: read.body as SettingsAnswer };
   } catch (error) {
     return { ok: false, failure: unreachable(error) };
   }
+}
+
+/**
+ * A sentence for each problem with no place of its own beside the change to `names`: its setting has no field in their
+ * cards, or no row in the panel where the change is a decision about the whole record.
+ */
+function problemsElsewhere(answer: SettingsAnswer, problems: SettingTexts, names: readonly string[]): string[] {
+  const cards = new Set(names.map((name) => rowOf(answer, name)?.group));
+  return Object.entries(problems).flatMap(([name, problem]) => {
+    const row = rowOf(answer, name);
+    const isShown = names.length === 0 ? !!row?.stored : !!row?.control && cards.has(row.group);
+    return isShown ? [] : [`${row?.label ?? name}: ${problem}`];
+  });
+}
+
+/** Whether `notice` was about what was typed for `name`, which is taken back now, and nothing it was about is `left`. */
+function isOver({ next, names }: SettingsNotice, name: string, left: SettingTexts): boolean {
+  if (Object.hasOwn(left, name)) return false;
+  if (next === "sign-in") return Object.keys(left).length === 0;
+  return next === null && names.includes(name) && !names.some((other) => Object.hasOwn(left, other));
 }
 
 const ENDED = "Your session has ended.";
@@ -253,7 +280,8 @@ export function useAdminSettings() {
     if (failure.status === 401) return sayEnded(names);
     if (failure.reason === "settings-invalid") {
       setProblems(failure.problems ?? {});
-      return setNotice({ kind: "failed", sentence: failure.sentence, next: null, names });
+      const sentence = sentences(failure.sentence, ...problemsElsewhere(answer, failure.problems ?? {}, names));
+      return setNotice({ kind: "failed", sentence, next: null, names });
     }
     if (failure.reason === "settings-sign-in-again") {
       setView({ kind: "ready", answer: { ...answer, signedInRecently: false } });
@@ -320,7 +348,8 @@ export function useAdminSettings() {
       return text === null || (text === saved && !running.current) ? others : { ...others, [name]: text };
     });
     setProblems(({ [name]: _solved, ...others }) => others);
-    setNotice((said) => (said?.kind === "saved" ? null : said));
+    const left = latest();
+    setNotice((said) => (said === null || said.kind === "saved" || isOver(said, name, left) ? null : said));
   }
 
   /** Saves what was typed for `names`. */

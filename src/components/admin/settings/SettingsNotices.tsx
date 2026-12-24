@@ -6,6 +6,7 @@ import { signInPath } from "@/lib/api/session-ended";
 import { withBasePath } from "@/lib/config/base-path";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { cn } from "@/lib/utils";
+import { isFocusLost } from "./use-kept-focus";
 import { useShownAgain } from "./use-shown-again";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
@@ -39,7 +40,7 @@ const NOTICE_TEXT: Record<SettingsNotice["kind"], string> = {
 
 /** Gives the keyboard to the link that takes the place of the button that was pressed for it. */
 function takeLostFocus(link: HTMLAnchorElement | null) {
-  if (document.activeElement === document.body) link?.focus();
+  if (isFocusLost()) link?.focus();
 }
 
 /** Leads to the sign-in without leaving the page; `onBack` is called when the person is back on this one. */
@@ -60,7 +61,8 @@ export function SignInElsewhere({ onBack }: { onBack: () => void }) {
 
 /**
  * What became of a request, beside the button that made it. The element is there before the sentence, because a screen
- * reader reads out only what appears in a live region it already knows.
+ * reader reads out only what appears in a live region it already knows. While it is empty it takes no room, but it is
+ * not hidden, which would take it from the screen reader too.
  */
 export function RequestNotice({
   edit,
@@ -73,7 +75,7 @@ export function RequestNotice({
 }) {
   const notice = edit.notice !== null && isHere(edit.notice) ? edit.notice : null;
   return (
-    <div aria-live="polite" className="min-w-0 flex-1 space-y-2 empty:hidden">
+    <div aria-live="polite" className="min-w-0 flex-1 space-y-2 empty:absolute">
       {notice !== null && <p className={cn("text-sm break-words", NOTICE_TEXT[notice.kind])}>{notice.sentence}</p>}
       {notice?.next === "read-again" && <LoadAgain isBusy={edit.saving} onClick={onReadAgain} />}
       {notice?.next === "sign-in" && <SignInElsewhere onBack={onReadAgain} />}

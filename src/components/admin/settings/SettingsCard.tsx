@@ -1,10 +1,12 @@
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow } from "@/lib/settings/answer";
 import { SettingField, settingFieldId } from "./SettingField";
 import { RequestNotice } from "./SettingsNotices";
-import { useKeptFocus } from "./use-kept-focus";
+import { RECORD_HEADING } from "./SettingsRecordPanel";
+import { isFocusLost, useKeptFocus } from "./use-kept-focus";
 
 /**
  * The settings of one group that the page edits, saved together: only those whose text was changed are sent. Its
@@ -29,18 +31,32 @@ export function SettingsCard({
   const changed = settings.filter(({ name, lockedBy }) => lockedBy === null && edit.drafts[name] !== undefined);
   const canSave = changed.length > 0 && !edit.saving && !isOff;
 
+  /** What had the keyboard when the save that runs was sent. */
+  const savedFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    if (edit.saving || savedFrom.current === null) return;
+    const isStillThere = document.activeElement === savedFrom.current || isFocusLost();
+    savedFrom.current = null;
+    // The field that was refused, so that its reason is read out; not under the hands of a person who types elsewhere.
+    const refused = settings.find(({ name }) => edit.problems[name] !== undefined);
+    if (refused !== undefined && isStillThere) document.getElementById(settingFieldId(refused.name))?.focus();
+  });
+
   function save(event: React.FormEvent) {
     event.preventDefault();
-    if (canSave) void edit.save(changed.map(({ name }) => name));
+    if (!canSave) return;
+    savedFrom.current = document.activeElement;
+    keepFocus(RECORD_HEADING);
+    void edit.save(changed.map(({ name }) => name));
   }
 
   function clear(name: string) {
-    keepFocus(settingFieldId(name), id);
+    keepFocus(RECORD_HEADING, settingFieldId(name), id);
     void edit.clear(name);
   }
 
   function readAgain() {
-    keepFocus(...names.filter((name) => edit.notice?.names.includes(name)).map(settingFieldId), id);
+    keepFocus(RECORD_HEADING, ...names.filter((name) => edit.notice?.names.includes(name)).map(settingFieldId), id);
     void edit.readAgain();
   }
 

@@ -128,14 +128,54 @@ describe("saving", () => {
     const problem = "Type a whole number of bytes, or 0: uploads are off.";
     const error = "Nothing was saved: some values cannot be used.";
     const json = { error, reason: "settings-invalid", problems: { [UPLOAD]: problem } };
-    const { field, form, type, notice } = await card(over(limitRows()), { status: 400, json });
+    const { field, form, type, save, notice } = await card(over(limitRows()), { status: 400, json });
     type("Largest upload", "2 GiB");
+    save.focus();
     fireEvent.submit(form);
     await waitFor(() => expect(notice.textContent).toBe(error));
     expect(field("Largest upload").value).toBe("2 GiB");
     expect(field("Largest upload").getAttribute("aria-invalid")).toBe("true");
     expect(described(field("Largest upload"))).toContain(problem);
+    // The field that was refused has the keyboard, so its reason is read out.
+    expect(document.activeElement).toBe(field("Largest upload"));
     expect(field("Largest download").getAttribute("aria-invalid")).toBe("false");
+  });
+
+  test("a refusal does not take the keyboard from where the person went meanwhile", async () => {
+    const json = { error: "No.", reason: "settings-invalid", problems: { [UPLOAD]: "Type a number." } };
+    const { field, form, type, save, notice } = await card(over(limitRows()), { status: 400, json });
+    type("Largest upload", "x");
+    save.focus();
+    fireEvent.submit(form);
+    field("Largest download").focus();
+    await waitFor(() => expect(notice.textContent).toBe("No."));
+    expect(document.activeElement).toBe(field("Largest download"));
+  });
+
+  test("a save that finds the record not in force leads to the decision about it", async () => {
+    const answers = [
+      over(limitRows()),
+      settingsAnswer({ record: settingsRecord({ state: "refused", reason: "changed" }) }),
+    ];
+    mockGlobalFetch({
+      [SETTINGS_PATH]: (request) =>
+        request.method === "POST"
+          ? { status: 409, json: { error: "Decide first.", reason: "settings-record-refused" } }
+          : { json: answers.shift() },
+    });
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
+    fireEvent.change(await view.findByLabelText("Largest upload"), { target: { value: "5" } });
+    const save = view.getByRole("button", { name: "Save File limits" });
+    save.focus();
+    fireEvent.click(save);
+    const heading = await view.findByRole("heading", { name: "The stored settings need your decision" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  test("the live region of a card is known before its first sentence", async () => {
+    const { notice } = await card(over(limitRows()));
+    expect(notice.textContent).toBe("");
+    expect(notice.className).not.toMatch(/hidden/);
   });
 
   test("Use default clears the stored value and gives the keyboard to the field", async () => {
@@ -183,7 +223,7 @@ describe("a field the environment locks", () => {
     expect(field("Largest upload").disabled).toBe(true);
     expect(field("Largest upload").value).toBe("9");
     expect(described(field("Largest upload"))).toContain("Set by OBJECT_UPLOAD_MAX_BYTES in the environment.");
-    expect(within(form).queryByText(/Studio holds another value/)).toBeNull();
+    expect(within(form).queryByText(/Another value is saved here/)).toBeNull();
     // The other field of the card is saved alone.
     type("Largest download", "7");
     fireEvent.click(save);
@@ -194,7 +234,7 @@ describe("a field the environment locks", () => {
     const after = over(limitRows({ environment: { [UPLOAD]: "9" } }), 4);
     const { form, sent, notice } = await card(over(limitRows(both)), { json: after });
     const sentence =
-      "Studio holds another value. It is used once OBJECT_UPLOAD_MAX_BYTES is gone from the environment.";
+      "Another value is saved here. It is used once OBJECT_UPLOAD_MAX_BYTES is gone from the environment.";
     expect(within(form).getByText(sentence)).not.toBeNull();
     const button = within(form).getByRole("button", { name: /^Remove it/ });
     button.focus();
@@ -221,7 +261,7 @@ describe("a field the environment locks", () => {
     expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(save);
     expect(sent).toHaveLength(1);
-    fireEvent.click(within(form).getByRole("button", { name: /^Drop it/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Remove it: what you typed for Largest upload" }));
     expect(within(form).queryByText(/You typed/)).toBeNull();
   });
 

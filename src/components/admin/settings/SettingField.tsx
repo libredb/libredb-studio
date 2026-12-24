@@ -57,12 +57,12 @@ export function SettingField(props: SettingFieldProps) {
       tone: "text-fg-secondary",
       line: isReplaced ? `Saved now: ${meaning(control, saved) ?? saved}` : null,
     },
-    { part: "default", tone: "text-fg-muted", line: byDefault === null ? null : `Default: ${byDefault}` },
+    { part: "default", tone: "text-fg-tertiary", line: byDefault === null ? null : `Default: ${byDefault}` },
     { part: "problem", tone: "text-warning", line: problem },
-    { part: "lock", tone: "text-fg-muted", line: isLocked ? `Set by ${lockedBy} in the environment.` : null },
+    { part: "lock", tone: "text-fg-tertiary", line: isLocked ? `Set by ${lockedBy} in the environment.` : null },
     {
       part: "hidden",
-      tone: "text-fg-muted",
+      tone: "text-fg-tertiary",
       line:
         isLocked && setting.value === null && problem === null
           ? "Not shown, because it may hold a password or a key."
@@ -83,7 +83,7 @@ export function SettingField(props: SettingFieldProps) {
           </Badge>
         )}
       </div>
-      <p id={`${id}-help`} className="text-xs text-fg-muted">
+      <p id={`${id}-help`} className="text-xs text-fg-tertiary">
         {help}
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -122,9 +122,9 @@ export function SettingField(props: SettingFieldProps) {
       ))}
       {isLocked && stored !== null && (
         <LockedText
-          sentence={`Studio holds another value. It is used once ${lockedBy} is gone from the environment.`}
+          sentence={`Another value is saved here. It is used once ${lockedBy} is gone from the environment.`}
           action="Remove it"
-          actionLabel={`Remove it: the value Studio holds for ${label}`}
+          actionLabel={`Remove it: the saved value of ${label}`}
           isOff={isOff}
           isBusy={isBusy}
           onAction={onClear}
@@ -133,8 +133,8 @@ export function SettingField(props: SettingFieldProps) {
       {isLocked && draft !== undefined && (
         <LockedText
           sentence={`You typed "${draft}". It was not saved.`}
-          action="Drop it"
-          actionLabel={`Drop it: what you typed for ${label}`}
+          action="Remove it"
+          actionLabel={`Remove it: what you typed for ${label}`}
           isOff={false}
           isBusy={false}
           onAction={() => onType(null)}

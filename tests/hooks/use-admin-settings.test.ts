@@ -11,7 +11,15 @@ import { type SettingsNotice, useAdminSettings } from "@/hooks/use-admin-setting
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
-import { DOWNLOAD, limitRows, SETTINGS_PATH, settingsAnswer, settingsRecord, UPLOAD } from "../helpers/settings-answer";
+import {
+  DOWNLOAD,
+  limitRows,
+  SETTINGS_PATH,
+  settingRow,
+  settingsAnswer,
+  settingsRecord,
+  UPLOAD,
+} from "../helpers/settings-answer";
 
 type Reply = MockFetchResponse | Error | (() => Promise<MockFetchResponse>);
 
@@ -189,6 +197,61 @@ describe("a refusal keeps what was typed", () => {
     expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
     act(() => result.current.setDraft(UPLOAD, "50"));
     expect(result.current.problems).toEqual({});
+  });
+
+  test("a problem of a setting without a field in the card is named in the notice", async () => {
+    const problems = { [UPLOAD]: "Type a number.", LLM_MODEL: "Choose a model.", LATER: "This page does not edit it." };
+    const rows = [...limitRows(), settingRow({ name: "LLM_MODEL", group: "ai", label: "Model" })];
+    posts = [refusal(400, "settings-invalid", "Nothing was saved.", { problems })];
+    const { result } = await page(ok(settingsAnswer({ settings: rows })));
+    act(() => result.current.setDraft(UPLOAD, "5"));
+    await act(() => result.current.save([UPLOAD]));
+    expect(result.current.notice?.sentence).toBe(
+      "Nothing was saved. Model: Choose a model. LATER: This page does not edit it.",
+    );
+  });
+
+  test("over a decision, a problem is named where the panel has no row for it", async () => {
+    const problems = { [UPLOAD]: "Type a number.", [DOWNLOAD]: "Type another." };
+    posts = [refusal(400, "settings-invalid", "Nothing was saved.", { problems })];
+    const { result } = await page(ok(saved(3, "5")));
+    await act(() => result.current.startOver({ [UPLOAD]: "5" }));
+    expect(result.current.notice?.sentence).toBe("Nothing was saved. Largest download: Type another.");
+  });
+
+  test("a notice about a refusal goes with the last text it was about", async () => {
+    const refused = refusal(400, "settings-invalid", "Nothing was saved.", {
+      problems: { [UPLOAD]: "Type a number." },
+    });
+    posts = [refused];
+    const { result } = await page(ok(EMPTY));
+    act(() => result.current.setDraft(UPLOAD, "x"));
+    act(() => result.current.setDraft(DOWNLOAD, "y"));
+    await act(() => result.current.save([UPLOAD, DOWNLOAD]));
+    act(() => result.current.setDraft(UPLOAD, ""));
+    expect(result.current.notice?.kind).toBe("failed");
+    act(() => result.current.setDraft(DOWNLOAD, null));
+    expect(result.current.notice).toBeNull();
+
+    // A save that may have arrived is still to be looked up, whatever became of its text.
+    posts = [new Error("offline")];
+    gets = [new Error("offline")];
+    act(() => result.current.setDraft(UPLOAD, "5"));
+    await act(() => result.current.save([UPLOAD]));
+    act(() => result.current.setDraft(UPLOAD, null));
+    expect(result.current.notice?.next).toBe("read-again");
+  });
+
+  test("the notice of an ended session goes only when nothing typed is left", async () => {
+    posts = [ENDED];
+    const { result } = await page(ok(saved(3, "5")));
+    act(() => result.current.setDraft(DOWNLOAD, "26"));
+    await act(() => result.current.clear(UPLOAD));
+    act(() => result.current.setDraft(UPLOAD, "7"));
+    act(() => result.current.setDraft(UPLOAD, null));
+    expect(result.current.notice?.next).toBe("sign-in");
+    act(() => result.current.setDraft(DOWNLOAD, null));
+    expect(result.current.notice).toBeNull();
   });
 
   const LOCKED = "Nothing was saved: OBJECT_UPLOAD_MAX_BYTES is set in the environment of the server.";
@@ -396,6 +459,29 @@ describe("a save nobody confirmed is looked up", () => {
     const second = await page(ok(saved(3, "5")), ok(settingsAnswer({ record: settingsRecord({ version: 4 }) })));
     await act(() => second.result.current.clear(UPLOAD));
     expect(second.result.current.notice).toMatchObject({ kind: "saved" });
+  });
+});
+
+describe("an answer that is no answer of this route", () => {
+  const odd: Reply = { json: { ok: true } };
+  const SENTENCE = "Studio's server did not answer as expected.";
+
+  test("is told when the page opens", async () => {
+    gets = [odd];
+    const { result } = renderHook(() => useAdminSettings(), { wrapper: SettingsDraftsProvider });
+    await waitFor(() => expect(result.current.view.kind).toBe("failed"));
+    expect(result.current.view).toMatchObject({ sentence: SENTENCE });
+  });
+
+  test("keeps the page and the text after a save and after Load again", async () => {
+    const { result } = await saveFive(odd, odd);
+    expect(result.current.view.kind).toBe("ready");
+    expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
+    expect(result.current.notice).toMatchObject({
+      kind: "failed",
+      sentence: `${SENTENCE} Your text is still here.`,
+      next: "read-again",
+    });
   });
 });
 

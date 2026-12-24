@@ -90,6 +90,11 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
   };
 }
 
+/** The failure of an answer that is JSON and yet not one of the route. */
+export function unexpected(status: number): ScreenFailure {
+  return failure(status, "Studio's server did not answer as expected.");
+}
+
 /** The failure of a request that never reached Studio. */
 export function unreachable(error: unknown): ScreenFailure {
   return failure(null, `Studio could not be reached (${error instanceof Error ? error.message : String(error)}).`);
