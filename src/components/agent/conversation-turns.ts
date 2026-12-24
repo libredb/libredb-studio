@@ -1,7 +1,7 @@
 /** The questions of the open conversation as the store holds them, and as the panel is shown them (#3891). */
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import type { AgentAttachment } from "@/lib/agent/attachments";
-import type { AgentTurn, AgentTurnFailure } from "./turn";
+import type { AgentTurn, AgentTurnFailure } from "./turn-types";
 import type { AskedQuestion, ConversationPlace } from "./conversation-wire";
 import { foldTurn, type TurnReading } from "./fold-turn";
 import { servedEntries, type TurnEntry } from "./turn-notes";

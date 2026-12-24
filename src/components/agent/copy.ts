@@ -20,7 +20,7 @@ import type {
   AgentTurnResultKind,
   AgentTurnStep,
   AgentWorkingStep,
-} from "./turn";
+} from "./turn-types";
 
 export const figure = (value: number): string => value.toLocaleString("en-US");
 

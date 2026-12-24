@@ -35,7 +35,7 @@ import {
   samePlace,
 } from "./conversation-wire";
 import type { TurnReading } from "./fold-turn";
-import type { AgentTurnFailure } from "./turn";
+import type { AgentTurnFailure } from "./turn-types";
 import { isSameSource } from "./turn-attachments";
 
 /** What the shell tells the conversation. */

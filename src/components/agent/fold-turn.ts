@@ -27,7 +27,7 @@ import type {
   AgentTurnModel,
   AgentTurnQuery,
   AgentTurnResult,
-} from "./turn";
+} from "./turn-types";
 import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
 import { plannedQuery, recommendedQuery, sameQuery, suggestedQuery } from "./turn-queries";
 import { isFailedQuery, resultOf, TurnSteps } from "./turn-steps";

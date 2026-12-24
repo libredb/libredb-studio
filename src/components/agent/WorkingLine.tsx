@@ -1,7 +1,7 @@
 import { useNow } from "./use-now";
 import { RECONNECTING, WORKING, workingLine } from "./copy";
 import type { ShownTurn } from "./conversation-turns";
-import type { AgentWorkingStep } from "./turn";
+import type { AgentWorkingStep } from "./turn-types";
 
 /** After this long without news the person is told that it is the model that takes its time. */
 const QUIET_MS = 10_000;

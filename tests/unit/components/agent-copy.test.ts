@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import * as copy from "@/components/agent/copy";
 import * as failures from "@/components/agent/failure-copy";
 import { PERMISSIONS as LABELS } from "@/components/agent/permission-labels";
-import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/components/agent/turn";
+import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/components/agent/turn-types";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { type AgentRunHeaderVocabulary, RUN_HEADER_VOCABULARY, runHeaderRefusal } from "@/lib/agent/run-ledger-ids";

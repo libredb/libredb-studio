@@ -4,7 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueryCard } from "@/components/agent/QueryCard";
-import type { AgentTurnQuery } from "@/components/agent/turn";
+import type { AgentTurnQuery } from "@/components/agent/turn-types";
 
 afterEach(cleanup);
 

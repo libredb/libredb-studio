@@ -9,7 +9,13 @@ import type {
 } from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { AgentTimelineItem } from "./timeline";
-import type { AgentTurnFact, AgentTurnResult, AgentTurnResultKind, AgentTurnStep, AgentWorkingStep } from "./turn";
+import type {
+  AgentTurnFact,
+  AgentTurnResult,
+  AgentTurnResultKind,
+  AgentTurnStep,
+  AgentWorkingStep,
+} from "./turn-types";
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
 type ReadStep = Extract<AgentTurnStep, { kind: "read" }>;

@@ -12,7 +12,7 @@ import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
 import { refusedWithStatus } from "./failure-copy";
 import { parseLedgerLine } from "./timeline";
-import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 import { isNoteLine, type TurnEntry } from "./turn-notes";
 
 /** The database a conversation is about: a connection the server opens, and the one of its databases where it has many. */

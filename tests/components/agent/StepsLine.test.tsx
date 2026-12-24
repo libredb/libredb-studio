@@ -4,7 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { StepsLine } from "@/components/agent/StepsLine";
-import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn";
+import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn-types";
 import { agentTurn, turnResult } from "../../helpers/agent-turn";
 
 afterEach(cleanup);

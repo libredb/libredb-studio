@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConversationList } from "@/components/agent/ConversationList";
 import { failureOfCause } from "@/components/agent/conversation-wire";
-import type { AgentTurnFailure } from "@/components/agent/turn";
+import type { AgentTurnFailure } from "@/components/agent/turn-types";
 import { AGENT_HISTORY_MAX_CONVERSATIONS } from "@/lib/agent/execution-policy";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { AgentConversationServer, json } from "../../helpers/agent-conversation-server";

@@ -1,5 +1,5 @@
 /** A turn of the agent's conversation for the component tests: an answered question that recorded nothing else. */
-import type { AgentTurn, AgentTurnResult } from "@/components/agent/turn";
+import type { AgentTurn, AgentTurnResult } from "@/components/agent/turn-types";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 
 export const turnResult = (over: Partial<AgentTurnResult> = {}): AgentTurnResult => ({

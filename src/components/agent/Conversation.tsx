@@ -6,7 +6,7 @@ import { BUTTONS, NAMES, READING_CONVERSATION } from "./copy";
 import type { AgentActions } from "./Notice";
 import type { ResultRows } from "./result-rows";
 import { Turn, type TurnHost } from "./Turn";
-import type { AgentTurn } from "./turn";
+import type { AgentTurn } from "./turn-types";
 import { useFollowEnd } from "./use-follow-end";
 import { useSpokenStatus } from "./use-spoken-status";
 
