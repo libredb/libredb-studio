@@ -392,6 +392,24 @@ describe("control 3.52: the key after a save", () => {
     expect(newest().changed).toContain(K);
     expect(audit.getServerAuditBuffer().getRecent(1)[0].settings?.split(", ")).toContain(K);
   });
+
+  test.each<[string, Change]>([
+    ["cleared", { unset: [K] }],
+    ["moved to another provider", { set: { [P]: "custom" } }],
+  ])("a key that is %s goes from the store too while its sealed rows are too long to read", async (_how, change) => {
+    await setUp();
+    const read = store.readNewestSettings.bind(store);
+    // Too long together, as src/lib/storage/settings-row.ts bounds them.
+    spies.push(spyOn(store, "readNewestSettings").mockImplementation(async () => ({ ...(await read()), sealed: {} })));
+    store.sealed.LATER_KEY = "sealed";
+    await save({ set: { [UPLOAD]: "5" } });
+    expect(Object.keys(store.sealed)).toEqual([K, "LATER_KEY"]);
+    await save(change);
+    expect(newest().secrets).toEqual({});
+    expect(newest().changed).toContain(K);
+    // Studio saw no row, so one that the record does not name stays.
+    expect(store.sealed).toEqual({ LATER_KEY: "sealed" });
+  });
 });
 
 describe("control 3.52: who may change where the key goes", () => {

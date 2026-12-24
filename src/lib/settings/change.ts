@@ -205,19 +205,22 @@ export interface PlannedChange {
 /**
  * What a change of any kind writes over the store as `state` has it: a key that came with it is sealed for the values of
  * the result, and every sealed row the result neither keeps nor writes goes. Starting over leaves it to the store to
- * find those, because the store hands over no row at all once they are too long together. Any other change names them,
- * so it removes none that Studio did not see.
+ * find those, because the store hands over no row at all once they are too long together. Any other change names them:
+ * the rows Studio saw, and those of the secrets that the record in force names and the new one does not.
  */
 export function plannedChange(state: SettingsSnapshot, changed: ChangedSettings): PlannedChange {
   const { record, typedKey, problems, startOver } = changed;
   const key = typedKey === undefined ? null : sealModelKey(typedKey, record.values);
   const seal: Texts = key === null ? {} : { [MODEL_KEY]: key.sealed };
+  const secrets = key === null ? record.secrets : { ...record.secrets, [MODEL_KEY]: key.digest };
   const stays = new Set(Object.keys({ ...record.sealed, ...seal }));
+  const dropped = Object.keys(state.held?.secrets ?? {}).filter((name) => !Object.hasOwn(secrets, name));
+  const goes = new Set([...Object.keys(state.sealed), ...dropped].filter((name) => !stays.has(name)));
   return {
     values: record.values,
-    secrets: key === null ? record.secrets : { ...record.secrets, [MODEL_KEY]: key.digest },
+    secrets,
     seal,
-    remove: startOver ? { allBut: [...stays] } : Object.keys(state.sealed).filter((name) => !stays.has(name)),
+    remove: startOver ? { allBut: [...stays] } : [...goes],
     problems,
   };
 }
