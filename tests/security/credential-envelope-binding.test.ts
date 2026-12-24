@@ -13,6 +13,7 @@ import { UNDECRYPTABLE_WARNING_PREFIX, withCredentialEncryption } from "@/lib/st
 import * as encryption from "@/lib/storage/encryption";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import { ResealRefused, resealStore } from "@/lib/storage/reseal";
+import { openSetting, sealSetting } from "@/lib/storage/settings-record";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../helpers/memory-storage-provider";
@@ -23,7 +24,8 @@ import { parseSources } from "../../scripts/typescript-syntax.mjs";
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
  * connection (or account), the field, and the connection's identity fields (docs/STORAGE.md, "Where a sealed value
- * opens"). Anywhere else it is omitted and named, as an undecryptable value is, and never returned raw.
+ * opens"). Anywhere else it is omitted and named, as an undecryptable value is, and never returned raw. A sealed setting
+ * opens only for its name and destination, so neither kind opens in the other's place.
  *
  * The first describe edits a real SQLite store with raw SQL, as an operator's tool or a restored backup would, and reads
  * it back through the provider the storage factory hands out. The second holds that no seal or open site bypasses the
@@ -283,6 +285,30 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
     expect(warnings[0]).toContain(
       "3 field(s) were omitted: c1 password (unopenable), c2 password (unopenable), c2 sshTunnel.password (unopenable)",
     );
+  });
+
+  test("a sealed setting put into a connection's password does not open", async () => {
+    const value = randomUUID();
+    const sealed = sealSetting("LLM_API_KEY", value, { provider: "openai", address: "" });
+    editRow("alice", (list) => {
+      list[0].password = sealed;
+    });
+
+    const { list, warnings } = await read("alice");
+
+    expect("password" in list[0]).toBe(false);
+    expect(JSON.stringify(list)).not.toContain(value);
+    expect(JSON.stringify(list)).not.toContain(sealed);
+    expect(warnings).toEqual([expect.stringContaining("c1 password (unopenable)")]);
+  });
+
+  test("a connection's sealed password put into a setting does not open", () => {
+    const sealed = String(storedList("alice")[0].password);
+
+    expect(sealed).toStartWith("v2:");
+    for (const name of ["LLM_API_KEY", "password", "c1"]) {
+      expect(openSetting(name, sealed, { provider: "openai", address: "" })).toBeNull();
+    }
   });
 
   test("a factor moved to another account reads as unusable", async () => {

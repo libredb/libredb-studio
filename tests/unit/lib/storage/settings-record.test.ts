@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHmac, hkdfSync, randomUUID } from "node:crypto";
-import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
-import { documentIsGenuine, signDocument } from "@/lib/storage/settings-record";
+import { createCipheriv, createHash, createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { resetStorageEncryptionKey, sealSecret } from "@/lib/storage/encryption";
+import { accountBinding, connectionBinding, type SettingDestination } from "@/lib/storage/envelope-binding";
+import { documentIsGenuine, openSetting, sealedDigest, sealSetting, signDocument } from "@/lib/storage/settings-record";
+import type { DatabaseConnection } from "@/lib/types";
+import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
 
 /**
  * A settings record is the text of a document and Studio's signature over exactly that text. The format of the signature
  * outlives a release, so one test recomputes it from its parts.
+ *
+ * A secret setting is sealed apart from its record, for one name and one destination, and the record holds the digest of
+ * the sealed text. Both formats outlive a release too, so a test seals one from its parts and opens it here.
  */
 
 const MUTATED = ["STORAGE_ENCRYPTION_KEY", "JWT_SECRET"] as const;
@@ -92,5 +98,84 @@ describe("the signature of a settings record", () => {
     const root = process.env.STORAGE_ENCRYPTION_KEY!;
     const signature = signedApart(DOCUMENT, root, "libredb-studio/storage-encryption/v1");
     expect(documentIsGenuine(DOCUMENT, signature)).toBe(false);
+  });
+});
+
+const NAME = "LLM_API_KEY";
+const DESTINATION: SettingDestination = { provider: "custom", address: "http://llm.test/v1" };
+
+/** `plaintext` in the stored format, sealed under `additional` without Studio's code. */
+function sealedApart(plaintext: string, additional: string): string {
+  const root = Buffer.from(process.env.STORAGE_ENCRYPTION_KEY!, "utf8");
+  const key = Buffer.from(hkdfSync("sha256", root, new Uint8Array(0), "libredb-studio/storage-encryption/v1", 32));
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(Buffer.from(additional, "utf8"));
+  const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+  return `v2:${iv.toString("base64url")}:${body.toString("base64url")}`;
+}
+
+describe("a sealed setting", () => {
+  test("opens for the name and the destination it was sealed for, and for no other", () => {
+    const value = randomUUID();
+    const sealed = sealSetting(NAME, value, DESTINATION);
+
+    expect(sealed).not.toContain(value);
+    expect(openSetting(NAME, sealed, DESTINATION)).toBe(value);
+    expect(openSetting("LLM_MODEL", sealed, DESTINATION)).toBeNull();
+    expect(openSetting(NAME, sealed, { ...DESTINATION, provider: "openai" })).toBeNull();
+    expect(openSetting(NAME, sealed, { ...DESTINATION, address: "http://llm.test/v2" })).toBeNull();
+    expect(openSetting(NAME, sealed, { ...DESTINATION, address: "" })).toBeNull();
+  });
+
+  test("one sealed from the documented parts opens, so a later release opens what this one stores", () => {
+    const value = randomUUID();
+    const destination = createHash("sha256").update('{"address":"http://llm.test/v1","provider":"custom"}', "utf8");
+    const additional = `{"d":"${destination.digest("base64url")}","f":"LLM_API_KEY","o":"","r":"LLM_API_KEY","s":"v2","t":"settings"}`;
+
+    expect(openSetting(NAME, sealedApart(value, additional), DESTINATION)).toBe(value);
+  });
+
+  test("only a v2 envelope of its own place opens", () => {
+    const value = randomUUID();
+    const sealed = sealSetting(NAME, value, DESTINATION);
+    const [tag, iv, body] = sealed.split(":");
+    const connection = { id: NAME, name: NAME, type: "postgres" } as unknown as DatabaseConnection;
+    const refused: Record<string, string> = {
+      "plain text": value,
+      "an empty text": "",
+      "a version 1 envelope": sealVersionOne(value),
+      "a connection's envelope": sealSecret(value, connectionBinding("", connection, null).field(NAME)),
+      "an account's envelope": sealSecret(value, accountBinding(NAME).field("totpSecret")),
+      "a later version": `v3:${iv}:${body}`,
+      "its body under the version 1 tag": `v1:${iv}:${body}`,
+      "the tag alone": `${tag}:`,
+      "without its body": `${tag}:${iv}`,
+      "with an empty body": `${tag}:${iv}:`,
+      "cut by one character": sealed.slice(0, -1),
+      "cut by a block": sealed.slice(0, -22),
+      "with a fourth part": `${sealed}:`,
+    };
+    const opened = Object.entries(refused).filter(([, text]) => openSetting(NAME, text, DESTINATION) !== null);
+
+    expect(opened).toEqual([]);
+  });
+
+  test("does not open under another storage key", () => {
+    const sealed = sealSetting(NAME, randomUUID(), DESTINATION);
+    process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+    resetStorageEncryptionKey();
+
+    expect(openSetting(NAME, sealed, DESTINATION)).toBeNull();
+  });
+
+  test("the digest is the unpadded base64url SHA-256 of the sealed text", () => {
+    const value = randomUUID();
+    const first = sealSetting(NAME, value, DESTINATION);
+    const second = sealSetting(NAME, value, DESTINATION);
+
+    expect(sealedDigest(first)).toBe(createHash("sha256").update(first, "utf8").digest("base64url"));
+    expect(sealedDigest(first)).toMatch(/^[\w-]{43}$/);
+    expect(sealedDigest(second)).not.toBe(sealedDigest(first));
   });
 });

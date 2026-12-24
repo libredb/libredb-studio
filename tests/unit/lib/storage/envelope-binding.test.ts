@@ -14,7 +14,10 @@ import {
   connectionBindingProblem,
   type EnvelopeBinding,
   MAX_BINDING_DEPTH,
+  type SettingDestination,
+  settingBinding,
 } from "@/lib/storage/envelope-binding";
+import { openSecret, sealSecret } from "@/lib/storage/encryption";
 import {
   CONNECTION_FIELDS,
   type FieldClass,
@@ -194,6 +197,43 @@ describe("control 3.1: the binding of a version 2 envelope", () => {
     );
   });
 
+  test("the binding of a setting names the setting as record and field, no owner, and the digest of its destination", () => {
+    // Every sealed setting depends on these bytes: a change here makes the stored ones unreadable.
+    const own = settingBinding("LLM_API_KEY", { provider: "openai", address: "" });
+    expect(aadText(own)).toBe(
+      `{"d":"${sha256('{"address":"","provider":"openai"}')}","f":"LLM_API_KEY","o":"","r":"LLM_API_KEY","s":"v2","t":"settings"}`,
+    );
+
+    const typed = settingBinding("LLM_API_KEY", { provider: "custom", address: "http://llm.test/v1/\u00fc" });
+    expect(aadText(typed)).toBe(
+      `{"d":"${sha256('{"address":"http://llm.test/v1/\u00fc","provider":"custom"}')}","f":"LLM_API_KEY","o":"","r":"LLM_API_KEY","s":"v2","t":"settings"}`,
+    );
+  });
+
+  test("a destination binds by its provider and address alone, in whatever order it was built", () => {
+    const built = { address: "http://llm.test", provider: "custom", label: "not part of it" };
+
+    expect(aadText(settingBinding("LLM_API_KEY", built))).toBe(
+      aadText(settingBinding("LLM_API_KEY", { provider: "custom", address: "http://llm.test" })),
+    );
+  });
+
+  test("a key sealed for one address does not open for another", () => {
+    const key = randomUUID();
+    const destination: SettingDestination = { provider: "openai", address: "" };
+    const sealed = sealSecret(key, settingBinding("LLM_API_KEY", destination));
+
+    expect(openSecret(sealed, settingBinding("LLM_API_KEY", destination))).toEqual({ kind: "v2", value: key });
+    for (const elsewhere of [
+      settingBinding("LLM_API_KEY", { ...destination, address: "https://proxy.test/v1" }),
+      settingBinding("LLM_API_KEY", { ...destination, provider: "custom" }),
+      settingBinding("LLM_API_KEY", { provider: "", address: "openai" }),
+      settingBinding("LLM_MODEL", destination),
+    ]) {
+      expect(openSecret(sealed, elsewhere)).toEqual({ kind: "unopenable" });
+    }
+  });
+
   test("a binding cannot be built outside the binding module", () => {
     // @ts-expect-error: EnvelopeBinding carries a brand only envelope-binding.ts can attach.
     const outsideBinding: EnvelopeBinding = { aad: new Uint8Array([1]) };
@@ -202,7 +242,8 @@ describe("control 3.1: the binding of a version 2 envelope", () => {
   });
 
   test("a binding the module did not build is refused at run time, a type assertion and an empty one included", () => {
-    const refusal = "A binding not built by connectionBinding or accountBinding was passed to a seal or an open.";
+    const refusal =
+      "A binding not built by connectionBinding, accountBinding or settingBinding was passed to a seal or an open.";
     for (const outsideBinding of [
       { aad: new Uint8Array(0) } as unknown as EnvelopeBinding,
       { ...connectionBinding("alice", connection(), null).field("password") },
