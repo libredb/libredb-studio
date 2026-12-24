@@ -75,6 +75,63 @@ describe("refusedChange", () => {
   });
 });
 
+describe("control 3.52: a change that is only tested", () => {
+  const tested = (change: Parameters<typeof refusedChange>[0], session = SESSION) =>
+    refusedChange(change, session, "tested")?.answer;
+  const recent = (): UserPayload => ({ ...SESSION, signedInAt: Math.floor(Date.now() / 1000) });
+
+  test("each refusal says that nothing was tested, and otherwise what a save says", () => {
+    process.env[P] = "openai";
+    const changes = [
+      { set: { [M]: "a" }, unset: [M] },
+      { set: { [P]: "gemini" }, unset: [] },
+      { set: { [U]: PROXY }, unset: [] },
+    ];
+    const errors = changes.map((change) => [
+      refusedChange(change, SESSION)?.answer.body.error,
+      tested(change)?.body.error,
+    ]);
+    expect(errors).toEqual([
+      ["Nothing was saved: some values cannot be used.", "Nothing was tested: some values cannot be used."],
+      [
+        "Nothing was saved: LLM_PROVIDER is set in the environment of the server, which wins over a value saved here.",
+        "Nothing was tested: LLM_PROVIDER is set in the environment of the server, which wins over a value saved here.",
+      ],
+      [
+        "Nothing was saved: this needs a sign-in from the last 10 minutes.",
+        "Nothing was tested: this needs a sign-in from the last 10 minutes.",
+      ],
+    ]);
+  });
+
+  test("it takes the settings of the model alone", () => {
+    const notTaken = [UPLOAD, "NOT_A_SETTING", "JWT_SECRET"].map((name) => [
+      name,
+      "The model test does not take this setting.",
+    ]);
+    expect(
+      tested({ set: { [UPLOAD]: "5", NOT_A_SETTING: "x", [M]: "a" }, unset: ["JWT_SECRET", M] }, recent()),
+    ).toEqual({
+      status: 400,
+      body: {
+        error: "Nothing was tested: some values cannot be used.",
+        reason: "settings-invalid",
+        problems: { ...Object.fromEntries(notTaken), [M]: "Set this setting or clear it, not both." },
+      },
+    });
+    const all = SETTINGS.filter(({ group }) => group === "ai").map(({ name }) => name);
+    expect(all).toHaveLength(6);
+    expect(tested({ set: {}, unset: all }, recent())).toBeUndefined();
+  });
+
+  test("a lock comes before the sign-in, and the sign-in before a value is looked at", () => {
+    process.env[P] = "openai";
+    expect(tested({ set: { [P]: "gemini", [U]: "no address" }, unset: [] })?.status).toBe(409);
+    expect(tested({ set: { [U]: "no address" }, unset: [] })?.status).toBe(403);
+    expect(tested({ set: { [U]: "no address" }, unset: [] }, recent())).toBeUndefined();
+  });
+});
+
 test("a change with more names than there are settings is refused as a whole", () => {
   const names = Array.from({ length: EDITABLE_SETTINGS.size }, (_, at) => `NAME_${at}`);
   const set = { [UPLOAD]: "5" };
@@ -157,6 +214,31 @@ describe("plannedChange", () => {
     expect(plannedChange(state({ OTHER: "o" }), { ...empty, typedKey: randomUUID() }).remove).toEqual({
       allBut: [MODEL_KEY],
     });
+  });
+});
+
+describe("control 3.52: the key that is left for a draft", () => {
+  const values = { [P]: "openai", [U]: PROXY };
+
+  test.each<[string, Parameters<typeof changedSettings>[1], "stored" | "typed" | "none"]>([
+    ["only the model", { set: { [M]: "gpt-4o" }, unset: [] }, "stored"],
+    ["the same address in another spelling", { set: { [U]: "HTTPS://PROXY.test:443/v1/" }, unset: [] }, "stored"],
+    ["another address", { set: { [U]: "https://other.test/v1" }, unset: [] }, "none"],
+    ["the provider's own address", { set: {}, unset: [U] }, "none"],
+    ["another provider", { set: { [P]: "custom" }, unset: [] }, "none"],
+    ["a cleared key", { set: {}, unset: [MODEL_KEY] }, "none"],
+    ["a new key", { set: { [MODEL_KEY]: "typed" }, unset: [] }, "typed"],
+    ["a new key and another address", { set: { [MODEL_KEY]: "typed", [U]: "https://o.test" }, unset: [] }, "typed"],
+  ])("%s", (_which, change, left) => {
+    const held = withKey(values);
+    const typed = `sk-${randomUUID()}`;
+    const set = MODEL_KEY in change.set ? { ...change.set, [MODEL_KEY]: typed } : change.set;
+    const { record, typedKey, problems } = changedSettings(held, { ...change, set });
+    expect(problems).toEqual({});
+    expect(record.secrets).toEqual(left === "stored" ? held.secrets : {});
+    expect(record.sealed).toEqual(left === "stored" ? held.sealed : {});
+    expect(typedKey).toBe(left === "typed" ? typed : undefined);
+    expect(JSON.stringify(record)).not.toContain(typed);
   });
 });
 
