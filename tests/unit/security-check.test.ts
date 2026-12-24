@@ -1824,7 +1824,7 @@ describe("control 3.3: security-check CLI", () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout.toString()).toMatch(
-        /^OK: 67 controls, \d+ declarations in \d+ test files, \d+ security tests accounted for$/m,
+        /^OK: 68 controls, \d+ declarations in \d+ test files, \d+ security tests accounted for$/m,
       );
     },
     CLI_TIMEOUT,
@@ -1838,7 +1838,7 @@ describe("control 3.3: security-check CLI", () => {
 
       expect(result.exitCode).toBe(0);
       expect(stdout).toMatch(/^3\.3 {2}Implemented\n {2}tests\/unit\/security-check\.test\.ts:\d+ {2}control 3\.3: /m);
-      expect(stdout).toMatch(/^OK: 67 controls, /m);
+      expect(stdout).toMatch(/^OK: 68 controls, /m);
     },
     CLI_TIMEOUT,
   );

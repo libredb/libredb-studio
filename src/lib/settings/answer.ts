@@ -1,7 +1,8 @@
 /**
- * What `GET /api/admin/settings` answers (./screen), imported by the page as types only, so the list of settings itself
- * never reaches the browser.
+ * What `GET` and `POST /api/admin/settings` take and answer (./screen), imported by the page as types only, so the list
+ * of settings itself never reaches the browser.
  */
+import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
 
 /** The part of Studio a setting belongs to, in the order the page shows them. */
 export type SettingGroup =
@@ -30,6 +31,16 @@ export interface SettingControl {
   readonly unit: "bytes";
 }
 
+/** What the server store holds of one setting. */
+export interface StoredValue {
+  /** What the newest record in the store says, in force or not; null where it says nothing that can be shown. */
+  readonly value: string | null;
+  /** What the record this Studio holds says, which is the same one unless the newest is refused. */
+  readonly held: string | null;
+  /** Whether `held` is the value in force: false behind a variable, and for a text this version cannot use. */
+  readonly inForce: boolean;
+}
+
 /** One setting of the server as an administrator sees it. */
 export interface SettingRow {
   /** The name of its environment variable. */
@@ -42,16 +53,17 @@ export interface SettingRow {
   readonly secret: boolean;
   /**
    * Where the value comes from; `generated` is a secret Studio made at its first start, `launcher` a value the npx
-   * launcher gives each start and an operator may replace.
+   * launcher gives each start and an operator may replace, `store` a value saved on the page, and `unknown` a setting
+   * whose stored value Studio cannot tell, for the reason in `problem`.
    */
-  readonly source: "environment" | "generated" | "launcher" | "default" | "unset";
+  readonly source: "environment" | "store" | "generated" | "launcher" | "default" | "unset" | "unknown";
   /**
    * The value the server was given, which its reader may refuse, limit or ignore, or the default. Null for a secret, for
-   * a setting with no value, and for a set value that may hold a password or a key: the last is the only row that is set,
-   * not secret and null.
+   * a setting with no value or an unknown one, and for a set value the page may not show, because it may hold a password
+   * or a key or was stored with characters nobody sees: the last is the only row that is set, not secret and null.
    */
   readonly value: string | null;
-  /** Whether the server was given a value; a blank one counts as none. */
+  /** Whether the server was given a value, in its environment or on the page; a blank one counts as none. */
   readonly isSet: boolean;
   /** What applies while it is not set, where the page knows it. */
   readonly default: string | null;
@@ -59,10 +71,91 @@ export interface SettingRow {
   readonly defaultsByProvider: Readonly<Record<string, string | null>> | null;
   /** Whether the value was fixed when Studio was built, so that no environment of the server changes it. */
   readonly fixedAtBuild: boolean;
-  /** Why the value has no effect on this server, or null. */
+  /** How the page edits it; null for a setting that is changed only in the environment. */
+  readonly control: SettingControl | null;
+  /** The variable that keeps a value saved on the page out of force, or null. */
+  readonly lockedBy: string | null;
+  /** Null where neither the newest record nor the one this Studio holds names the setting. */
+  readonly stored: StoredValue | null;
+  /** Why the value has no effect on this server, cannot be used or is not known, as a full sentence, or null. */
   readonly problem: string | null;
 }
 
+/** The record of the stored settings as a whole. */
+export interface SettingsRecord {
+  /**
+   * - `none`: this server stores no settings, see `readOnly`;
+   * - `unread`: the store has not answered since Studio started;
+   * - `empty`: nothing was ever saved;
+   * - `applied`: the newest record is in force;
+   * - `refused`: it is not, and an administrator has to decide about it.
+   */
+  readonly state: "none" | "unread" | "empty" | "applied" | "refused";
+  /** The highest version in the store, 0 for none: the `baseVersion` of the next save, also over a refused record. */
+  readonly version: number;
+  /** The version whose values this Studio holds, 0 for an empty store; null where it holds none. */
+  readonly heldVersion: number | null;
+  /** When and by whom the newest record was saved; null for one Studio did not sign as it stands. */
+  readonly at: string | null;
+  readonly by: string | null;
+  /** Why it is refused, or null. */
+  readonly reason: RefusedReason | null;
+  /** Why it is not in force, or that the store does not answer; null while there is nothing to say. */
+  readonly sentence: string | null;
+  /**
+   * The names this version does not edit, while the record is refused with those of every stored secret. A plain save
+   * keeps them; a save with `startOver` drops them.
+   */
+  readonly unknownNames: readonly string[];
+}
+
+/** Something about the store an administrator should know. It never holds up a save. */
+export interface SettingsWarning {
+  readonly id: "store-role" | "store-role-unchecked" | "seed-role" | "seed-role-unchecked" | "not-persistent";
+  readonly sentence: string;
+}
+
+/** The answer of GET, and of a POST that was carried out. */
 export interface SettingsAnswer {
+  /** Why nothing can be saved on this server, or null. */
+  readonly readOnly: { readonly reason: SettingsReadOnlyReason; readonly sentence: string } | null;
+  readonly record: SettingsRecord;
+  /** Whether this session's sign-in is recent enough to decide about a refused record. */
+  readonly signedInRecently: boolean;
+  /** Empty on a server where nothing can be saved. */
+  readonly warnings: readonly SettingsWarning[];
   readonly settings: readonly SettingRow[];
+}
+
+/** The body of POST. */
+export interface SettingsSave {
+  /** `record.version` of the answer the change was made on. */
+  readonly baseVersion: number;
+  /** The new text of each setting to change, by name. With `startOver`, every value of the new version. */
+  readonly set?: Readonly<Record<string, string>>;
+  /** The names whose stored value goes. Not with `startOver`. */
+  readonly unset?: readonly string[];
+  /** Replaces a refused record as a whole, by `set` alone. */
+  readonly startOver?: boolean;
+}
+
+export type SettingsRefusalReason =
+  | SettingsReadOnlyReason
+  | "settings-invalid"
+  | "settings-locked"
+  | "settings-sign-in-again"
+  | "settings-conflict"
+  | "settings-record-refused"
+  | "settings-store-unavailable";
+
+/** The answer of a POST that was not carried out, or whose outcome is not known; `error` says which. */
+export interface SettingsRefusal {
+  readonly error: string;
+  readonly reason: SettingsRefusalReason;
+  /** With `settings-invalid`: a sentence for each name, none where the body itself could not be read. */
+  readonly problems?: Readonly<Record<string, string>>;
+  /** With `settings-locked`: the names a variable locks. */
+  readonly names?: readonly string[];
+  /** With `settings-conflict`, the version the store is at; with `settings-store-unavailable`, the one that is saved. */
+  readonly version?: number;
 }

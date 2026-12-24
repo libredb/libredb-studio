@@ -211,6 +211,35 @@ describe("control 1.4: AuditTab", () => {
     }
   });
 
+  test("a CSV names the settings of a save in the details column", async () => {
+    fetchMock = mockGlobalFetch({
+      "/api/admin/audit": {
+        json: {
+          events: [
+            {
+              id: "a-save",
+              timestamp: "2026-12-24T10:00:00.000Z",
+              type: "settings",
+              action: "save",
+              target: "version 2",
+              user: "admin",
+              result: "success",
+              settings: "OBJECT_UPLOAD_MAX_BYTES, 1 unknown name",
+            },
+          ],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    const view = render(<AuditTab />);
+    await waitFor(() => expect(view.queryByText("version 2")).not.toBeNull());
+    await user.click(view.getByRole("button", { name: "Export" }));
+    await user.click(view.getByRole("menuitem", { name: "Export as CSV" }));
+    expect(String(mockDownloadText.mock.calls.at(-1)![0]).split("\n")[1]).toBe(
+      '2026-12-24T10:00:00.000Z,settings,save,version 2,,admin,success,,"OBJECT_UPLOAD_MAX_BYTES, 1 unknown name",,,,,,a-save',
+    );
+  });
+
   test.each(["csv", "json"])(
     "exports only filtered query history as %s with the history export shape",
     async (format) => {

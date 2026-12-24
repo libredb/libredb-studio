@@ -1,0 +1,394 @@
+/**
+ * What the answer of Admin, Settings (src/lib/settings/screen.ts) says of the stored settings: the record as a whole,
+ * and each row a stored value reaches. The service is the real one over a store in memory; `WAIT` stands for the 2
+ * seconds a caller waits at most.
+ */
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { UserPayload } from "@/lib/auth";
+import { logger } from "@/lib/logger";
+import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
+import * as loader from "@/lib/seed/operator-loader";
+import { SETTINGS } from "@/lib/settings/definitions";
+import { settingsAnswer } from "@/lib/settings/screen";
+import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
+import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import * as factory from "@/lib/storage/factory";
+import type { SealedStorageProvider } from "@/lib/storage/types";
+import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
+import { changedOutsideStudio, settingsRecord, settingsRecordTime } from "../../../helpers/settings-record";
+
+const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
+const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
+const DEFAULT = "2147483648";
+const WAIT = 40;
+const SESSION: UserPayload = { role: "admin", username: "admin" };
+
+const environment = { ...process.env };
+let store: FakeSettingsStore;
+let spies: { mockRestore(): void }[];
+
+beforeEach(() => {
+  for (const { name } of SETTINGS) delete process.env[name];
+  process.env.STORAGE_PROVIDER = "sqlite";
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  resetStorageEncryptionKey();
+  store = new FakeSettingsStore();
+  spies = [
+    spyOn(logger, "info").mockImplementation(() => undefined),
+    spyOn(logger, "warn").mockImplementation(() => undefined),
+    spyOn(factory, "getStorageProvider").mockImplementation(async () => store as unknown as SealedStorageProvider),
+  ];
+  restart();
+});
+
+afterEach(() => {
+  for (const spy of spies) spy.mockRestore();
+  installStoredSettings(null);
+  process.env = { ...environment };
+  resetStorageEncryptionKey();
+});
+
+/** A Studio that holds nothing yet, over the same store. */
+function restart(): void {
+  installStoredSettings(createStoredSettings({ open: async () => store, waitMs: WAIT }));
+}
+
+const answer = (session = SESSION): Promise<SettingsAnswer> => settingsAnswer(session);
+
+function rowOf({ settings }: SettingsAnswer, name: string): SettingRow {
+  return settings.find((setting) => setting.name === name) as SettingRow;
+}
+
+describe("the record", () => {
+  test("empty: nothing was ever saved", async () => {
+    expect((await answer()).record).toEqual({
+      state: "empty",
+      version: 0,
+      heldVersion: 0,
+      at: null,
+      by: null,
+      reason: null,
+      sentence: null,
+      unknownNames: [],
+    });
+  });
+
+  test("applied: its version, when and by whom, and the names this version does not edit", async () => {
+    store.rows = [settingsRecord(4, { values: { [UPLOAD]: "5", LATER: "x" }, secrets: { LATER_KEY: "digest" } })];
+    expect((await answer()).record).toEqual({
+      state: "applied",
+      version: 4,
+      heldVersion: 4,
+      at: settingsRecordTime(4),
+      by: "ada@example.com",
+      reason: null,
+      sentence: null,
+      unknownNames: ["LATER", "LATER_KEY"],
+    });
+  });
+
+  test("unread: the store has not answered since the start", async () => {
+    store.failWith(new Error("connection refused"));
+    const { record, settings } = await answer();
+    expect(record).toMatchObject({ state: "unread", version: 0, heldVersion: null, at: null, by: null });
+    expect(record.sentence).toBe(
+      "The settings store has not answered since Studio started, so Studio does not know what is saved in it.",
+    );
+    expect(settings.find(({ name }) => name === UPLOAD)).toMatchObject({
+      source: "unknown",
+      value: null,
+      isSet: false,
+      default: DEFAULT,
+      stored: null,
+      problem: unknownSettingSentence(UPLOAD, "unread"),
+    });
+  });
+
+  test("applied while the store does not answer: what was read last, at once and without asking again", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    await answer();
+    const release = store.hang();
+    expect((await answer()).record.sentence).toBe(
+      "The settings store did not answer the last check. These are the last values Studio read.",
+    );
+    const { reads } = store;
+    const again = await answer();
+    expect(store.reads).toBe(reads);
+    expect(again.record).toMatchObject({ state: "applied", version: 1 });
+    expect(rowOf(again, UPLOAD)).toMatchObject({ source: "store", value: "5" });
+    release();
+  });
+
+  test("a store that failed is not asked again before the answer", async () => {
+    await answer();
+    store.failWith(new Error("connection refused"));
+    await answer();
+    const { reads } = store;
+    expect((await answer()).record.sentence).toStartWith("The settings store did not answer");
+    expect(store.reads).toBe(reads);
+  });
+
+  test("a save another replica made a moment ago is shown", async () => {
+    await answer();
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    const { record, settings } = await answer();
+    expect(record.version).toBe(1);
+    expect(settings.find(({ name }) => name === UPLOAD)?.value).toBe("5");
+  });
+
+  test("refused, changed outside Studio: nobody is named, and what Studio holds stays in force", async () => {
+    const row = settingsRecord(1, { values: { [UPLOAD]: "5" } });
+    store.rows = [row];
+    await answer();
+    store.rows = [changedOutsideStudio(row, '"5"', '"6"')];
+    const running = await answer();
+    expect(running.record).toEqual({
+      state: "refused",
+      version: 1,
+      heldVersion: 1,
+      at: null,
+      by: null,
+      reason: "changed",
+      sentence:
+        "The stored settings were changed outside Studio, or Studio's encryption key changed since they were saved.",
+      unknownNames: [],
+    });
+    expect(rowOf(running, UPLOAD)).toMatchObject({
+      source: "store",
+      value: "5",
+      stored: { value: "6", held: "5", inForce: true },
+      problem: null,
+    });
+
+    restart();
+    const restarted = await answer();
+    expect(restarted.record).toMatchObject({ state: "refused", reason: "changed", heldVersion: null });
+    expect(rowOf(restarted, UPLOAD)).toMatchObject({
+      source: "unknown",
+      value: null,
+      stored: { value: "6", held: null, inForce: false },
+      problem: unknownSettingSentence(UPLOAD, "refused"),
+    });
+    expect(rowOf(restarted, DOWNLOAD)).toMatchObject({ source: "unknown", stored: null });
+  });
+
+  test("refused, deleted: the sentence names both versions, or that none is left", async () => {
+    const [first, second] = [settingsRecord(1), settingsRecord(2, { values: { [UPLOAD]: "5", LATER: "x" } })];
+    store.rows = [first, second];
+    await answer();
+    store.rows = [first];
+    expect((await answer()).record).toMatchObject({
+      state: "refused",
+      reason: "deleted",
+      version: 1,
+      heldVersion: 2,
+      at: settingsRecordTime(1),
+      by: "ada@example.com",
+      sentence:
+        "Versions of the stored settings were deleted outside Studio: this Studio holds version 2, the newest in the store is 1.",
+      unknownNames: ["LATER"],
+    });
+    store.rows = [];
+    expect((await answer()).record).toMatchObject({
+      version: 0,
+      at: null,
+      sentence:
+        "Versions of the stored settings were deleted outside Studio: this Studio holds version 2, and the store holds none.",
+    });
+  });
+
+  test("refused, older and newer: each with its sentence", async () => {
+    store.rows = [settingsRecord(2)];
+    await answer();
+    store.rows = [settingsRecord(3, { at: settingsRecordTime(1), by: "eve@example.com", values: { LATER: "x" } })];
+    expect((await answer()).record).toMatchObject({
+      reason: "older",
+      version: 3,
+      by: "eve@example.com",
+      sentence: "The stored settings were replaced outside Studio by an older version than the one this Studio holds.",
+      unknownNames: ["LATER"],
+    });
+    store.rows = [settingsRecord(4, { v: 2, values: { [UPLOAD]: "5" } })];
+    const newer = await answer();
+    expect(newer.record).toMatchObject({
+      reason: "newer",
+      version: 4,
+      at: null,
+      sentence:
+        "The stored settings were saved by a newer Studio that this version cannot read. They are not in force.",
+    });
+    expect(rowOf(newer, UPLOAD).stored).toBeNull();
+  });
+});
+
+test("a refused record in a store that no longer answers says both", async () => {
+  store.rows = [changedOutsideStudio(settingsRecord(1, { values: { [UPLOAD]: "5" } }), '"5"', '"6"')];
+  await answer();
+  store.failWith(new Error("connection refused"));
+  expect((await answer()).record).toMatchObject({
+    state: "refused",
+    reason: "changed",
+    sentence:
+      "The stored settings were changed outside Studio, or Studio's encryption key changed since they were saved. The settings store did not answer the last check. These are the last values Studio read.",
+  });
+});
+
+describe("a row", () => {
+  const CONTROL = { kind: "number", min: 1, max: null, zero: "uploads are off", unit: "bytes" } as const;
+
+  test("a setting the page edits has its control, and one it does not has none", async () => {
+    const read = await answer();
+    expect(rowOf(read, UPLOAD)).toMatchObject({ control: CONTROL, lockedBy: null, stored: null, source: "default" });
+    expect(rowOf(read, "LLM_MODEL").control).toBeNull();
+  });
+
+  test("a stored value, and one behind a variable", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      source: "store",
+      value: "5",
+      isSet: true,
+      default: DEFAULT,
+      lockedBy: null,
+      stored: { value: "5", held: "5", inForce: true },
+      problem: null,
+    });
+    process.env[UPLOAD] = "7";
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      source: "environment",
+      value: "7",
+      lockedBy: UPLOAD,
+      stored: { value: "5", held: "5", inForce: false },
+    });
+    process.env[UPLOAD] = "  ";
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({ source: "store", value: "5", lockedBy: null });
+  });
+
+  test("a stored value this version cannot use says what to type and is not in force", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "2 GiB" } })];
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      source: "store",
+      value: "2 GiB",
+      isSet: true,
+      stored: { value: "2 GiB", held: "2 GiB", inForce: false },
+      problem: "Type a whole number of bytes, or 0: uploads are off.",
+    });
+  });
+
+  test("a stored text that may hold a password is not shown", async () => {
+    const secret = randomUUID();
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: `https://ada:${secret}@example.com` } })];
+    const read = await answer();
+    expect(rowOf(read, UPLOAD)).toMatchObject({ value: null, isSet: true, stored: { value: null, held: null } });
+    expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
+  test.each([
+    ["a control character", "\u0007"],
+    ["a line break", "\n"],
+    ["a line separator", "\u2028"],
+    ["a mark that turns the direction", "\u202e"],
+    ["an isolate", "\u2066"],
+    ["a zero-width space", "\u200b"],
+    ["a word joiner", "\u2060"],
+  ])("a stored text that holds %s is not shown", async (_which, character) => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: `5${character}5` } })];
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      value: null,
+      isSet: true,
+      stored: { value: null, held: null, inForce: false },
+    });
+  });
+
+  test("a variable nobody can read has the reader's sentence, which repeats no hidden value", async () => {
+    process.env[UPLOAD] = "2 GiB";
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({ source: "environment", value: "2 GiB" });
+    expect(rowOf(await answer(), UPLOAD).problem).toEndWith('got "2 GiB".');
+    const secret = randomUUID();
+    process.env[UPLOAD] = `https://ada:${secret}@example.com`;
+    const hidden = rowOf(await answer(), UPLOAD);
+    expect(hidden).toMatchObject({
+      value: null,
+      problem: "Studio cannot use this value, and does not show it, because it may hold a password or a key.",
+    });
+  });
+});
+
+describe("a server that stores no settings", () => {
+  test.each<[SettingsReadOnlyReason, Record<string, string>]>([
+    ["settings-governance", { GOVERNANCE_SOURCE: "postgres" }],
+    ["settings-local-storage", { STORAGE_PROVIDER: "local" }],
+    ["settings-switched-off", { LIBREDB_STORED_SETTINGS: "false" }],
+  ])("%s: says why, reads nothing and warns of nothing", async (reason, variables) => {
+    installStoredSettings(null);
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    Object.assign(process.env, variables, { LIBREDB_DATA_PERSISTENCE: "ephemeral" });
+    const read = await answer();
+    expect(read.readOnly).toEqual({ reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] });
+    expect(read.record).toMatchObject({ state: "none", version: 0, heldVersion: null, sentence: null });
+    expect(read.warnings).toEqual([]);
+    expect(read.settings.filter(({ stored }) => stored !== null)).toEqual([]);
+    expect(store.reads).toBe(0);
+  });
+
+  test("a server that stores them without the service is a defect of the boot", async () => {
+    installStoredSettings(null);
+    await expect(answer()).rejects.toThrow("The stored settings service is not installed.");
+  });
+});
+
+describe("the warnings", () => {
+  beforeEach(() => {
+    process.env.STORAGE_PROVIDER = "postgres";
+    process.env.STORAGE_POSTGRES_URL = "postgresql://studio@db.example.com/studio";
+    spies.push(
+      spyOn(loader, "loadOperatorSources").mockImplementation(
+        async () => ({ entries: [] }) as unknown as loader.OperatorLoad,
+      ),
+    );
+  });
+
+  test("are asked of the store the settings are in", async () => {
+    expect((await answer()).warnings).toEqual([]);
+    store.storeRoleIsSuperuser = (async () => true) as unknown as typeof store.storeRoleIsSuperuser;
+    expect((await answer()).warnings.map(({ id }) => id)).toEqual(["store-role"]);
+  });
+
+  test("a version that arrives while they are asked is the one the whole answer is about", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    store.storeRoleIsSuperuser = async () => {
+      store.rows = [settingsRecord(2, { values: { [DOWNLOAD]: "7" } })];
+      await installedStoredSettings()?.readNow();
+      return null;
+    };
+    const read = await answer();
+    expect(read.record.version).toBe(2);
+    expect(rowOf(read, UPLOAD)).toMatchObject({ source: "default", stored: null });
+    expect(rowOf(read, DOWNLOAD)).toMatchObject({
+      source: "store",
+      value: "7",
+      stored: { value: "7", held: "7", inForce: true },
+    });
+  });
+
+  test("ask nothing of a store that does not answer", async () => {
+    let asked = 0;
+    store.storeRoleIsSuperuser = async () => {
+      asked += 1;
+      return null;
+    };
+    store.failWith(new Error("connection refused"));
+    expect((await answer()).warnings.map(({ id }) => id)).toEqual(["store-role-unchecked"]);
+    expect(asked).toBe(0);
+  });
+});
+
+test("the answer says whether the sign-in is recent", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  expect((await answer({ ...SESSION, signedInAt: now - 590 })).signedInRecently).toBe(true);
+  expect((await answer({ ...SESSION, signedInAt: now - 610 })).signedInRecently).toBe(false);
+  expect((await answer()).signedInRecently).toBe(false);
+});

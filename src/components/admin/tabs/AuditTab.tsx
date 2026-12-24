@@ -208,7 +208,7 @@ function OperationsAudit() {
           event.user,
           event.result,
           event.duration,
-          event.details,
+          event.details ?? event.settings,
           event.ip,
           event.reason,
           event.passkey,

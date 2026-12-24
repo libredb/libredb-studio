@@ -24,6 +24,9 @@ function setting(row: Partial<SettingRow> & Pick<SettingRow, "name" | "group" | 
     default: null,
     defaultsByProvider: null,
     fixedAtBuild: false,
+    control: null,
+    lockedBy: null,
+    stored: null,
     problem: null,
     ...row,
   };
@@ -48,7 +51,7 @@ const ROWS: readonly SettingRow[] = [
     source: "default",
     value: "false",
     default: "false",
-    problem: "Governance holds MCP off",
+    problem: "Governance holds MCP off.",
   }),
   setting({
     name: "JWT_SECRET",
@@ -142,6 +145,16 @@ describe("Admin, Settings", () => {
     expect(valueCell(view, "LLM_API_KEY")).toBe(`SetEnvironment`);
     expect(valueCell(view, "JWT_SECRET")).toBe(`SetGenerated at first start`);
     expect(valueCell(view, "LLM_API_URL")).toBe(`SetEnvironmentNot shown, because it may hold a password or a key.`);
+  });
+
+  test("shows where a saved value comes from, and that one Studio cannot tell is not known", async () => {
+    const limit = { group: "file-limits", default: "9" } as const;
+    const view = await shown([
+      setting({ ...limit, name: "SAVED", label: "Saved", source: "store", value: "5", isSet: true }),
+      setting({ ...limit, name: "UNREAD", label: "Unread", source: "unknown", problem: "Try again in a moment." }),
+    ]);
+    expect(valueCell(view, "SAVED")).toBe("5Saved hereDefault: 9");
+    expect(valueCell(view, "UNREAD")).toBe("Not knownTry again in a moment.");
   });
 
   test("names what holds a feature off beside its value", async () => {

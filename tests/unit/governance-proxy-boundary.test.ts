@@ -95,7 +95,12 @@ const FORBIDDEN_MODULES = [
 ];
 
 /** What holds or answers the settings of this server, and loads more than the environment to do it. */
-const SETTINGS_MODULES = ["src/lib/settings/screen.ts"];
+const SETTINGS_MODULES = [
+  "src/lib/settings/screen.ts",
+  "src/lib/settings/save.ts",
+  "src/lib/settings/validate.ts",
+  "src/lib/settings/warnings.ts",
+];
 
 /** The service that holds the stored settings, and what signs their records: the boot starts it. */
 const SETTINGS_SERVICE = ["src/lib/settings/stored.ts", "src/lib/storage/settings-record.ts"];

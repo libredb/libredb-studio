@@ -26,6 +26,8 @@ import type { QueryEventInput } from "@/lib/query-events/types";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { FakeSettingsStore } from "../../helpers/fake-settings-store";
 import { useStoredSettings } from "../../helpers/stored-settings";
 
 const realAuth = await import("@/lib/auth");
@@ -660,6 +662,33 @@ describe("what is refused before the first byte", () => {
 });
 
 describe("a stat", () => {
+  test("answers a limit an administrator saved a moment ago", async () => {
+    const settings = await import("@/app/api/admin/settings/route");
+    const connection = connectionOf(FILES);
+    hooksFor(FILES, holding(Buffer.from("abc")));
+    const environment = { store: process.env.STORAGE_PROVIDER, secret: process.env.JWT_SECRET };
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.JWT_SECRET = randomUUID();
+    const store = new FakeSettingsStore();
+    installStoredSettings(createStoredSettings({ open: async () => store }));
+    try {
+      const body = JSON.stringify({ baseVersion: 0, set: { [LIMIT]: "5" } });
+      const save = await settings.POST(new Request("http://localhost/api/admin/settings", { method: "POST", body }));
+      expect(save.status).toBe(200);
+      const stat = await post({ connection, path: PATH, kind: "file", action: "stat" });
+      expect(await stat.json()).toMatchObject({ size: 3, maxBytes: 5 });
+    } finally {
+      installStoredSettings(null);
+      for (const [name, value] of [
+        ["STORAGE_PROVIDER", environment.store],
+        ["JWT_SECRET", environment.secret],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   test("answers the stored limit, and the environment's before it", async () => {
     const connection = connectionOf(FILES);
     hooksFor(FILES, holding(Buffer.from("abc")));

@@ -13,7 +13,9 @@ import { getServerAuditBuffer } from "@/lib/audit";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
+import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { FakeSettingsStore } from "../../helpers/fake-settings-store";
 
 const ADMIN: realAuth.UserPayload = { role: "admin", username: "admin" };
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => ADMIN);
@@ -70,6 +72,7 @@ afterEach(() => {
   for (const name of Object.keys(process.env)) if (!(name in savedEnv)) delete process.env[name];
   Object.assign(process.env, savedEnv);
   forgetServerCatalog();
+  installStoredSettings(null);
 });
 
 describe("GET /api/admin/settings: access", () => {
@@ -114,6 +117,8 @@ describe("GET /api/admin/settings: the answer", () => {
     ["governance", { GOVERNANCE_SOURCE: "postgres", STORAGE_PROVIDER: "postgres" }],
   ])("lists every setting under %s and is never cached", async (_mode, environment) => {
     Object.assign(process.env, environment);
+    // What the boot does on a server that stores settings; under governance and with local storage nobody asks it.
+    installStoredSettings(createStoredSettings({ open: async () => new FakeSettingsStore() }));
     const response = await GET(request());
     expect(response.headers.get("cache-control")).toBe("no-store");
     const { settings } = await answered(response);

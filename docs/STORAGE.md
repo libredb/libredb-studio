@@ -481,7 +481,7 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-This version writes no row in them yet.
+An administrator writes them through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)); this version saves the two file limits, `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES`.
 A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
@@ -494,7 +494,7 @@ A variable set in the environment always wins over a stored value.
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
 Studio refuses a document that was not signed with its key, so a row edited with SQL is not used, and neither is a row signed under another key.
 A Studio that is running keeps the values it had in force, also when it finds the newest versions deleted.
-A Studio that starts on a refused row uses none of the stored values, and a download and an upload answer 503 until the row is genuine again or a new version is saved, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
+A Studio that starts on a refused row uses none of the stored values, and a download and an upload answer 503 until the row is genuine again or an administrator decides about the record, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
 Studio reads no document or signature longer than 1 MiB, and no sealed values longer than that together, so a longer document is refused too.
 
 Studio reads the tables in one check when work begins, such as a request or an agent run, at most every 5 seconds, and nothing polls them.

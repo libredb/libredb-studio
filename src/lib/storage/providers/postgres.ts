@@ -152,7 +152,7 @@ const BACKUP_LABEL = /^[A-Za-z0-9-]+$/;
 const STORAGE_SCHEMA_LOCK = "5506040262901908051";
 
 const SETTINGS_COLUMNS = `version, ${boundedColumn("document")}, ${boundedColumn("signature")}`;
-/** How long a read that a request waits for may take. */
+/** How long a read that a request waits for may take, and each statement of a save. */
 const SETTINGS_READ_MS = 2000;
 
 // PostgreSQL SQLSTATE insufficient_privilege.
@@ -983,12 +983,14 @@ export class PostgresStorageProvider implements SealableStorageProvider {
 
   /**
    * `SettingsStore.saveSettings`: one transaction that takes the versions table in EXCLUSIVE mode first, so reads go on
-   * while a second save waits until this one commits and then reads the version it wrote.
+   * while a second save waits until this one commits and then reads the version it wrote. The server ends a wait that takes
+   * longer than a read may, since each save that waits keeps one of the pool's few connections.
    */
   async saveSettings(write: SettingsWrite): Promise<void> {
     this.ensurePool();
     const version = versionAfter(write.base);
     await this.transaction(async (client) => {
+      await client.query(`SET LOCAL statement_timeout = ${SETTINGS_READ_MS}`);
       await client.query(`LOCK TABLE ${this.tables.settingsVersions} IN EXCLUSIVE MODE`);
       const { rows } = await client.query(
         `SELECT COALESCE(MAX(version), 0) AS version FROM ${this.tables.settingsVersions} WHERE version > 0`,

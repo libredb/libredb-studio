@@ -255,6 +255,26 @@ function serviceCases(url: string): LiveCase[] {
       }),
     },
     {
+      name: "saves that wait for a held lock end after 2 seconds with nothing written, and the next one is saved",
+      run: replicas(async (here) => {
+        await withClient(url, async (holder) => {
+          await holder.query("BEGIN");
+          await holder.query("LOCK TABLE settings_versions IN EXCLUSIVE MODE");
+          const started = performance.now();
+          // As many as the pool has connections: each has to be free again afterwards.
+          const outcomes = await Promise.all(["1", "2", "3", "4", "5"].map((text) => here.write(limitOf(0, text))));
+          const took = performance.now() - started;
+          assert.deepEqual(new Set(outcomes.map(({ kind }) => kind)), new Set(["unconfirmed"]));
+          assert.ok(took > 1800 && took < 4000, `the saves ended after ${Math.round(took)} ms`);
+          // This lock lets reads pass, so one that is not answered found no free connection.
+          assert.equal(await here.readNow(), true);
+          assert.equal(here.snapshot().storeVersion, 0);
+          await holder.query("ROLLBACK");
+        });
+        assert.deepEqual(await here.write(limitOf(0, "7")), { kind: "saved", version: 1, inForce: true });
+      }),
+    },
+    {
       name: "a locked table holds one request for 2 seconds and no other, and the next good check restores the state",
       run: replicas(async (here) => {
         await here.write(limitOf(0, "5"));

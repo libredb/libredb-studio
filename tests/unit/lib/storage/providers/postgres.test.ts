@@ -1957,6 +1957,7 @@ describe("PostgresStorageProvider", () => {
     await provider.saveSettings({ base: 1, document: "d", signature: "s", seal, remove: ["C_NAME"] });
     expect(heads(client.sql())).toEqual([
       "BEGIN",
+      "SET LOCAL statement_timeout",
       "LOCK TABLE settings_versions",
       "SELECT COALESCE(MAX(version), 0)",
       "INSERT INTO settings_versions",
@@ -1964,8 +1965,10 @@ describe("PostgresStorageProvider", () => {
       "DELETE FROM settings_secrets",
       "COMMIT",
     ]);
-    expect(client.statements[1].sql).toBe("LOCK TABLE settings_versions IN EXCLUSIVE MODE");
-    expect(client.statements.slice(3, 6).map((statement) => statement.params)).toEqual([
+    // Before the lock, so that the wait for it is bounded too.
+    expect(client.statements[1].sql).toBe("SET LOCAL statement_timeout = 2000");
+    expect(client.statements[2].sql).toBe("LOCK TABLE settings_versions IN EXCLUSIVE MODE");
+    expect(client.statements.slice(4, 7).map((statement) => statement.params)).toEqual([
       [2, "d", "s"],
       [
         ["A_NAME", "B_NAME"],

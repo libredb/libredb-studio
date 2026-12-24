@@ -493,8 +493,10 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
     "@/lib/provider-install/screen-dependencies":
       "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
+    "@/lib/settings/save":
+      "saves settings of this server through the settings service, which writes only the app's own storage backend, and emits an audit event; reaches the same modules as settings/screen and opens no user connection",
     "@/lib/settings/screen":
-      "the settings of this server from the process environment, the readers' constants, the installed catalog and the boot's record of generated secrets; names a provider module, because it reads the served engines' declarations and the model client's default constants, and calls neither: it opens nothing",
+      "the settings of this server from the process environment, the readers' constants, the installed catalog and the boot's record of generated secrets; names a provider module, because it reads the served engines' declarations and the model client's default constants, and calls neither; reads the app's own storage backend through the settings service, and the operator's seed sources for a warning, without opening a connection of either",
     "@/lib/provider-host/package-states":
       "the provider package states boot recorded, held in a process global; imports nothing at run time and runs no package code",
     "@/lib/passkey/sign-in": "passkey sign-in against the app's own account store; no user database or LLM provider",

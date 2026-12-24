@@ -2,8 +2,9 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SettingRow } from "@/lib/settings/answer";
 
-const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset">, string> = {
+const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset" | "unknown">, string> = {
   environment: "Environment",
+  store: "Saved here",
   generated: "Generated at first start",
   launcher: "Launcher",
   default: "Default",
@@ -11,13 +12,14 @@ const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset">, string> = {
 
 /** Where the value comes from, or null for a setting without one. */
 function sourceText(setting: SettingRow): string | null {
-  if (setting.source === "unset") return null;
+  if (setting.source === "unset" || setting.source === "unknown") return null;
   return setting.fixedAtBuild ? "Built in" : SOURCE_LABELS[setting.source];
 }
 
 function SettingValue({ setting }: { setting: SettingRow }) {
   if (setting.value !== null) return <code className="font-mono text-xs break-all text-fg">{setting.value}</code>;
-  return setting.isSet ? <span className="text-fg">Set</span> : <span className="text-fg-muted">Not set</span>;
+  if (setting.isSet) return <span className="text-fg">Set</span>;
+  return <span className="text-fg-muted">{setting.source === "unknown" ? "Not known" : "Not set"}</span>;
 }
 
 /** The settings of one group: each with its label, name and help, and beside them its value and source. */
@@ -57,9 +59,7 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                   {setting.isSet && setting.default !== null && (
                     <p className="text-xs break-all text-fg-muted">{`Default: ${setting.default}`}</p>
                   )}
-                  {setting.problem !== null && (
-                    <p className="text-xs break-words text-warning">{`${setting.problem}.`}</p>
-                  )}
+                  {setting.problem !== null && <p className="text-xs break-words text-warning">{setting.problem}</p>}
                   {setting.fixedAtBuild && <p className="text-xs text-fg-muted">Fixed when Studio is built.</p>}
                 </TableCell>
               </TableRow>
