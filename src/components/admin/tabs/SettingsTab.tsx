@@ -201,7 +201,6 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
       )}
       {goingBack.asked !== null && (
         <RevertDialog
-          key={goingBack.asked.version}
           asked={goingBack.asked}
           answer={answer}
           goingBack={goingBack}

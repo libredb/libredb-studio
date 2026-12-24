@@ -120,8 +120,8 @@ export function useGoingBack(edit: AdminSettings) {
   const [wentBack, setWentBack] = useState<WentBack | null>(null);
   /** Counts the previews opened, closed and read again, so that a late answer about an earlier one changes nothing. */
   const turn = useRef(0);
-  /** Why the last write was not carried out, until a reading of the store has told what became of it. */
-  const failed = useRef<ScreenFailure | null>(null);
+  /** Why the last write was not carried out and the version it was sent for, until the store has told what became of it. */
+  const failed = useRef<{ readonly failure: ScreenFailure; readonly base: number } | null>(null);
   /** The preview of a write nobody confirmed: the version it may have written is this person's own. */
   const unsettled = useRef<RevertPreview | null>(null);
   /** Whether the dialog closes because Studio went back. */
@@ -171,8 +171,8 @@ export function useGoingBack(edit: AdminSettings) {
     }
     if (!read.ok) return sayUnread(read.failure);
 
-    const failure = failed.current;
-    const isNewer = record.version !== (failure !== null && own !== null ? own.base : before?.version);
+    const { failure, base } = failed.current ?? { failure: null, base: before?.version };
+    const isNewer = record.version !== base;
     const isRefusedNow = record.state === "refused" && before?.state !== "refused";
     settled(answer);
     if (isNewer || (isRefusedNow && (failure === null || isRefusal(failure)))) {
@@ -195,7 +195,7 @@ export function useGoingBack(edit: AdminSettings) {
   /** Says why there is no preview, after what is known of a write that was not looked up yet. */
   function sayUnread({ status, reason, sentence }: Unread) {
     if (status === 401) return say(ENDED);
-    const failure = failed.current;
+    const failure = failed.current?.failure ?? null;
     const isSaid = failure?.sentence === sentence || (reason === UNAVAILABLE && failure?.reason === reason);
     const said = [failure !== null && knownSentence(failure), !isSaid && sentence].filter(Boolean).join(" ");
     say({ preview: null, said, next: "look-again" });
@@ -205,7 +205,6 @@ export function useGoingBack(edit: AdminSettings) {
     const next = { version, from, preview: null, running: "look", said: null, next: null } as const;
     isDone.current = false;
     failed.current = null;
-    setWentBack(null);
     setAsked(next);
     void look(next);
   }
@@ -243,7 +242,7 @@ export function useGoingBack(edit: AdminSettings) {
     if (status === 429 || status === 403) return say({ said: sentence });
     // Another version is there now, the end of the key is another one, or nobody knows what became of the write: the
     // preview is no longer what would happen.
-    failed.current = failure;
+    failed.current = { failure, base: preview.base };
     if (!isRefusal(failure)) unsettled.current = preview;
     return look(open);
   }

@@ -368,7 +368,8 @@ describe("the preview", () => {
     expect(view.getByRole("alertdialog").contains(region)).toBe(true);
   });
 
-  test("leaves what is wrong with a typed text on its card", async () => {
+  test("leaves what is wrong with a typed text on its card, unless another version is there", async () => {
+    let now = NOW;
     const view = await page();
     fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "x" } });
     mockGlobalFetch({
@@ -376,13 +377,31 @@ describe("the preview", () => {
       [SETTINGS_PATH]: ({ method }) =>
         method === "POST"
           ? refusal(400, "settings-invalid", "Nothing was saved.", { problems: { [UPLOAD]: "Type a number." } })
-          : { json: NOW },
+          : { json: now },
     });
     fireEvent.submit(view.getByRole("form", { name: "File limits" }));
     await view.findByText("Type a number.");
     fireEvent.click(opener(view));
     await view.findByText("What would change is shown now.");
     expect(view.getByText("Type a number.")).not.toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    now = OVERTAKEN;
+    fireEvent.click(opener(view));
+    await view.findByText(/^Version 4 was saved by bob/);
+    expect(view.queryByText("Type a number.")).toBeNull();
+  });
+
+  test("that is closed when its session is found ended says nothing in the next one", async () => {
+    let first = (_reply: MockFetchResponse) => {};
+    previews = [new Promise((resolve) => (first = resolve)), { json: revertPreview({ version: 2 }) }];
+    const view = await page();
+    fireEvent.click(opener(view));
+    fireEvent.click(await view.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(opener(view, 2));
+    await view.findByText("What would change is shown now.");
+    await act(async () => first({ status: 401, json: { error: "Session expired." } }));
+    expect(view.queryByText(/^Your session has ended/)).toBeNull();
   });
 
   test("a late answer about the page to a preview that was closed changes nothing", async () => {
@@ -502,6 +521,21 @@ describe("going back", () => {
       view.getByText("Version 4 was saved with the values of version 1, and version 5 came after it."),
     ).not.toBeNull();
     expect(view.queryByText(/is in force, with the values/)).toBeNull();
+  });
+
+  test("closing a later preview gives the keyboard back to its button, and the sentence stays", async () => {
+    const { view, dialog } = await opened();
+    fireEvent.click(confirm(dialog));
+    await isGone(view);
+    settings = [{ json: BACK }];
+    previews = [{ json: revertPreview({ version: 2, base: 4 }) }];
+    opener(view, 2).focus();
+    fireEvent.click(opener(view, 2));
+    await view.findByText("What would change is shown now.");
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    await waitFor(() => expect(document.activeElement).toBe(opener(view, 2)));
+    expect(view.getByText(DONE)).not.toBeNull();
   });
 
   test("does not say that the version is in force once the record is not", async () => {
@@ -711,6 +745,61 @@ describe("what keeps it from being carried out", () => {
     expect(view.getByText(DONE)).not.toBeNull();
   });
 
+  test("what is known of a write is said once, and not about another version", async () => {
+    const NEEDS = { needsRecentSignIn: true };
+    const AGAIN = "Nothing was saved, and the settings store answers again. Check the changes and try again.";
+    const told = await opened();
+    posts = [refusal(503, "settings-store-unavailable", NOT_SAVED, { nothingSaved: true })];
+    settings = [{ json: { ...NOW, signedInRecently: false } }];
+    previews = [{ json: revertPreview(NEEDS) }];
+    fireEvent.click(confirm(told.dialog));
+    await within(told.dialog).findByText(AGAIN);
+    settings = [{ json: NOW }];
+    await shownAgain();
+    expect(within(told.dialog).queryByText(AGAIN)).toBeNull();
+    cleanup();
+
+    const { view, dialog } = await opened();
+    settings = [new Error("offline")];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(`${NOT_SAVED} Studio could not be reached (offline).`);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    settings = [{ json: NOW }];
+    previews = [{ json: revertPreview({ version: 2 }) }];
+    fireEvent.click(opener(view, 2));
+    await view.findByText("What would change is shown now.");
+    expect(view.queryByText(AGAIN)).toBeNull();
+  });
+
+  test("a version Studio remembers while the store is silent is still named as another one's", async () => {
+    const { dialog } = await opened();
+    posts = [refusal(503, "settings-store-unavailable", NOT_SAVED, { nothingSaved: true })];
+    settings = [{ json: { ...OVERTAKEN, history: null, record: { ...OVERTAKEN.record, sentence: STORE_FAILING } } }];
+    previews = [NO_PREVIEW];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByText(NOT_SAVED);
+    settings = [{ json: OVERTAKEN }];
+    previews = [{ json: revertPreview({ base: 4 }) }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load again" }));
+    expect(
+      await within(dialog).findByText(
+        "Nothing was saved. Version 4 was saved by bob@example.com meanwhile. Check the changes.",
+      ),
+    ).not.toBeNull();
+  });
+
+  test("an unconfirmed write over a record that was changed since is still said to be unconfirmed", async () => {
+    const { dialog } = await opened();
+    posts = [UNCONFIRMED];
+    const record = settingsRecord({ state: "refused", reason: "changed", at: null, by: null, sentence: "Changed." });
+    settings = [{ json: { ...NOW, record } }];
+    fireEvent.click(confirm(dialog));
+    expect(
+      await within(dialog).findByText(/^Going back was not confirmed, and version 3 is still the newest one\./),
+    ).not.toBeNull();
+  });
+
   test("a refusal that is certain is not taken for carried out by an older version like it", async () => {
     const { view, dialog } = await opened();
     posts = [refusal(503, "settings-store-unavailable", NOT_SAVED, { nothingSaved: true })];
@@ -843,6 +932,16 @@ describe("what keeps it from being carried out", () => {
       await within(dialog).findByText(/^Nothing was saved\. Version 4 was saved by bob@example.com meanwhile/),
     ).not.toBeNull();
     expect(view.queryByText(DONE)).toBeNull();
+    // That settled it: the next preview does not wait for the versions.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    fireEvent.click(opener(view));
+    await view.findByText("What would change is shown now.");
+    settings = [{ json: { ...OVERTAKEN, history: null } }];
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    fireEvent.click(opener(view));
+    expect(await view.findByText("What would change is shown now.")).not.toBeNull();
   });
 
   test("a page that cannot be read again after a newer version is no preview to click on", async () => {
@@ -902,6 +1001,7 @@ describe("the sign-in it needs", () => {
     expect((confirm(dialog) as HTMLButtonElement).disabled).toBe(false);
     expect(document.activeElement).toBe(confirm(dialog));
     fireEvent.click(confirm(dialog));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(sent).toHaveLength(1);
   });
 
