@@ -3,8 +3,8 @@
  *
  * Origin is validated on every method, GET included, which checkOrigin exempts; Host is validated
  * on a loopback bind. Both answers are the SDK's own 403, audited like checkOrigin's refusal.
- * Driven through the real proxy() here; the route's half, reached with the proxy bypassed, is
- * below it.
+ * Driven through the real proxy() here, and through proxy and route together where the route
+ * decides; the route's half, reached with the proxy bypassed, is below it.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as route from "@/app/api/mcp/route";

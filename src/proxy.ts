@@ -419,7 +419,9 @@ function signInRequired(request: NextRequest, pathname: string, error: string): 
  * The proxy checks the Host and the bearer only while the environment holds both the address and
  * the token label, because the environment is all it reads; otherwise the route decides, with the
  * same answers and the same audit lines. It keeps every check for a method the route does not
- * serve: Next.js answers those itself, without calling the route.
+ * serve: Next.js answers those itself, without calling the route. It also answers a request that
+ * carries the header or the suffix of a page prefetch, and shows the proxy neither, so such a
+ * request gets no 401 once the route decides, and reaches no handler.
  */
 async function mcpGate(request: NextRequest): Promise<NextResponse> {
   const decides = mcpSetInEnvironment() || !MCP_ROUTE_METHODS.has(request.method);

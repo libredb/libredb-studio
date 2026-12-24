@@ -4,8 +4,9 @@
  * Every /api/mcp request presents a scoped bearer token, and the Studio session cookie opens
  * nothing on this path: a refusal is a 401 with WWW-Authenticate and no redirect, and it is
  * audited on the stdout channel, metered through the anon bucket. Driven through the real
- * proxy() here; the route's own half of the boundary is below it. Every request carries an
- * explicit Host and HOSTNAME is fixed, as csrf-origin.test.ts builds requests.
+ * proxy() here, and through proxy and route together where the route decides; the route's own
+ * half of the boundary is below it. Every request carries an explicit Host and HOSTNAME is
+ * fixed, as csrf-origin.test.ts builds requests.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";

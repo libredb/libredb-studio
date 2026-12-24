@@ -17,8 +17,8 @@ import { MCP_TOKEN_INVALID_MESSAGE, MCP_TOKEN_SCOPE, McpTokenError, mcpTokenVeri
 
 /**
  * The one bearer gate /api/mcp has (#246). The route calls it for every request. src/proxy.ts calls
- * it first while the environment holds the address and the token label, and is an optimisation, not
- * the authorization boundary.
+ * it first while the environment holds the address and the token label, and for a method the route
+ * does not serve. That is an optimisation, not the authorization boundary.
  *
  * Both call sites pass MCP_BEARER_OPTIONS, so their 401s are byte-identical by construction. The
  * 401 carries WWW-Authenticate and no Location, so an SDK client sees an authentication failure

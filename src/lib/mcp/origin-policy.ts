@@ -10,8 +10,8 @@ import { readMcpUrl } from "./config";
 /**
  * The MCP endpoint's Origin and Host gate (#246), called by the proxy and by the route, so the two
  * layers cannot answer one request differently. The Origin is checked in both, always. The Host is
- * the proxy's to check only while the environment holds the address and the token label, and the
- * route's in every case.
+ * the proxy's to check only while the environment holds the address and the token label or for a
+ * method the route does not serve, and the route's in every case.
  *
  * Origin runs on every method, GET included, which checkOrigin exempts, because the transport's
  * Origin rule binds every connection. Host runs only on a loopback bind, where DNS rebinding is
