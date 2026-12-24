@@ -130,6 +130,10 @@ const modelName = (page: Page) => page.getByRole("textbox", { name: "Model", exa
 /** The field of the key has no role, as every field that hides its text. */
 const keyField = (page: Page) => page.getByLabel("API key", { exact: true });
 const agentSwitch = (page: Page) => page.getByRole("combobox", { name: "Agent", exact: true });
+const mcpCard = (page: Page) => page.getByRole("form", { name: "MCP", exact: true });
+const mcpAddress = (page: Page) => page.getByRole("textbox", { name: "MCP address" });
+const tokenLabel = (page: Page) => page.getByRole("textbox", { name: "Token label" });
+const turnOnMcp = (page: Page) => page.getByRole("button", { name: "Turn on MCP" });
 const uploadLimit = (page: Page) => page.getByRole("textbox", { name: "Largest upload" });
 /** The line under the heading of the page: which version is in force, and who saved it. */
 const savedLast = (page: Page) => page.getByText(/^Version \d+, saved by /);
@@ -155,6 +159,21 @@ async function choose(field: Locator, option: string): Promise<void> {
 }
 
 const testConnection = (page: Page) => modelCard(page).getByRole("button", { name: "Test connection" }).click();
+
+/** What an MCP client of a person's own is told when it asks at `address` for the tools. */
+async function askForTools(address: string, token: string): Promise<{ status: number; body: string }> {
+  const response = await fetch(address, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  return { status: response.status, body: await response.text() };
+}
 
 /** Asks the agent about the sample, and waits for the answer that `model` gives after a query. */
 async function askAboutSample(page: Page, model: StandInModelServer): Promise<void> {
@@ -347,7 +366,11 @@ test("a person without the role sees none of it", async ({ page }) => {
   expect(Object.keys(answer.body).sort()).toEqual(["code", "error"]);
 });
 
-test("an old sign-in keeps the key and where it goes closed, and nothing else", async ({ page, context }) => {
+test("an old sign-in keeps closed what a key or a token is bound to, and nothing else", async ({
+  page,
+  context,
+  admin,
+}) => {
   await openSettings(page, ADMIN);
   const session = (await context.cookies()).find(({ name }) => name === "auth-token");
   if (session === undefined) throw new Error("The browser holds no session.");
@@ -358,12 +381,29 @@ test("an old sign-in keeps the key and where it goes closed, and nothing else", 
 
   const needsSignIn = "Changing the key, the provider or the address needs a sign-in from the last 10 minutes.";
   await expect(modelCard(page)).toContainText(needsSignIn);
-  const guarded = [page.getByRole("combobox", { name: "Model provider" }), address(page), keyField(page)];
+  await expect(mcpCard(page)).toContainText(
+    "Changing the address or the label needs a sign-in from the last 10 minutes.",
+  );
+  const provider = page.getByRole("combobox", { name: "Model provider" });
+  const guarded = [provider, address(page), keyField(page), mcpAddress(page), tokenLabel(page)];
   for (const field of guarded) await expect(field).toBeDisabled();
   await modelName(page).fill("any-model");
   await saveCard(modelCard(page));
   await uploadLimit(page).fill("2048");
   await saveCard(fileLimits(page));
+
+  await expect(turnOnMcp(page)).toBeDisabled();
+  await expect(turnOnMcp(page)).toHaveAccessibleDescription(
+    /Turning it on now also saves the address or the label, which needs that sign-in\./,
+  );
+  // With both stored, turning it on saves neither.
+  const url = `${new URL(page.url()).origin}/api/mcp`;
+  await admin.save({ set: { LIBREDB_MCP_URL: url, LIBREDB_MCP_TOKEN_LABEL: `label-${randomUUID()}` } });
+  await page.reload();
+  await turnOnMcp(page).click();
+  await expect(mcpCard(page)).toContainText(`Ready. Clients connect to ${url}.`);
+  await page.getByRole("button", { name: "Turn off MCP" }).click();
+  await expect(mcpCard(page)).toContainText("MCP is off.");
 
   await modelCard(page).getByRole("button", { name: "Sign in again" }).click();
   await signIn(page, ADMIN);
@@ -381,7 +421,7 @@ test.describe("with a model that asks for a key", () => {
   });
   test.afterEach(() => model.stop());
 
-  test("a model is set up, used, switched off and on, moved and taken back, and its key is shown nowhere", async ({
+  test("a model, the agent and MCP are set up and changed, and the key is shown nowhere", async ({
     page,
     anotherPerson,
   }) => {
@@ -405,7 +445,9 @@ test.describe("with a model that asks for a key", () => {
     const line = (version: number) =>
       history.getByRole("listitem").filter({ has: page.getByText(`Version ${version}`, { exact: true }) });
 
-    const setUp = await test.step("the model is tested before it is saved", async () => {
+    const person = await anotherPerson();
+
+    await test.step("the model is tested before it is saved", async () => {
       await openSettings(page, ADMIN);
       await expect(card).toContainText("Gemini API key is required.");
       await expect(agentCard(page)).toContainText("The agent does not run, because the AI model is not ready.");
@@ -427,14 +469,13 @@ test.describe("with a model that asks for a key", () => {
       );
       await expect(card).not.toContainText(ready);
 
-      const version = await saveCard(card);
+      await saveCard(card);
       await expect(card).toContainText(ready);
       await expect(keyField(page)).toHaveValue("");
       await expect(keyField(page)).toHaveAccessibleDescription(/A key is saved\. It is never shown\./);
       await expect(agentCard(page)).toContainText("Ready. People can ask the agent about the operator's connections");
       await expect(listed(page, "LLM_API_KEY")).toContainText("SetSaved here");
       await expectNoKey();
-      return version;
     });
 
     await test.step("the agent answers with it", async () => {
@@ -443,8 +484,7 @@ test.describe("with a model that asks for a key", () => {
       await expectNoKey();
     });
 
-    const on = await test.step("the agent is switched off for everybody, and on again", async () => {
-      const person = await anotherPerson();
+    await test.step("the agent is switched off for everybody, and on again", async () => {
       await person.goto("/login");
       await signIn(person, USER);
       await expect(panel(person)).toBeVisible({ timeout: 20_000 });
@@ -466,10 +506,51 @@ test.describe("with a model that asks for a key", () => {
       await expect(panel(person)).toHaveCount(0);
 
       await choose(agentSwitch(page), "Default: On");
-      const version = await saveCard(agentCard(page));
+      await saveCard(agentCard(page));
       await load();
       await expect(panel(person)).toBeVisible();
-      return version;
+    });
+
+    const first = await test.step("MCP is turned on, and a new label ends the tokens made before", async () => {
+      const mcp = mcpCard(page);
+      const suggested = `${new URL(page.url()).origin}/api/mcp`;
+      await expect(mcp).toContainText("MCP is off.");
+      await expect(mcpAddress(page)).toHaveValue("");
+      await expect(mcpAddress(page)).toHaveAccessibleDescription(
+        new RegExp(`Suggested: ${suggested}, the address in your browser\\. Turn on takes it`),
+      );
+      await expect(mcp).not.toContainText("Not saved yet.");
+      await expect(mcp.getByRole("button", { name: "Save MCP" })).toBeDisabled();
+      await turnOnMcp(page).click();
+      await expect(mcp).toContainText(SAVED);
+      await expect(mcp).toContainText(`Ready. Clients connect to ${suggested}.`);
+      await expect(mcpAddress(page)).toHaveValue(suggested);
+      await expect(tokenLabel(page)).toHaveValue(/^studio-\d{4}-\d{2}-\d{2}-[a-z0-9]{4}$/);
+
+      await person.goto("/settings/mcp");
+      await person.getByRole("button", { name: "Create token" }).click();
+      const token = await person.getByTestId("mcp-token-value").innerText();
+      const tools = await askForTools(suggested, token);
+      expect(tools.status, tools.body).toBe(200);
+      expect(tools.body).toContain("list_connections");
+
+      await tokenLabel(page).fill(`label-${randomUUID()}`);
+      await mcp.getByRole("button", { name: "Save MCP" }).click();
+      const dialog = page.getByRole("alertdialog", { name: "End every MCP token?" });
+      await expect(dialog).toContainText("Every MCP token made so far stops working. Change it?");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(tokenLabel(page)).toHaveAccessibleDescription(/Not saved yet\./);
+      expect((await askForTools(suggested, token)).status).toBe(200);
+      await mcp.getByRole("button", { name: "Save MCP" }).click();
+      await dialog.getByRole("button", { name: "Change it" }).click();
+      await expect(mcp).toContainText(SAVED);
+      expect((await askForTools(suggested, token)).status).toBe(401);
+
+      await mcp.getByRole("button", { name: "Turn off MCP" }).click();
+      await expect(mcp).toContainText("MCP is off.");
+      await expect(mcp).toContainText(SAVED);
+      return Number(SAVED.exec(await mcp.innerText())?.[1]);
     });
 
     await test.step("another address needs the key again", async () => {
@@ -485,16 +566,18 @@ test.describe("with a model that asks for a key", () => {
     });
 
     await test.step("going back to the first address takes the key with it", async () => {
-      await page.getByRole("button", { name: `Go back to version ${on}`, exact: true }).click();
-      const dialog = page.getByRole("alertdialog", { name: `Go back to version ${on}?` });
+      await page.getByRole("button", { name: `Go back to version ${first}`, exact: true }).click();
+      const dialog = page.getByRole("alertdialog", { name: `Go back to version ${first}?` });
       await expect(dialog).toContainText(
         "Going back removes the saved key of the AI model: it was typed for another provider or address. Type it again afterwards.",
       );
       await expect(dialog.getByRole("list", { name: "Changed settings" }).getByRole("listitem")).toHaveCount(1);
       await expect(dialog.getByRole("listitem")).toContainText(model.baseUrl);
-      await dialog.getByRole("button", { name: `Go back to version ${on}` }).click();
-      await expect(history).toContainText(new RegExp(`Version \\d+ is in force, with the values of version ${on}\\.`));
-      await expect(history).toContainText(`Went back to version ${on} by ${ADMIN.email} on`);
+      await dialog.getByRole("button", { name: `Go back to version ${first}` }).click();
+      await expect(history).toContainText(
+        new RegExp(`Version \\d+ is in force, with the values of version ${first}\\.`),
+      );
+      await expect(history).toContainText(`Went back to version ${first} by ${ADMIN.email} on`);
 
       await expect(address(page)).toHaveValue(model.baseUrl);
       await testConnection(page);
@@ -504,7 +587,7 @@ test.describe("with a model that asks for a key", () => {
     });
 
     await test.step("a version that holds what is stored offers nothing", async () => {
-      await page.getByRole("button", { name: `Go back to version ${setUp}`, exact: true }).click();
+      await page.getByRole("button", { name: `Go back to version ${first}`, exact: true }).click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toContainText("This version holds what is stored now.");
       await expect(dialog.getByRole("button")).toHaveText(["Close"]);
@@ -558,7 +641,7 @@ test.describe("with a model that asks for a key", () => {
 /** The page on a server that saves nothing: every setting is listed, no field can be used, and it says why. */
 async function expectOnlyShown(page: Page, reason: string): Promise<void> {
   await expect(page.getByText(reason)).toBeVisible();
-  for (const field of [uploadLimit(page), modelName(page), keyField(page), agentSwitch(page)]) {
+  for (const field of [uploadLimit(page), modelName(page), keyField(page), agentSwitch(page), tokenLabel(page)]) {
     await expect(field).toBeDisabled();
   }
   await expect(page.getByRole("button", { name: "Save File limits" })).toBeDisabled();
@@ -587,6 +670,7 @@ test.describe("on a server that saves no settings", () => {
       "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
     );
     await expect(listed(page, "STORAGE_PROVIDER")).toContainText("local");
+    await expect(turnOnMcp(page)).toBeDisabled();
     // The model that is in use can be tested all the same.
     await testConnection(page);
     await expect(modelCard(page)).toContainText("The model works:");
@@ -622,5 +706,7 @@ test.describe("on a server that saves no settings", () => {
     await page.context().addCookies([{ name: "auth-token", value, url: studio.origin }]);
     await page.goto(`${studio.origin}/admin/settings`);
     await expectOnlyShown(page, "Settings are read-only here while governance is on: GOVERNANCE_SOURCE is set.");
+    await expect(mcpCard(page)).toContainText("this version of Studio does not run MCP under governance");
+    await expect(turnOnMcp(page)).toHaveCount(0);
   });
 });
