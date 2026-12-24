@@ -10,7 +10,7 @@ import { clientAddress } from "@/lib/api/client-address";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
 import { emitAuditEvent, MAX_AUDIT_FIELD_LENGTH } from "@/lib/audit";
 import { logger } from "@/lib/logger";
-import { MCP_PATH } from "./config";
+import { MCP_PATH } from "./setting-rules";
 import type { McpOriginHostReason } from "./origin-policy";
 import { redactError } from "./serializer";
 import { MCP_TOKEN_INVALID_MESSAGE, MCP_TOKEN_SCOPE, McpTokenError, mcpTokenVerifier } from "./token";

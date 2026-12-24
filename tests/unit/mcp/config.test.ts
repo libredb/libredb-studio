@@ -7,11 +7,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   MCP_ENABLED_ENV,
   MCP_ENABLED_INVALID_MESSAGE,
-  MCP_PATH,
   MCP_TOKEN_LABEL_ENV,
   MCP_TOKEN_TTL_DAYS_DEFAULT,
-  MCP_TOKEN_TTL_DAYS_ENV,
   MCP_TOKEN_TTL_DAYS_MAX,
+  MCP_TOKEN_TTL_DAYS_ENV,
   MCP_URL_ENV,
   McpConfigError,
   isMcpHeldByGovernance,
@@ -23,6 +22,7 @@ import {
   readMcpTokenTtlDays,
   readMcpUrl,
 } from "@/lib/mcp/config";
+import { MCP_PATH } from "@/lib/mcp/setting-rules";
 import { launcherMcpUrl, MCP_DEFAULT_URL_ENV, type SettingSource, type UnknownReason } from "@/lib/settings/values";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {

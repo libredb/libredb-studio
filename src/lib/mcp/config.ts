@@ -17,10 +17,10 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
 import type { McpSettingName } from "@/lib/settings/definitions";
+import { mcpAddress, type McpAddressFault } from "./setting-rules";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { readSetting, type SettingReading, type SettingSource, type UnknownReason } from "@/lib/settings/values";
 
-export const MCP_PATH = "/api/mcp";
 export const MCP_ENABLED_ENV = "LIBREDB_MCP_ENABLED";
 export const MCP_URL_ENV = "LIBREDB_MCP_URL";
 export const MCP_TOKEN_LABEL_ENV = "LIBREDB_MCP_TOKEN_LABEL";
@@ -42,6 +42,13 @@ const GOVERNANCE_HOLD_PROBLEM = `GOVERNANCE_SOURCE is set: this version of Studi
 const ACCESS_REVIEW_HOLD_PROBLEM = `KUBERNETES_ACCESS_REVIEW is on: this version of Studio does not run MCP under the Kubernetes access review, so MCP stays off whatever ${MCP_ENABLED_ENV} says`;
 const SIGN_IN_MODE_HOLD_PROBLEM = `NEXT_PUBLIC_AUTH_PROVIDER is not local or oidc: this version of Studio does not run MCP with OpenShift sign-in, so MCP stays off whatever ${MCP_ENABLED_ENV} says`;
 const URL_FIX = "set it to the address clients use, such as https://studio.example.com/api/mcp";
+const ADDRESS_FAULTS: Readonly<Record<McpAddressFault, string>> = {
+  unreadable: `is not an absolute URL: ${URL_FIX}`,
+  scheme: "must use http or https",
+  user: "must not carry a user name or password",
+  query: "must not carry a query or a fragment",
+  path: "must end in /api/mcp, with no trailing slash",
+};
 
 export type McpSwitchReading =
   | { readonly state: "on" }
@@ -171,20 +178,8 @@ export function readMcpUrl(source: SettingSource = readSetting): McpSetting<stri
   if (!text.ok) return text;
   const raw = text.value.trim();
   if (raw === "") return refused(`${MCP_URL_ENV} is not set: ${URL_FIX}`);
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return refused(`${MCP_URL_ENV} is not an absolute URL: ${URL_FIX}`);
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return refused(`${MCP_URL_ENV} must use http or https`);
-  if (url.username !== "" || url.password !== "")
-    return refused(`${MCP_URL_ENV} must not carry a user name or password`);
-  if (url.search !== "" || url.hash !== "" || raw.includes("?") || raw.includes("#")) {
-    return refused(`${MCP_URL_ENV} must not carry a query or a fragment`);
-  }
-  if (!url.pathname.endsWith(MCP_PATH)) return refused(`${MCP_URL_ENV} must end in /api/mcp, with no trailing slash`);
-  return { ok: true, value: `${url.origin}${url.pathname}` };
+  const read = mcpAddress(raw);
+  return "fault" in read ? refused(`${MCP_URL_ENV} ${ADDRESS_FAULTS[read.fault]}`) : { ok: true, value: read.address };
 }
 
 export function readMcpTokenLabel(source: SettingSource = readSetting): McpSetting<string> {
