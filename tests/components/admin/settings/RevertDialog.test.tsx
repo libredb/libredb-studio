@@ -139,10 +139,18 @@ async function savedLimit(...after: Reply[]) {
   return view;
 }
 
+/** Turns of the event loop and no span of time, which a busy machine can let go by without running any of this. */
+async function turns() {
+  for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
+/** The tab is shown again, and what that asks is answered. */
 async function shownAgain() {
+  // What has just been drawn listens only once its effects have run.
+  await act(async () => {});
   await act(async () => {
     document.dispatchEvent(new window.Event("visibilitychange"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await turns();
   });
 }
 
@@ -1271,7 +1279,7 @@ describe("the sign-in it needs", () => {
     expect((confirm(dialog) as HTMLButtonElement).disabled).toBe(false);
     expect(document.activeElement).toBe(confirm(dialog));
     fireEvent.click(confirm(dialog));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    await act(turns);
     expect(sent).toHaveLength(1);
   });
 
