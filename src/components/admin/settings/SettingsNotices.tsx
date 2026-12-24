@@ -12,7 +12,7 @@ import { useShownAgain } from "./use-shown-again";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 
-function LoadAgain({ isBusy, onClick }: { isBusy: boolean; onClick: () => void }) {
+export function LoadAgain({ isBusy, onClick }: { isBusy: boolean; onClick: () => void }) {
   return (
     <Button
       type="button"

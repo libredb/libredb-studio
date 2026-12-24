@@ -102,7 +102,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
 
-- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set on Admin, Settings without a restart, or by `LLM_*` variables ([setup](llms/setup.md)).
+- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set and tested on Admin, Settings without a restart, or set by `LLM_*` variables ([setup](llms/setup.md)).
 - **No model configured:** an administrator sees in the place of the database agent what is missing and everybody else sees no agent, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
 - **Database agent:** in a panel beside the editor you ask about the connected database in your own words, and ask on in the same conversation ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
   The answer is text, with the first rows it read in a card below it; all of them open in the results grid.

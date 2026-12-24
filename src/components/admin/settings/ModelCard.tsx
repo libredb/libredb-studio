@@ -6,6 +6,7 @@ import type { LLMProviderType } from "@/lib/llm/types";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { modelDraftsAfter, modelProvider, removingTakesKey, savingRemovesKey } from "./model-drafts";
 import type { EditedRow, FieldExtras } from "./SettingField";
+import { ModelTest } from "./ModelTest";
 import { SettingsCard } from "./SettingsCard";
 import { SeenAfterReload } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
@@ -256,7 +257,12 @@ export function ModelCard({
           {!wasRecent && signIn}
         </>
       }
-      beforeSave={wasRecent && signIn}
+      beforeSave={
+        <>
+          <ModelTest settings={rows} edit={edit} isOff={isOff} version={record.version} onReadAgain={onReadAgain} />
+          {wasRecent && signIn}
+        </>
+      }
       afterSave={<AfterSave {...answer.states} />}
     />
   );

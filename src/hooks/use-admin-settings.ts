@@ -85,8 +85,12 @@ function isStoredAs(row: SettingRow | undefined, typed: string, held: string): b
   }
 }
 
-/** What one save changes. */
-interface CardChange {
+function withoutNames(texts: SettingTexts, names: readonly string[]): SettingTexts {
+  return Object.fromEntries(Object.entries(texts).filter(([name]) => !names.includes(name)));
+}
+
+/** What one save changes, and what a test of the AI model before it takes. */
+export interface CardChange {
   readonly set: SettingTexts;
   readonly unset: readonly string[];
 }
@@ -390,7 +394,26 @@ export function useAdminSettings() {
     say("failed", `The save was not confirmed, and ${still}. ${again()}`);
   }
 
-  async function send({ answer }: Ready, sent: Sent) {
+  /**
+   * Takes in what a refusal of a change to `names` says about the page, whichever request met it: that no session is
+   * left, that the sign-in is too old, and what is wrong at which field. Answers the sentence for the place the request
+   * was made from, null where the page says it already.
+   */
+  function takeRefusal({ status, reason, sentence, problems: found = {} }: ScreenFailure, names: readonly string[]) {
+    if (status === 401) {
+      sayEnded(names);
+      return null;
+    }
+    if (reason === "settings-sign-in-again") {
+      setView((now) => (now.kind === "ready" ? { ...now, answer: { ...now.answer, signedInRecently: false } } : now));
+    }
+    const shown = answered();
+    if (reason !== "settings-invalid" || shown === null) return sentence;
+    setProblems((texts) => ({ ...withoutNames(texts, names), ...found }));
+    return sentences(sentence, ...problemsElsewhere(shown, found, names));
+  }
+
+  async function send(sent: Sent) {
     const { change, names, base } = sent;
     const read = await request({
       method: "POST",
@@ -399,17 +422,15 @@ export function useAdminSettings() {
     });
     if (read.ok) return saved(read.body, sent);
     const { failure } = read;
-    if (failure.status === 401) return sayEnded(names);
+    // The notice of an earlier refusal went when this change began, so its marks go too, on any card.
+    if (failure.reason === "settings-invalid") setProblems({});
+    const told = takeRefusal(failure, names);
+    if (told === null) return;
     if (failure.reason === "settings-invalid") {
-      setProblems(failure.problems ?? {});
-      const sentence = sentences(failure.sentence, ...problemsElsewhere(answer, failure.problems ?? {}, names));
-      return setNotice({ kind: "failed", sentence, next: null, names, isAboutMarks: true });
-    }
-    if (failure.reason === "settings-sign-in-again") {
-      setView({ kind: "ready", answer: { ...answer, signedInRecently: false } });
+      return setNotice({ kind: "failed", sentence: told, next: null, names, isAboutMarks: true });
     }
     if (failure.status === 429 || failure.status === 403) {
-      const sentence = sentences(failure.sentence, hasDrafts() && "Your text is still here.");
+      const sentence = sentences(told, hasDrafts() && "Your text is still here.");
       return setNotice({ kind: "failed", sentence, next: null, names });
     }
     return lookUp({ ...sent, failure });
@@ -452,7 +473,7 @@ export function useAdminSettings() {
   function change(what: Change, names: readonly string[], texts: SettingTexts = {}) {
     return alone((ready) => {
       unsettled.current = null;
-      return send(ready, { change: what, names, base: ready.answer.record.version, texts });
+      return send({ change: what, names, base: ready.answer.record.version, texts });
     });
   }
 
@@ -467,7 +488,7 @@ export function useAdminSettings() {
    */
   function changeTexts(names: readonly string[], next: (typed: SettingTexts, isRunning: boolean) => SettingTexts) {
     changeDrafts((typed) => next(typed, running.current));
-    const marks = Object.fromEntries(Object.entries(problems).filter(([name]) => !names.includes(name)));
+    const marks = withoutNames(problems, names);
     setProblems(marks);
     const left = latest();
     const isLastMark = Object.keys(marks).length === 0;
@@ -525,6 +546,7 @@ export function useAdminSettings() {
     clear,
     startOver,
     signedOut,
+    takeRefusal,
   };
 }
 
