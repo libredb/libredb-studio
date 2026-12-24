@@ -120,8 +120,8 @@ async function preview(version: number): Promise<RevertPreview> {
 
 /** Goes back to `version` as its preview says. */
 async function goBack(version: number): Promise<void> {
-  const { base, at, key } = await preview(version);
-  const body = JSON.stringify({ baseVersion: base, version, at, key });
+  const { base, at, key, mcpLabel } = await preview(version);
+  const body = JSON.stringify({ baseVersion: base, version, at, key, mcpLabel });
   const response = await revertRoute(new Request(`${SETTINGS_URL}/revert`, { method: "POST", body }));
   expect(response.status, await response.clone().text()).toBe(200);
 }
@@ -297,7 +297,7 @@ describe("control 1.4: a token over going back to an earlier version", () => {
     const older = await tokenOf();
     await save({ set: { [LABEL]: "team-b", [UPLOADS]: "6" } });
     const token = await tokenOf();
-    expect(await preview(1)).toMatchObject({ labelStays: true, needsRecentSignIn: false });
+    expect(await preview(1)).toMatchObject({ mcpLabel: "kept", needsRecentSignIn: false });
     await goBack(1);
     expect(storedValues()).toEqual({ ...SET_UP, [LABEL]: "team-b", [UPLOADS]: "5" });
     expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });

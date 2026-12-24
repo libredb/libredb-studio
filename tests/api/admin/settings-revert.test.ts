@@ -137,14 +137,16 @@ const wanted = (version: number, baseVersion: number): SettingsRevert => ({
   version,
   at: settingsRecordTime(version),
   key: "none",
+  mcpLabel: "none",
 });
 
 /** The body that approves what `preview` said. */
-const approved = ({ base, version, at, key }: RevertPreview): SettingsRevert => ({
+const approved = ({ base, version, at, key, mcpLabel }: RevertPreview): SettingsRevert => ({
   baseVersion: base,
   version,
   at,
   key,
+  mcpLabel,
 });
 
 /** Goes back as its preview says. */
@@ -335,7 +337,7 @@ describe("the preview", () => {
         { name: UPLOAD, label: "Largest upload", now: null, then: "5", shown: true, lockedBy: UPLOAD },
       ],
       key: "none",
-      labelStays: false,
+      mcpLabel: "none",
       problems: {},
       needsRecentSignIn: false,
     });
@@ -407,8 +409,8 @@ describe("the preview", () => {
   ];
 
   /** What each case saves, with the variables it sets then, and the label after going back to the first. */
-  test.each<[string, readonly Texts[], Texts, "new" | "of now" | "the same" | "none"]>([
-    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, "of now"],
+  test.each<[string, readonly Texts[], Texts, RevertPreview["mcpLabel"]]>([
+    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, "kept"],
     [
       "another address",
       [
@@ -418,7 +420,7 @@ describe("the preview", () => {
       {},
       "new",
     ],
-    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, "the same"],
+    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, "same"],
     [
       "another address behind a variable",
       [
@@ -426,13 +428,13 @@ describe("the preview", () => {
         { [ADDRESS]: TWO, [LABEL]: "team-a" },
       ],
       { [ADDRESS]: "https://three.test/api/mcp" },
-      "the same",
+      "same",
     ],
     [
       "another label behind a variable",
       [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }],
       { [LABEL]: "of-the-environment" },
-      "of now",
+      "kept",
     ],
     [
       "another address, with the label behind a variable",
@@ -448,8 +450,8 @@ describe("the preview", () => {
     for (const set of saves) await save({ set });
     Object.assign(process.env, behind);
     const before = newest().values[LABEL];
-    const { changes, labelStays } = await previewOf(1);
-    expect(labelStays).toBe(becomes === "of now");
+    const { changes, mcpLabel } = await previewOf(1);
+    expect(mcpLabel).toBe(becomes);
     const line = changes.find(({ name }) => name === LABEL);
     await goBack(1);
     const { values, changed } = newest();
@@ -471,7 +473,7 @@ describe("the preview", () => {
     } else {
       expect(line?.renewed).toBeUndefined();
       expect(line === undefined).toBe(before === values[LABEL]);
-      expect(values[LABEL]).toBe(becomes === "of now" ? before : old[LABEL]);
+      expect(values[LABEL]).toBe(becomes === "kept" ? before : old[LABEL]);
     }
   });
 
@@ -508,7 +510,7 @@ describe("the preview", () => {
     await save({ set: { [LABEL]: "team-b" } });
     mockGetSession.mockImplementation(async () => admin(seconds() - 601));
     const preview = await previewOf(1);
-    expect(preview).toMatchObject({ changes: [], labelStays: true, problems: {}, needsRecentSignIn: false });
+    expect(preview).toMatchObject({ changes: [], mcpLabel: "kept", problems: {}, needsRecentSignIn: false });
     expect(JSON.stringify(preview)).not.toMatch(/team-[ab]/);
   });
 
@@ -677,6 +679,8 @@ describe("a refusal of going back", () => {
     ["no time of the version", { ...wanted(1, 1), at: undefined }],
     ["no word about the key", { ...wanted(1, 1), key: undefined }],
     ["another word about the key", { ...wanted(1, 1), key: "kept" }],
+    ["no word about the label", { ...wanted(1, 1), mcpLabel: undefined }],
+    ["another word about the label", { ...wanted(1, 1), mcpLabel: "stays" }],
   ])("of a body that is none: %s", async (_what, body) => {
     store.rows = [settingsRecord(1)];
     await refused(body, 400, { error: "Invalid request body", reason: "settings-invalid", problems: {} });
@@ -751,6 +755,40 @@ describe("a refusal of going back", () => {
       { action: "revert", reason: "settings_conflict", details: "to version 1" },
     ]);
     await goBack(1);
+  });
+
+  describe("where the label would end otherwise than its preview said", () => {
+    const conflict = (version: number): SettingsRefusal => ({
+      error:
+        "Nothing was saved: going back to version 1 does not change what its preview said. Look at the preview again.",
+      reason: "settings-conflict",
+      version,
+    });
+
+    test("is a conflict on a replica that started on the refused record, though the key ends the same", async () => {
+      await save({ set: { [P]: "openai", [K]: aKey(), [M]: "gpt-4o", [ADDRESS]: ONE, [LABEL]: "team-a" } });
+      await save({ set: { [M]: "gpt-4.1" } });
+      store.rows[1] = changedOutsideStudio(store.rows[1], "gpt-4.1", "gpt-4.2");
+      const running = await previewOf(1);
+      expect(running).toMatchObject({ key: "stays", mcpLabel: "same" });
+      restart();
+      await refused(approved(running), 409, conflict(2));
+      expect(await previewOf(1)).toMatchObject({ key: "stays", mcpLabel: "new" });
+      await goBack(1);
+      expect(newest().values[LABEL]).toStartWith("studio-");
+    });
+
+    test("is a conflict on a replica with another address in its environment", async () => {
+      await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+      await save({ set: { [ADDRESS]: TWO } });
+      process.env[ADDRESS] = TWO;
+      const behind = await previewOf(1);
+      expect(behind.mcpLabel).toBe("kept");
+      delete process.env[ADDRESS];
+      await refused(approved(behind), 409, conflict(2));
+      expect((await previewOf(1)).mcpLabel).toBe("new");
+      await goBack(1);
+    });
   });
 
   test("of values a reader refuses together, with the reader's sentence in both methods", async () => {

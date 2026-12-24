@@ -313,17 +313,18 @@ Nothing is copied while the stored record is not in force.
   With `lockedBy` beside it the label in force does not change, and the tokens of the address the version has work on.
   `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
-- `labelStays` says that the version has another MCP token label and the one stored now stays; `changes` has no line for it then.
+- `mcpLabel` says what becomes of the MCP token label: `none` when none is left, `same` when the version has the one stored now, `kept` when it has another one and the one stored now stays, and `new` when Studio makes one.
+  `changes` has no line for a label that is `same` or `kept`.
 - `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
 
 `POST /api/admin/settings/revert` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does:
 
 ```json
-{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays" }
+{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays", "mcpLabel": "kept" }
 ```
 
-`baseVersion` is the `base` of the preview, and `at` and `key` are what it said.
-Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
+`baseVersion` is the `base` of the preview, and `at`, `key` and `mcpLabel` are what it said.
+Where the version, or what becomes of the key or the label, is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
 The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
 Where the version has a label, the one this Studio holds stays, whatever the version's is, so the tokens of now work on.

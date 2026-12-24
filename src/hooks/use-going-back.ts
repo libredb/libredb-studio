@@ -264,10 +264,10 @@ export function useGoingBack(edit: AdminSettings) {
   function goBack() {
     if (asked === null || asked.preview === null || asked.running !== null) return Promise.resolve();
     const { preview } = asked;
-    const { base: baseVersion, version, at, key } = preview;
+    const { base: baseVersion, version, at, key, mcpLabel } = preview;
     return edit.alone(async () => {
       say({ running: "send" });
-      const body = JSON.stringify({ baseVersion, version, at, key } satisfies SettingsRevert);
+      const body = JSON.stringify({ baseVersion, version, at, key, mcpLabel } satisfies SettingsRevert);
       const init = { method: "POST", headers: { "Content-Type": "application/json" }, body };
       const read = await requestSettings(init, PATH);
       return read.ok ? done(read.body, asked, preview) : refused(read.failure, asked, preview);

@@ -250,6 +250,7 @@ export interface SettingsRevert {
   readonly version: number;
   readonly at: RevertPreview["at"];
   readonly key: RevertPreview["key"];
+  readonly mcpLabel: RevertPreview["mcpLabel"];
 }
 
 /** A value that going back changes, or another secret than the model's key that goes with it. */
@@ -290,8 +291,11 @@ export interface RevertPreview {
    * where this Studio holds nothing also unless it is the one the version was saved with.
    */
   readonly key: "none" | "stays" | "removed";
-  /** Whether the MCP token label stays as it is stored now while the version has another one. */
-  readonly labelStays: boolean;
+  /**
+   * What becomes of the MCP token label: `none` is left, it is the `same` in the version and now, the one of now is `kept`
+   * while the version has another one, or Studio makes a `new` one.
+   */
+  readonly mcpLabel: "none" | "same" | "kept" | "new";
   /** Why the version cannot be gone back to, a sentence for each name; empty where it can. */
   readonly problems: Readonly<Record<string, string>>;
   readonly needsRecentSignIn: boolean;

@@ -517,11 +517,11 @@ describe("the preview", () => {
 
   test("of a version with another label of the MCP tokens says that the one of now stays", async () => {
     const STAYS = "The MCP token label stays as it is now, because an earlier one would let its old tokens work again.";
-    const other = await opened({ labelStays: true });
+    const other = await opened({ mcpLabel: "kept" });
     expect(within(other.dialog).getByText(STAYS)).not.toBeNull();
     expect(hasConfirm(other.dialog)).toBe(true);
     cleanup();
-    const alone = await opened({ labelStays: true, changes: [] });
+    const alone = await opened({ mcpLabel: "kept", changes: [] });
     expect(
       within(alone.dialog).getByText(
         "This version holds what is stored now but for the MCP token label, which stays as it is.",
@@ -530,10 +530,13 @@ describe("the preview", () => {
     expect(within(alone.dialog).queryByText(STAYS)).toBeNull();
     expect(hasConfirm(alone.dialog)).toBe(false);
     cleanup();
-    const none = await opened();
-    expect(within(none.dialog).queryByText(STAYS)).toBeNull();
-    cleanup();
-    const stopped = await opened({ labelStays: true, problems: { [UPLOAD]: "Too much." } });
+    for (const mcpLabel of ["none", "same", "new"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after the other.
+      const { dialog } = await opened({ mcpLabel });
+      expect(within(dialog).queryByText(STAYS)).toBeNull();
+      cleanup();
+    }
+    const stopped = await opened({ mcpLabel: "kept", problems: { [UPLOAD]: "Too much." } });
     expect(within(stopped.dialog).queryByText(STAYS)).toBeNull();
   });
 
@@ -634,10 +637,12 @@ describe("closing", () => {
 
 describe("going back", () => {
   test("sends what the preview said, shows the new version, and says so where it was asked", async () => {
-    const { view, dialog } = await opened({ key: "stays" });
+    const { view, dialog } = await opened({ key: "stays", mcpLabel: "same" });
     fireEvent.click(confirm(dialog));
     await isGone(view);
-    expect(sent).toEqual([{ baseVersion: 3, version: 1, at: "2026-12-24T09:00:00.000Z", key: "stays" }]);
+    expect(sent).toEqual([
+      { baseVersion: 3, version: 1, at: "2026-12-24T09:00:00.000Z", key: "stays", mcpLabel: "same" },
+    ]);
     const card = view.getByRole("region", { name: "History" });
     expect(within(card).getByText(DONE)).not.toBeNull();
     expect(view.getAllByText(DONE)).toHaveLength(1);

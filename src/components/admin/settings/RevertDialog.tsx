@@ -133,7 +133,7 @@ export function RevertDialog({
 }
 
 function Preview({ preview, answer }: { preview: RevertPreview; answer: SettingsAnswer }) {
-  const { version, nowKnown, changes, problems, labelStays } = preview;
+  const { version, nowKnown, changes, problems, mcpLabel } = preview;
   const isRefused = answer.record.state === "refused";
   const rowOf = (name: string) => answer.settings.find((row) => row.name === name);
   const refused = Object.entries(problems);
@@ -142,7 +142,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
   const ofKey = keyText(preview, answer);
 
   if (changes.length === 0 && refused.length === 0 && !isRefused) {
-    const but = labelStays ? " but for the MCP token label, which stays as it is" : "";
+    const but = mcpLabel === "kept" ? " but for the MCP token label, which stays as it is" : "";
     return <p>{`This version holds what is stored now${but}.`}</p>;
   }
   return (
@@ -164,7 +164,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
         </div>
       )}
       {refused.length === 0 && ofKey !== null && <p className="break-words">{ofKey}</p>}
-      {refused.length === 0 && labelStays && (
+      {refused.length === 0 && mcpLabel === "kept" && (
         <p>The MCP token label stays as it is now, because an earlier one would let its old tokens work again.</p>
       )}
       {!nowKnown && changes.length > 0 && (

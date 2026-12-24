@@ -237,11 +237,8 @@ describe("the MCP token label", () => {
   const ONE = "https://one.test/api/mcp";
   const record = (values: Values): StoredRecord => ({ values: { [ADDRESS]: ONE, ...values }, secrets: {}, sealed: {} });
   const back = (values: Values, state: SettingsSnapshot) => {
-    const { planned, newLabel, labelStays, needsRecentSignIn } = goingBackTo(
-      version({ [ADDRESS]: ONE, ...values }),
-      state,
-    );
-    return { label: planned.values[LABEL], problems: planned.problems, newLabel, labelStays, needsRecentSignIn };
+    const { planned, mcpLabel, needsRecentSignIn } = goingBackTo(version({ [ADDRESS]: ONE, ...values }), state);
+    return { label: planned.values[LABEL], problems: planned.problems, mcpLabel, needsRecentSignIn };
   };
   const refused = (label: string): SettingsSnapshot["refused"] => ({
     reason: "changed",
@@ -249,25 +246,26 @@ describe("the MCP token label", () => {
     shown: { [ADDRESS]: ONE, [LABEL]: label },
   });
   const MADE = expect.stringMatching(/^studio-/);
-  const WITHOUT = { problems: {}, newLabel: false, labelStays: false, needsRecentSignIn: false };
+  const WITHOUT = { problems: {}, needsRecentSignIn: false };
 
   test("is the one of now where the version has another one, also one that cannot be used", () => {
     const state = holding(record({ [LABEL]: "team-b" }));
     for (const older of ["team-a", "two\nlines"]) {
-      expect(back({ [LABEL]: older }, state)).toEqual({ ...WITHOUT, label: "team-b", labelStays: true });
+      expect(back({ [LABEL]: older }, state)).toEqual({ ...WITHOUT, label: "team-b", mcpLabel: "kept" });
     }
-    expect(back({ [LABEL]: "team-b" }, state)).toEqual({ ...WITHOUT, label: "team-b" });
+    expect(back({ [LABEL]: "team-b" }, state)).toEqual({ ...WITHOUT, label: "team-b", mcpLabel: "same" });
   });
 
   test("is none where the version has none, and a new one where only the version has one", () => {
     const asked = { needsRecentSignIn: true };
     const { label, ...rest } = back({}, holding(record({ [LABEL]: "team-b" })));
     expect(label).toBeUndefined();
-    expect(rest).toEqual({ ...WITHOUT, ...asked });
+    expect(rest).toEqual({ ...WITHOUT, ...asked, mcpLabel: "none" });
     const none = holding(record({}));
-    expect(back({ [LABEL]: "team-a" }, none)).toEqual({ ...WITHOUT, ...asked, label: MADE, newLabel: true });
-    const { problems } = back({ [LABEL]: "two\nlines" }, none);
+    expect(back({ [LABEL]: "team-a" }, none)).toEqual({ ...WITHOUT, ...asked, label: MADE, mcpLabel: "new" });
+    const { problems, mcpLabel } = back({ [LABEL]: "two\nlines" }, none);
     expect(Object.keys(problems)).toEqual([LABEL]);
+    expect(mcpLabel).toBe("none");
   });
 
   test("is a new one where the address changes", () => {
@@ -275,7 +273,7 @@ describe("the MCP token label", () => {
     expect(back({ [LABEL]: "team-a" }, state)).toEqual({
       ...WITHOUT,
       label: MADE,
-      newLabel: true,
+      mcpLabel: "new",
       needsRecentSignIn: true,
     });
   });
@@ -287,9 +285,9 @@ describe("the MCP token label", () => {
       ...WITHOUT,
       ...asked,
       label: "team-b",
-      labelStays: true,
+      mcpLabel: "kept",
     });
-    const renewed = { ...WITHOUT, ...asked, label: MADE, newLabel: true };
+    const renewed = { ...WITHOUT, ...asked, label: MADE, mcpLabel: "new" } as const;
     expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-c")))).toEqual(renewed);
     // Also where that record shows the label of the version.
     expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-a")))).toEqual(renewed);
