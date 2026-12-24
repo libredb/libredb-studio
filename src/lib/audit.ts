@@ -80,7 +80,7 @@ export type AuditEventType =
   /**
    * A save on Admin, Settings (src/lib/settings/save.ts), carried out or refused: `save`, or for a record that is not in
    * force `start-over` and `discard`. `target` is `version <n>`, the version written or the one the save was made on;
-   * `details` holds the names of the settings and how many names Studio does not know. Never a value.
+   * `settings` holds the names of the settings and how many names Studio does not know. Never a value.
    */
   | "settings"
   /**
@@ -477,6 +477,8 @@ export interface AuditEvent {
    * path and reason, never a value. Set only where an administrator approved leaving them out.
    */
   omitted?: string;
+  /** The names a `settings` event is about, those Studio does not know only counted. A field of its own, on stdout too. */
+  settings?: string;
 }
 
 const MAX_EVENTS = 1000;
@@ -799,6 +801,7 @@ interface AuditLogLine {
   passkey?: string;
   owner?: string;
   omitted?: string;
+  settings?: string;
 }
 
 function toAuditLine(event: AuditEvent): AuditLogLine {
@@ -824,6 +827,8 @@ function toAuditLine(event: AuditEvent): AuditLogLine {
     // Omitted when unset too: only a storage owner decision sets them.
     ...(event.owner ? { owner: event.owner } : {}),
     ...(event.omitted ? { omitted: event.omitted } : {}),
+    // Omitted when unset too: only a save of settings sets it.
+    ...(event.settings ? { settings: event.settings } : {}),
     ...(event.bucket ? { bucket: event.bucket } : {}),
     ...(event.correlationId ? { correlation_id: event.correlationId } : {}),
     // Number.isFinite excludes NaN and +/-Infinity: JSON.stringify(NaN) silently produces `null`,

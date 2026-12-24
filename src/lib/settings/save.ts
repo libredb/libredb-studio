@@ -219,12 +219,12 @@ async function carryOut(read: BoundedJson, request: SaveRequest | null, session:
 }
 
 /** The names of an event. One this version does not know is the client's text, or a newer Studio's, and only counted. */
-function namesFor(names: readonly string[]): { readonly details?: string } {
+function namesFor(names: readonly string[]): { readonly settings?: string } {
   const known = [...new Set(names)].filter(isEditableSetting);
   const unknown = new Set(names).size - known.length;
   const listed: string[] = [...known];
   if (unknown > 0) listed.push(`${unknown} unknown ${unknown === 1 ? "name" : "names"}`);
-  return listed.length === 0 ? {} : { details: listed.join(", ") };
+  return listed.length === 0 ? {} : { settings: listed.join(", ") };
 }
 
 function record(request: SaveRequest | null, outcome: Exclude<Outcome, { unchanged: true }>, user: string): void {

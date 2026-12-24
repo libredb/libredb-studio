@@ -207,7 +207,7 @@ While the store does not answer, GET still answers 200, with the values read las
 - `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards everything.
 
 A saved value is in force at once on the replica that saved it, and [STORAGE.md](STORAGE.md#the-settings-tables) says when the others follow.
-A save that changes nothing writes no version.
+A save that changes nothing writes no version and no audit event.
 
 A refusal carries `error` and `reason`, and nothing was saved unless its sentence says otherwise:
 
@@ -222,7 +222,8 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
 | 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet | `version` |
 
-Each save and each refusal in this table is one `settings` audit event.
-Its action is `save`, `start-over` or `discard`, its target `version <n>`, and its details name the settings and never a value.
+Each save and each refusal in this table is one `settings` audit event, also as a line on stdout.
+Its action is `save`, `start-over` or `discard`, its target `version <n>`, or `version unknown` for a body that cannot be read.
+Its `settings` names the settings and never a value; names Studio does not know are only counted.
 Its reason on a refusal is `settings_invalid`, `settings_sign_in_again`, `settings_unavailable`, `settings_locked`, `settings_conflict` or `settings_record_refused`.
 Both methods answer with `Cache-Control: no-store`.

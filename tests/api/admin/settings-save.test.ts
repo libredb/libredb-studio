@@ -105,7 +105,16 @@ function events() {
     .getServerAuditBuffer()
     .getAll()
     .filter(({ type }) => type === "settings")
-    .map(({ action, target, user, result, details, reason }) => ({ action, target, user, result, details, reason }));
+    .map(({ action, target, user, result, settings, reason }) => ({ action, target, user, result, settings, reason }));
+}
+
+/** The settings events so far as the lines a log pipeline reads, oldest first, without their id and time. */
+function lines() {
+  return written
+    .filter((line) => line.startsWith('{"schema":'))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter(({ event }) => event === "settings")
+    .map(({ id: _id, ts: _ts, ...line }) => line);
 }
 
 /** Posts `body`, and holds that it is refused with this answer and one event, and that the store's rows are untouched. */
@@ -113,7 +122,7 @@ async function refused(
   body: unknown,
   status: number,
   expected: SettingsRefusal,
-  event: { reason: audit.AuditReason; target: string; action?: string; details?: string },
+  event: { reason: audit.AuditReason; target: string; action?: string; settings?: string },
 ): Promise<void> {
   const before = structuredClone({ rows: store.rows, sealed: store.sealed });
   const seen = events().length;
@@ -123,7 +132,7 @@ async function refused(
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect({ rows: store.rows, sealed: store.sealed }).toEqual(before);
   expect(events().slice(seen)).toEqual([
-    { action: "save", user: "admin", result: "failure", details: undefined, ...event },
+    { action: "save", user: "admin", result: "failure", settings: undefined, ...event },
   ]);
 }
 
@@ -182,7 +191,7 @@ describe("a save", () => {
     expect(newest()).toMatchObject({ version: 1, by: "admin", action: "save", changed: [UPLOAD] });
     expect(await (await GET(new Request(URL))).json()).toEqual(answer);
     expect(events()).toEqual([
-      { action: "save", target: "version 1", user: "admin", result: "success", details: UPLOAD, reason: undefined },
+      { action: "save", target: "version 1", user: "admin", result: "success", settings: UPLOAD, reason: undefined },
     ]);
   });
 
@@ -228,6 +237,16 @@ describe("a save", () => {
     expect(newest().values).toEqual({ [DOWNLOAD]: "7" });
   });
 
+  test("and a refusal name their settings in the line on stdout", async () => {
+    await saved({ baseVersion: 0, set: { [UPLOAD]: "5", [DOWNLOAD]: "7" } });
+    expect((await post({ baseVersion: 1, set: { [UPLOAD]: "5" }, unset: ["LATER"] })).status).toBe(400);
+    const line = { schema: "libredb.audit.v1", event: "settings", action: "save", actor: "admin", route: "version 1" };
+    expect(lines()).toEqual([
+      { ...line, outcome: "success", settings: `${UPLOAD}, ${DOWNLOAD}` },
+      { ...line, outcome: "failure", reason: "settings_invalid", settings: `${UPLOAD}, 1 unknown name` },
+    ]);
+  });
+
   test("an audit event that cannot be written changes nothing of a save", async () => {
     spies.push(
       spyOn(audit, "emitAuditEvent").mockImplementation(() => {
@@ -251,7 +270,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
       { baseVersion: 0, set: { [UPLOAD]: "5" } },
       409,
       { error: SETTINGS_READ_ONLY_SENTENCES[reason], reason },
-      { reason: "settings_unavailable", target: "version 0", details: UPLOAD },
+      { reason: "settings_unavailable", target: "version 0", settings: UPLOAD },
     );
   });
 
@@ -324,31 +343,31 @@ describe("control 3.52: a save that is refused writes nothing", () => {
       { baseVersion: 0, set: { JWT_SECRET: randomUUID() }, unset: ["constructor"] },
       400,
       others("JWT_SECRET", "constructor"),
-      { reason, target, details: "2 unknown names" },
+      { reason, target, settings: "2 unknown names" },
     );
     await refused({ baseVersion: 0, set: { [UPLOAD]: "5" }, unset: ["LATER"] }, 400, others("LATER"), {
       reason,
       target,
-      details: `${UPLOAD}, 1 unknown name`,
+      settings: `${UPLOAD}, 1 unknown name`,
     });
     await refused('{"baseVersion":0,"set":{"__proto__":"5"}}', 400, invalid(JSON.parse(`{"__proto__":"${other}"}`)), {
       reason,
       target,
-      details: "1 unknown name",
+      settings: "1 unknown name",
     });
     const both = invalid({ [UPLOAD]: "Set this setting or clear it, not both." });
     await refused({ baseVersion: 0, set: { [UPLOAD]: "5" }, unset: [UPLOAD] }, 400, both, {
       reason,
       target,
-      details: UPLOAD,
+      settings: UPLOAD,
     });
     const twice = invalid({ [UPLOAD]: "This setting is named twice." });
-    await refused({ baseVersion: 0, unset: [UPLOAD, UPLOAD] }, 400, twice, { reason, target, details: UPLOAD });
+    await refused({ baseVersion: 0, unset: [UPLOAD, UPLOAD] }, 400, twice, { reason, target, settings: UPLOAD });
     await refused({ baseVersion: 0, startOver: true, unset: [UPLOAD] }, 400, both, {
       reason,
       target,
       action: "discard",
-      details: UPLOAD,
+      settings: UPLOAD,
     });
   });
 
@@ -363,7 +382,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         reason: "settings-locked",
         names: [UPLOAD],
       },
-      { ...event, details: `${UPLOAD}, ${DOWNLOAD}` },
+      { ...event, settings: `${UPLOAD}, ${DOWNLOAD}` },
     );
     process.env[DOWNLOAD] = "7";
     await refused(
@@ -374,7 +393,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         reason: "settings-locked",
         names: [UPLOAD, DOWNLOAD],
       },
-      { ...event, details: `${UPLOAD}, ${DOWNLOAD}` },
+      { ...event, settings: `${UPLOAD}, ${DOWNLOAD}` },
     );
   });
 
@@ -388,7 +407,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         error: "Nothing was saved: the settings store did not answer.",
         reason: "settings-store-unavailable",
       },
-      { reason: "settings_unavailable", target: "version 0", details: UPLOAD },
+      { reason: "settings_unavailable", target: "version 0", settings: UPLOAD },
     );
   });
 
@@ -400,7 +419,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
       version,
     });
     const set = { [UPLOAD]: "5" };
-    const event = { reason: "settings_conflict", details: UPLOAD } as const;
+    const event = { reason: "settings_conflict", settings: UPLOAD } as const;
     await refused({ baseVersion: 7, set }, 409, conflict(8), { ...event, target: "version 7" });
     store.rows = [];
     restart();
@@ -422,7 +441,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         {
           reason: "settings_record_refused",
           target: `version ${version}`,
-          details: UPLOAD,
+          settings: UPLOAD,
           action: startOver ? "start-over" : "save",
         },
       );
@@ -449,7 +468,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         error: "Nothing was saved: the stored settings are not in force. Decide about them first.",
         reason: "settings-record-refused",
       },
-      { reason: "settings_record_refused", target: "version 1", details: DOWNLOAD },
+      { reason: "settings_record_refused", target: "version 1", settings: DOWNLOAD },
     );
   });
 
@@ -462,7 +481,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         reason: "settings-invalid",
         problems: { [UPLOAD]: "Type a whole number of bytes, or 0: uploads are off." },
       },
-      { reason: "settings_invalid", target: "version 0", details: `${UPLOAD}, ${DOWNLOAD}` },
+      { reason: "settings_invalid", target: "version 0", settings: `${UPLOAD}, ${DOWNLOAD}` },
     );
     expect(readSetting(DOWNLOAD)).toEqual({ from: "default" });
   });
@@ -535,7 +554,7 @@ describe("control 3.52: deciding about a record that is not in force", () => {
           error: "Nothing was saved: this needs a sign-in from the last 10 minutes.",
           reason: "settings-sign-in-again",
         },
-        { reason: "settings_sign_in_again", target: "version 1", action: "start-over", details: UPLOAD },
+        { reason: "settings_sign_in_again", target: "version 1", action: "start-over", settings: UPLOAD },
       );
     }
     mockGetSession.mockImplementation(async () => admin(seconds() - 590));
@@ -554,7 +573,7 @@ describe("control 3.52: deciding about a record that is not in force", () => {
     });
     expect(store.sealed).toEqual({});
     expect(events()).toMatchObject([
-      { action: "start-over", target: "version 2", result: "success", details: `${DOWNLOAD}, 1 unknown name` },
+      { action: "start-over", target: "version 2", result: "success", settings: `${DOWNLOAD}, 1 unknown name` },
     ]);
   });
 
@@ -590,7 +609,7 @@ describe("control 3.52: deciding about a record that is not in force", () => {
         reason: "settings-invalid",
         problems: { [UPLOAD]: "Type a whole number of bytes, or 0: uploads are off." },
       },
-      { reason: "settings_invalid", target: "version 1", action: "start-over", details: UPLOAD },
+      { reason: "settings_invalid", target: "version 1", action: "start-over", settings: UPLOAD },
     );
   });
 
