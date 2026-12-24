@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import { switchValue } from "@/lib/config/switch-value";
-import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
+import type { NumberControl, SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { PlaceLink } from "./PlaceLink";
 import type { EditedRow, FieldExtras } from "./SettingField";
 import { SettingsCard } from "./SettingsCard";
@@ -19,6 +19,9 @@ const OWN_CONNECTIONS_OFF =
   "Once saved, the agent and MCP leave these connections alone: a question under way on one ends at its next step, and its owner keeps what was answered.";
 const OWN_CONNECTIONS_ON =
   "Once saved, the agent may use the connections people keep on the server. MCP may use those of them that people ticked for it. Both use a connection for its owner alone. A question on such a connection sends the model what it sends on any other connection, such as names from the schema and, where the question may read them, rows and what the server reports about its activity.";
+
+const timeoutRange = ({ min, max }: NumberControl) =>
+  `From ${min} to ${max} milliseconds. A model on a machine of your own can need more than the default.`;
 
 const withFullStop = (sentence: string) => (sentence.endsWith(".") ? sentence : `${sentence}.`);
 
@@ -72,14 +75,7 @@ function fieldExtras(
       hints: ownIdle,
       notes: own === null || ownIdle.length > 0 ? [] : [own === "true" ? OWN_CONNECTIONS_ON : OWN_CONNECTIONS_OFF],
     },
-    [TURN_TIMEOUT]: {
-      hints:
-        range?.kind === "number"
-          ? [
-              `From ${range.min} to ${range.max} milliseconds. A model on a machine of your own can need more than the default.`,
-            ]
-          : [],
-    },
+    [TURN_TIMEOUT]: { hints: range?.kind === "number" ? [timeoutRange(range)] : [] },
   };
 }
 
