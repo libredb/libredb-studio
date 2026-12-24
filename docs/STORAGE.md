@@ -481,7 +481,8 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-An administrator writes them on Admin, Settings, or through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)); this version saves the two file limits, `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES`.
+An administrator writes them on Admin, Settings, or through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)).
+The rows of `GET /api/admin/settings` that have a `control` can be saved.
 A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
