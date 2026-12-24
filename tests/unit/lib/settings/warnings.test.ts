@@ -11,9 +11,12 @@ import { settingsWarnings } from "@/lib/settings/warnings";
 const ROLE = "The role in STORAGE_POSTGRES_URL is a superuser. Give the store a role of its own.";
 const ROLE_UNCHECKED = "Studio could not check the rights of the role in STORAGE_POSTGRES_URL.";
 const SEEDS_UNCHECKED = "Studio could not check whether a seed connection signs in with the store's role.";
-const EPHEMERAL = "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral.";
+const EPHEMERAL =
+  "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral. Keep the data directory on a volume that lasts, then set the variable to persistent.";
 const sharesRole = (name: string) =>
-  `The seed connection ${name} signs in with the store's role. Give it a role of its own.`;
+  `The seed connection ${name} may sign in with the store's role. Give it a role of its own.`;
+const notChecked = (name: string) =>
+  `Studio could not check whether the seed connection ${name} signs in with the store's role.`;
 
 const password = randomUUID();
 const environment = { ...process.env };
@@ -35,7 +38,10 @@ beforeEach(() => {
   load = spyOn(loader, "loadOperatorSources").mockImplementation(
     async () =>
       ({
-        entries: seeds.map((connection) => ({ connection: { id: "a", name: "Orders", ...connection } })),
+        entries: seeds.map(({ literal = false, ...connection }) => ({
+          literal,
+          connection: { id: "a", name: "Orders", ...connection },
+        })),
       }) as unknown as loader.OperatorLoad,
   );
 });
@@ -82,9 +88,38 @@ describe("a seed connection", () => {
     ["another port", { host: "db.example.com", port: 5433, user: "studio" }, false],
     ["another user", { host: "db.example.com", port: 5432, user: "app" }, false],
     ["a file", { database: "/data/a.db" }, false],
+    ["an address on another host that names no user", { connectionString: "x://cache.example.com:6379" }, false],
+    ["an address for another user that names its host in the query", { connectionString: "x://app@a/b?host=c" }, false],
+    ["a user that only looks like a reference", { host: "db.example.com", user: "${env}", literal: true }, false],
   ])("%s", async (_which, connection, warned) => {
     seeds = [connection];
     expect(await sentences()).toEqual(warned ? [sharesRole("Orders")] : []);
+  });
+
+  test.each([
+    ["its user in the query", "x://db.example.com:5432/other?user=studio"],
+    ["another user before one in the query", "x://app@db.example.com/other?user=studio"],
+    ["its host in the query", "x://studio@other.example.com/other?host=db.example.com"],
+    ["its port in the query", "x://db.example.com:5433/other?port=5432"],
+    ["no user", "x://db.example.com/other"],
+    ["no host", "x:///other"],
+    ["several hosts", "x://app@m1.example.com:27017,m2.example.com:27017/other"],
+  ])("an address with %s was not checked, and is named", async (_which, connectionString) => {
+    seeds = [{ connectionString }];
+    expect(await settingsWarnings(answering(false))).toEqual([
+      { id: "seed-role-unchecked", sentence: notChecked("Orders") },
+    ]);
+  });
+
+  test("the store's own address on an IPv6 host", async () => {
+    process.env.STORAGE_POSTGRES_URL = "postgresql://studio@[2001:db8::1]:5432/studio";
+    seeds = [
+      { name: "One", connectionString: process.env.STORAGE_POSTGRES_URL },
+      { name: "Two", host: "2001:db8::1", user: "studio" },
+      { name: "Three", host: "[2001:DB8::1]", user: "studio" },
+      { name: "Four", connectionString: "postgresql://studio@[2001:db8::2]:5432/studio" },
+    ];
+    expect(await sentences()).toEqual([sharesRole("One"), sharesRole("Two"), sharesRole("Three")]);
   });
 
   test("a store address without a port matches any", async () => {
@@ -101,7 +136,13 @@ describe("a seed connection", () => {
       { name: "Four", host: "db.example.com", user: "${vault:secret/data/db#user}" },
       { name: "Five", host: "db.example.com", user: "studio" },
     ];
-    expect(await sentences()).toEqual([sharesRole("One"), sharesRole("Five"), SEEDS_UNCHECKED]);
+    expect(await sentences()).toEqual([
+      sharesRole("One"),
+      notChecked("Two"),
+      notChecked("Three"),
+      notChecked("Four"),
+      sharesRole("Five"),
+    ]);
   });
 
   test("sources that cannot be read, and a store address without a user, were not checked", async () => {
@@ -137,6 +178,9 @@ describe("a data directory that may not last", () => {
     expect(await warned()).toBe(false);
     process.env.LIBREDB_DATA_PERSISTENCE = "persistent";
     expect(await warned()).toBe(false);
+    // The boot says what is wrong with a word it does not know.
+    process.env.LIBREDB_DATA_PERSISTENCE = "sometimes";
+    expect(await warned()).toBe(false);
     process.env.LIBREDB_DATA_PERSISTENCE = "ephemeral";
     expect(await warned()).toBe(true);
   });
@@ -159,7 +203,7 @@ test("no sentence holds a password or an address", async () => {
     { connectionString: `not an address ${password}` },
   ];
   const said = (await sentences(answering(true))).join("\n");
-  expect(said.split("\n")).toEqual([ROLE, sharesRole("Orders"), SEEDS_UNCHECKED]);
+  expect(said.split("\n")).toEqual([ROLE, sharesRole("Orders"), notChecked("Orders")]);
   expect(said).not.toContain(password);
   expect(said).not.toContain("example.com");
 });

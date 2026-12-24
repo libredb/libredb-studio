@@ -28,6 +28,9 @@ interface SignIn {
   readonly user: string;
 }
 
+/** The sign-in of a seed: null too for a host or a user its address leaves to the driver. */
+type SeedSignIn = { readonly [part in keyof SignIn]: SignIn[part] | null };
+
 /** What `asked` answers, or a rejection once `waitMs` have passed. */
 async function within<T>(asked: Promise<T>, waitMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -66,47 +69,66 @@ function storeSignIn(): SignIn {
   return { host, port: port || null, user };
 }
 
-/** Whether a seed signs in as `store`; throws where its address cannot be read. */
-function signsInAs(store: SignIn, { connection, literal }: OperatorEntry): boolean {
-  const { connectionString } = connection;
-  let { host, user } = connection;
-  let port = connection.port === undefined ? null : String(connection.port);
+/** What a seed says of its sign-in, null for one that names no server. Throws where its address cannot be read. */
+function seedSignIn({ connection, literal }: OperatorEntry): SeedSignIn | null {
+  const { connectionString, host, user } = connection;
   if (!literal && [connectionString, host, user].some(isCredentialReference)) {
     throw new Error("The seed's address is read when it is opened");
   }
   if (connectionString) {
-    const address = new URL(connectionString);
-    if (address.hostname === "") throw new Error("The seed's address names no host");
-    host = address.hostname;
-    port = address.port || null;
-    user = address.username === "" ? user : decodeURIComponent(address.username);
+    const { hostname, port, username, searchParams } = new URL(connectionString);
+    // A driver may take these from the query, and then before what stands in front of it.
+    return {
+      host: searchParams.has("host") ? null : hostname || null,
+      port: searchParams.has("port") ? null : port || null,
+      user: searchParams.has("user") ? null : decodeURIComponent(username) || user || null,
+    };
   }
-  return (
-    host?.toLowerCase() === store.host.toLowerCase() &&
-    user?.toLowerCase() === store.user.toLowerCase() &&
-    (port === null || store.port === null || port === store.port)
-  );
+  if (!host || !user) return null;
+  return { host, port: connection.port === undefined ? null : String(connection.port), user };
+}
+
+/** `name` for a comparison. Two spellings of one host, such as a name and its address, are not recognized as one. */
+const comparable = (name: string): string => name.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+
+/** Whether a seed may sign in as `store`, null where only what its address leaves open could tell. */
+function maySignInAs(store: SignIn, seed: SeedSignIn): boolean | null {
+  const differs = (part: keyof SignIn): boolean => {
+    const [ours, theirs] = [store[part], seed[part]];
+    return ours !== null && theirs !== null && comparable(ours) !== comparable(theirs);
+  };
+  if (differs("host") || differs("user") || differs("port")) return false;
+  return seed.host === null || seed.user === null ? null : true;
+}
+
+function seedWarning(store: SignIn, entry: OperatorEntry): readonly SettingsWarning[] {
+  const { name } = entry.connection;
+  let shares: boolean | null = null;
+  try {
+    const seed = seedSignIn(entry);
+    shares = seed !== null && maySignInAs(store, seed);
+  } catch {
+    // An address nobody here can read was not checked.
+  }
+  if (shares === false) return [];
+  if (shares === null) {
+    const sentence = `Studio could not check whether the seed connection ${name} signs in with the store's role.`;
+    return [{ id: "seed-role-unchecked", sentence }];
+  }
+  const sentence = `The seed connection ${name} may sign in with the store's role. Give it a role of its own.`;
+  return [{ id: "seed-role", sentence }];
 }
 
 async function seedWarnings(waitMs: number): Promise<readonly SettingsWarning[]> {
   const warnings: SettingsWarning[] = [];
-  let unchecked = false;
   try {
     const store = storeSignIn();
     const { entries } = await within(loadOperatorSources(), waitMs);
-    for (const entry of entries) {
-      try {
-        if (!signsInAs(store, entry)) continue;
-        const sentence = `The seed connection ${entry.connection.name} signs in with the store's role. Give it a role of its own.`;
-        warnings.push({ id: "seed-role", sentence });
-      } catch {
-        unchecked = true;
-      }
-    }
+    for (const entry of entries) warnings.push(...seedWarning(store, entry));
   } catch {
-    unchecked = true;
+    warnings.push(SEEDS_UNCHECKED);
   }
-  return unchecked ? [...warnings, SEEDS_UNCHECKED] : warnings;
+  return warnings;
 }
 
 /** Whether the store, or the key that opens it, lies in a data directory declared not to outlive the container. */
@@ -127,7 +149,8 @@ export async function settingsWarnings(
     ? [
         {
           id: "not-persistent",
-          sentence: "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral.",
+          sentence:
+            "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral. Keep the data directory on a volume that lasts, then set the variable to persistent.",
         },
       ]
     : [];
