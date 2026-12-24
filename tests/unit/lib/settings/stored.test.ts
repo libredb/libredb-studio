@@ -9,7 +9,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createLLMProvider } from "@/lib/llm/factory";
 import { logger } from "@/lib/logger";
+import type { ModelSettingName } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
+import { sealModelKey } from "@/lib/settings/model-key";
 import {
   createStoredSettings,
   installedStoredSettings,
@@ -24,6 +26,7 @@ import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import { signDocument } from "@/lib/storage/settings-record";
 import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow } from "@/lib/storage/types";
+import { setEgressFlag } from "../../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
 import { NOTHING_FOR_THE_MODEL } from "../../../helpers/stored-settings";
 
@@ -45,7 +48,9 @@ let lines: string[];
 let spies: { mockRestore(): void }[];
 
 beforeEach(() => {
-  for (const name of [DOWNLOAD, UPLOAD, "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH"]) delete process.env[name];
+  const names = [DOWNLOAD, UPLOAD, "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", ...Object.keys(NOTHING_FOR_THE_MODEL)];
+  for (const name of names) delete process.env[name];
+  setEgressFlag(undefined);
   process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
   resetStorageEncryptionKey();
   store = new FakeSettingsStore();
@@ -63,6 +68,7 @@ afterEach(() => {
   for (const spy of spies) spy.mockRestore();
   installStoredSettings(null);
   process.env = { ...environment };
+  setEgressFlag(process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS);
   resetStorageEncryptionKey();
 });
 
@@ -597,19 +603,56 @@ describe("what is in force", () => {
     expect(service.read(DOWNLOAD)).toEqual(stored("5"));
   });
 
-  test("a value of a setting this version cannot check is unknown, and one that is not stored has its default", async () => {
-    store.rows = [genuine(1, { values: { LLM_MODEL: "gpt-4o" } })];
+  test("the model, its address and its key are read from one record", async () => {
+    const key = randomUUID();
+    const values: Readonly<Record<Exclude<ModelSettingName, "LLM_API_KEY">, string>> = {
+      LLM_PROVIDER: "openai",
+      LLM_MODEL: "gpt-4o",
+      LLM_API_URL: "https://proxy.test/v1",
+      LLM_MODEL_EFFORT: "low",
+      LLM_CONTEXT_WINDOW: "32768",
+    };
+    const { sealed, digest } = sealModelKey(key, values);
     const { service } = studio();
-    await service.upToDate();
-    expect(service.read("LLM_MODEL")).toEqual({ from: "unknown", reason: "invalid" });
-    expect(service.read("LLM_API_URL")).toEqual({ from: "default" });
+    await service.write(change(0, { values, secrets: { LLM_API_KEY: digest }, seal: { LLM_API_KEY: sealed } }));
+
+    const other = studio().service;
+    const { reads } = store;
+    await other.upToDate();
+    expect(store.reads).toBe(reads + 1);
+    for (const [name, text] of Object.entries({ ...values, LLM_API_KEY: key })) {
+      expect(other.read(name as ModelSettingName), name).toEqual(stored(text));
+    }
+  });
+
+  test("the row of a key that was replaced or deleted is noticed at the next check, without a new version", async () => {
+    const [current, older] = [sealModelKey(randomUUID(), {}), sealModelKey(randomUUID(), {})];
+    store.rows = [genuine(1, { secrets: { LLM_API_KEY: current.digest } })];
+    for (const outside of [{ LLM_API_KEY: older.sealed }, {}]) {
+      store.sealed = { LLM_API_KEY: current.sealed };
+      const { service, clocks } = studio();
+      // oxlint-disable-next-line no-await-in-loop -- one Studio after the other.
+      await service.upToDate();
+      store.sealed = outside;
+      clocks.running = 4999;
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await service.upToDate();
+      expect(service.read("LLM_API_KEY").from).toBe("store");
+      clocks.running = 5001;
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await service.upToDate();
+      expect(service.read("LLM_API_KEY")).toEqual({ from: "unknown", reason: "key-gone" });
+      expect(service.snapshot()).toMatchObject({ held: { version: 1 }, refused: null });
+    }
   });
 
   test("a secret the record names is unknown, and no request leaves without it", async () => {
-    store.rows = [genuine(1, { secrets: { LLM_API_KEY: randomUUID() } })];
+    store.rows = [genuine(1, { secrets: { LLM_API_KEY: randomUUID(), NEWER_SECRET: randomUUID() } })];
     const { service } = studio();
     await service.upToDate();
-    expect(service.read("LLM_API_KEY")).toEqual({ from: "unknown", reason: "invalid" });
+    // The store holds no row for the key, and this version has no use for the other.
+    expect(service.read("LLM_API_KEY")).toEqual({ from: "unknown", reason: "key-gone" });
+    expect(service.read("NEWER_SECRET" as ModelSettingName)).toEqual({ from: "unknown", reason: "invalid" });
 
     installStoredSettings(service);
     for (const name of Object.keys(NOTHING_FOR_THE_MODEL)) delete process.env[name];
@@ -621,7 +664,7 @@ describe("what is in force", () => {
       const question = createLLMProvider().then((provider) =>
         provider.stream({ messages: [{ role: "user", content: "How many?" }] }),
       );
-      await expect(question).rejects.toThrow(unknownSettingSentence("LLM_API_KEY", "invalid"));
+      await expect(question).rejects.toThrow(unknownSettingSentence("LLM_API_KEY", "key-gone"));
       expect(asked).not.toHaveBeenCalled();
     } finally {
       asked.mockRestore();

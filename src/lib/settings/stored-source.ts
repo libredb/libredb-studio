@@ -30,6 +30,8 @@ function holdsAddress(values: StoredRecord["values"]): boolean {
 
 function storedReading(record: StoredRecord, name: StoredSettingName): SettingReading {
   if (name === "LLM_API_KEY") return readModelKey(record);
+  // A stored secret is never "not set", also where this version has no use for it.
+  if (Object.hasOwn(record.secrets, name)) return { from: "unknown", reason: "invalid" };
   if (name === "LLM_API_URL" && holdsAddress(record.values)) return { from: "unknown", reason: "address-held" };
   const text = record.values[name];
   return text === undefined ? { from: "default" } : { from: "store", text };

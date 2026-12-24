@@ -758,6 +758,7 @@ An edit made outside Studio to an identity field, a row copied to another owner,
 A connection whose engine the server does not serve, because its provider package is missing or refused, is returned exactly as stored, and a save of it keeps its sealed values as they were.
 
 A secret setting of the deployment opens only under its own name and for its own destination: the provider and the address it is sent to, where an empty address stands for the provider's own.
+Two spellings of one address are the same: the letter case of the host, a default port and slashes at the end do not count.
 It opens only as a `v2` value, also in a store that still accepts version 1 and unsealed credentials.
 
 ### The key

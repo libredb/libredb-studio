@@ -129,7 +129,7 @@ describe("a stored key", () => {
   });
 
   test("a value sealed for another setting, or none that was sealed, does not open under a digest that fits", () => {
-    const other = sealSetting("ANOTHER_SECRET", randomUUID(), modelDestination({}));
+    const { sealed: other } = sealSetting("ANOTHER_SECRET", randomUUID(), modelDestination({}));
     for (const sealed of [other, randomUUID()]) {
       const record = { values: {}, secrets: { LLM_API_KEY: sealedDigest(sealed) }, sealed: { LLM_API_KEY: sealed } };
       expect(readModelKey(record)).toEqual(ELSEWHERE);

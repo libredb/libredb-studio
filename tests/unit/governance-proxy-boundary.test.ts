@@ -102,13 +102,21 @@ const SETTINGS_MODULES = [
   "src/lib/settings/warnings.ts",
 ];
 
-/** The service that holds the stored settings, and what signs their records: the boot starts it. */
-const SETTINGS_SERVICE = ["src/lib/settings/stored.ts", "src/lib/storage/settings-record.ts"];
+/** What the service answers its readers from: the rule of each value, the model's key and the locks. */
+const SETTINGS_ANSWERS = [
+  "src/lib/settings/accepted.ts",
+  "src/lib/settings/model-key.ts",
+  "src/lib/settings/stored-source.ts",
+];
+
+/** The service that holds the stored settings, with what signs their records: the boot starts it. */
+const SETTINGS_SERVICE = ["src/lib/settings/stored.ts", "src/lib/storage/settings-record.ts", ...SETTINGS_ANSWERS];
 
 /** What reads a setting for its feature, or answers the settings: each asks the service, which asks none of them. */
 const SETTINGS_READERS = [
   "src/lib/api/object-download.ts",
   "src/lib/api/object-upload-limits.ts",
+  "src/lib/llm/utils/config.ts",
   "src/lib/settings/screen.ts",
 ];
 
