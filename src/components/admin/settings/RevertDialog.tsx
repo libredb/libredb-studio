@@ -244,9 +244,11 @@ function Change({
       ) : (
         <p className="text-xs">{hidden}</p>
       )}
-      {renewed && <p className="text-xs">Studio makes a new label, so every MCP token made so far stops working.</p>}
+      {renewed && lockedBy === null && (
+        <p className="text-xs">Studio makes a new label, so every MCP token made so far stops working.</p>
+      )}
       {lockedBy !== null && (
-        <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server.`}</p>
+        <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server${renewed ? ", so no MCP token stops working" : ""}.`}</p>
       )}
     </li>
   );

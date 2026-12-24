@@ -437,6 +437,22 @@ describe("the preview", () => {
     );
   });
 
+  test("a new label that a variable keeps out of force ends no token, and says so", async () => {
+    const name = "LIBREDB_MCP_TOKEN_LABEL";
+    const change = revertChange({
+      name,
+      label: "Token label",
+      now: "team-a",
+      then: null,
+      renewed: true,
+      lockedBy: name,
+    });
+    const { dialog } = await opened({ changes: [change] });
+    expect(within(dialog).getByRole("listitem").textContent).toBe(
+      "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aAfter going backA new labelStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server, so no MCP token stops working.",
+    );
+  });
+
   test("a long name of a person is cut into lines, and its direction ends with it", async () => {
     const by = `\u202E${"x".repeat(200)}`;
     const { view, dialog } = await opened({ by }, { ...NOW, history: [historyLine({ version: 1, by })] });
