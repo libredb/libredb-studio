@@ -3,20 +3,38 @@
  * changes is worked out in one place, for the preview and for the write, by the rules of every other change
  * (./change.ts). A version holds no key, so the only one that can stay is the key that is stored now.
  */
+import type { BoundedJson } from "@/lib/api/bounded-json";
+import { isJsonObject } from "@/lib/api/json-object-body";
+import { signedInRecently } from "@/lib/api/recent-sign-in";
+import type { UserPayload } from "@/lib/auth";
+import { HIGHEST_SETTINGS_VERSION } from "@/lib/storage/types";
+import type { RevertChange, RevertPreview, SettingsRevert } from "./answer";
 import {
+  answerRefusal,
+  carryOut,
   type ChangedSettings,
   changedSettings,
   decidesAboutASecret,
   differing,
+  invalid,
   type PlannedChange,
   plannedChange,
+  recordRefused,
+  refusedBody,
+  type RefusedChange,
+  refusedServer,
+  type ScreenAnswer,
+  SIGN_IN_AGAIN,
   startingRecord,
+  unavailable,
 } from "./change";
-import { isEditableSetting } from "./definitions";
+import { isEditableSetting, SETTINGS } from "./definitions";
 import type { SettingsDocument } from "./document";
 import { MODEL_KEY } from "./model-key";
-import { storesSecret } from "./screen";
+import { newestValues, storedSettings, storesSecret } from "./screen";
+import { versionSentence } from "./screen-sentences";
 import type { SettingsSnapshot } from "./stored";
+import { judgeStoredText, lockOf } from "./stored-source";
 
 type Texts = Readonly<Record<string, string>>;
 
@@ -60,4 +78,104 @@ export function goingBackTo(target: SettingsDocument, state: SettingsSnapshot): 
   const needsRecentSignIn =
     startOver || key === "removed" || differing(start.values, target.values).some(decidesAboutASecret);
   return { planned: plannedChange(state, changed), key, needsRecentSignIn };
+}
+
+const isVersion = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= HIGHEST_SETTINGS_VERSION;
+
+/** The version to go back to, or why there is none; `unanswered` is the refusal where the store did not answer. */
+async function versionToTake(
+  version: number,
+  unanswered: RefusedChange,
+): Promise<{ readonly document: SettingsDocument } | RefusedChange> {
+  const judged = await storedSettings().version(version);
+  if (judged === null) return unanswered;
+  if (judged === "absent") return recordRefused(`The store holds no version ${version}.`);
+  return judged.kind === "genuine" ? judged : recordRefused(versionSentence(judged.kind, version));
+}
+
+/** The listed settings in the order of the page, with their labels. */
+const LABELS: ReadonlyMap<string, string> = new Map(SETTINGS.map(({ name, label }) => [name, label]));
+
+function revertChange(name: string, before: Texts, after: Texts): RevertChange {
+  const label = LABELS.get(name) ?? null;
+  if (!isEditableSetting(name)) return { name, label, now: null, then: null, shown: false, lockedBy: null };
+  const [now, then] = [before, after].map(({ [name]: text }) =>
+    text === undefined ? null : judgeStoredText(name, text).text,
+  );
+  const shown = (now !== null || before[name] === undefined) && (then !== null || after[name] === undefined);
+  return { name, label, now: shown ? now : null, then: shown ? then : null, shown, lockedBy: lockOf(name) };
+}
+
+/** What `goingBackTo` changes of the stored values, those a problem kept out of the plan included. */
+function revertChanges(target: SettingsDocument, state: SettingsSnapshot, { values, problems }: PlannedChange) {
+  const before = newestValues(state);
+  const after = { ...values, ...picked(target.values, (name) => Object.hasOwn(problems, name)) };
+  const names = new Set(differing(before, after));
+  const listed = [...LABELS.keys()].filter((name) => names.has(name));
+  const unlisted = [...names].filter((name) => !LABELS.has(name)).toSorted();
+  return [...listed, ...unlisted].map((name) => revertChange(name, before, after));
+}
+
+/** What `POST` would do for the version in `text`, a part of the address. It changes nothing and is no audit event. */
+export async function revertPreview(text: string | null): Promise<ScreenAnswer> {
+  const readOnly = refusedServer();
+  if (readOnly !== null) return readOnly.answer;
+  const version = /^\d+$/.test(text ?? "") ? Number(text) : null;
+  if (!isVersion(version)) {
+    return invalid({}, `Name a version as a whole number from 1 to ${HIGHEST_SETTINGS_VERSION}.`).answer;
+  }
+  const unanswered = unavailable("The settings store did not answer.");
+  const service = storedSettings();
+  if (!(await service.readNow())) return unanswered.answer;
+  const taken = await versionToTake(version, unanswered);
+  if ("answer" in taken) return taken.answer;
+  const { document } = taken;
+  const state = service.snapshot();
+  const { planned, key, needsRecentSignIn } = goingBackTo(document, state);
+  const preview: RevertPreview = {
+    version,
+    at: document.at,
+    by: document.by,
+    base: state.storeVersion,
+    // A refused record shows nothing where its text cannot be read, and where the store holds no version at all.
+    nowKnown: state.refused === null || state.refused.shown !== null || state.storeVersion === 0,
+    changes: revertChanges(document, state, planned),
+    key,
+    problems: planned.problems,
+    needsRecentSignIn,
+  };
+  return { status: 200, body: preview };
+}
+
+function readRequest(body: unknown): SettingsRevert | null {
+  if (!isJsonObject(body)) return null;
+  const { baseVersion, version } = body;
+  // As in a save, a base above the numbers JavaScript counts exactly is answered as its nearest one.
+  if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
+  return isVersion(version) ? { baseVersion, version } : null;
+}
+
+/** Writes the values of the version the body `read` names as a new version, for the administrator of `session`. */
+export async function revertSettings(read: BoundedJson, session: UserPayload): Promise<ScreenAnswer> {
+  const request = read.ok ? readRequest(read.body) : null;
+  const asked = {
+    action: "revert",
+    base: request?.baseVersion ?? null,
+    names: [],
+    wentBackTo: request?.version,
+  } as const;
+  const readOnly = refusedServer();
+  if (readOnly !== null) return answerRefusal(readOnly, asked, session);
+  if (request === null) return answerRefusal(refusedBody(read), asked, session);
+  const { baseVersion: base, version } = request;
+  const plan = async (state: SettingsSnapshot): Promise<PlannedChange | RefusedChange> => {
+    const unanswered = unavailable("Nothing was saved: the settings store did not answer.", { nothingSaved: true });
+    const taken = await versionToTake(version, unanswered);
+    if ("answer" in taken) return taken;
+    const { planned, needsRecentSignIn } = goingBackTo(taken.document, state);
+    // Before any problem is told, so an old session learns nothing about a text.
+    return needsRecentSignIn && !signedInRecently(session) ? SIGN_IN_AGAIN : planned;
+  };
+  return carryOut({ ...asked, base, whenRefused: "go-on", plan }, session);
 }

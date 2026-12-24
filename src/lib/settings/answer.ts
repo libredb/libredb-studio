@@ -1,5 +1,5 @@
 /**
- * What `GET` and `POST /api/admin/settings` take and answer (./screen), imported by the page as types only, so the list
+ * What `/api/admin/settings` (./screen) and `/api/admin/settings/revert` (./going-back) take and answer, imported by the page as types only, so the list
  * of settings itself never reaches the browser.
  */
 import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
@@ -223,6 +223,49 @@ export interface SettingsCopy {
   readonly baseVersion: number;
   /** The settings to copy from the environment into the store. The key takes its provider and its address with it. */
   readonly names: readonly string[];
+}
+
+/** The body of `POST /api/admin/settings/revert`. */
+export interface SettingsRevert {
+  /** `base` of the preview, or `record.version` of the answer the decision was made on. */
+  readonly baseVersion: number;
+  /** The version whose values are wanted. */
+  readonly version: number;
+}
+
+/** A stored value that going back changes. */
+export interface RevertChange {
+  readonly name: string;
+  /** Null for a name this version does not know. */
+  readonly label: string | null;
+  /** What is stored now and what would be, in force or not; null for the default, and for both where `shown` is false. */
+  readonly now: string | null;
+  readonly then: string | null;
+  /** False where one of the two is not shown: a save would refuse it, or this version does not know the name. */
+  readonly shown: boolean;
+  /** The variable that keeps the value out of force, or null. */
+  readonly lockedBy: string | null;
+}
+
+/** The answer of `GET /api/admin/settings/revert`: what going back to a version changes, compared with what is stored. */
+export interface RevertPreview {
+  readonly version: number;
+  readonly at: string;
+  readonly by: string;
+  /** The `baseVersion` of the write. */
+  readonly base: number;
+  /** False where nobody can read what is stored now, so that `now` is null whatever it is. */
+  readonly nowKnown: boolean;
+  /** Empty where the stored values are the same; over a refused record, going back puts them in force all the same. */
+  readonly changes: readonly RevertChange[];
+  /**
+   * What becomes of the stored key of the AI model. It is removed where it was typed for another provider or address, and
+   * over a refused record also where Studio cannot tell whose it is.
+   */
+  readonly key: "none" | "stays" | "removed";
+  /** Why the version cannot be gone back to, a sentence for each name; empty where it can. */
+  readonly problems: Readonly<Record<string, string>>;
+  readonly needsRecentSignIn: boolean;
 }
 
 export type SettingsRefusalReason =

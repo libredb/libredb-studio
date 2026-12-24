@@ -17,7 +17,7 @@ Any other request needs one of these:
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An agent route that starts model work is counted with the questions (20 in 60 seconds by default); one that reads what is stored, runs a recorded statement again or stops a run is counted with the queries (120 in 60 seconds).
-`/api/admin/settings` and `/api/admin/settings/copy` share a limit of their own, 120 in 60 seconds, which no setting changes.
+`/api/admin/settings`, `/api/admin/settings/copy` and `/api/admin/settings/revert` share a limit of their own, 120 in 60 seconds for all their methods, which no setting changes.
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
 
 A state-changing request (any method but `GET`, `HEAD` and `OPTIONS`) must come from Studio's own host: its `Origin` or `Referer` host must match, or it must carry neither and be `application/json`.
@@ -102,6 +102,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
 | `/api/admin/settings` | GET, POST | admin | Every setting of the server: its value, or only that it is set, and where it comes from; saves the ones the page edits ([Saving settings](#saving-settings)). |
 | `/api/admin/settings/copy` | POST | admin | Copies settings from the environment of the server into its store ([Copying settings from the environment](#copying-settings-from-the-environment)). |
+| `/api/admin/settings/revert` | GET, POST | admin | What going back to an earlier version of the stored settings changes, and going back ([Going back to an earlier version](#going-back-to-an-earlier-version)). |
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
@@ -280,3 +281,30 @@ With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address stays in the environment, and
 The refusals are those of a save without `settings-locked`, and the audit event has the action `copy`.
 `settings-invalid` also answers for a name whose variable is not set, and `settings-sign-in-again` for the key, the provider and the address.
 Nothing is copied while the stored record is not in force.
+
+### Going back to an earlier version
+
+`GET /api/admin/settings/revert?version=5` answers what going back to version 5 would change, and changes nothing:
+
+- `changes` compares each value that is stored now with that of the version; null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
+  `nowKnown` is false where Studio cannot read what is stored now.
+- `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
+- `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
+
+`POST /api/admin/settings/revert` with `{ "baseVersion": 7, "version": 5 }` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does.
+`baseVersion` is the `base` of the preview.
+
+The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it.
+A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
+All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
+Going back is also a way out of a record that is not in force.
+It then deletes what the new version does not name, as starting over does, and a Studio that started on the refused record removes the key.
+
+Both methods refuse as a save does, with these differences:
+
+- A `version` that is no whole number from 1 to 2147483647 is 400 `settings-invalid`.
+- A version the store does not hold, that is not as Studio signed it, or that a newer Studio saved is 409 `settings-record-refused`.
+- 403 `settings-sign-in-again` is for a version with another provider or address, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
+- No variable refuses it, so there is no `settings-locked`.
+
+Each `POST` that changes something or is refused is one `settings` audit event with the action `revert`; its `details` names the version gone back to.

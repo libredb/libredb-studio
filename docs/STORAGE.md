@@ -488,6 +488,8 @@ A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
+  So every version is kept, about 2 kB each, and an administrator can go back to one ([API_DOCS.md](API_DOCS.md#going-back-to-an-earlier-version)), which writes its values as a new version.
+  That works only while the key that signed it is in use: after `STORAGE_ENCRYPTION_KEY` changed, or `JWT_SECRET` where that is not set, no earlier version can be used.
 - `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
   Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
   Each value opens only for its name and destination ([Where a sealed value opens](#where-a-sealed-value-opens)).

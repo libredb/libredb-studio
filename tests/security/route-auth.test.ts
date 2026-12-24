@@ -496,9 +496,11 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/provider-install/screen-dependencies":
       "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
     "@/lib/settings/change":
-      "the body limit both settings routes read with; the steps beside it write only the app's own storage backend through the settings service, and open no user connection",
+      "the steps every change of the stored settings shares and the limit of its body; writes only the app's own storage backend through the settings service, emits an audit event and opens no user connection",
     "@/lib/settings/copy":
       "copies settings of this server from the process environment into the app's own storage backend through the settings service, and emits an audit event; reaches the same modules as settings/save and opens no user connection",
+    "@/lib/settings/going-back":
+      "works out what going back to an earlier version of the stored settings changes, and has settings/change write it; reads and writes only the app's own storage backend through the settings service and opens no user connection",
     "@/lib/settings/save":
       "saves settings of this server through the settings service, which writes only the app's own storage backend, and emits an audit event; reaches the same modules as settings/screen and opens no user connection",
     "@/lib/settings/screen":

@@ -1,0 +1,524 @@
+/**
+ * GET and POST /api/admin/settings/revert, over the real service and a store in memory
+ * (tests/helpers/fake-settings-store.ts): what the preview says against what the write does, what becomes of the key,
+ * read from both tables, who may go back, and that no answer, event or log line holds a key or a text nobody may see.
+ *
+ * Only getSession is replaced, spread over the real @/lib/auth. tests/unit/lib/settings/going-back.test.ts holds each
+ * rule of the result.
+ */
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { clearRateLimitState } from "@/lib/api/rate-limit";
+import * as audit from "@/lib/audit";
+import * as realAuth from "@/lib/auth";
+import type { RevertPreview, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
+import { SETTINGS } from "@/lib/settings/definitions";
+import type { SettingsDocument } from "@/lib/settings/document";
+import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
+import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { readSetting } from "@/lib/settings/values";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import * as factory from "@/lib/storage/factory";
+import { sealedDigest } from "@/lib/storage/settings-record";
+import { HIGHEST_SETTINGS_VERSION, type SealedStorageProvider } from "@/lib/storage/types";
+import { startAnsweringModelServer } from "../../helpers/answering-model-server";
+import { setEgressFlag } from "../../helpers/egress-flag";
+import { FakeSettingsStore } from "../../helpers/fake-settings-store";
+import { changedOutsideStudio, settingsRecord } from "../../helpers/settings-record";
+
+const seconds = () => Math.floor(Date.now() / 1000);
+const admin = (signedInAt?: number): realAuth.UserPayload => ({ role: "admin", username: "admin", signedInAt });
+const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => admin(seconds()));
+
+mock.module("@/lib/auth", () => ({
+  ...realAuth,
+  getSession: mockGetSession,
+  readSession: mock(async () => {
+    const session = await mockGetSession();
+    return session ? { kind: "authenticated", session } : { kind: "anonymous" };
+  }),
+}));
+
+const { GET, POST } = await import("@/app/api/admin/settings/revert/route");
+const { GET: getSettings, POST: saveSettings } = await import("@/app/api/admin/settings/route");
+const { POST: explain } = await import("@/app/api/ai/explain/route");
+
+const K = "LLM_API_KEY";
+const P = "LLM_PROVIDER";
+const U = "LLM_API_URL";
+const M = "LLM_MODEL";
+const E = "LLM_MODEL_EFFORT";
+const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
+const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
+const SETTINGS_URL = "http://localhost:3000/api/admin/settings";
+const REVERT_URL = `${SETTINGS_URL}/revert`;
+const PROXY = "https://proxy.test/v1";
+const OTHER = "https://other.test/v1";
+
+type Texts = Readonly<Record<string, string>>;
+
+const environment = { ...process.env };
+let store: FakeSettingsStore;
+/** Every line the process writes while a case runs. */
+let written: string[];
+let spies: { mockRestore(): void }[];
+
+/** A Studio that holds nothing yet, over the same store. */
+function restart(): void {
+  installStoredSettings(createStoredSettings({ open: async () => store, waitMs: 40 }));
+}
+
+beforeEach(() => {
+  for (const { name } of SETTINGS) delete process.env[name];
+  setEgressFlag(undefined);
+  process.env.STORAGE_PROVIDER = "sqlite";
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  resetStorageEncryptionKey();
+  clearRateLimitState();
+  audit.getServerAuditBuffer().clear();
+  mockGetSession.mockImplementation(async () => admin(seconds()));
+  store = new FakeSettingsStore();
+  written = [];
+  spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((method) =>
+      spyOn(console, method).mockImplementation((...line: unknown[]) => {
+        written.push(line.map(String).join(" "));
+      }),
+    ),
+    spyOn(factory, "getStorageProvider").mockImplementation(async () => store as unknown as SealedStorageProvider),
+  ];
+  restart();
+});
+
+afterEach(() => {
+  for (const spy of spies) spy.mockRestore();
+  installStoredSettings(null);
+  process.env = { ...environment };
+  setEgressFlag(process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS);
+  resetStorageEncryptionKey();
+});
+
+const aKey = () => `sk-${randomUUID()}`;
+const highest = () => store.rows.at(-1)?.version ?? 0;
+const newest = () => JSON.parse(store.rows[store.rows.length - 1].document) as SettingsDocument;
+const tables = () => structuredClone({ rows: store.rows, sealed: store.sealed });
+/** The oldest first. */
+const events = () => audit.getServerAuditBuffer().filter({ type: "settings" }).toReversed();
+
+async function save(change: { set?: Texts; unset?: readonly string[] }): Promise<void> {
+  const body = JSON.stringify({ baseVersion: highest(), ...change });
+  const response = await saveSettings(new Request(SETTINGS_URL, { method: "POST", body }));
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
+const ask = (version: number | string) => GET(new Request(`${REVERT_URL}?version=${version}`));
+
+const post = (body: unknown) => POST(new Request(REVERT_URL, { method: "POST", body: JSON.stringify(body) }));
+
+async function previewOf(version: number): Promise<RevertPreview> {
+  const before = tables();
+  const response = await ask(version);
+  expect(response.status, await response.clone().text()).toBe(200);
+  expect(tables()).toEqual(before);
+  return (await response.json()) as RevertPreview;
+}
+
+async function goBack(version: number): Promise<SettingsAnswer> {
+  const response = await post({ baseVersion: highest(), version });
+  expect(response.status, await response.clone().text()).toBe(200);
+  return (await response.json()) as SettingsAnswer;
+}
+
+/** Holds that going back is refused with this answer and that both tables are untouched. */
+async function refused(body: unknown, status: number, expected: SettingsRefusal): Promise<void> {
+  const before = tables();
+  const response = await post(body);
+  expect(await response.json()).toEqual(expected);
+  expect(response.status).toBe(status);
+  expect(tables()).toEqual(before);
+}
+
+describe("access", () => {
+  const both = () => [ask(1), post({ baseVersion: 0, version: 1 })];
+
+  test("401 without a session and 403 for a user, with its audit line, for both methods, and nothing is cached", async () => {
+    mockGetSession.mockImplementation(async () => null);
+    for (const response of await Promise.all(both())) expect(response.status).toBe(401);
+    mockGetSession.mockImplementation(async () => ({ role: "user", username: "user" }));
+    for (const response of await Promise.all(both())) {
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    const denied = written.filter((line) => line.includes("insufficient_role"));
+    expect(denied.map((line) => (JSON.parse(line) as { route: string }).route)).toEqual([
+      "GET /api/admin/settings/revert",
+      "POST /api/admin/settings/revert",
+    ]);
+    expect(store.versionReads).toBe(0);
+  });
+});
+
+describe("control 3.52: the key after going back", () => {
+  test("to another address is gone from both tables, and no request leaves for that address", async () => {
+    const server = await startAnsweringModelServer();
+    let requests = 0;
+    server.answer = (response) => {
+      requests += 1;
+      response.writeHead(500).end();
+    };
+    try {
+      await save({ set: { [P]: "openai", [U]: `http://${server.host}/v1`, [K]: aKey() } });
+      await save({ set: { [U]: PROXY, [K]: aKey() } });
+      expect(await previewOf(1)).toMatchObject({ key: "removed", needsRecentSignIn: true });
+      const answer = await goBack(1);
+      expect(newest()).toMatchObject({ version: 3, secrets: {}, changed: [U, K] });
+      expect(store.sealed).toEqual({});
+      expect(readSetting(K)).toEqual({ from: "default" });
+      expect(answer.states.ai.on).toBe(false);
+      const question = JSON.stringify({ query: "SELECT 1" });
+      const asked = await explain(
+        new NextRequest("http://localhost:3000/api/ai/explain", { method: "POST", body: question }),
+      );
+      expect(asked.status).toBe(503);
+      expect(requests).toBe(0);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("that was removed since does not come back, also with its old row put back", async () => {
+    await save({ set: { [P]: "openai", [K]: aKey() } });
+    const { sealed } = tables();
+    await save({ unset: [K], set: { [UPLOAD]: "5" } });
+    store.sealed = sealed;
+    expect(await previewOf(1)).toMatchObject({ key: "none" });
+    await goBack(1);
+    expect(newest()).toMatchObject({ secrets: {}, changed: [UPLOAD] });
+    expect(readSetting(K)).toEqual({ from: "default" });
+  });
+
+  test("stays where the address does not change", async () => {
+    const key = aKey();
+    await save({ set: { [P]: "openai", [M]: "gpt-4o", [K]: key } });
+    await save({ set: { [M]: "gpt-4.1" } });
+    expect(await previewOf(1)).toMatchObject({ key: "stays", needsRecentSignIn: false });
+    await goBack(1);
+    expect(newest().secrets).toEqual({ [K]: sealedDigest(store.sealed[K]) });
+    expect(readSetting(K)).toEqual({ from: "store", text: key });
+  });
+});
+
+describe("the preview", () => {
+  test("names the version, its base, and each value that changes, with what keeps it out of force", async () => {
+    store.rows = [
+      settingsRecord(1, { by: "bob@example.com", values: { [M]: "gpt-4o", [UPLOAD]: "5" } }),
+      settingsRecord(2, { values: { [M]: "gpt-4.1", [DOWNLOAD]: "7" } }),
+    ];
+    process.env[UPLOAD] = "9";
+    expect(await previewOf(1)).toEqual({
+      version: 1,
+      at: (JSON.parse(store.rows[0].document) as SettingsDocument).at,
+      by: "bob@example.com",
+      base: 2,
+      nowKnown: true,
+      changes: [
+        { name: M, label: "Model", now: "gpt-4.1", then: "gpt-4o", shown: true, lockedBy: null },
+        { name: DOWNLOAD, label: "Largest download", now: "7", then: null, shown: true, lockedBy: null },
+        { name: UPLOAD, label: "Largest upload", now: null, then: "5", shown: true, lockedBy: UPLOAD },
+      ],
+      key: "none",
+      problems: {},
+      needsRecentSignIn: false,
+    });
+    expect(events()).toEqual([]);
+  });
+
+  /** What each case has in the store, with the version it goes back to. */
+  const FIXTURES: readonly (readonly [string, () => Promise<number>])[] = [
+    [
+      "another model",
+      async () => {
+        await save({ set: { [P]: "openai", [M]: "gpt-4o", [K]: aKey() } });
+        await save({ set: { [M]: "gpt-4.1", [UPLOAD]: "5" } });
+        return 1;
+      },
+    ],
+    [
+      "another address",
+      async () => {
+        await save({ set: { [P]: "openai", [U]: OTHER, [K]: aKey() } });
+        await save({ set: { [U]: PROXY, [K]: aKey() } });
+        return 1;
+      },
+    ],
+    [
+      "names this Studio does not know",
+      async () => {
+        store.rows = [settingsRecord(1, { values: { LATER: "x" } }), settingsRecord(2, { values: { NOW: "y" } })];
+        return 1;
+      },
+    ],
+    [
+      "a refused record, after a restart",
+      async () => {
+        await save({ set: { [P]: "openai", [K]: aKey() } });
+        await save({ set: { [U]: PROXY, [K]: aKey() } });
+        store.rows[1] = changedOutsideStudio(store.rows[1], PROXY, OTHER);
+        restart();
+        return 1;
+      },
+    ],
+  ];
+
+  test.each(FIXTURES)("says what the write does: %s", async (_what, prepare) => {
+    const version = await prepare();
+    const before = { values: newest().values, key: store.sealed[K] };
+    const { changes, key } = await previewOf(version);
+    await goBack(version);
+    const after = newest();
+    const names = Object.keys({ ...before.values, ...after.values });
+    const differs = names.filter((name) => before.values[name] !== after.values[name]);
+    expect(changes.map(({ name }) => name).toSorted()).toEqual(differs.toSorted());
+    for (const { name, now, then, shown } of changes) {
+      expect([now, then]).toEqual(shown ? [before.values[name] ?? null, after.values[name] ?? null] : [null, null]);
+    }
+    expect(store.sealed).toEqual(key === "stays" ? { [K]: before.key } : {});
+    expect(after.secrets[K] !== undefined).toBe(key === "stays");
+  });
+
+  test("shows no text of a name this Studio does not know, and none a save would refuse", async () => {
+    const [unknown, address] = [randomUUID(), `https://ada:${randomUUID()}@example.com/v1`];
+    store.rows = [settingsRecord(1, { values: { LATER: unknown, [U]: address } }), settingsRecord(2)];
+    const response = await ask(1);
+    const text = await response.text();
+    const { changes, problems } = JSON.parse(text) as RevertPreview;
+    expect(changes).toEqual([
+      { name: U, label: "API address", now: null, then: null, shown: false, lockedBy: null },
+      { name: "LATER", label: null, now: null, then: null, shown: false, lockedBy: null },
+    ]);
+    expect(Object.keys(problems)).toEqual([U]);
+    await post({ baseVersion: 2, version: 1 });
+    const everything = [text, ...written, JSON.stringify(events())].join("\n");
+    expect([unknown, address].filter((marker) => everything.includes(marker))).toEqual([]);
+  });
+
+  test("says that it does not know what is stored now where nobody can read it", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } }), settingsRecord(2, { v: 2 })];
+    expect(await previewOf(1)).toMatchObject({ nowKnown: false, changes: [{ name: UPLOAD, now: null, then: "5" }] });
+  });
+
+  test("is refused as the write is for a version it cannot take, without an event", async () => {
+    store.rows = [settingsRecord(1), settingsRecord(2, { v: 2 }), settingsRecord(3)];
+    store.rows[0] = changedOutsideStudio(store.rows[0], "ada", "eve");
+    const bad = "Name a version as a whole number from 1 to 2147483647.";
+    for (const text of ["", "0", "1.5", "1e1", "-1", " 1", "x", String(HIGHEST_SETTINGS_VERSION + 1)]) {
+      // oxlint-disable-next-line no-await-in-loop -- one question after the other.
+      const response = await ask(encodeURIComponent(text));
+      expect(response.status, text).toBe(400);
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      expect(await response.json()).toEqual({ error: bad, reason: "settings-invalid", problems: {} });
+    }
+    const errors = await Promise.all([1, 2, 9].map(async (version) => (await ask(version)).json()));
+    expect(errors).toEqual([
+      { error: CHANGED_VERSION, reason: "settings-record-refused" },
+      {
+        error: "Version 2 was saved by a newer Studio that this version cannot read.",
+        reason: "settings-record-refused",
+      },
+      { error: "The store holds no version 9.", reason: "settings-record-refused" },
+    ]);
+    store.failWith(new Error("connection refused"));
+    const response = await ask(3);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "The settings store did not answer.",
+      reason: "settings-store-unavailable",
+    });
+    expect(events()).toEqual([]);
+  });
+});
+
+const CHANGED_VERSION =
+  "Version 1 was changed outside Studio, or Studio's encryption key changed since it was saved. Studio cannot say who saved it.";
+
+describe("going back", () => {
+  test("writes the older values as a new version that names the other, in force at once, with one event", async () => {
+    await save({ set: { [UPLOAD]: "5" } });
+    await save({ set: { [UPLOAD]: "7", [DOWNLOAD]: "7" } });
+    audit.getServerAuditBuffer().clear();
+    const answer = await goBack(1);
+    expect(newest()).toMatchObject({ version: 3, action: "revert", wentBackTo: 1, values: { [UPLOAD]: "5" } });
+    expect(answer.record).toMatchObject({ state: "applied", version: 3 });
+    expect(answer.history?.[0]).toMatchObject({ version: 3, action: "revert", wentBackTo: 1 });
+    expect(readSetting(UPLOAD)).toEqual({ from: "store", text: "5" });
+    expect(events()).toMatchObject([
+      {
+        action: "revert",
+        target: "version 3",
+        details: "to version 1",
+        result: "success",
+        settings: `${UPLOAD}, ${DOWNLOAD}`,
+      },
+    ]);
+  });
+
+  test("to the same values writes no version and no event", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } }), settingsRecord(2, { values: { [UPLOAD]: "5" } })];
+    expect((await previewOf(1)).changes).toEqual([]);
+    expect((await goBack(1)).record.version).toBe(2);
+    expect(store.rows).toHaveLength(2);
+    expect(events()).toEqual([]);
+  });
+
+  test("writes a name this Studio does not know again", async () => {
+    store.rows = [settingsRecord(1, { values: { LATER: "x" } }), settingsRecord(2)];
+    await goBack(1);
+    expect(newest()).toMatchObject({ values: { LATER: "x" }, changed: ["LATER"] });
+    expect(events()).toMatchObject([{ settings: "1 unknown name" }]);
+  });
+
+  test("leaves a refused record, after a restart too", async () => {
+    await save({ set: { [UPLOAD]: "5" } });
+    await save({ set: { [UPLOAD]: "7" } });
+    store.rows[1] = changedOutsideStudio(store.rows[1], '"7"', '"9"');
+    restart();
+    expect(await previewOf(1)).toMatchObject({
+      base: 2,
+      needsRecentSignIn: true,
+      changes: [{ name: UPLOAD, now: "9", then: "5" }],
+    });
+    const { record } = await goBack(1);
+    expect(record).toMatchObject({ state: "applied", version: 3, heldVersion: 3 });
+    expect(readSetting(UPLOAD)).toEqual({ from: "store", text: "5" });
+  });
+});
+
+describe("a refusal of going back", () => {
+  test.each([
+    ["no object", "text"],
+    ["no version", { baseVersion: 1 }],
+    ["a version of zero", { baseVersion: 1, version: 0 }],
+    ["a version in text", { baseVersion: 1, version: "1" }],
+    ["a version past the highest", { baseVersion: 1, version: HIGHEST_SETTINGS_VERSION + 1 }],
+    ["no base", { version: 1 }],
+    ["a base below zero", { baseVersion: -1, version: 1 }],
+  ])("of a body that is none: %s", async (_what, body) => {
+    store.rows = [settingsRecord(1)];
+    await refused(body, 400, { error: "Invalid request body", reason: "settings-invalid", problems: {} });
+    expect(events()).toMatchObject([{ action: "revert", target: "version unknown", reason: "settings_invalid" }]);
+  });
+
+  test("of a body over the limit", async () => {
+    const response = await post({ baseVersion: 0, version: 1, more: "x".repeat(256 * 1024) });
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as SettingsRefusal).error).toBe(
+      "The request body is larger than this route reads.",
+    );
+  });
+
+  test("on a server that stores no settings, for the preview too", async () => {
+    process.env.LIBREDB_STORED_SETTINGS = "false";
+    const reason = "settings-switched-off";
+    const expected = { error: SETTINGS_READ_ONLY_SENTENCES[reason], reason } as const;
+    await refused({ baseVersion: 0, version: 1 }, 409, expected);
+    const response = await ask(1);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual(expected);
+  });
+
+  test("of a version that is not there, was changed or is a newer Studio's", async () => {
+    store.rows = [settingsRecord(1), settingsRecord(2, { v: 2 }), settingsRecord(3)];
+    store.rows[0] = changedOutsideStudio(store.rows[0], "ada", "eve");
+    const reason = "settings-record-refused";
+    await refused({ baseVersion: 3, version: 1 }, 409, { error: CHANGED_VERSION, reason });
+    const newer = "Version 2 was saved by a newer Studio that this version cannot read.";
+    await refused({ baseVersion: 3, version: 2 }, 409, { error: newer, reason });
+    await refused({ baseVersion: 3, version: 9 }, 409, { error: "The store holds no version 9.", reason });
+    expect(events()).toMatchObject([
+      { target: "version 3", details: "to version 1", reason: "settings_record_refused" },
+      { target: "version 3", details: "to version 2", reason: "settings_record_refused" },
+      { target: "version 3", details: "to version 9", reason: "settings_record_refused" },
+    ]);
+  });
+
+  test("of a version saved over in between is a conflict with its number", async () => {
+    store.rows = [settingsRecord(1), settingsRecord(2), settingsRecord(3)];
+    await refused({ baseVersion: 2, version: 1 }, 409, {
+      error: "Nothing was saved: the stored settings are at version 3 now.",
+      reason: "settings-conflict",
+      version: 3,
+    });
+  });
+
+  test("of values a reader refuses together, with the reader's sentence in both methods", async () => {
+    store.rows = [settingsRecord(1, { values: { [P]: "openai", [E]: "low" } }), settingsRecord(2)];
+    process.env[P] = "gemini";
+    const problems = {
+      [E]: "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the gemini provider.",
+    };
+    expect((await previewOf(1)).problems).toEqual(problems);
+    const error = "Nothing was saved: some values cannot be used.";
+    await refused({ baseVersion: 2, version: 1 }, 400, { error, reason: "settings-invalid", problems });
+  });
+
+  test("from a store that does not answer, or not for the version alone", async () => {
+    store.rows = [settingsRecord(1), settingsRecord(2)];
+    const expected: SettingsRefusal = {
+      error: "Nothing was saved: the settings store did not answer.",
+      reason: "settings-store-unavailable",
+      nothingSaved: true,
+    };
+    const read = store.readSettingsVersion.bind(store);
+    store.readSettingsVersion = () => Promise.reject(new Error("canceling statement due to statement timeout"));
+    await refused({ baseVersion: 2, version: 1 }, 503, expected);
+    store.readSettingsVersion = read;
+    store.failWith(new Error("connection refused"));
+    await refused({ baseVersion: 2, version: 1 }, 503, expected);
+  });
+
+  test("without a recent sign-in: another provider or address, a key that goes and a refused record, before any problem", async () => {
+    store.rows = [
+      settingsRecord(1, { values: { [P]: "openai" } }),
+      settingsRecord(2, { values: { [P]: "no such provider" } }),
+      settingsRecord(3, { values: { [UPLOAD]: "5" } }),
+      settingsRecord(4),
+    ];
+    const again: SettingsRefusal = {
+      error: "Nothing was saved: this needs a sign-in from the last 10 minutes.",
+      reason: "settings-sign-in-again",
+    };
+    // An identity provider's access token says no time of a sign-in.
+    for (const session of [admin(seconds() - 601), admin()]) {
+      mockGetSession.mockImplementation(async () => session);
+      // oxlint-disable-next-line no-await-in-loop -- one refusal after the other.
+      await refused({ baseVersion: 4, version: 1 }, 403, again);
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await refused({ baseVersion: 4, version: 2 }, 403, again);
+    }
+    // A limit alone needs none.
+    await goBack(3);
+    store.rows[4] = changedOutsideStudio(store.rows[4], '"5"', '"6"');
+    await refused({ baseVersion: 5, version: 3 }, 403, again);
+    mockGetSession.mockImplementation(async () => admin(seconds() - 599));
+    await goBack(3);
+  });
+});
+
+test("no answer, event or log line holds a key, its sealed text or a digest", async () => {
+  const [first, second] = [aKey(), aKey()];
+  await save({ set: { [P]: "openai", [U]: OTHER, [K]: first } });
+  const sealedFirst = store.sealed[K];
+  await save({ set: { [U]: PROXY, [K]: second } });
+  const sealedSecond = store.sealed[K];
+  const said = [JSON.stringify(await previewOf(1)), JSON.stringify(await goBack(1))];
+  const everything = [...said, ...written, JSON.stringify(audit.getServerAuditBuffer().getAll())].join("\n");
+  const markers = [first, second, sealedFirst, sealedSecond, sealedDigest(sealedFirst), sealedDigest(sealedSecond)];
+  expect(markers.filter((marker) => everything.includes(marker))).toEqual([]);
+});
+
+test("a failure nobody expected is a 500 for both methods", async () => {
+  installStoredSettings(null);
+  const responses = await Promise.all([ask(1), post({ baseVersion: 0, version: 1 })]);
+  expect(responses.map(({ status }) => status)).toEqual([500, 500]);
+});

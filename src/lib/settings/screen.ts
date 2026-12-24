@@ -160,7 +160,7 @@ function storedInForce(name: EditableSettingName): boolean {
 }
 
 /** The names and texts of the newest record in the store, in force or not. */
-function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
+export function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
   return (refused === null ? held?.values : refused.shown) ?? {};
 }
 

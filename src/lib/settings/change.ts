@@ -39,7 +39,7 @@ export interface RefusedChange {
   readonly audit: AuditReason;
 }
 
-export function refuse(
+function refuse(
   status: number,
   audit: AuditReason,
   reason: SettingsRefusal["reason"],
