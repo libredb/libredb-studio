@@ -76,18 +76,20 @@ beforeAll(() => child.build());
 afterAll(() => child.remove());
 
 describe("an answer longer than 1 MiB ends the test", () => {
-  test.each([["stream 200"], ["refusal 500"], ["nested 500"], ["nested 400"], ["nested 200"]])(
-    "%s",
-    async (name) => {
-      const { answer, sentMiB } = await child.run<Report>(name);
-      // A refusal keeps its status, and with 400 it is one of the request also where its body was cut off.
-      const result = name === "nested 400" ? "request-refused" : "unreachable";
-      expect(answer?.result).toBe(result);
-      expect(answer?.status).toBe(name.endsWith("200") ? undefined : Number(name.slice(-3)));
-      expect(sentMiB).toBeLessThan(16);
-    },
-    CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 5_000,
-  );
+  for (const name of ["stream 200", "refusal 500", "nested 500", "nested 400", "nested 200"]) {
+    test(
+      name,
+      async () => {
+        const { answer, sentMiB } = await child.run<Report>(name);
+        // A refusal keeps its status, and with 400 it is one of the request also where its body was cut off.
+        const result = name === "nested 400" ? "request-refused" : "unreachable";
+        expect(answer?.result).toBe(result);
+        expect(answer?.status).toBe(name.endsWith("200") ? undefined : Number(name.slice(-3)));
+        expect(sentMiB).toBeLessThan(16);
+      },
+      CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 5_000,
+    );
+  }
 });
 
 // The message of a refusal is searched for the key, and Studio does nothing else meanwhile.
