@@ -84,14 +84,15 @@ A number from a catalogue does not change, so that one is read once and kept unt
 | Basis | Who stated it |
 | --- | --- |
 | `served` | The running server: llama.cpp, vLLM, SGLang, Ollama or LM Studio says what it runs the model with. |
-| `declared` | A catalogue says what the model accepts: a hosted provider's model list, Gemini, or Studio's own list for OpenAI's endpoint. |
+| `declared` | A catalogue says what the model accepts: a hosted provider's model list, Gemini, Ollama Cloud, or Studio's own list for OpenAI's endpoint. |
 | `setting` | `LLM_CONTEXT_WINDOW`. |
 | `assumed` | Nobody. Studio works with 32,768 tokens and says so. |
 
 `LLM_CONTEXT_WINDOW` lowers a served window and never raises it, because the server would refuse or cut what is longer.
 Over a declared window it decides in both directions.
 A value that is not a whole number above zero keeps the agent off, with the reason `NO_MODEL_CONFIGURED`.
-The length a model was trained for is never used, because it does not say what the server gives.
+The length a model was trained for is not used, because it does not say what the server gives.
+Only Ollama Cloud's is, because it serves each model with all of it.
 
 The size of the window decides what Studio does (`src/lib/agent/context/window/ranges.ts`):
 
@@ -164,6 +165,7 @@ The question and its attachments are never shortened, and no model writes a summ
 The size of a request is what the server reported for the last step and an estimate of what came after it.
 What the server reports also corrects the estimate, by a factor between 0.7 and 1.5.
 On a server that cuts without an error, each request also states how long the reply may be, so that a long reply does not push out the beginning.
+That is at most 32,768 tokens, with the model's thinking in it.
 
 A server can still refuse a request as too large.
 Studio then sends one smaller request, and never the same one again.

@@ -34,6 +34,11 @@ const CALIBRATION_MIN = 0.7;
 const CALIBRATION_MAX = 1.5;
 /** What the reply of a silent server is not given: the chat template, which no estimate sees. */
 const TEMPLATE_RESERVE = 512;
+/**
+ * The longest reply a silent server is asked for, its thinking included. A large window leaves room for more than some
+ * hosted models write, and a server that passes the call on to one is refused for asking.
+ */
+const REPLY_LIMIT = 32_768;
 /** Of a request the server refused without naming its limit, the part that is sent next. */
 const RETRY_PERCENT = 75;
 
@@ -494,7 +499,9 @@ export function assembleRequest(input: RequestInput, blockOf: typeof schemaBlock
       ...questionSteps(steps, input),
     ],
     // A server that cuts silently would cut the beginning of the request to make room for a long reply.
-    ...(window.overflow === "silent" ? { maxOutputTokens: total - tokens - TEMPLATE_RESERVE } : {}),
+    ...(window.overflow === "silent"
+      ? { maxOutputTokens: Math.min(total - tokens - TEMPLATE_RESERVE, REPLY_LIMIT) }
+      : {}),
     account: {
       window: total,
       limit: budget.input,

@@ -39,9 +39,9 @@ const PROVIDER_TEXTS: Readonly<Record<LLMProviderType, ProviderText>> = {
   },
   ollama: {
     name: "Ollama",
-    key: "Ollama needs none. Type one only where a proxy in front of it asks for it.",
-    address: [`It ends in /v1. ${IN_A_CONTAINER}`],
-    model: "The name as the command ollama list shows it.",
+    key: "Ollama Cloud needs one. You make it on ollama.com, under API keys. An Ollama of your own needs none, unless a proxy in front of it asks for one.",
+    address: [`It ends in /v1. Type https://ollama.com/v1 for Ollama Cloud. ${IN_A_CONTAINER}`],
+    model: "The name as the command ollama list shows it, or as ollama.com lists it for Ollama Cloud.",
   },
   custom: {
     name: "an OpenAI-compatible server",
@@ -132,7 +132,10 @@ function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], isOff: bool
     },
     LLM_CONTEXT_WINDOW: {
       ...told("LLM_CONTEXT_WINDOW"),
-      hints: hint("LLM_CONTEXT_WINDOW", `The agent starts at ${AGENT_MINIMUM_WINDOW.toLocaleString("en-US")} tokens.`),
+      hints: hint(
+        "LLM_CONTEXT_WINDOW",
+        `The agent needs at least ${AGENT_MINIMUM_WINDOW.toLocaleString("en-US")} tokens.`,
+      ),
     },
   } satisfies Record<string, FieldExtras>;
 }

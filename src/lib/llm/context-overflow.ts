@@ -117,6 +117,8 @@ const OVERFLOW_SENTENCES: readonly OverflowSentence[] = [
     wording: /prompt is too long(?:: (\d+)(?: tokens >|, model maximum context length:) (\d+))?/i,
     states: ["requested", "limit"],
   },
+  // Ollama's cloud models too, by how many tokens it was too long
+  { wording: /prompt too long; exceeded max context length/i, states: [] },
 ];
 
 /** A refusal of the reply's length, which can name the window too, and which a shorter request does not repair. */

@@ -107,6 +107,15 @@ LLM_API_KEY=<your key>
 The key is read server-side only.
 It is never sent to the browser and never written to a run's ledger.
 
+Ollama Cloud is Ollama with its own address and a key, which you make at <https://ollama.com/settings/keys>:
+
+```bash
+LLM_PROVIDER=ollama
+LLM_MODEL=gpt-oss:120b
+LLM_API_URL=https://ollama.com/v1
+LLM_API_KEY=<your key>
+```
+
 OpenAI is configured the same way, and it is the one provider that also takes a reasoning effort:
 
 ```bash
@@ -202,7 +211,7 @@ If it is loaded more than once with different sizes, Studio works with the small
 ### A hosted provider
 
 A hosted provider's window is what its catalogue states, and there is nothing to set.
-Studio reads it from the provider's model list, and for OpenAI from a list of its own.
+Studio reads it from the provider's model list, for Ollama Cloud from `/api/show`, and for OpenAI from a list of its own.
 A model that is not in OpenAI's list counts as 32,768 tokens, and `LLM_CONTEXT_WINDOW` changes that.
 
 ## Checking a model the roster does not list
