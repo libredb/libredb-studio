@@ -488,7 +488,7 @@ A variable set in the environment always wins over a stored value.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
 Studio refuses a document that was not signed with its key, so a row edited with SQL is not used, and neither is a row signed under another key.
-A Studio that is running keeps the values it read last, also when it finds the newest versions deleted.
+A Studio that is running keeps the values it had in force, also when it finds the newest versions deleted.
 A Studio that starts on a refused row uses none of the stored values, and what depends on one is off or keeps its default until the row is genuine again.
 
 Studio reads the tables in one check when work begins, such as a request or an agent run, at most every 5 seconds, and nothing polls them.
@@ -938,7 +938,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **An older version of the stored settings is genuine too.**
   Whoever can write to the store can delete the newest versions, or all of them.
   A running Studio notices and keeps its values; one that starts afterwards cannot tell, and uses the older version or none.
-- **Whoever can write to the store can make the stored settings unusable**, though not make them say something else.
+- **Whoever can write to the store can make the stored settings unusable**, but cannot store a value of their own that Studio uses.
   `LIBREDB_STORED_SETTINGS=false` starts Studio without them.
 
 ## Troubleshooting
