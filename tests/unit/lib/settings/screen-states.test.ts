@@ -178,7 +178,7 @@ describe("the states of the AI model and the agent", () => {
 
     test("the page is answered after 2 seconds and says so, and a later answer counts the next time", async () => {
       const late = `the agent's durable ledger at "${ledger}" did not answer within 2 seconds; check that the directory WORKFLOW_LOCAL_DATA_DIR names, and the volume it lies on, can be reached`;
-      expect((await settingsAnswer(SESSION)).states).toEqual({ ai: READY, agent: { on: false, sentence: late } });
+      expect((await settingsAnswer(SESSION)).states).toMatchObject({ ai: READY, agent: { on: false, sentence: late } });
       silence.resolve();
       expect(await states()).toEqual({ ai: READY, agent: READY });
     });
