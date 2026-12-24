@@ -18,6 +18,7 @@ import type { RevertPreview, SettingsAnswer, SettingsRefusal, SettingsRevert } f
 import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
 import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
+import { sealModelKey } from "@/lib/settings/model-key";
 import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { readSetting } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
@@ -221,6 +222,87 @@ describe("control 3.52: the key after going back", () => {
     expect(newest().changed).toEqual([UPLOAD]);
     expect(newest().secrets).toEqual({});
     expect(readSetting(K)).toEqual({ from: "default" });
+  });
+
+  describe("on a Studio that started on a refused record", () => {
+    /** Saves a key with version 1, goes on with `since`, and starts Studio over the record of a newer one. */
+    async function restarted(since: () => Promise<void> = async () => {}, address = PROXY): Promise<string> {
+      const key = aKey();
+      await save({ set: { [P]: "openai", [U]: address, [K]: key } });
+      await since();
+      store.rows.push(settingsRecord(highest() + 1, { v: 2 }));
+      restart();
+      return key;
+    }
+
+    /** Goes back to version 1 and holds that no key is left in either table. */
+    async function losesKey(key: RevertPreview["key"]): Promise<void> {
+      expect(await previewOf(1)).toMatchObject({ key, needsRecentSignIn: true });
+      await goBack(1);
+      expect(newest().secrets).toEqual({});
+      expect(store.sealed).toEqual({});
+      expect(readSetting(K)).toEqual({ from: "default" });
+    }
+
+    test("stays where it is the one the version was saved with", async () => {
+      const key = await restarted();
+      const { sealed } = tables();
+      const preview = await previewOf(1);
+      expect(preview).toMatchObject({ key: "stays", needsRecentSignIn: true });
+      await refused({ ...approved(preview), key: "removed" }, 409, {
+        error:
+          "Nothing was saved: going back to version 1 does not change what its preview said. Look at the preview again.",
+        reason: "settings-conflict",
+        version: 2,
+      });
+      await goBack(1);
+      expect(newest().secrets).toEqual({ [K]: sealedDigest(sealed[K]) });
+      expect(store.sealed).toEqual(sealed);
+      expect(readSetting(K)).toEqual({ from: "store", text: key });
+    });
+
+    test("that stays is sent with the next request", async () => {
+      const server = await startAnsweringModelServer();
+      const sent: (string | undefined)[] = [];
+      server.answer = (response, request) => {
+        sent.push(request.headers.authorization);
+        response.writeHead(401).end();
+      };
+      try {
+        const key = await restarted(undefined, `http://${server.host}/v1`);
+        await goBack(1);
+        const body = JSON.stringify({ query: "SELECT 1" });
+        await explain(new NextRequest("http://localhost:3000/api/ai/explain", { method: "POST", body }));
+        expect(sent).toEqual([`Bearer ${key}`]);
+      } finally {
+        await server.stop();
+      }
+    });
+
+    test("is gone where another one was saved since", async () => {
+      await restarted(() => save({ set: { [K]: aKey() } }));
+      await losesKey("removed");
+    });
+
+    test("is none where it was removed since", async () => {
+      await restarted(() => save({ unset: [K] }));
+      await losesKey("none");
+    });
+
+    test.each([
+      [U, OTHER],
+      [P, "gemini"],
+    ])("is gone where %s names another place now", async (name, text) => {
+      await restarted();
+      process.env[name] = text;
+      await losesKey("removed");
+    });
+
+    test("is gone where another sealed text was put beside the record", async () => {
+      await restarted();
+      store.sealed = { [K]: sealModelKey(aKey(), { [P]: "openai", [U]: PROXY }).sealed };
+      await losesKey("removed");
+    });
   });
 
   test("stays where the address does not change", async () => {
@@ -651,7 +733,7 @@ describe("a refusal of going back", () => {
       version: 2,
     };
     await save({ set: { [P]: "openai", [K]: aKey() } });
-    await save({ set: { [UPLOAD]: "5" } });
+    await save({ set: { [UPLOAD]: "5", [K]: aKey() } });
     store.rows[1] = changedOutsideStudio(store.rows[1], '"5"', '"6"');
     const running = await previewOf(1);
     expect(running.key).toBe("stays");

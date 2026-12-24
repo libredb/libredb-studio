@@ -330,10 +330,11 @@ Where the version has a label, the one this Studio holds stays, whatever the ver
 A new one is made where the address in force changes, where this Studio holds no label, and where a record that is not in force shows another one or none.
 A version without a label removes it.
 So no token of an earlier time is accepted again, unless a variable holds the label ([Saving settings](#saving-settings)).
-A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
+A version names its key and does not hold it, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.
-It then deletes what the new version does not name, as starting over does, and a Studio that started on the refused record removes the key.
+It then deletes what the new version does not name, as starting over does.
+A Studio that started on the refused record holds no key to compare with, so the stored one stays only where it is the one the version was saved with, and where the provider and the address after going back are those it was typed for.
 
 Both methods refuse as a save does, with these differences:
 

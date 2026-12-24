@@ -358,11 +358,16 @@ describe("the way back to an earlier version", () => {
     ).not.toBeNull();
   });
 
-  test("removes the saved key as Discard does, and the panel says so of both", async () => {
+  test("is the only one that can keep the saved key, which the panel says before", async () => {
     const settings = [...modelRows({ key: true }), ...limitRows()];
     const { region } = await panel(refused({}, { ...HELD_NOTHING, reason: "newer" }, { settings, history: GENUINE }));
     expect(ways(region)).toEqual(["Go back to version 6", DISCARD]);
-    expect(within(region).getByText(/^The saved key is removed with each of these/)).not.toBeNull();
+    expect(
+      within(region).getByText(
+        "Only going back can keep the saved key, and the preview says whether it does. Every other way removes it: type it again afterwards under AI model.",
+      ),
+    ).not.toBeNull();
+    expect(within(region).queryByText(/^The saved key is removed with each of these/)).toBeNull();
   });
 
   test("may keep a name the other ways drop", async () => {

@@ -1,7 +1,7 @@
 /**
  * Going back to an earlier version of the stored settings: a new version with the values of the older one. What it
  * changes is worked out in one place, for the preview and for the write, by the rules of every other change
- * (./change.ts). A version holds no key, so the only one that can stay is the key that is stored now.
+ * (./change.ts). A version names its key and does not hold it, so the only one that can stay is the key stored now.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
 import { isJsonObject } from "@/lib/api/json-object-body";
@@ -34,7 +34,7 @@ import {
 import { decidesAboutASecret, isEditableSetting, SETTINGS } from "./definitions";
 import type { SettingsDocument } from "./document";
 import { lockOf } from "./locks";
-import { MODEL_KEY } from "./model-key";
+import { MODEL_KEY, type StoredRecord } from "./model-key";
 import { newestValues, storedSettings, storesSecret } from "./screen";
 import { versionSentence } from "./screen-sentences";
 import type { SettingsSnapshot } from "./stored";
@@ -71,11 +71,21 @@ function withLabelOfNow(target: Texts, now: Texts): Texts {
 }
 
 /**
+ * What going back to `target` starts from. A Studio that holds a record knows which key it has. One that holds none, after
+ * a start on a record that is not in force, takes the word of the version, which Studio signed: the key it names is then
+ * looked for beside the record, so one that was replaced or removed since is not found.
+ */
+function startOf(target: SettingsDocument, state: SettingsSnapshot): StoredRecord {
+  const start = startingRecord(state);
+  return state.held === null ? { ...start, secrets: target.secrets } : start;
+}
+
+/**
  * What the store holds after going back to `target`. Over a record that is not in force this is a decision about it like
  * starting over, so what neither the version nor the kept key accounts for goes.
  */
 export function goingBackTo(target: SettingsDocument, state: SettingsSnapshot): GoingBack {
-  const start = startingRecord(state);
+  const start = startOf(target, state);
   const startOver = state.refused !== null;
   const wanted = withLabelOfNow(target.values, start.values);
   // A text that is the stored one already is no part of the change, so what was wrong with it holds nothing up.

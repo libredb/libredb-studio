@@ -999,6 +999,7 @@ A Studio that was started since offers **Go back to version N** in place of the 
 The **History** card at the end of the page goes back to any other version it lists, if that one is as Studio saved it.
 Going back shows first what it changes.
 With every way but **Discard them**, a saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
+On a Studio that was started since, going back to a version can keep it too, where it is the key that version was saved with.
 Each way needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
 
 When the page itself cannot help, start Studio with `LIBREDB_STORED_SETTINGS=false`: it then uses the environment and the defaults alone.

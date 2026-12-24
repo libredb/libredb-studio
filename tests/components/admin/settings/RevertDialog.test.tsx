@@ -1130,10 +1130,17 @@ describe("over a record that is not in force", () => {
   });
 
   test("a key that goes is not said to have been typed for another address", async () => {
+    const held = await opened({ key: "removed" }, refused(2));
+    expect(
+      within(held.dialog).getByText(
+        "Going back removes the saved key of the AI model: Studio cannot tell that it was typed for the provider and address of version 1. Type it again afterwards.",
+      ),
+    ).not.toBeNull();
+    cleanup();
     const { dialog } = await opened({ key: "removed" }, refused(null));
     expect(
       within(dialog).getByText(
-        "Going back removes the saved key of the AI model: Studio cannot tell that it was typed for the provider and address of version 1. Type it again afterwards.",
+        "Going back removes the saved key of the AI model: it is not the one version 1 was saved with, or it was typed for another provider or address. Type it again afterwards.",
       ),
     ).not.toBeNull();
   });

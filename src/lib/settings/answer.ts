@@ -287,7 +287,7 @@ export interface RevertPreview {
   readonly changes: readonly RevertChange[];
   /**
    * What becomes of the stored key of the AI model. It is removed where it was typed for another provider or address, and
-   * over a refused record also where Studio cannot tell whose it is.
+   * where this Studio holds nothing also unless it is the one the version was saved with.
    */
   readonly key: "none" | "stays" | "removed";
   /** Whether the MCP token label stays as it is stored now while the version has another one. */

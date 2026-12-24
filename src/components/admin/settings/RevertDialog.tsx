@@ -202,10 +202,13 @@ function keyText({ key, version, changes }: RevertPreview, { record, settings }:
   const ofModel = settings.filter(({ group }) => group === "ai");
   if (key === "stays") return "The saved key of the AI model stays.";
   if (key === "removed") {
+    const isElsewhere = "it was typed for another provider or address";
     const why =
-      record.state === "refused"
-        ? `Studio cannot tell that it was typed for the provider and address of version ${version}`
-        : "it was typed for another provider or address";
+      record.state !== "refused"
+        ? isElsewhere
+        : record.heldVersion === null
+          ? `it is not the one version ${version} was saved with, or ${isElsewhere}`
+          : `Studio cannot tell that it was typed for the provider and address of version ${version}`;
     const isLocked = ofModel.some(({ secret, lockedBy }) => secret && lockedBy !== null);
     return `Going back removes the saved key of the AI model: ${why}.${isLocked ? "" : " Type it again afterwards."}`;
   }

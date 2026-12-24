@@ -55,6 +55,8 @@ const KEY_MAY_STAY =
   "The saved key stays only where Studio can tell that it was typed for the provider and the address that are put in force. Otherwise it is removed: type it again afterwards under AI model.";
 const KEY_GOES =
   "The saved key is removed with each of these, because Studio cannot tell that it belongs to these settings. Type it again afterwards under AI model.";
+const ONLY_GOING_BACK_KEEPS_KEY =
+  "Only going back can keep the saved key, and the preview says whether it does. Every other way removes it: type it again afterwards under AI model.";
 
 /**
  * Stored settings that are not in force, with what they hold and the ways out. Each way saves a new version that
@@ -124,8 +126,12 @@ export function SettingsRecordPanel({
     },
   ].filter(({ isOffered }) => isOffered);
   // Where discarding is the only way, it says itself that the key goes.
-  const keySentence =
-    key === undefined || (ways.length === 1 && earlier === null) ? null : holdsRecord ? KEY_MAY_STAY : KEY_GOES;
+  const sentenceOfKey = () => {
+    if (holdsRecord) return KEY_MAY_STAY;
+    if (earlier !== null) return ONLY_GOING_BACK_KEEPS_KEY;
+    return ways.length === 1 ? null : KEY_GOES;
+  };
+  const keySentence = key === undefined ? null : sentenceOfKey();
   // Why a way that seems to be there is not offered.
   const closed = [
     { sentence: "Nothing of the store can be put in force.", isOffered: hasAny(inStore.set), ...inStore },

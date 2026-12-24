@@ -176,13 +176,58 @@ describe("over a record that is not in force", () => {
     expect(moved.planned).toEqual({ values: { [P]: "gemini" }, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
   });
 
-  test("a Studio that holds none cannot tell whether the version's key was removed since, so it goes", () => {
-    const before = withKey({ [P]: "openai" });
-    const state = { ...holding(before, CHANGED), held: null };
-    const back = goingBackTo(version(before.values, before.secrets), state);
-    expect(back).toMatchObject({ key: "removed", needsRecentSignIn: true });
-    expect(back.planned).toEqual({ values: before.values, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
-    expect(goingBackTo(version(before.values), { ...state, sealed: {} }).key).toBe("none");
+  describe("a Studio that holds none", () => {
+    const NEWER: SettingsSnapshot["refused"] = { reason: "newer", genuine: null, shown: null };
+    const nothingHeld = (sealed: Values, refused = NEWER): SettingsSnapshot => ({
+      ...holding({ values: {}, secrets: {}, sealed }, refused),
+      held: null,
+    });
+
+    test("keeps the key the version was saved with, over each record", () => {
+      const before = withKey({ [P]: "openai", [U]: PROXY });
+      for (const refused of [NEWER, CHANGED]) {
+        const state = nothingHeld({ ...before.sealed, LATER_KEY: "sealed" }, refused);
+        const back = goingBackTo(version(before.values, { ...before.secrets, EARLIER_KEY: "digest" }), state);
+        expect(back).toMatchObject({ key: "stays", needsRecentSignIn: true });
+        expect(back.planned).toEqual({
+          values: before.values,
+          secrets: before.secrets,
+          ...NOTHING_ELSE,
+          remove: { allBut: [MODEL_KEY] },
+        });
+      }
+    });
+
+    test("removes one that is not the version's, though it is for the same place", () => {
+      const before = withKey({ [P]: "openai" });
+      const other = withKey({ [P]: "openai" });
+      for (const named of [before.secrets, {}]) {
+        const back = goingBackTo(version(before.values, named), nothingHeld(other.sealed));
+        expect(back.key).toBe("removed");
+        expect(back.planned).toMatchObject({ secrets: {}, remove: { allBut: [] } });
+      }
+    });
+
+    test("has none where the version's was removed since", () => {
+      const before = withKey({ [P]: "openai" });
+      const back = goingBackTo(version(before.values, before.secrets), nothingHeld({}));
+      expect(back.key).toBe("none");
+      expect(back.planned.secrets).toEqual({});
+    });
+
+    test("removes the version's own where a variable names another place now", () => {
+      const before = withKey({ [P]: "openai", [U]: PROXY });
+      for (const [name, text] of [
+        [U, OTHER],
+        [P, "gemini"],
+      ]) {
+        process.env[name] = text;
+        const back = goingBackTo(version(before.values, before.secrets), nothingHeld(before.sealed));
+        delete process.env[name];
+        expect(back.key, name).toBe("removed");
+        expect(back.planned.secrets, name).toEqual({});
+      }
+    });
   });
 });
 
