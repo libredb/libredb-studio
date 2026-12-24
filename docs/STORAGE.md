@@ -106,7 +106,8 @@ A URL of only blanks and line breaks, or one the driver cannot parse, stops the 
 So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
 Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one that starts with neither a scheme such as `postgresql://` nor `/`, or one that holds only the four keys.
 A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does a string that starts with `/`, such as `/var/run/postgresql studio`, which the driver reads as a socket directory and a database, with no keys.
-Studio sets the pool's `max` and `idleTimeoutMillis` itself, so a URL that sets either as a query key stops the boot, and every other key reaches the driver as written.
+Studio sets the pool's `max`, `idleTimeoutMillis` and `connectionTimeoutMillis` itself, so a URL that sets one of them as a query key stops the boot, and every other key reaches the driver as written.
+A connection that is not made within 30 seconds is given up, and so is a request that waits that long for a free one.
 
 The driver fills what the URL leaves out from its own variables: the user from `PGUSER`, or else the operating system user (`USER`, or `USERNAME` on Windows), the password from `PGPASSWORD` or from the file `PGPASSFILE` names (`~/.pgpass` without it), the database from `PGDATABASE` or else the user's name, and the port from `PGPORT`.
 It takes the backslash escapes out of that file's fields, unless `PGPASS_NO_DEESCAPE` is set, to any value.

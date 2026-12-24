@@ -68,6 +68,7 @@ describe("verifyStorageUrlAtBoot", () => {
     for (const [query, key] of [
       ["max=20", "max"],
       ["idleTimeoutMillis=1", "idleTimeoutMillis"],
+      ["connectionTimeoutMillis=1", "connectionTimeoutMillis"],
     ] as const) {
       const { ok, exits, printed } = boot({
         STORAGE_POSTGRES_URL: `postgresql://studio:${PASSWORD}@db.example.com:5432/app?${query}`,

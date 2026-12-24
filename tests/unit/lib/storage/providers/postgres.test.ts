@@ -111,6 +111,11 @@ describe("PostgresStorageProvider", () => {
       sslnegotiation?: unknown;
     };
 
+  test("a connection has 30 seconds to be made, so one that is accepted and never answered gives its place back", async () => {
+    await provider.initialize();
+    expect(poolConfig()).toMatchObject({ max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 30_000 });
+  });
+
   // Studio alone decides the pool's TLS (src/lib/pg-ssl.ts): the pool gets the URL without its TLS keys, the one
   // `ssl` option Studio decided and `sslnegotiation`, so pg's own reading of those keys and of the environment never
   // applies.

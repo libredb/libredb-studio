@@ -22,12 +22,14 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { spyOn } from "bun:test";
 import { Client, Pool } from "pg";
 import { createStoredSettings, type SettingsChange } from "../../src/lib/settings/stored";
 import type { EditableSettingName } from "../../src/lib/settings/definitions";
+import { closeStorageProvider, getStorageProvider } from "../../src/lib/storage/factory";
 import { PostgresStorageProvider } from "../../src/lib/storage/providers/postgres";
-import type { ServerStorageProvider } from "../../src/lib/storage/types";
+import type { ServerStorageProvider, SettingsStore } from "../../src/lib/storage/types";
 import { SETTINGS_STORE_CONTRACT, type SettingsContractStore } from "../helpers/settings-store-contract";
 import { STORE_2_6_0 } from "../helpers/store-schema-2-6-0";
 
@@ -285,6 +287,63 @@ function serviceCases(url: string): LiveCase[] {
   ];
 }
 
+/**
+ * A server that accepts the first connection of a Studio and never answers it, and serves every later one: a proxy in
+ * front of the database at `url`. Giving up takes the pool's 30 seconds, so the Studio starts before the first case and
+ * `run` is the last one.
+ */
+async function silentAtFirst(url: string): Promise<LiveCase & { close(): Promise<void> }> {
+  const { hostname, port } = new URL(url);
+  const sockets: Socket[] = [];
+  let accepted = 0;
+  const proxy = createServer((client) => {
+    accepted += 1;
+    sockets.push(client);
+    client.on("error", () => {});
+    if (accepted === 1) return;
+    const server = connect(Number(port || 5432), hostname);
+    sockets.push(server);
+    server.on("error", () => client.destroy());
+    client.pipe(server).pipe(client);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const proxied = new URL(url);
+  proxied.hostname = "127.0.0.1";
+  proxied.port = String((proxy.address() as AddressInfo).port);
+  process.env.STORAGE_PROVIDER = "postgres";
+  process.env.STORAGE_POSTGRES_URL = proxied.toString();
+  const service = createStoredSettings({ open: async () => (await getStorageProvider()) as SettingsStore });
+  const began = performance.now();
+  const firstCheck = service.upToDate();
+  return {
+    name: "a connection that is accepted and never answered is given up, and the same service then reads the store",
+    async run() {
+      await firstCheck;
+      assert.equal(accepted, 1);
+      assert.deepEqual([service.snapshot().failing, service.snapshot().held], [true, null]);
+      await withClient(url, (client) => client.query("TRUNCATE settings_versions, settings_secrets"));
+      await withProvider(url, async (provider) => {
+        await replicaOver(provider).write(limitOf(0, "5"));
+      });
+      let answered = false;
+      while (!answered && performance.now() - began < 45_000) {
+        // oxlint-disable-next-line no-await-in-loop -- each try ends after 2 seconds while the first check is stuck.
+        answered = await service.readNow();
+      }
+      assert.ok(answered, "the store was not read within 45 seconds");
+      assert.deepEqual(service.read(LIMIT), { from: "store", text: "5" });
+    },
+    async close() {
+      // Where the case failed, the first connection still waits, and a pool ends only once its connections have.
+      sockets[0]?.destroy();
+      await service.readNow();
+      await closeStorageProvider();
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => proxy.close(resolve));
+    },
+  };
+}
+
 type Replica = ReturnType<typeof createStoredSettings>;
 
 function replicaOver(provider: PostgresStorageProvider): Replica {
@@ -326,6 +385,7 @@ async function main(): Promise<void> {
     await client.query(`CREATE DATABASE ${database}`);
     await client.query(`CREATE ROLE ${role.name} LOGIN PASSWORD '${role.password}'`);
   });
+  let silent: Awaited<ReturnType<typeof silentAtFirst>> | null = null;
   try {
     const open = async (): Promise<SettingsContractStore> => {
       const opened: ServerStorageProvider[] = [];
@@ -356,10 +416,12 @@ async function main(): Promise<void> {
 
     // The role owns a schema named after it, which its search_path finds first, so its store is its own.
     await withClient(url, (client) => client.query(`CREATE SCHEMA ${role.name} AUTHORIZATION ${role.name}`));
+    silent = await silentAtFirst(url);
     const cases: LiveCase[] = [
       ...SETTINGS_STORE_CONTRACT.map(({ name, run }) => ({ name, run: () => run(open) })),
       ...serverCases(url, urlFor(admin, database, role)),
       ...serviceCases(url),
+      silent,
     ];
     for (const [index, liveCase] of cases.entries()) {
       const label = `${index + 1}/${cases.length} ${liveCase.name}`;
@@ -376,6 +438,7 @@ async function main(): Promise<void> {
     }
     if (process.exitCode !== 1) console.log(`All ${cases.length} settings store cases passed on PostgreSQL.`);
   } finally {
+    await silent?.close();
     await withClient(admin, async (client) => {
       await client.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
       await client.query(`DROP ROLE IF EXISTS ${role.name}`);
