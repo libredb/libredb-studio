@@ -34,6 +34,12 @@ const HTML = { status: 504, text: "<html>Gateway Timeout</html>" };
 const EMPTY = settingsAnswer();
 const saved = (version: number, text: string, by = "admin@example.com") =>
   settingsAnswer({ record: settingsRecord({ version, by }), settings: limitRows({ saved: { [UPLOAD]: text } }) });
+/** The store holds "05" for uploads, which is shown as "5" and is not in force. */
+const respelled = settingsAnswer({
+  settings: limitRows({ saved: { [UPLOAD]: "5" } }).map((row) =>
+    row.stored === null ? row : { ...row, stored: { ...row.stored, inForce: false } },
+  ),
+});
 const fromMemory = settingsAnswer({ record: settingsRecord({ sentence: "The settings store did not answer." }) });
 
 const TYPED = { baseVersion: 3, set: { [UPLOAD]: "5" }, unset: [] };
@@ -88,15 +94,24 @@ afterEach(() => {
 });
 
 describe("what is sent", () => {
-  test("the number a stored text stands for is a change where the stored form is not the one Studio saves", async () => {
-    posts = [ok(saved(4, "5"))];
-    const { result } = await page(ok(saved(3, "05")));
-    act(() => result.current.setDraft(UPLOAD, "5"));
-    await act(() => result.current.readAgain());
-    expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
+  test("the shown text of a stored one in another spelling is sent, typed again or not, until it is stored", async () => {
+    posts = [ok(respelled), ok(respelled), ok(saved(4, "5"))];
+    const { result } = await page(ok(respelled));
+    await act(() => result.current.save([DOWNLOAD, UPLOAD]));
+    for (const typed of ["56", "5"]) act(() => result.current.setDraft(UPLOAD, typed));
     await act(() => result.current.save([UPLOAD]));
-    expect(sent).toEqual([TYPED]);
-    expect(result.current.drafts).toEqual({});
+    act(() => result.current.setDraft(DOWNLOAD, "9"));
+    await act(() => result.current.save([DOWNLOAD]));
+    expect(sent).toEqual([TYPED, TYPED, { ...TYPED, set: { [DOWNLOAD]: "9" } }]);
+    await act(() => result.current.save([UPLOAD]));
+    expect(sent).toHaveLength(3);
+  });
+
+  test("behind a variable a stored text in any spelling is not sent", async () => {
+    const [download, upload] = limitRows({ saved: { [UPLOAD]: "5" }, environment: { [UPLOAD]: "7" } });
+    const { result } = await page(ok(settingsAnswer({ settings: [download, upload] })));
+    await act(() => result.current.save([UPLOAD]));
+    expect(sent).toEqual([]);
   });
 
   test("saving sends only what changed, over the version the page shows", async () => {
@@ -403,6 +418,16 @@ describe("a save nobody confirmed is looked up", () => {
     const { result } = await saveFive(new Error("offline"), ok(remembered));
     expect(result.current.notice).toMatchObject({ kind: "failed", next: "read-again" });
     expect(result.current.notice?.sentence).not.toContain("Saved");
+  });
+
+  test("a text in another spelling still stored is not the save", async () => {
+    posts = [HTML];
+    const { result } = await page(ok(respelled));
+    await act(() => result.current.save([UPLOAD]));
+    expect(result.current.notice).toMatchObject({
+      kind: "failed",
+      sentence: "The save was not confirmed, and version 3 is still in force. Try again.",
+    });
   });
 
   test("a later version with the same number is the save", async () => {

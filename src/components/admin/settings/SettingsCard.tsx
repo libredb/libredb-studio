@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { AdminSettings } from "@/hooks/use-admin-settings";
+import { type AdminSettings, isRespelled } from "@/hooks/use-admin-settings";
 import type { SettingRow } from "@/lib/settings/answer";
 import { fieldControl, SettingField, settingFieldId } from "./SettingField";
 import { RequestNotice } from "./SettingsNotices";
@@ -10,8 +10,8 @@ import { cardLines } from "./setting-groups";
 import { isFocusLost, useKeptFocus } from "./use-kept-focus";
 
 /**
- * The settings of one group that the page edits, saved together: only those whose text was changed are sent. Its
- * heading has `id`, which the rows of the table link to.
+ * The settings of one group that the page edits, saved together: only those whose text was changed, or is shown in
+ * another spelling than the stored one, are sent. Its heading has `id`, which the rows of the table link to.
  */
 export function SettingsCard({
   id,
@@ -32,7 +32,9 @@ export function SettingsCard({
 }) {
   const keepFocus = useKeptFocus(edit.saving);
   const names = settings.map(({ name }) => name);
-  const changed = settings.filter(({ name, lockedBy }) => lockedBy === null && edit.drafts[name] !== undefined);
+  const changed = settings.filter(
+    (setting) => isRespelled(setting) || (setting.lockedBy === null && edit.drafts[setting.name] !== undefined),
+  );
   const canSave = changed.length > 0 && !edit.saving && !isOff;
 
   /** What had the keyboard when the save that runs was sent. */
