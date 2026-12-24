@@ -210,6 +210,14 @@ describe("control 3.1: the binding of a version 2 envelope", () => {
     );
   });
 
+  test("the texts of a setting's binding are taken as given: their case, spaces and slashes count", () => {
+    // Which spellings mean one address is decided before a destination is built, and never here.
+    const spelled = settingBinding("Llm_Api_Key", { provider: " OpenAI ", address: "http://llm.test/V1/ " });
+    expect(aadText(spelled)).toBe(
+      `{"d":"${sha256('{"address":"http://llm.test/V1/ ","provider":" OpenAI "}')}","f":"Llm_Api_Key","o":"","r":"Llm_Api_Key","s":"v2","t":"settings"}`,
+    );
+  });
+
   test("a destination binds by its provider and address alone, in whatever order it was built", () => {
     const built = { address: "http://llm.test", provider: "custom", label: "not part of it" };
 

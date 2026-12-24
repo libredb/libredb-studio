@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createCipheriv, createHash, createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { resetStorageEncryptionKey, sealSecret } from "@/lib/storage/encryption";
 import { accountBinding, connectionBinding, type SettingDestination } from "@/lib/storage/envelope-binding";
@@ -49,6 +49,30 @@ describe("the signature of a settings record", () => {
       const changed = DOCUMENT.slice(0, index) + other + DOCUMENT.slice(index + 1);
       expect(documentIsGenuine(changed, signature)).toBe(false);
     }
+  });
+
+  test("the signature holds for exactly the text it was made for, and not for another writing of the same document", () => {
+    const text = '{"v":1,"by":"zo\u00eb@example.com"}';
+    const root = process.env.STORAGE_ENCRYPTION_KEY!;
+    const signature = signDocument(text);
+    for (const respelled of [
+      `${text} `,
+      `${text}\n`,
+      text.replace(":", ": "),
+      '{"v":1,"v":1,"by":"zo\u00eb@example.com"}',
+      text.normalize("NFD"),
+    ]) {
+      expect(documentIsGenuine(respelled, signature)).toBe(false);
+      expect(signDocument(respelled)).toBe(signedApart(respelled, root, "libredb-studio/settings-record/v1"));
+    }
+  });
+
+  test("without a usable key nothing is signed and nothing is judged, and both say so", () => {
+    const signature = signDocument(DOCUMENT);
+    process.env.STORAGE_ENCRYPTION_KEY = "short";
+    resetStorageEncryptionKey();
+    expect(() => signDocument(DOCUMENT)).toThrow("STORAGE_ENCRYPTION_KEY");
+    expect(() => documentIsGenuine(DOCUMENT, signature)).toThrow("STORAGE_ENCRYPTION_KEY");
   });
 
   test("a signature cut short, empty or not base64url does not verify", () => {
@@ -156,9 +180,14 @@ describe("a sealed setting", () => {
       "cut by a block": sealed.slice(0, -22),
       "with a fourth part": `${sealed}:`,
     };
+    const written = (["log", "info", "warn", "error", "debug"] as const).map((level) => spyOn(console, level));
     const opened = Object.entries(refused).filter(([, text]) => openSetting(NAME, text, DESTINATION) !== null);
+    const lines = written.flatMap((spy) => spy.mock.calls);
+    for (const spy of written) spy.mockRestore();
 
     expect(opened).toEqual([]);
+    // A text that does not open may still be a key, so nothing of it is logged.
+    expect(lines).toEqual([]);
   });
 
   test("does not open under another storage key", () => {
@@ -177,5 +206,6 @@ describe("a sealed setting", () => {
     expect(sealedDigest(first)).toBe(createHash("sha256").update(first, "utf8").digest("base64url"));
     expect(sealedDigest(first)).toMatch(/^[\w-]{43}$/);
     expect(sealedDigest(second)).not.toBe(sealedDigest(first));
+    expect(sealedDigest(`${first}\n`)).not.toBe(sealedDigest(first));
   });
 });
