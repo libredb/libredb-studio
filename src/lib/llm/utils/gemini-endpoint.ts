@@ -2,13 +2,10 @@
  * Gemini endpoint resolution (B20).
  *
  * `LLM_API_URL` is one variable and the two Gemini consumers spell the same
- * endpoint differently, so it has to be read two ways. Measured in the installed
- * builds rather than taken from the vendors' documentation:
+ * endpoint differently, so it has to be read two ways:
  *
- *  - `@google/generative-ai` (the chat surface) takes `RequestOptions.baseUrl` as
- *    an ORIGIN and appends the version itself —
- *    `` `${baseUrl}/${apiVersion}/${model}:${task}` `` with `apiVersion` defaulting
- *    to `v1beta` (`DEFAULT_API_VERSION` in @google/generative-ai 0.24.1's `dist/index.js`),
+ *  - the chat surface (`providers/gemini.ts`) takes it as an ORIGIN and appends
+ *    `v1beta` itself, whichever version is configured,
  *  - `@ai-sdk/google` (the agent adapter) takes a `baseURL` that already CARRIES
  *    the version path, defaulting to
  *    `https://generativelanguage.googleapis.com/v1beta`
@@ -21,16 +18,19 @@
  * an operator who names a bare origin gets `v1beta` appended for the agent and the
  * origin passed through for the chat surface, so both surfaces reach one host either
  * way. Leaving the variable unset returns undefined on both paths, which selects
- * each SDK's own Google default; `@ai-sdk/google`'s base URL has no environment
+ * Google's own endpoint; `@ai-sdk/google`'s base URL has no environment
  * fallback for an undefined value to re-open (`createGoogle` in @ai-sdk/google 4.0.139's
  * `dist/index.js` falls back to `DEFAULT_BASE_URL` and nothing else).
  */
 
-/** The version segment both SDKs default to; the only one this repository composes. */
+/** The version the chat surface asks and `@ai-sdk/google` defaults to; the only one this repository composes. */
 export const GEMINI_DEFAULT_API_VERSION = "v1beta";
 
+/** Google's own server, which the chat surface asks when none is configured. */
+export const GEMINI_DEFAULT_ORIGIN = "https://generativelanguage.googleapis.com";
+
 /** The base URL `@ai-sdk/google` uses when none is configured; the package does not export it. */
-export const GEMINI_DEFAULT_BASE_URL = `https://generativelanguage.googleapis.com/${GEMINI_DEFAULT_API_VERSION}`;
+export const GEMINI_DEFAULT_BASE_URL = `${GEMINI_DEFAULT_ORIGIN}/${GEMINI_DEFAULT_API_VERSION}`;
 
 /** Version segments Google serves, so a configured one is preserved rather than doubled. */
 export const API_VERSION_SUFFIX = /\/v1(?:alpha|beta)?$/;
@@ -41,8 +41,8 @@ function withoutTrailingSlashes(apiUrl: string | undefined): string | undefined 
 }
 
 /**
- * The `RequestOptions.baseUrl` for `@google/generative-ai`: an origin with any
- * version segment removed, because that SDK appends the version itself.
+ * The address the chat surface puts its version and path behind: an origin, or an
+ * origin with a proxy's path prefix, with any version segment removed.
  */
 export function resolveGeminiChatBaseUrl(apiUrl: string | undefined): string | undefined {
   const base = withoutTrailingSlashes(apiUrl)?.replace(API_VERSION_SUFFIX, "");

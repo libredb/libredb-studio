@@ -1,36 +1,24 @@
 /**
  * A Gemini answer that fails after it started reaches the caller once, as the body's error, and nowhere else.
  *
- * WHY A REAL SDK AND A REAL SOCKET. `@google/generative-ai` tees the parsed answer: one branch is
- * `result.stream`, which the provider reads, and the other feeds `result.response`, a promise that
- * aggregates every chunk and rejects when the answer fails. `gemini-provider.test.ts` replaces the
- * SDK, and its `result.response` always resolves, so it has nothing to leave unhandled. Here the
- * provider talks to the real SDK, which talks to an in-process stand-in for `streamGenerateContent`.
+ * The provider talks to an in-process stand-in for `streamGenerateContent` over a real socket. bun's test runner fails
+ * the case during which a rejection is left unhandled, so each case waits one turn after the body's error, which is
+ * when such a rejection is reported.
  *
- * WHAT CATCHES A REJECTION LEFT UNHANDLED. bun's test runner: it fails the case during which the
- * rejection is reported, with the rejection as the case's error. MEASURED on bun 1.4.4 without the
- * fix: all five cases fail with the SDK's error, and a `process.on("unhandledRejection")` listener
- * installed inside the case records nothing, because the runner takes the event first. So these
- * cases install no recorder of their own; they wait one turn after the body's error, which is when
- * the rejection is reported, so that it lands inside the case that caused it.
- *
- * Each case answers one chunk, waits until the caller has read it, then fails the answer its own
- * way: a reset connection, a line cut short, a line that is not JSON, bytes that are not UTF-8, and
- * a caller that aborts the request.
- *
- * A last case answers a chunk that parses as JSON but is not an answer the SDK can aggregate
- * (`candidates` is a number). The stream itself does not fail there: `text()` reads it as empty.
- * Only `result.response` rejects, so the body errors with that rejection once the stream ends.
+ * Each case answers one chunk, waits until the caller has read it, then fails the answer its own way: a reset
+ * connection, a line cut short, a line that is not JSON, bytes that are not UTF-8, a caller that aborts the request,
+ * and an event that is JSON and not an answer.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { GeminiProvider } from "@/lib/llm/providers/gemini";
+import { LLMStreamError } from "@/lib/llm/types";
 import { NO_BACKOFF } from "../../helpers/llm-no-backoff";
 
 const KEY = "SEED-CANARY-gemini-7f3a";
 
-type Failure = "reset" | "truncated" | "malformed" | "invalid-utf8" | "held" | "unaggregatable";
+type Failure = "reset" | "truncated" | "malformed" | "invalid-utf8" | "held" | "not-an-answer";
 
 function sseLine(text: string): string {
   return `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }], role: "model" }, index: 0 }] })}\r\n\r\n`;
@@ -55,7 +43,7 @@ beforeAll(async () => {
       else if (mode === "truncated") response.end('data: {"candidates": [');
       else if (mode === "malformed") response.end("data: {not json\r\n\r\n");
       else if (mode === "invalid-utf8") response.end(Buffer.from([0x64, 0x61, 0xff, 0xfe, 0x0a]));
-      else if (mode === "unaggregatable") response.end('data: {"candidates":5}\r\n\r\n');
+      else if (mode === "not-an-answer") response.end('data: {"candidates":5}\r\n\r\n');
       // "held" never ends: the caller aborts the request instead.
     });
   });
@@ -95,8 +83,7 @@ async function answerThatFails(mode: Failure): Promise<{ text: string; error: un
   } catch (caught) {
     error = caught;
   }
-  // The SDK settles `result.response` in the same turn as the body's error; an unhandled
-  // rejection is reported once that turn's microtasks have run, so one more turn is enough.
+  // An unhandled rejection is reported once this turn's microtasks have run, so one more turn is enough.
   await new Promise<void>((resolve) => setImmediate(resolve));
   return { text, error };
 }
@@ -107,6 +94,7 @@ describe("GeminiProvider: an answer that fails after it started", () => {
     ["the last line is cut short", "truncated", "Failed to parse stream"],
     ["a line is not JSON", "malformed", 'Error parsing JSON response: "{not json"'],
     ["the bytes are not UTF-8", "invalid-utf8", "Error reading from the stream"],
+    ["an event is not an answer", "not-an-answer", "The answer has a shape Gemini does not have"],
     ["the caller aborts the request", "held", "Error reading from the stream"],
   ] as const)(
     "%s: the body errors with the failure and no rejection is left unhandled",
@@ -114,16 +102,8 @@ describe("GeminiProvider: an answer that fails after it started", () => {
       const { text, error } = await answerThatFails(mode);
 
       expect(text).toBe("Hello");
-      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(LLMStreamError);
       expect((error as Error).message).toContain(message);
     },
   );
-
-  test("a chunk the SDK cannot aggregate: the body errors with the aggregate's failure", async () => {
-    const { text, error } = await answerThatFails("unaggregatable");
-
-    expect(text).toBe("Hello");
-    // The class, not the message: Node and bun word this TypeError differently.
-    expect(error).toBeInstanceOf(TypeError);
-  });
 });

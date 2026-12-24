@@ -83,7 +83,7 @@ export class OpenAIProvider extends BaseLLMProvider {
   ): Promise<Response> {
     const apiKey = this.ensureApiKey();
 
-    const response = await fetch(this.chatCompletionsUrl(this.baseUrl), {
+    const response = await this.send(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

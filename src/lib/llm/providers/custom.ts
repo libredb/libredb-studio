@@ -99,7 +99,7 @@ export class CustomProvider extends BaseLLMProvider {
       headers.Authorization = `Bearer ${this.config.apiKey}`;
     }
 
-    const response = await fetch(this.chatCompletionsUrl(this.baseUrl), {
+    const response = await this.send(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers,
       body: JSON.stringify({
