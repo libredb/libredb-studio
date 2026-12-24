@@ -314,6 +314,27 @@ describe("leaving Admin", () => {
     expect(asks()).toBe(false);
   });
 
+  test("the browser does not ask again when Logout goes on to the identity provider", async () => {
+    const { view } = await typed();
+    logout = { json: { redirectUrl: "https://idp.example.com/logout" } };
+    const original = Object.getOwnPropertyDescriptor(window, "location");
+    const asked: boolean[] = [];
+    const location = {
+      set href(_address: string) {
+        asked.push(asks());
+      },
+    };
+    fireEvent.click(view.getByRole("button", { name: "Logout" }));
+    Object.defineProperty(window, "location", { value: location, configurable: true });
+    try {
+      // Outside `act`, as in a browser: nothing waits for the page to be drawn again.
+      view.getByRole("button", { name: "Log out" }).click();
+      await waitFor(() => expect(asked).toEqual([false]));
+    } finally {
+      if (original !== undefined) Object.defineProperty(window, "location", original);
+    }
+  });
+
   test("with nothing typed neither asks", async () => {
     const view = render(admin("accounts"));
     fireEvent.click(await view.findByRole("button", { name: "Editor" }));
