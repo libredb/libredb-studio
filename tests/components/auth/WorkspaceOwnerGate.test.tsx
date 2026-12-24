@@ -739,6 +739,8 @@ describe("WorkspaceOwnerGate", () => {
           </WorkspaceOwnerGate>,
         );
         await view.findByText("asking page");
+        // What has just been drawn listens only once its effects have run.
+        await act(async () => {});
         expect(asks()).toBe(true);
         return view;
       };
