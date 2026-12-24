@@ -249,6 +249,8 @@ describe("copyOf", () => {
     [ADDRESS]: [
       ["https://studio.test/api/mcp", "https://studio.test/api/mcp"],
       [" HTTPS://Studio.TEST:443/x/../api/mcp\n", "https://studio.test/api/mcp"],
+      // The reader leaves the space out, where the one of the model puts its path behind it.
+      ["https://studio.test/api/mcp ", "https://studio.test/api/mcp"],
       ["https://studio.test/a b/api/mcp", "https://studio.test/a%20b/api/mcp"],
     ],
     [LABEL]: [

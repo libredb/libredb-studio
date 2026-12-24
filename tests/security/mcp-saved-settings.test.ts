@@ -12,10 +12,11 @@ import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import { SETTINGS } from "@/lib/settings/definitions";
+import type { RevertPreview } from "@/lib/settings/answer";
 import type { SettingsDocument } from "@/lib/settings/document";
 import * as accountCheck from "@/lib/mcp/account-check";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
-import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
+import { MCP_DEFAULT_URL_ENV, settingsUpToDate } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import type { SealedStorageProvider } from "@/lib/storage/types";
@@ -34,6 +35,8 @@ mock.module("@/lib/auth", () => ({
 }));
 
 const { POST: saveRoute } = await import("@/app/api/admin/settings/route");
+const { POST: copyRoute } = await import("@/app/api/admin/settings/copy/route");
+const { GET: previewRoute, POST: revertRoute } = await import("@/app/api/admin/settings/revert/route");
 const { mintMcpToken, verifyMcpToken } = await import("@/lib/mcp/token");
 const { mcpAnswer } = await import("./helpers/mcp-gate");
 
@@ -98,16 +101,44 @@ async function save(change: Change): Promise<void> {
   expect(response.status, await response.clone().text()).toBe(200);
 }
 
+const SETTINGS_URL = "http://localhost:3000/api/admin/settings";
+
+/** Copies the variables of `names` into the store. */
+async function copy(...names: string[]): Promise<void> {
+  clearRateLimitState();
+  const body = JSON.stringify({ baseVersion: store.rows.at(-1)?.version ?? 0, names });
+  const response = await copyRoute(new Request(`${SETTINGS_URL}/copy`, { method: "POST", body }));
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
+/** Goes back to `version` as its preview says. */
+async function goBack(version: number): Promise<void> {
+  clearRateLimitState();
+  const asked = await previewRoute(new Request(`${SETTINGS_URL}/revert?version=${version}`));
+  expect(asked.status, await asked.clone().text()).toBe(200);
+  const { base, at, key } = (await asked.json()) as RevertPreview;
+  const body = JSON.stringify({ baseVersion: base, version, at, key });
+  const response = await revertRoute(new Request(`${SETTINGS_URL}/revert`, { method: "POST", body }));
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
 const storedValues = (): Texts =>
   store.rows.length === 0 ? {} : (JSON.parse(store.rows[store.rows.length - 1].document) as SettingsDocument).values;
+
+/** What a record says that was changed outside Studio. */
+const OUTSIDE = '"by":"x';
 
 /** Puts a record nobody signed into the place of the newest one. */
 function changeOutside(): void {
   const row = store.rows[store.rows.length - 1];
-  store.rows = [...store.rows.slice(0, -1), changedOutsideStudio(row, '"by":"', '"by":"x')];
+  store.rows = [...store.rows.slice(0, -1), changedOutsideStudio(row, '"by":"', OUTSIDE)];
 }
 
-const tokenOf = async () => (await mintMcpToken({ username: "alice", role: "admin" })).token;
+/** A new token, made as its route makes one: once the stored settings were read. */
+async function tokenOf(): Promise<string> {
+  await settingsUpToDate();
+  return (await mintMcpToken({ username: "alice", role: "admin" })).token;
+}
 
 async function observed(request: NextRequest) {
   clearRateLimitState();
@@ -197,6 +228,86 @@ describe("control 0.3, 1.3, 1.4: MCP as the page saved it", () => {
   });
 });
 
+describe("control 1.4: a token over a copy of the variables it was made with", () => {
+  test("works before and after the copy, and once the variables are gone", async () => {
+    Object.assign(process.env, SET_UP);
+    const token = await tokenOf();
+    await copy(ENABLED, ADDRESS, LABEL);
+    expect(storedValues()).toEqual(SET_UP);
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+    for (const name of Object.keys(SET_UP)) delete process.env[name];
+    restart();
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+  });
+
+  test("works after a copy of each variable alone, in either order", async () => {
+    for (const order of [
+      [ADDRESS, LABEL],
+      [LABEL, ADDRESS],
+    ]) {
+      store = new FakeSettingsStore();
+      restart();
+      Object.assign(process.env, SET_UP);
+      const token = await tokenOf();
+      for (const name of [...order, ENABLED]) {
+        await copy(name);
+        delete process.env[name];
+        restart();
+        expect(await withToken(token), name).toMatchObject({ status: 405, reasons: [] });
+      }
+    }
+  });
+
+  test("works after a copy of the address alone, with a label that is stored", async () => {
+    await save({ set: { [ENABLED]: "true", [LABEL]: "team-a" } });
+    process.env[ADDRESS] = MCP_TEST_URL;
+    const token = await tokenOf();
+    await copy(ADDRESS);
+    delete process.env[ADDRESS];
+    restart();
+    expect(storedValues()).toEqual(SET_UP);
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+  });
+});
+
+describe("control 1.4: a token over going back to an earlier version", () => {
+  const UPLOADS = "OBJECT_UPLOAD_MAX_BYTES";
+
+  test.each<[string, Texts]>([
+    ["label", { [LABEL]: "team-b" }],
+    ["address", { [ADDRESS]: "https://two.test/api/mcp" }],
+    ["address and label", { [ADDRESS]: "https://two.test/api/mcp", [LABEL]: "team-b" }],
+  ])("one of the older version stays refused after another %s", async (_name, set) => {
+    await save({ set: SET_UP });
+    const older = await tokenOf();
+    await save({ set });
+    expect(await withToken(older)).toMatchObject({ status: 401, body: REFUSED });
+    await goBack(1);
+    expect(storedValues()).toMatchObject({ [ENABLED]: "true", [ADDRESS]: MCP_TEST_URL });
+    expect(await withToken(older)).toMatchObject({ status: 401, body: REFUSED });
+    expect(await withToken(await tokenOf())).toMatchObject({ status: 405, reasons: [] });
+  });
+
+  test("one of the older version stays refused also over a record that is not in force", async () => {
+    await save({ set: SET_UP });
+    const older = await tokenOf();
+    await save({ set: { [LABEL]: "team-b" } });
+    changeOutside();
+    restart();
+    await goBack(1);
+    expect(await withToken(older)).toMatchObject({ status: 401, body: REFUSED });
+  });
+
+  test("one of now works on where the version differs only in something else", async () => {
+    await save({ set: { ...SET_UP, [UPLOADS]: "5" } });
+    await save({ set: { [UPLOADS]: "6" } });
+    const token = await tokenOf();
+    await goBack(1);
+    expect(storedValues()).toEqual({ ...SET_UP, [UPLOADS]: "5" });
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+  });
+});
+
 /** A small generator with a fixed start, so that a walk that fails can be walked again. */
 function numbers(seed: number): (below: number) => number {
   let state = seed;
@@ -216,11 +327,15 @@ interface Made {
   ended: boolean;
 }
 
-describe("control 1.4: a walk over saves, starts over, restarts and changes of the environment", () => {
+describe("control 1.4: a walk over saves, copies, going back, starts over, restarts and changes of the environment", () => {
   /** Starts whose walks meet every order of changes the rule of the label is there for. */
   const SEEDS = [4, 5, 10, 22, 26];
   const ADDRESSES = ["https://one.test/api/mcp", "https://two.test/api/mcp"];
   const LABELS = ["team-a", "team-b"];
+  const KINDS = [
+    ...["save", "save", "unset", "start-over", "start-over"],
+    ...["environment", "environment", "restart", "copy", "go-back", "go-back"],
+  ];
   const LABEL_IN_ENVIRONMENT = "of-the-environment";
 
   const accepted = async ({ token }: Made): Promise<boolean> => {
@@ -240,7 +355,7 @@ describe("control 1.4: a walk over saves, starts over, restarts and changes of t
     let ends = 0;
 
     for (let step = 0; step < 150; step += 1) {
-      const kind = one(["save", "save", "unset", "start-over", "start-over", "environment", "environment", "restart"]);
+      const kind = one(KINDS);
       const set: Record<string, string> = {};
       let byPage = true;
       if (kind === "save") {
@@ -250,6 +365,14 @@ describe("control 1.4: a walk over saves, starts over, restarts and changes of t
         await save({ set });
       } else if (kind === "unset") {
         await save({ unset: [upTo(6) === 0 ? LABEL : ADDRESS] });
+      } else if (kind === "copy") {
+        const names = [ADDRESS, LABEL].filter((name) => process.env[name] !== undefined);
+        if (names.length === 0) continue;
+        await copy(...names.slice(upTo(names.length)));
+      } else if (kind === "go-back") {
+        const genuine = store.rows.filter(({ document }) => !document.includes(OUTSIDE));
+        if (genuine.length === 0) continue;
+        await goBack(one(genuine).version);
       } else if (kind === "start-over") {
         if (store.rows.length === 0) continue;
         // What the page offers: the values of the record, or others a client sends.

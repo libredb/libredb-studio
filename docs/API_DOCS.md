@@ -283,6 +283,8 @@ Each row of the answer has a `copy`, null where the variable is not set, the pag
   A value the page does not show has one too, because it may hold a password or a key; its variable goes on working.
 - `removable` says that the variable can go from the server that answered: once every variable marked so is deleted there, everything in force on it stays as it is.
 
+The token label and the address of MCP are stored as Studio reads them, and a copied label stays as it is, so the MCP tokens work on over the copy and once the variables are gone.
+
 `LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.
 While `LLM_API_KEY` is in the environment and not copied, neither of the two is `removable`: without its variable the key would go to the default provider.
 Delete `LLM_API_KEY` first or together with `LLM_PROVIDER` and `LLM_API_URL`: while it is there, these two count only from the environment.
@@ -299,6 +301,7 @@ Nothing is copied while the stored record is not in force.
 - `changes` compares each value this Studio holds with that of the version, and where it holds none after a start on a record that is not in force, the value that record shows.
   Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
   A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
+  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label in place of the version's; `then` is null there, because no text is known yet.
   `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
 - `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
@@ -312,7 +315,8 @@ Nothing is copied while the stored record is not in force.
 `baseVersion` is the `base` of the preview, and `at` and `key` are what it said.
 Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
-The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it.
+The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
+That one stays only where the version has the label this Studio holds and the address in force stays; otherwise a new one is made, so no token of an earlier time is accepted again.
 A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.

@@ -55,6 +55,10 @@ const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const SETTINGS_URL = "http://localhost:3000/api/admin/settings";
 const REVERT_URL = `${SETTINGS_URL}/revert`;
+const ADDRESS = "LIBREDB_MCP_URL";
+const LABEL = "LIBREDB_MCP_TOKEN_LABEL";
+const ONE = "https://one.test/api/mcp";
+const TWO = "https://two.test/api/mcp";
 const PROXY = "https://proxy.test/v1";
 const OTHER = "https://other.test/v1";
 
@@ -318,6 +322,88 @@ describe("the preview", () => {
       },
     ],
   ];
+
+  /** What each case saves, with the variables it sets then, and whether going back to the first makes a new label. */
+  test.each<[string, readonly Texts[], Texts, boolean]>([
+    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, true],
+    [
+      "another address",
+      [
+        { [ADDRESS]: ONE, [LABEL]: "team-a" },
+        { [ADDRESS]: TWO, [LABEL]: "team-a" },
+      ],
+      {},
+      true,
+    ],
+    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, false],
+    [
+      "another address behind a variable",
+      [
+        { [ADDRESS]: ONE, [LABEL]: "team-a" },
+        { [ADDRESS]: TWO, [LABEL]: "team-a" },
+      ],
+      { [ADDRESS]: "https://three.test/api/mcp" },
+      false,
+    ],
+    [
+      "another label behind a variable",
+      [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }],
+      { [LABEL]: "of-the-environment" },
+      true,
+    ],
+    ["no label", [{ [ADDRESS]: ONE }, { [ADDRESS]: TWO, [LABEL]: "team-a" }], {}, false],
+  ])(
+    "says that the label of the MCP tokens is made anew exactly when it is: %s",
+    async (_what, saves, behind, renews) => {
+      for (const set of saves) await save({ set });
+      Object.assign(process.env, behind);
+      const before = newest().values[LABEL];
+      const { changes } = await previewOf(1);
+      const line = changes.find(({ name }) => name === LABEL);
+      await goBack(1);
+      const { values, changed } = newest();
+      const old = (JSON.parse(store.rows[0].document) as SettingsDocument).values;
+      expect({ ...values, [LABEL]: null }).toEqual({ ...old, [LABEL]: null });
+      if (renews) {
+        const lockedBy = behind[LABEL] === undefined ? null : LABEL;
+        expect(line).toEqual({
+          name: LABEL,
+          label: "Token label",
+          now: before,
+          then: null,
+          shown: true,
+          lockedBy,
+          renewed: true,
+        });
+        expect(values[LABEL]).toStartWith("studio-");
+        expect(changed).toContain(LABEL);
+      } else {
+        expect(line?.renewed).toBeUndefined();
+        expect(line === undefined).toBe(before === values[LABEL]);
+        expect(values[LABEL]).toBe(old[LABEL]);
+      }
+    },
+  );
+
+  test("shows no label it made up, also where another value stops the version", async () => {
+    store.rows = [
+      settingsRecord(1, { values: { [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "2 GiB" } }),
+      settingsRecord(2, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
+      settingsRecord(3, { values: { [ADDRESS]: TWO, [LABEL]: "two\nlines" } }),
+      settingsRecord(4, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
+    ];
+    const stopped = await previewOf(1);
+    expect(Object.keys(stopped.problems)).toEqual([UPLOAD]);
+    expect(stopped.changes.find(({ name }) => name === LABEL)).toMatchObject({ then: null, renewed: true });
+    expect(JSON.stringify(stopped)).not.toContain("studio-");
+    // A label of the version that cannot be used is the problem, and none is made in its place.
+    const unusable = await previewOf(3);
+    expect(Object.keys(unusable.problems)).toEqual([LABEL]);
+    expect(unusable.changes).toEqual([
+      { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
+      { name: LABEL, label: "Token label", now: null, then: null, shown: false, lockedBy: null },
+    ]);
+  });
 
   /** The values in force, or those the newest record says where this Studio holds none. */
   const valuesNow = (): Texts => installedStoredSettings()?.snapshot().held?.values ?? newest().values;

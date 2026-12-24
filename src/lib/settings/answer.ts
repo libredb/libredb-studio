@@ -254,6 +254,8 @@ export interface RevertChange {
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
+  /** Only on the MCP token label, where the write makes a new one in place of the version's; `then` is null, as no text is known yet. */
+  readonly renewed?: true;
 }
 
 /** The answer of `GET /api/admin/settings/revert`: what going back to a version changes. */

@@ -298,14 +298,15 @@ describe("what a draft may be", () => {
   test("a name of another card, an unknown one and one that is named twice", async () => {
     const problems = {
       [UPLOAD]: "The model test does not take this setting.",
+      LIBREDB_MCP_URL: "The model test does not take this setting.",
       NOT_A_SETTING: "The model test does not take this setting.",
       [M]: "Set this setting or clear it, not both.",
     };
     await refused(
-      { set: { [UPLOAD]: "5", NOT_A_SETTING: "x", [M]: "a" }, unset: [M] },
+      { set: { [UPLOAD]: "5", LIBREDB_MCP_URL: "x", NOT_A_SETTING: "x", [M]: "a" }, unset: [M] },
       400,
       { error: "Nothing was tested: some values cannot be used.", reason: "settings-invalid", problems },
-      { reason: "settings_invalid", settings: `${UPLOAD}, ${M}, 1 unknown name` },
+      { reason: "settings_invalid", settings: `${UPLOAD}, LIBREDB_MCP_URL, ${M}, 1 unknown name` },
     );
   });
 
@@ -601,6 +602,16 @@ describe("an empty draft tests what is in force", () => {
     store.rows = [changedOutsideStudio(store.rows[0], "model-a", "model-z")];
     await works({}, undefined);
     expect(askedSaved).toEqual([key, key]);
+  });
+
+  test("the model alone, whatever the settings of MCP are and while a hold keeps MCP off", async () => {
+    const key = await setUpWithKey();
+    Object.assign(process.env, { LIBREDB_MCP_ENABLED: "maybe", LIBREDB_MCP_URL: "x", LIBREDB_MCP_TOKEN_TTL_DAYS: "0" });
+    await works({}, undefined);
+    await works({ set: { [M]: "model-b" } }, M);
+    process.env.KUBERNETES_ACCESS_REVIEW = "on";
+    await works({}, undefined);
+    expect(askedSaved).toEqual([key, key, key]);
   });
 
   test("the environment on every server that stores no settings", async () => {
