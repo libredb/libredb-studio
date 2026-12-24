@@ -339,6 +339,7 @@ test("a session that ends while something is typed leaves the text, and a new ta
   const opened = context.waitForEvent("page");
   await fileLimits(page).getByRole("link", { name: "Sign in again in a new tab" }).click();
   const tab = await opened;
+  await tab.waitForLoadState();
   await signIn(tab, ADMIN);
   await expect(tab.getByRole("heading", { name: "All settings" })).toBeVisible({ timeout: 20_000 });
   await expect(uploadLimit(tab)).toHaveValue("");
