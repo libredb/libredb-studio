@@ -116,7 +116,7 @@ export interface LLMProvider {
  * Base error class for LLM-related errors
  */
 export class LLMError extends Error {
-  /** What the endpoint itself answered, where the agent's adapter could read it. Never the request or a header. */
+  /** What the endpoint itself answered, where the agent's adapter or a chat provider could read it. Never the request or a header. */
   public stated?: EndpointStatement;
   /** The endpoint's words repeat what a person asked or what was read for them, so they are kept nowhere. */
   public repeatsSent?: true;
@@ -193,6 +193,25 @@ export class LLMStreamError extends LLMError {
     this.name = "LLMStreamError";
     Object.setPrototypeOf(this, LLMStreamError.prototype);
   }
+}
+
+/**
+ * A stream error whose sentence is Studio's own and holds no word of the server or of the runtime, as "Cannot connect
+ * to Ollama at ...". It is shown as it is, also where the key is one of its words (`utils/model-secrets.ts`).
+ * It keeps the `name` of its parent, which is what a program that uses the package can read of it.
+ */
+export class LLMOwnStreamError extends LLMStreamError {
+  constructor(message: string, provider?: LLMProviderType) {
+    super(message, provider);
+    Object.setPrototypeOf(this, LLMOwnStreamError.prototype);
+  }
+}
+
+/** A stream error with the server's words, and the status it answered them with. */
+export function refusedStream(message: string, provider: LLMProviderType, status: number | undefined): LLMStreamError {
+  const refused = new LLMStreamError(message, provider);
+  if (status !== undefined) refused.stated = { status };
+  return refused;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import {
   resolveConfig,
@@ -269,6 +270,42 @@ describe("getSafeConfigForLogging", () => {
     });
 
     expect(safe.apiKey).toBeUndefined();
+  });
+
+  test("the address is shown without its user, its query and its fragment", () => {
+    const apiKey = `team+${crypto.randomUUID()}`;
+    const withKey = (apiUrl: string) =>
+      getSafeConfigForLogging({ provider: "custom", model: "m", apiUrl, apiKey }).apiUrl;
+    for (const part of [apiKey, encodeURIComponent(apiKey), apiKey.slice(0, 8), apiKey.slice(-8)]) {
+      expect(withKey(`https://gateway.test:81/a/${part}/v1`)).toBe("https://gateway.test:81");
+      expect(withKey(`gateway.test/a/${part}/v1`)).toBe("(an address Studio cannot read)");
+    }
+    // Escaped so often that no 8 characters in a row stay as they are.
+    const escaped = { provider: "custom", model: "m", apiKey: "a+b+c+d+e+f" } as const;
+    expect(
+      getSafeConfigForLogging({ ...escaped, apiUrl: "https://gateway.test/a%2bb%2Bc%2bd%2be%2bf/v1" }).apiUrl,
+    ).toBe("https://gateway.test");
+    expect(withKey(`https://gateway.test/${apiKey.slice(0, 7)}/v1`)).toEndWith("/v1");
+    // A host is no secret of the call: a server is often named by the word its key is.
+    for (const address of [`https://${apiKey.slice(-12)}.test/v1`, `${apiKey.slice(-12)}.test/v1`]) {
+      expect(withKey(address)).toBe(address);
+    }
+
+    const shown = (apiUrl: string) => getSafeConfigForLogging({ provider: "custom", model: "m", apiUrl }).apiUrl;
+    const secret = randomUUID();
+
+    expect(shown("http://localhost:11434")).toBe("http://localhost:11434");
+    expect(shown(`https://studio:${secret}@gateway.test:8443/v1`)).toBe("https://gateway.test:8443/v1");
+    expect(shown(`https://${secret}@gateway.test/v1?token=${secret}#${secret}`)).toBe("https://gateway.test/v1");
+    // A host that cannot be read is still shown, so a typing error can be found.
+    expect(shown("gateway.test/v1")).toBe("gateway.test/v1");
+    for (const address of [
+      `https://studio:${secret}@gate way.test/v1`,
+      `studio:${secret}@gateway.test/v1`,
+      `gateway.test/v1?token=${secret}`,
+    ]) {
+      expect(shown(address)).toBe("(an address Studio cannot read)");
+    }
   });
 });
 

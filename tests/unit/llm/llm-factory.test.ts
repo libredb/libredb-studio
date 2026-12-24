@@ -75,6 +75,18 @@ describe("LLM Factory", () => {
       expect(provider.name).toBe("gemini");
     });
 
+    test("logs an address whose path holds the key as its origin", async () => {
+      const apiKey = crypto.randomUUID();
+      const info = spyOn(logger, "info").mockImplementation(() => undefined);
+      try {
+        await createLLMProvider({ provider: "custom", model: "m", apiKey, apiUrl: `http://gateway.test/${apiKey}/v1` });
+        expect(info.mock.calls[0]?.[1]).toMatchObject({ apiUrl: "http://gateway.test" });
+        expect(JSON.stringify(info.mock.calls)).not.toContain(apiKey);
+      } finally {
+        info.mockRestore();
+      }
+    });
+
     test("creates OpenAIProvider for openai type", async () => {
       const provider = await createLLMProvider({
         provider: "openai",

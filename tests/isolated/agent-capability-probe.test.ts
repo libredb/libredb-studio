@@ -1,4 +1,5 @@
 import { describe, test, expect, spyOn, afterEach } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   type AgentCapabilityProbeResult,
   type AgentModelCapability,
@@ -16,6 +17,7 @@ import {
   LLMRateLimitError,
   LLMStreamError,
 } from "@/lib/llm/types";
+import { MODEL_KEY_WITHHELD } from "@/lib/llm/utils/model-secrets";
 import {
   brokenMidStream,
   chatBufferedCompletion,
@@ -72,14 +74,14 @@ async function agentModelWith(config: LLMConfig, fetchImpl: FetchDouble, effort?
 /** Probes one configured model against a scripted endpoint. */
 async function probe(config: LLMConfig, ...responses: Response[]) {
   const recording = recordingFetch(...responses);
-  const result = await probeAgentModel(await agentModelWith(config, recording.fetch));
+  const result = await probeAgentModel(await agentModelWith(config, recording.fetch), { config });
   return { result, requests: recording.requests };
 }
 
 /** Probes against a transport that fails outright. */
 async function probeFailure(config: LLMConfig, fetchImpl: FetchDouble, effort?: LLMModelEffort): Promise<unknown> {
   try {
-    await probeAgentModel(await agentModelWith(config, fetchImpl, effort));
+    await probeAgentModel(await agentModelWith(config, fetchImpl, effort), { config });
   } catch (error) {
     return error;
   }
@@ -247,6 +249,14 @@ describe("a model that cannot demonstrate a capability is refused", () => {
     const refusal = refusalOf(result);
     expect(refusal.message).toContain("The model called a tool that was not offered");
     expect(refusal.message).not.toContain("The endpoint");
+  });
+
+  test("a tool name that holds the key is not quoted", async () => {
+    const config = { ...CHAT_CONFIG, apiKey: `sk-${randomUUID()}` };
+
+    const { result } = await probe(config, chatToolCallStream(`tool_${config.apiKey}`, "{}"));
+
+    expect(refusalOf(result).detail).toBe(`The model called a tool that was not offered: "${MODEL_KEY_WITHHELD}".`);
   });
 
   test("a model-supplied tool name is collapsed and clipped before it is shown", async () => {
@@ -486,7 +496,7 @@ describe("a failure that is not about the model is inconclusive, never a refusal
 
     let caught: unknown;
     try {
-      await probeAgentModel(erroringModel);
+      await probeAgentModel(erroringModel, { config: CHAT_CONFIG });
     } catch (error) {
       caught = error;
     }
@@ -510,6 +520,7 @@ describe("a failure that is not about the model is inconclusive, never a refusal
     let caught: unknown;
     try {
       await probeAgentModel(await agentModelWith(CHAT_CONFIG, recording.fetch), {
+        config: CHAT_CONFIG,
         abortSignal: controller.signal,
       });
     } catch (error) {
@@ -554,7 +565,7 @@ describe("the openai kind is probed over the Responses API with a run's own opti
         reasoning: { id: "rs_1", encryptedContent: "ENCRYPTED" },
       }),
     );
-    const result = await probeAgentModel(await agentModelWith(SOL, recording.fetch, "low"));
+    const result = await probeAgentModel(await agentModelWith(SOL, recording.fetch, "low"), { config: SOL });
 
     expect(result.supported).toBe(true);
     const request = recording.requests[0];
@@ -567,7 +578,7 @@ describe("the openai kind is probed over the Responses API with a run's own opti
 
   test("prose instead of a tool call is refused exactly as on the chat wire", async () => {
     const recording = recordingFetch(responsesTextStream("I would rather not"));
-    const refusal = refusalOf(await probeAgentModel(await agentModelWith(SOL, recording.fetch)));
+    const refusal = refusalOf(await probeAgentModel(await agentModelWith(SOL, recording.fetch), { config: SOL }));
 
     expect(refusal.missing).toEqual(["toolCalling", "structuredOutput"]);
     expect(refusal.capabilities.streaming).toBe(true);

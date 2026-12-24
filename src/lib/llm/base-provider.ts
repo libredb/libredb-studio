@@ -5,7 +5,9 @@
 
 import { type LLMConfig, type LLMProvider, type LLMProviderType, type LLMStreamOptions, LLMConfigError } from "./types";
 import { validateConfig, getSafeConfigForLogging, unconfiguredReason } from "./utils/config";
+import { failureWithoutModelSecrets, withoutModelSecrets } from "./utils/model-secrets";
 import { withRetry, type RetryOptions } from "./utils/retry";
+import { withStreamFailure } from "./utils/streaming";
 
 // ============================================================================
 // Base Provider Class
@@ -50,13 +52,24 @@ export abstract class BaseLLMProvider implements LLMProvider {
   public abstract stream(options: LLMStreamOptions): Promise<ReadableStream<Uint8Array>>;
 
   /**
-   * Execute stream with retry logic
+   * Execute stream with retry logic.
+   *
+   * Every failure of a provider passes here, before the stream and inside it, so this is where the key and a credential
+   * of the address are kept out of it: before `withRetry` logs it and before a caller reads it.
    */
   protected async streamWithRetry(
     streamFn: () => Promise<ReadableStream<Uint8Array>>,
     retryOptions?: RetryOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    return withRetry(streamFn, {
+    const shown = (error: unknown): unknown => failureWithoutModelSecrets(error, this.config);
+    const attempt = async (): Promise<ReadableStream<Uint8Array>> => {
+      try {
+        return withStreamFailure(await streamFn(), shown);
+      } catch (error) {
+        throw shown(error);
+      }
+    };
+    return withRetry(attempt, {
       provider: this.name,
       operation: "stream",
       ...this.retryOptions,
@@ -97,7 +110,7 @@ export abstract class BaseLLMProvider implements LLMProvider {
    */
   protected logError(operation: string, error: unknown): void {
     const safeConfig = getSafeConfigForLogging(this.config);
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = withoutModelSecrets(error instanceof Error ? error.message : String(error), this.config);
     console.error(`[LLM:${this.name}] ${operation} failed:`, errorMessage, safeConfig);
   }
 
