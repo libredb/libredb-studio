@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  MCP_DEFAULT_URL_ENV,
   MCP_ENABLED_ENV,
   MCP_ENABLED_INVALID_MESSAGE,
   MCP_PATH,
@@ -16,7 +15,6 @@ import {
   MCP_URL_ENV,
   McpConfigError,
   isMcpHeldByGovernance,
-  launcherMcpUrl,
   mcpChannelStatus,
   mcpHold,
   mcpSetInEnvironment,
@@ -25,7 +23,12 @@ import {
   readMcpTokenTtlDays,
   readMcpUrl,
 } from "@/lib/mcp/config";
-import type { SettingSource, UnknownReason } from "@/lib/settings/values";
+import {
+  launcherMcpUrl,
+  MCP_DEFAULT_URL_ENV,
+  type SettingSource,
+  type UnknownReason,
+} from "@/lib/settings/values";
 import {
   NOTHING_FOR_MCP,
   type StoredTexts,

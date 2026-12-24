@@ -50,9 +50,9 @@ import {
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
 import { DEFAULT_STORAGE_SQLITE_PATH } from "@/lib/data-dir";
-import { MCP_DEFAULT_URL_ENV } from "@/lib/mcp/config";
 import { LAUNCH_DIRECTORY_VARIABLE as HOST_LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";

@@ -19,8 +19,6 @@ import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access
 import type { McpSettingName } from "@/lib/settings/definitions";
 import { readSetting, type SettingReading, type SettingSource } from "@/lib/settings/values";
 
-export { launcherMcpUrl, MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
-
 export const MCP_PATH = "/api/mcp";
 export const MCP_ENABLED_ENV = "LIBREDB_MCP_ENABLED";
 export const MCP_URL_ENV = "LIBREDB_MCP_URL";
