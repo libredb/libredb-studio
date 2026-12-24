@@ -686,6 +686,9 @@ test.describe("on a server that saves no settings", () => {
     const issuer = "http://127.0.0.1:1/issuer";
     const env = {
       JWT_SECRET: SERVER.JWT_SECRET,
+      // Governance refuses a password, and the empty values keep out one the environment of the suite or a .env has.
+      ADMIN_PASSWORD: "",
+      USER_PASSWORD: "",
       NEXT_PUBLIC_AUTH_PROVIDER: "oidc",
       OIDC_ISSUER: issuer,
       OIDC_CLIENT_ID: "studio",
