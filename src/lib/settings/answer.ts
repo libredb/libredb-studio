@@ -29,8 +29,11 @@ export interface SettingRow {
   readonly help: string;
   /** Whether its value never leaves the server. */
   readonly secret: boolean;
-  /** Where the value comes from; `generated` is a secret Studio made at its first start. */
-  readonly source: "environment" | "generated" | "default" | "unset";
+  /**
+   * Where the value comes from; `generated` is a secret Studio made at its first start, `launcher` a value the npx
+   * launcher gives each start and an operator may replace.
+   */
+  readonly source: "environment" | "generated" | "launcher" | "default" | "unset";
   /**
    * The value the server was given, which its reader may refuse, limit or ignore, or the default. Null for a secret, for
    * a setting with no value, and for a set value that may hold a password or a key: the last is the only row that is set,

@@ -16,7 +16,7 @@ import { bootstrapAuth, forgetAuthSecretOrigins } from "@/lib/auth-bootstrap";
 import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, resolveConfig } from "@/lib/llm/utils/config";
-import { mcpChannelStatus, readMcpSwitch, readMcpTokenTtlDays } from "@/lib/mcp/config";
+import { MCP_DEFAULT_URL_ENV, mcpChannelStatus, readMcpSwitch, readMcpTokenTtlDays } from "@/lib/mcp/config";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import type { SettingRow } from "@/lib/settings/answer";
@@ -49,6 +49,7 @@ beforeEach(() => {
   for (const { name } of SETTINGS) delete process.env[name];
   delete process.env.NEXT_PUBLIC_BASE_PATH;
   delete process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH;
+  delete process.env[MCP_DEFAULT_URL_ENV];
   forgetAuthSecretOrigins();
   forgetServerCatalog();
 });
@@ -165,6 +166,21 @@ describe("the settings of the server", () => {
     expect(row("NEXT_PUBLIC_AUTH_PROVIDER")).toMatchObject({ source: "unset", value: null });
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = " oidc ";
     expect(row("NEXT_PUBLIC_AUTH_PROVIDER")).toMatchObject({ source: "environment", value: "oidc" });
+  });
+
+  test("the MCP address is the launcher's while the environment holds none", () => {
+    const address = "http://127.0.0.1:3000/api/mcp";
+    process.env[MCP_DEFAULT_URL_ENV] = address;
+    expect(row("LIBREDB_MCP_URL")).toMatchObject({ source: "launcher", value: address, isSet: true });
+    process.env.LIBREDB_MCP_URL = "   ";
+    expect(row("LIBREDB_MCP_URL")).toMatchObject({ source: "launcher", value: address, isSet: true });
+    process.env.LIBREDB_MCP_URL = "https://studio.example.com/api/mcp";
+    expect(row("LIBREDB_MCP_URL")).toMatchObject({
+      source: "environment",
+      value: "https://studio.example.com/api/mcp",
+      isSet: true,
+    });
+    expect(settingsAnswer().settings.map(({ name }) => name)).not.toContain(MCP_DEFAULT_URL_ENV);
   });
 
   test("the two values fixed when Studio is built are the built ones", () => {

@@ -28,8 +28,9 @@ export function startupUrl(hostname, port) {
 
 /**
  * The canonical MCP address the server uses when the operator set none (#246): the startup URL of
- * the address and port the server binds, plus /api/mcp. Every MCP token is then bound to it, so a changed --host or --port invalidates the tokens minted before. A prebuilt payload
- * cannot be relocated under a basePath at runtime, so none is added.
+ * the address and port the server binds, plus /api/mcp. Every MCP token is then bound to it, so a
+ * changed --host or --port invalidates the tokens minted before. A prebuilt payload cannot be
+ * relocated under a basePath at runtime, so none is added.
  *
  * @param {string | null | undefined} hostname
  * @param {string | number | null | undefined} port

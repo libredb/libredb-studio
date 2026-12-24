@@ -123,6 +123,20 @@ describe("Admin, Settings", () => {
     expect(valueCell(view, "BASE_PATH")).toBe("/toolsBuilt inFixed when Studio is built.");
   });
 
+  test("says of an address the launcher gave that it is the launcher's", async () => {
+    const view = await shown([
+      setting({
+        name: "LIBREDB_MCP_URL",
+        group: "mcp",
+        label: "MCP address",
+        source: "launcher",
+        value: "http://127.0.0.1:3000/api/mcp",
+        isSet: true,
+      }),
+    ]);
+    expect(valueCell(view, "LIBREDB_MCP_URL")).toBe("http://127.0.0.1:3000/api/mcpLauncher");
+  });
+
   test("shows of a secret only that it is set, and why an address is not shown", async () => {
     const view = await shown();
     expect(valueCell(view, "LLM_API_KEY")).toBe(`SetEnvironment`);

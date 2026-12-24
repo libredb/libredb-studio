@@ -135,6 +135,7 @@ A later run starts from the cache, and `--verify-cache` checks and extracts it a
   Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
 - Every environment variable reaches the server.
 - It sets `LIBREDB_LAUNCH_DIRECTORY` to the directory you ran it from, so a relative path a provider package declares means what it meant where you typed it.
+- It sets `LIBREDB_MCP_DEFAULT_URL` to the MCP address of this start, made from `--host` and `--port`, which the server uses while `LIBREDB_MCP_URL` is not set ([MCP.md](MCP.md#enabling-it)).
 - `--archive <path>` (or `LIBREDB_STUDIO_ARCHIVE`) starts from a local archive and skips the checksum unless you pass `--archive-sha256 <hex>`; use it only for archives you built or trust.
 
 The npm package is published with npm provenance: `npm i @libredb/studio && npm audit signatures` verifies it.
