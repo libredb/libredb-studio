@@ -6,6 +6,31 @@ import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow, type StoredSettings 
  */
 
 /**
+ * The most bytes of a document, of a signature, and of all sealed values together that leave the store, far above what
+ * Studio writes. Whoever checks a record has to read it whole first, so the store hands over no text of any other size.
+ */
+export const SETTINGS_TEXT_MAX_BYTES = 1024 * 1024;
+
+/**
+ * `text`, by default the column itself, or an empty text where `column` is longer than that: no key signed an empty
+ * document, so its record is refused like any other that was changed. SQL that both engines read.
+ */
+export function boundedColumn(column: "document" | "signature", text: string = column): string {
+  return `CASE WHEN octet_length(${column}) <= ${SETTINGS_TEXT_MAX_BYTES} THEN ${text} ELSE '' END AS ${column}`;
+}
+
+/**
+ * The sealed values of `table` as the text `object` makes of its rows, or `{}` where that is too long. The raw lengths
+ * are added up first, so an object that would be far too long is never built.
+ */
+export function boundedSealed(object: string, table: string): string {
+  return `(SELECT CASE WHEN octet_length(sealed) <= ${SETTINGS_TEXT_MAX_BYTES} THEN sealed ELSE '{}' END FROM (
+         SELECT ${object} AS sealed FROM ${table}
+         WHERE (SELECT SUM(octet_length(name)) + SUM(octet_length(sealed)) FROM ${table}) <= ${SETTINGS_TEXT_MAX_BYTES}
+       ) one_object)`;
+}
+
+/**
  * The one row that shows both tables: the newest version, or nulls when there is none, beside every sealed value as the
  * text of one JSON object. A row for each sealed value would repeat the document in every one of them.
  */

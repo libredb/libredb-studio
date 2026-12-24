@@ -400,6 +400,7 @@ async function main(): Promise<void> {
       return {
         provider,
         peer: connect,
+        sealedFrame: '{ "A" : "" }',
         insertRaw: (table, row) =>
           withClient(url, async (client) => {
             const columns = Object.keys(row);
