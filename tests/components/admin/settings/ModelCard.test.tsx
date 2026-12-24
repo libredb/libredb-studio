@@ -217,7 +217,9 @@ describe("a setup", () => {
     await choose("Model provider", "Ollama (ollama)");
     expect(field("Model").placeholder).toBe("llama3.2");
     expect(field("API address").placeholder).toBe("http://localhost:11434/v1");
-    expect(described(field("API key"))).toContain("Ollama needs none.");
+    expect(described(field("API key"))).toContain("Ollama Cloud needs one");
+    expect(described(field("API key"))).toContain("An Ollama of your own needs none");
+    expect(described(field("API address"))).toContain("https://ollama.com/v1 for Ollama Cloud");
     expect(described(field("API address"))).toContain("localhost is that container");
     await choose("Model provider", "OpenAI-compatible server (custom)");
     expect(field("API address").placeholder).toBe("");
@@ -589,7 +591,7 @@ describe("a sign-in that is too old", () => {
 });
 
 describe("the context window", () => {
-  const HINT = "The agent starts at 16,384 tokens.";
+  const HINT = "The agent needs at least 16,384 tokens.";
 
   test("says what the agent needs, unless the variable closes the field", async () => {
     const open = await card(over(OPENAI));

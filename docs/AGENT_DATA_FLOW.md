@@ -46,6 +46,7 @@ A server that moved to another origin, `https` in place of `http` included, ther
 
 When the panel opens, when **Check again** is pressed, when an answer begins or ends, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
 These are `GET` requests to the configured host with the credential of a model call, and they carry nothing of the user's and nothing from a database.
+Ollama Cloud is asked with a `POST` instead, which carries the model's name.
 A redirect is not followed.
 A window that a provider's catalogue states is asked for once and kept until Studio restarts.
 
@@ -53,7 +54,7 @@ A window that a provider's catalogue states is asked for once and kept until Stu
 | --- | --- |
 | `gemini` | The configured model's own entry, which has its name in the path. |
 | `openai` | Nothing on `api.openai.com` and OpenAI's regional hosts below it, whose windows Studio ships as a table. Any other host is asked what `custom` is asked. |
-| `ollama` | `/api/ps`, the models in memory. |
+| `ollama` | `/api/ps`, the models in memory. On Ollama Cloud, `https://ollama.com`, only the model's own entry, `/api/show`, whichever provider is set. |
 | `custom` | The model list, then `/api/ps`, then `/api/v1/models`, until one states the window. |
 
 Before a run's first turn only, a server that answers `/api/ps` as Ollama does is also sent `POST /api/generate`, which carries the model's name and no prompt, so that the model is loaded with the size the run gets.

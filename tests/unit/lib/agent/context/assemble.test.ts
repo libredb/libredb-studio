@@ -598,6 +598,12 @@ describe("the size of a request", () => {
     expect(silent.maxOutputTokens).toBe(32_768 - silent.account.tokens - 512);
   });
 
+  test("a large window does not make the reply longer than a hosted model writes", () => {
+    // A server that passes the call on refuses a limit above the model's own, and the smallest of those is 65,536.
+    const large = assembleRequest(input({ window: windowOf(1_048_576, { overflow: "silent" }) }));
+    expect(large.maxOutputTokens).toBe(32_768);
+  });
+
   test("a tool whose schema has to be waited for is refused, not counted as nothing", () => {
     const later = tool({ inputSchema: jsonSchema(Promise.resolve({ type: "object" as const })) });
     expect(() => assembleRequest(input({ tools: { later } }))).toThrow("the input schema of later is not known");
@@ -746,7 +752,7 @@ describe("over random questions, results, schemas and windows", () => {
       const where = `seed ${seed}`;
       expect(account.tokens, where).toBeLessThanOrEqual(contextBudget(given.window.total).input);
       if (request.maxOutputTokens !== undefined) {
-        expect(account.tokens + request.maxOutputTokens + 512, where).toBe(given.window.total);
+        expect(request.maxOutputTokens, where).toBe(Math.min(given.window.total - account.tokens - 512, 32_768));
       }
       // The same input gives the same bytes, and the input is not written to.
       expect(JSON.stringify(assembleRequest(given)), where).toBe(JSON.stringify(request));
