@@ -158,7 +158,8 @@ describe("whom a typed key is for", () => {
   });
 
   test("is said of nothing but a key that is sent", () => {
-    for (const drafts of [{}, { [MODEL]: "b" }, { [KEY]: "  " }]) {
+    const others: SettingTexts[] = [{}, { [MODEL]: "b" }, { [KEY]: "  " }];
+    for (const drafts of others) {
       expect(changesOf(drafts, saved)).not.toHaveProperty("keyFor");
     }
   });

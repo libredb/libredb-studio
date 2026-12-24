@@ -5,8 +5,8 @@
  * A change goes through the steps of a save (./change.ts) up to the values and is never written, so what a save refuses
  * is not tested either: no typed address is asked while the key is in the environment, and the saved key goes to the
  * place it was typed for alone. A test names the version it was made on and whom a typed key is for, as a save does, so
- * the key goes only to the provider and the address the person saw. Every test and every refusal is one `settings` audit event, which names the settings and the
- * result and neither a value nor an address.
+ * the key goes only to the provider and the address the person saw. Every test and every refusal is one `settings` audit
+ * event, which names the settings and the result and neither a value nor an address.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
 import { isJsonObject } from "@/lib/api/json-object-body";

@@ -139,14 +139,21 @@ const stores = (values: Readonly<Record<string, string>>) => {
   store.rows = [settingsRecord(1, { values })];
 };
 
-/** Admin with Settings open, which another section can take the place of. */
+/** Settings, and another section that can take its place. */
+function Sections() {
+  const [isHere, setIsHere] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setIsHere(!isHere)}>
+        {isHere ? "Leave" : "Come back"}
+      </button>
+      {isHere && <SettingsTab />}
+    </>
+  );
+}
+
+/** Admin with Settings open. */
 async function admin() {
-  let leave = () => {};
-  function Sections() {
-    const [isHere, setIsHere] = useState(true);
-    leave = () => setIsHere((here) => !here);
-    return isHere ? <SettingsTab /> : <p>Audit</p>;
-  }
   const view = render(<Sections />, { wrapper: SettingsDraftsProvider });
   await settled();
   const card = () => within(view.getByRole("form", { name: "AI model" }));
@@ -165,9 +172,9 @@ async function admin() {
     },
     /** Leaves for another section and comes back, which reads the settings again. */
     comeBack: async () => {
-      act(() => leave());
+      fireEvent.click(view.getByRole("button", { name: "Leave" }));
       await settled();
-      act(() => leave());
+      fireEvent.click(view.getByRole("button", { name: "Come back" }));
       await settled();
     },
   };

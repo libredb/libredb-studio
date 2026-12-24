@@ -10,7 +10,6 @@ import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
-import { addressIdentity } from "@/lib/llm/model-defaults";
 import { logger } from "@/lib/logger";
 import { MCP_TOKEN_LABEL_ENV, readMcpUrl } from "@/lib/mcp/config";
 import { newMcpTokenLabel } from "@/lib/mcp/token-label";
@@ -26,14 +25,7 @@ import {
 } from "./definitions";
 import { isSettingName } from "./document";
 import { lockFor, lockOf } from "./locks";
-import {
-  MODEL_KEY,
-  modelDestination,
-  readModelKey,
-  sameDestination,
-  sealModelKey,
-  type StoredRecord,
-} from "./model-key";
+import { isKeptFor, MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
 import { answerInMemory, isShownWith, storedSettings } from "./screen";
 import { settingsReadOnly } from "./screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
@@ -308,10 +300,11 @@ export function refusedKeyPlace(
   purpose: ChangePurpose = "saved",
 ): RefusedChange | null {
   if (typedKey === undefined || keyFor === undefined || Object.keys(problems).length > 0) return null;
-  const { provider, address } = modelDestination(values);
-  const shown = keyFor.address === null ? null : addressIdentity(asStored("LLM_API_URL", keyFor.address), provider);
-  const isSameAddress = shown === (isShownWith("LLM_API_URL", values) ? address : null);
-  if (isSameAddress && asStored("LLM_PROVIDER", keyFor.provider) === provider) return null;
+  const provider = asStored("LLM_PROVIDER", keyFor.provider);
+  const address = keyFor.address === null ? null : asStored("LLM_API_URL", keyFor.address);
+  // Of an address the page does not show, it can only say so.
+  const isAsShown = isShownWith("LLM_API_URL", values) === (address !== null);
+  if (isAsShown && isKeptFor(values, provider, address)) return null;
   return conflict(
     version,
     `Nothing was ${purpose}: Studio's environment now gives the AI model another provider or address than the page showed.`,
