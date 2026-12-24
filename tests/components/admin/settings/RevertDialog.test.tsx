@@ -1068,7 +1068,7 @@ describe("over a record that is not in force", () => {
 
   test("a Studio that holds nothing calls the values those in the store, and says that none is in force", async () => {
     const SENTENCE =
-      "Nothing in the store is in force yet: going back also puts the values of version 1 in force that are the same there.";
+      "Nothing in the store is in force yet: going back puts every value of version 1 in force, also those that are the same there.";
     const none = await opened({}, refused(null));
     expect(within(none.dialog).getByRole("listitem").textContent).toBe(
       `Largest upload${UPLOAD}In the store7 bytesVersion 15 bytes`,
@@ -1078,6 +1078,9 @@ describe("over a record that is not in force", () => {
     const held = await opened({}, refused(2));
     expect(within(held.dialog).getByRole("listitem").textContent).toContain("Now7 bytes");
     expect(within(held.dialog).queryByText(SENTENCE)).toBeNull();
+    cleanup();
+    const closed = await opened({ problems: { [UPLOAD]: "Too much." } }, refused(null));
+    expect(within(closed.dialog).queryByText(SENTENCE)).toBeNull();
   });
 
   test("a version without values says what applies then", async () => {

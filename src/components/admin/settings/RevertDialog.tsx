@@ -89,8 +89,8 @@ export function RevertDialog({
         >
           <div aria-live="polite" className="space-y-2 empty:absolute">
             {running === "look" && preview === null && <p>Reading what would change</p>}
-            {running === null && preview !== null && <p className="sr-only">What would change is shown now.</p>}
             {said !== null && <p className="break-words text-warning">{said}</p>}
+            {running === null && preview !== null && <p className="sr-only">What would change is shown now.</p>}
           </div>
           {next === "look-again" && <LoadAgain isBusy={running !== null} onClick={goingBack.lookAgain} />}
           {isSignedOut && <SignInElsewhere onBack={goingBack.lookAgain} />}
@@ -161,8 +161,8 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
       {!nowKnown && changes.length > 0 && (
         <p>{`Studio cannot read what is stored now, so these are the values of version ${version} alone.`}</p>
       )}
-      {isNoneInForce && nowKnown && changes.length > 0 && (
-        <p>{`Nothing in the store is in force yet: going back also puts the values of version ${version} in force that are the same there.`}</p>
+      {isNoneInForce && refused.length === 0 && nowKnown && changes.length > 0 && (
+        <p>{`Nothing in the store is in force yet: going back puts every value of version ${version} in force, also those that are the same there.`}</p>
       )}
       {changes.length === 0 && (
         <p>
