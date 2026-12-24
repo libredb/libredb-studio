@@ -441,8 +441,9 @@ export class AgentRunService {
   /**
    * Releases the drive claim taken by `claimDrive`. Idempotent: a run this process
    * never claimed is left untouched. The durable release is skipped once the run is
-   * terminal — a finished run's claim is moot, and its ledger is closed. Where it
-   * cannot be written, the next claim in this process writes it first.
+   * terminal — a finished run's claim is moot, and its ledger is closed.
+   *
+   * A release that cannot be written is written by the next claim in this process.
    */
   async releaseDrive(runId: string): Promise<void> {
     const drive = activeDrives.get(runId);
