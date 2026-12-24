@@ -190,6 +190,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   const byDefault = defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? null;
   const secret = setting.class === "secret";
   const hold = HOLDS[name]?.() ?? null;
+  const held = hold === null ? null : { problem: `${hold}.` };
   const row = {
     name,
     group: setting.group,
@@ -201,10 +202,10 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
     fixedAtBuild: setting.fixedAtBuild ?? false,
     control: setting.control ?? null,
   };
-  if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts) };
+  if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts), ...held };
   const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
   const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
-  const edited = { lockedBy: null, stored: null, problem: hold === null ? null : `${hold}.` };
+  const edited = { lockedBy: null, stored: null, problem: null, ...held };
   if (set === null) {
     return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
   }

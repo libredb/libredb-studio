@@ -277,7 +277,7 @@ describe("the claim of a drive that failed", () => {
     const service = await getAgentRunService();
     await service.markRunning(runId);
     await service.pause(runId);
-    const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
+    const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
     try {
       await expect(driveAgentRun(runId)).rejects.toThrow(unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused"));
     } finally {

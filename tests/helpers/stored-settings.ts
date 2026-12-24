@@ -18,7 +18,7 @@ import {
 type StoredTexts = Readonly<Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>>;
 
 /** A store that holds nothing for the AI model, for code that reads the model's settings on its way. */
-const NOTHING_FOR_THE_MODEL: Readonly<Record<ModelSettingName, null>> = {
+export const NOTHING_FOR_THE_MODEL: Readonly<Record<ModelSettingName, null>> = {
   LLM_PROVIDER: null,
   LLM_API_KEY: null,
   LLM_MODEL: null,
