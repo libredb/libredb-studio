@@ -172,7 +172,7 @@ The role in `STORAGE_POSTGRES_URL` needs:
 |-----------|-----|
 | `CREATE` on the schema | Every start runs `CREATE TABLE IF NOT EXISTS`, and PostgreSQL checks this privilege even when the table exists; the re-seal also creates its backup tables with it |
 | `REFERENCES` on `accounts` | The foreign keys of the passkey tables, only while Studio creates those tables itself |
-| `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the ten tables | Reading and writing them; `UPDATE` also covers the `LOCK TABLE ... IN EXCLUSIVE MODE` Studio takes while it applies a provider set, writes an owner claim or re-seals the store |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the twelve tables | Reading and writing them; `UPDATE` also covers the `LOCK TABLE ... IN EXCLUSIVE MODE` Studio takes while it applies a provider set, saves settings, writes an owner claim or re-seals the store |
 
 A role that owns the tables it created has the data privileges already.
 A role that does not own the schema needs `CREATE` granted on it, since a default `public` schema of PostgreSQL 15 or later grants other roles none.
@@ -186,7 +186,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   storage_meta, user_storage, accounts,
   passkey_users, passkey_credentials, passkey_spent_challenges,
   provider_set_versions, provider_set_plans, provider_replicas,
-  storage_owner_claims
+  storage_owner_claims,
+  settings_versions, settings_secrets
 TO libredb_app;
 ```
 
@@ -222,6 +223,7 @@ A store created this way holds no `credential_envelope` row, so run one re-seali
 | `passkey_users`, `passkey_credentials`, `passkey_spent_challenges` | Passkeys ([PASSKEYS.md](PASSKEYS.md)) |
 | `provider_set_versions`, `provider_set_plans`, `provider_replicas` | The deployment's provider set ([The provider set tables](#the-provider-set-tables)) |
 | `storage_owner_claims` | Whose the rows filed under an earlier key are ([The owner claims table](#the-owner-claims-table)) |
+| `settings_versions`, `settings_secrets` | The deployment's settings ([The settings tables](#the-settings-tables)) |
 
 ### SQLite tables
 
@@ -330,6 +332,16 @@ CREATE TABLE IF NOT EXISTS storage_owner_claims (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
 CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
+
+CREATE TABLE IF NOT EXISTS settings_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  signature  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings_secrets (
+  name       TEXT PRIMARY KEY,
+  sealed     TEXT NOT NULL
+);
 ```
 
 ### PostgreSQL tables
@@ -435,6 +447,16 @@ CREATE TABLE IF NOT EXISTS storage_owner_claims (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
 CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
+
+CREATE TABLE IF NOT EXISTS settings_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  signature  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings_secrets (
+  name       TEXT PRIMARY KEY,
+  sealed     TEXT NOT NULL
+);
 ```
 
 Timestamps outside `storage_meta` and `user_storage` are ISO-8601 text on both engines, so rows copy between them unchanged.
@@ -450,6 +472,30 @@ Every server store creates the tables; local mode has no server store, so the ad
 
 The boot trusts these rows for nothing beyond the names and versions: it reads each document again, refuses a row whose digest is not its document's, and verifies every package as it verifies a set from Helm values.
 An older Studio does not read these tables, so a downgrade leaves the rows in place and the next upgrade installs the stored set again.
+
+### The settings tables
+
+The two tables hold settings of the whole deployment.
+Every server store creates them.
+This version writes no row in them yet.
+
+- `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
+  Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
+- `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
+  Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
+
+The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
+Studio refuses a document it did not sign, so a row edited with SQL is not used, and neither is a row signed under another key.
+
+The highest version a store can hold is 2147483647, and no save can follow it.
+Studio never gets there by itself, so such a row was written outside Studio.
+Delete it, with the table name schema-qualified when `STORAGE_POSTGRES_SCHEMA` is set, and the version below it is the highest again:
+
+```sql
+DELETE FROM settings_versions WHERE version >= 2147483647;
+```
+
+An older Studio does not read these tables, so a downgrade leaves the rows in place and the next upgrade finds them again.
 
 ### The owner claims table
 
@@ -825,6 +871,8 @@ For PostgreSQL, restore every store table from the re-seal's backup in one trans
 
 ```sql
 BEGIN;
+DELETE FROM settings_secrets;
+DELETE FROM settings_versions;
 DELETE FROM storage_owner_claims;
 DELETE FROM provider_replicas;
 DELETE FROM provider_set_plans;
@@ -845,10 +893,13 @@ INSERT INTO provider_set_versions SELECT * FROM provider_set_versions_pre_reseal
 INSERT INTO provider_set_plans SELECT * FROM provider_set_plans_pre_reseal_<stamp>;
 INSERT INTO provider_replicas SELECT * FROM provider_replicas_pre_reseal_<stamp>;
 INSERT INTO storage_owner_claims SELECT * FROM storage_owner_claims_pre_reseal_<stamp>;
+INSERT INTO settings_versions SELECT * FROM settings_versions_pre_reseal_<stamp>;
+INSERT INTO settings_secrets SELECT * FROM settings_secrets_pre_reseal_<stamp>;
 COMMIT;
 ```
 
-Every table then holds what the backup holds, the provider set included, and the backup holds no `credential_envelope` row.
+A re-seal by an earlier version copied only the tables that version knew: leave out both statements of a table that has no copy.
+Every restored table then holds what the backup holds, the provider set included, and the backup holds no `credential_envelope` row.
 
 #### An interrupted re-seal
 

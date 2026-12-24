@@ -36,6 +36,7 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
+import { newestFromRows, type NewestSettingsRow, versionAfter, versionFromRow } from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -51,6 +52,8 @@ import type {
   ProviderSetVersion,
   ProviderSetVersionSummary,
   SealableStorageProvider,
+  SettingsVersionRow,
+  SettingsWrite,
   SpentChallenge,
   StorageCollection,
   StorageData,
@@ -63,6 +66,7 @@ import type {
   StoredPasskey,
   StoredProviderPlan,
   StoredReplica,
+  StoredSettings,
   CredentialEnvelopeState,
 } from "../types";
 import {
@@ -76,6 +80,7 @@ import {
   PasskeyRemovalConflict,
   PasskeySignInConflict,
   ProviderSetConflict,
+  SettingsConflict,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import { readSchemaName } from "../schema-name";
@@ -84,6 +89,7 @@ import { storagePoolConfig } from "../pool-config";
 
 let Pool: typeof import("pg").Pool;
 type PoolClient = import("pg").PoolClient;
+type QueryConfig = import("pg").QueryConfig;
 
 const PERMISSION_PROBLEM =
   "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials, passkey_spent_challenges and storage_owner_claims with their two indexes each first (docs/STORAGE.md, Manual Table Creation).";
@@ -125,6 +131,8 @@ const STORE_TABLES = [
   "provider_set_plans",
   "provider_replicas",
   "storage_owner_claims",
+  "settings_versions",
+  "settings_secrets",
 ] as const;
 
 /** A backup label becomes part of a table name, so it is held to letters, digits and dashes. */
@@ -134,6 +142,10 @@ const BACKUP_LABEL = /^[A-Za-z0-9-]+$/;
  * "LibreDBS" read as a signed 64-bit integer, so it names this lock and nothing else in the database.
  */
 const STORAGE_SCHEMA_LOCK = "5506040262901908051";
+
+const SETTINGS_COLUMNS = "version, document, signature";
+/** How long a read that a request waits for may take. */
+const SETTINGS_READ_MS = 2000;
 
 // PostgreSQL SQLSTATE insufficient_privilege.
 const INSUFFICIENT_PRIVILEGE = "42501";
@@ -163,6 +175,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     providerSetPlans: string;
     providerReplicas: string;
     ownerClaims: string;
+    settingsVersions: string;
+    settingsSecrets: string;
   };
 
   constructor(connectionString?: string) {
@@ -179,6 +193,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       providerSetPlans: this.qualify("provider_set_plans"),
       providerReplicas: this.qualify("provider_replicas"),
       ownerClaims: this.qualify("storage_owner_claims"),
+      settingsVersions: this.qualify("settings_versions"),
+      settingsSecrets: this.qualify("settings_secrets"),
     };
   }
 
@@ -333,6 +349,15 @@ export class PostgresStorageProvider implements SealableStorageProvider {
           decided_at     TEXT,
           decided_by     TEXT,
           PRIMARY KEY (legacy_key, subject)
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.settingsVersions} (
+          version    INTEGER PRIMARY KEY,
+          document   TEXT NOT NULL,
+          signature  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.settingsSecrets} (
+          name       TEXT PRIMARY KEY,
+          sealed     TEXT NOT NULL
         )
       `);
         if (existing.rows.length === 0) {
@@ -716,9 +741,11 @@ export class PostgresStorageProvider implements SealableStorageProvider {
 
   /**
    * The operator re-seal (`ServerStorageProvider.rewriteStoredCredentials`), in one transaction.
-   * It first takes EXCLUSIVE locks on storage_meta, accounts and user_storage, in that order (an
-   * account deletion locks accounts before user_storage, so the two cannot deadlock): reads go on,
-   * every write and a second re-seal wait until it commits. The backup is a copy of every store
+   * It first takes EXCLUSIVE locks on storage_meta, accounts, user_storage and settings_versions, in
+   * that order (an account deletion locks accounts before user_storage, and a save of the settings
+   * takes only settings_versions, so none can deadlock with it): reads go on, every such write and a
+   * second re-seal wait until it commits, and the copies of the two settings tables are of one
+   * version. The backup is a copy of every store
    * table, `CREATE TABLE <table>_<label> AS TABLE <table>` in the store's own schema, inside the
    * same transaction, so it is durable with the data and needs no file system; the label's dashes
    * become underscores and its letters lower case. Only the data and factor columns change: an
@@ -738,7 +765,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     const suffix = backupLabel.toLowerCase().replaceAll("-", "_");
     return this.transaction(async (client) => {
       await client.query(
-        `LOCK TABLE ${this.tables.storageMeta}, ${this.tables.accounts}, ${this.tables.userStorage} IN EXCLUSIVE MODE`,
+        `LOCK TABLE ${this.tables.storageMeta}, ${this.tables.accounts}, ${this.tables.userStorage}, ${this.tables.settingsVersions} IN EXCLUSIVE MODE`,
       );
       const marker = await client.query(`SELECT value FROM ${this.tables.storageMeta} WHERE key = $1`, [
         CREDENTIAL_ENVELOPE_KEY,
@@ -919,6 +946,85 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       `SELECT user_id, data FROM ${this.tables.userStorage} WHERE collection = 'connections' ORDER BY user_id`,
     );
     return connectionEnginesOf(rows as { user_id: string; data: string }[]);
+  }
+
+  async readNewestSettings(): Promise<StoredSettings | null> {
+    const rows = await this.readWithinLimit(
+      `SELECT v.version, v.document, v.signature, s.name, s.sealed
+       FROM (SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT 1) v
+       LEFT JOIN ${this.tables.settingsSecrets} s ON 1 = 1`,
+    );
+    return newestFromRows(rows as NewestSettingsRow[]);
+  }
+
+  async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT $1`,
+      [limit],
+    );
+    return (rows as SettingsVersionRow[]).map(versionFromRow);
+  }
+
+  async readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 AND version = $1`,
+      [version],
+    );
+    const row = (rows as SettingsVersionRow[])[0];
+    return row ? versionFromRow(row) : null;
+  }
+
+  /**
+   * `SettingsStore.saveSettings`: one transaction that takes the versions table in EXCLUSIVE mode first, so reads go on
+   * while a second save waits until this one commits and then reads the version it wrote.
+   */
+  async saveSettings(write: SettingsWrite): Promise<void> {
+    this.ensurePool();
+    const version = versionAfter(write.base);
+    await this.transaction(async (client) => {
+      await client.query(`LOCK TABLE ${this.tables.settingsVersions} IN EXCLUSIVE MODE`);
+      const { rows } = await client.query(
+        `SELECT COALESCE(MAX(version), 0) AS version FROM ${this.tables.settingsVersions} WHERE version > 0`,
+      );
+      const highest = Number((rows as { version: number | string }[])[0].version);
+      if (highest !== write.base) throw new SettingsConflict(highest);
+      await client.query(`INSERT INTO ${this.tables.settingsVersions} (${SETTINGS_COLUMNS}) VALUES ($1, $2, $3)`, [
+        version,
+        write.document,
+        write.signature,
+      ]);
+      await client.query(
+        `INSERT INTO ${this.tables.settingsSecrets} (name, sealed) SELECT * FROM unnest($1::text[], $2::text[])
+         ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed`,
+        [Object.keys(write.seal), Object.values(write.seal)],
+      );
+      await client.query(`DELETE FROM ${this.tables.settingsSecrets} WHERE name = ANY($1::text[])`, [write.remove]);
+    });
+  }
+
+  async storeRoleIsSuperuser(): Promise<boolean> {
+    const rows = await this.readWithinLimit("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
+    return (rows as { rolsuper: boolean }[])[0].rolsuper;
+  }
+
+  /**
+   * The rows of `select`, or a rejection once SETTINGS_READ_MS have passed without an answer. query_timeout ends the wait
+   * here and drops the connection, and the server would go on with the statement: a read held by a lock would keep one of
+   * its connections, and each later read one more. So the server gets the same limit, in the same round trip: PostgreSQL
+   * runs the two statements as one transaction, and SET LOCAL ends with it.
+   */
+  private async readWithinLimit(select: string): Promise<unknown[]> {
+    this.ensurePool();
+    // pg reads query_timeout from a query's config, and @types/pg declares it on the client's config only.
+    const query: QueryConfig & { query_timeout: number } = {
+      text: `SET LOCAL statement_timeout = ${SETTINGS_READ_MS}; ${select}`,
+      query_timeout: SETTINGS_READ_MS,
+    };
+    // pg answers a text of two statements with a result for each, which its types do not say.
+    const results = (await this.pool!.query(query)) as unknown as { rows: unknown[] }[];
+    return results[1].rows;
   }
 
   async listOwnerKeys(): Promise<StoredOwnerKey[]> {

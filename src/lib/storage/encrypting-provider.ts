@@ -26,6 +26,8 @@ import type {
   ResealedOwnerConnections,
   SealableStorageProvider,
   SealedStorageProvider,
+  SettingsVersionRow,
+  SettingsWrite,
   StorageCollection,
   StorageData,
   StoredAccount,
@@ -37,6 +39,7 @@ import type {
   StoredPasskey,
   StoredProviderPlan,
   StoredReplica,
+  StoredSettings,
 } from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -447,6 +450,29 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
   /** The owner, id, name and type of every stored connection, read by the inner store; nothing is opened. */
   listConnectionEngines(): Promise<StoredConnectionEngines> {
     return this.inner.listConnectionEngines();
+  }
+
+  // The settings tables: the caller signs each document and seals each secret before it gets here, so each method is the
+  // inner store's, unchanged.
+
+  readNewestSettings(): Promise<StoredSettings | null> {
+    return this.inner.readNewestSettings();
+  }
+
+  listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
+    return this.inner.listSettingsVersions(limit);
+  }
+
+  readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
+    return this.inner.readSettingsVersion(version);
+  }
+
+  saveSettings(write: SettingsWrite): Promise<void> {
+    return this.inner.saveSettings(write);
+  }
+
+  storeRoleIsSuperuser(): Promise<boolean | null> {
+    return this.inner.storeRoleIsSuperuser();
   }
 
   // The owner claims hold no credential: each method is the inner store's, unchanged, except the move.
