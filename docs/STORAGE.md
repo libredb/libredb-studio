@@ -757,8 +757,11 @@ So an edit made in Studio seals the credentials again, because the browser sends
 An edit made outside Studio to an identity field, a row copied to another owner, or a value copied to another connection leaves the value unreadable until the user enters it again.
 A connection whose engine the server does not serve, because its provider package is missing or refused, is returned exactly as stored, and a save of it keeps its sealed values as they were.
 
-A secret setting of the deployment opens only under its own name and for its own destination: the provider and the address it is sent to, where an empty address stands for the provider's own.
+A secret setting of the deployment opens only under its own name and for its own destination: the provider and the address it was typed for, where an empty address stands for the provider's own.
 Two spellings of one address are the same: the letter case of the host, a default port and slashes at the end do not count.
+Studio sends the model's key to the server of that address, which is its scheme, host and port: reading the context window also asks paths of that server outside the address.
+A redirect to another server does not take the key along.
+A proxy that the server's environment turns on for outgoing calls carries the call, and what goes to an `http://` address can be read on the way.
 It opens only as a `v2` value, also in a store that still accepts version 1 and unsealed credentials.
 
 ### The key
@@ -952,6 +955,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **An older version of the stored settings is genuine too.**
   Whoever can write to the store can delete the newest versions, or all of them.
   A running Studio notices and keeps its values; one that starts afterwards, or that had nothing in force when they were deleted, cannot tell, and uses the older version or none.
+  An older version put back together with its sealed key brings that key back after a restart, so revoke a key that must not be used again at its provider.
 - **A record that another Studio with the same key signed counts as genuine.**
   Give each installation a `STORAGE_ENCRYPTION_KEY` of its own; a test installation with a copied `.env` shares the key.
 - **A record signed while a server's clock was far ahead stays later than all others.**

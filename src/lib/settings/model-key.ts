@@ -50,7 +50,7 @@ export function sealModelKey(
   return sealSetting(KEY, key, modelDestination(values));
 }
 
-/** The stored key, opened at each call: the text is kept nowhere. */
+/** The stored key, opened at each call: Studio keeps the text nowhere. */
 export function readModelKey({ values, secrets, sealed }: StoredRecord): SettingReading {
   const digest = secrets[KEY];
   if (digest === undefined) return { from: "default" };
