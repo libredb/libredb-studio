@@ -9,7 +9,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type APIRequestContext, type BrowserContext, expect, type Page, test as base } from "@playwright/test";
-import { SignJWT } from "jose";
+import { decodeJwt, SignJWT } from "jose";
 import config from "../playwright.config";
 import type { SettingsAnswer, SettingsSave } from "../src/lib/settings/answer";
 import { startStandInModelServer } from "../tests/helpers/stand-in-model-server";
@@ -252,11 +252,11 @@ test("a session that ends while something is typed leaves the text, and a new ta
   await openSettings(page, ADMIN);
   await uploadLimit(page).fill("8192");
 
-  // Signed with the key of the server, because no test can wait until a session runs out.
-  const ran = await signedSession({ role: "admin", username: ADMIN.email }, now() - 7200, 3600);
+  // The same session, issued two hours ago for one hour: no test can wait until a session runs out.
   const session = (await context.cookies()).find(({ name }) => name === "auth-token");
   if (session === undefined) throw new Error("The browser holds no session.");
-  await context.addCookies([{ ...session, value: ran }]);
+  const value = await signedSession(decodeJwt(session.value), now() - 7200, 3600);
+  await context.addCookies([{ ...session, value }]);
 
   await page.getByRole("button", { name: "Save File limits" }).click();
   await expect(fileLimits(page)).toContainText(
