@@ -333,6 +333,10 @@ describe("the switch", () => {
     // The browser presses the button for each repeated keydown that nothing prevents.
     expect(fireEvent.keyDown(turnOff, { key: "Enter", repeat: true })).toBe(false);
     expect(fireEvent.keyDown(turnOff, { key: "Tab", repeat: true })).toBe(true);
+    cleanup();
+    // It has the keyboard while Enter is still held on "Turn off".
+    const off = await card(over({ saved: TURNED_OFF }, OFF));
+    expect(fireEvent.keyDown(off.button("Turn on MCP"), { key: "Enter", repeat: true })).toBe(false);
   });
 
   test("refused while somebody else turned it over leaves the keyboard on the notice, so Enter again sends nothing", async () => {
