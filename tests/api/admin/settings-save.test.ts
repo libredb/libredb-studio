@@ -277,6 +277,39 @@ describe("control 3.52: a save that is refused writes nothing", () => {
     );
   });
 
+  test("a body over 256 KiB, declared or not, and one a byte under it", async () => {
+    const limit = 256 * 1024;
+    const body = (bytes: number) => {
+      const around = JSON.stringify({ baseVersion: 0, set: { [UPLOAD]: "" } }).length;
+      return JSON.stringify({ baseVersion: 0, set: { [UPLOAD]: "5".repeat(bytes - around) } });
+    };
+    const event = { reason: "settings_invalid", target: "version unknown" } as const;
+    const tooLarge: SettingsRefusal = {
+      error: "The request body is larger than this route reads.",
+      reason: "settings-invalid",
+      problems: {},
+    };
+    await refused(body(limit + 1), 413, tooLarge, event);
+    const declared = new Request(URL, { method: "POST", body: "{}", headers: { "Content-Length": String(limit + 1) } });
+    expect((await POST(declared)).status).toBe(413);
+    const taken = await post(body(limit));
+    expect(taken.status).toBe(400);
+    expect(await taken.json()).toMatchObject({ problems: { [UPLOAD]: "A value is at most 4096 characters long." } });
+  });
+
+  test("more names than the page has settings, set and cleared ones together", async () => {
+    const unreadable: SettingsRefusal = { error: "Invalid request body", reason: "settings-invalid", problems: {} };
+    const event = { reason: "settings_invalid", target: "version unknown" } as const;
+    for (const more of [
+      { set: { [UPLOAD]: "5", [DOWNLOAD]: "5", LATER: "x" } },
+      { set: { [UPLOAD]: "5", [DOWNLOAD]: "5" }, unset: [UPLOAD] },
+      { unset: [UPLOAD, DOWNLOAD, UPLOAD] },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each refusal compares the events before and after it.
+      await refused({ baseVersion: 0, ...more }, 400, unreadable, event);
+    }
+  });
+
   test("names the page does not edit, and names given twice", async () => {
     const invalid = (problems: Record<string, string>): SettingsRefusal => ({
       error: NOTHING_USABLE,
@@ -288,11 +321,16 @@ describe("control 3.52: a save that is refused writes nothing", () => {
     const other = "This page does not edit this setting.";
     const others = (...names: string[]) => invalid(Object.fromEntries(names.map((name) => [name, other])));
     await refused(
-      { baseVersion: 0, set: { JWT_SECRET: randomUUID(), [UPLOAD]: "5" }, unset: ["constructor"] },
+      { baseVersion: 0, set: { JWT_SECRET: randomUUID() }, unset: ["constructor"] },
       400,
       others("JWT_SECRET", "constructor"),
-      { reason, target, details: `${UPLOAD}, 2 unknown names` },
+      { reason, target, details: "2 unknown names" },
     );
+    await refused({ baseVersion: 0, set: { [UPLOAD]: "5" }, unset: ["LATER"] }, 400, others("LATER"), {
+      reason,
+      target,
+      details: `${UPLOAD}, 1 unknown name`,
+    });
     await refused('{"baseVersion":0,"set":{"__proto__":"5"}}', 400, invalid(JSON.parse(`{"__proto__":"${other}"}`)), {
       reason,
       target,

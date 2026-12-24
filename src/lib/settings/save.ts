@@ -6,6 +6,7 @@
  * (./answer.ts) and what the page needs with it. Every save and every refusal is one `settings` audit event, with the
  * names of the settings and never a value; a save that would change nothing writes neither a version nor an event.
  */
+import type { BoundedJson } from "@/lib/api/bounded-json";
 import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
@@ -14,7 +15,7 @@ import { logger } from "@/lib/logger";
 import { HIGHEST_SETTINGS_VERSION } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import type { SettingsRefusal, SettingsSave } from "./answer";
-import { type EditableSettingName, isEditableSetting } from "./definitions";
+import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "./definitions";
 import { answerInMemory, storedSettings } from "./screen";
 import { settingsReadOnly } from "./screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
@@ -50,16 +51,19 @@ type Outcome =
   | { readonly unchanged: true }
   | { readonly version: number; readonly changed: readonly string[]; readonly inForce: boolean };
 
+const BODY_TOO_LARGE = "The request body is larger than this route reads.";
+
 const isText = (value: unknown): value is string => typeof value === "string";
 
-/** Null for a body that is not one of a save. */
-function readRequest(body: Record<string, unknown> | null): SaveRequest | null {
-  if (body === null) return null;
+/** Null for a body that is not one of a save, which one that names more settings than there are to edit is not either. */
+function readRequest(body: unknown): SaveRequest | null {
+  if (!isJsonObject(body)) return null;
   const { baseVersion, set = {}, unset = [], startOver = false } = body;
   // Not held to the numbers JavaScript counts exactly: a row above them is answered as its nearest one and named here.
   if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
   if (!isJsonObject(set) || !Object.values(set).every(isText)) return null;
   if (!Array.isArray(unset) || !unset.every(isText) || typeof startOver !== "boolean") return null;
+  if (Object.keys(set).length + unset.length > EDITABLE_SETTINGS.size) return null;
   return { baseVersion, set: set as Texts, unset, startOver };
 }
 
@@ -73,8 +77,8 @@ function refuse(
   return { refusal: { status, auditReason, body: { error, reason, ...more } } };
 }
 
-const invalid = (problems: Problems, error = "Nothing was saved: some values cannot be used.") =>
-  refuse(400, "settings_invalid", "settings-invalid", error, { problems });
+const invalid = (problems: Problems, error = "Nothing was saved: some values cannot be used.", status = 400) =>
+  refuse(status, "settings_invalid", "settings-invalid", error, { problems });
 
 const conflict = (version: number, error = `Nothing was saved: the stored settings are at version ${version} now.`) =>
   refuse(409, "settings_conflict", "settings-conflict", error, { version });
@@ -159,9 +163,10 @@ function actionOf(request: SaveRequest | null): SettingsAction {
   return Object.keys(request.set).length === 0 ? "discard" : "start-over";
 }
 
-async function carryOut(request: SaveRequest | null, session: UserPayload): Promise<Outcome> {
+async function carryOut(read: BoundedJson, request: SaveRequest | null, session: UserPayload): Promise<Outcome> {
   const readOnly = settingsReadOnly();
   if (readOnly !== null) return refuse(409, "settings_unavailable", readOnly, SETTINGS_READ_ONLY_SENTENCES[readOnly]);
+  if (!read.ok && read.status === 413) return invalid({}, BODY_TOO_LARGE, read.status);
   if (request === null) return invalid({}, INVALID_REQUEST_BODY);
   const { baseVersion: base, startOver } = request;
   const misnamed = problemsOfNames(request);
@@ -244,10 +249,10 @@ function record(request: SaveRequest | null, outcome: Exclude<Outcome, { unchang
   }
 }
 
-/** Carries out the save in `body`, null for a body that is no JSON object, for the administrator of `session`. */
-export async function saveSettings(body: Record<string, unknown> | null, session: UserPayload): Promise<ScreenAnswer> {
-  const request = readRequest(body);
-  const outcome = await carryOut(request, session);
+/** Carries out the save in the body `read` for the administrator of `session`. */
+export async function saveSettings(read: BoundedJson, session: UserPayload): Promise<ScreenAnswer> {
+  const request = read.ok ? readRequest(read.body) : null;
+  const outcome = await carryOut(read, request, session);
   if (!("unchanged" in outcome)) record(request, outcome, session.username);
   if ("refusal" in outcome) return { status: outcome.refusal.status, body: outcome.refusal.body };
   if ("version" in outcome && !outcome.inForce) {

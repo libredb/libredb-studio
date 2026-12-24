@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "@/lib/api/bounded-json";
 import { createErrorResponse } from "@/lib/api/errors";
-import { readJsonObject } from "@/lib/api/json-object-body";
 import { adminRequiredResponse, auditRoleDenial, guardRoute } from "@/lib/api/require-session";
 import { saveSettings } from "@/lib/settings/save";
 import { settingsAnswer } from "@/lib/settings/screen";
 
 const GET_ROUTE = "GET /api/admin/settings";
 const POST_ROUTE = "POST /api/admin/settings";
+
+/** The most bytes of a body this route reads: more than every setting the page edits needs at its longest text. */
+const SETTINGS_BODY_MAX_BYTES = 256 * 1024;
 
 /** No answer of this route is kept by a browser or a proxy, refusals included. */
 function uncached(response: Response): Response {
@@ -45,7 +48,7 @@ export async function POST(request: Request) {
     return uncached(adminRequiredResponse());
   }
   try {
-    const { status, body } = await saveSettings(await readJsonObject(request), guard.session);
+    const { status, body } = await saveSettings(await readBoundedJson(request, SETTINGS_BODY_MAX_BYTES), guard.session);
     return uncached(NextResponse.json(body, { status }));
   } catch (error) {
     return uncached(createErrorResponse(error, { route: POST_ROUTE }));

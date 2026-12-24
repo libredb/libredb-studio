@@ -203,6 +203,7 @@ While the store does not answer, GET still answers 200, with the values read las
 
 - `baseVersion` is the `record.version` the change was made on, 0 for a store without one.
 - `set` maps names to texts, without the space around them, and `unset` lists the stored values to remove; both are optional.
+  Together they name at most as many settings as have a `control`.
 - `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards everything.
 
 A saved value is in force at once on the replica that saved it, and [STORAGE.md](STORAGE.md#the-settings-tables) says when the others follow.
@@ -213,6 +214,7 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | Status | `reason` | When | More |
 |---|---|---|---|
 | 400 | `settings-invalid` | The body, a name or a value cannot be used | `problems`, a sentence for each name |
+| 413 | `settings-invalid` | The body is over 256 KiB | |
 | 403 | `settings-sign-in-again` | `startOver` without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
 | 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
 | 409 | `settings-locked` | A new value for a setting that a variable of the environment holds; removing the stored one is allowed | `names` |
