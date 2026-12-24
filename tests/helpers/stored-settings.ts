@@ -3,8 +3,9 @@
  *
  * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for,
  * `{ unknown: reason }` is one whose value is not known, and a name the test did not give is an error, so no reader is
- * served by accident. In place of values a reason makes every setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of
- * the event loop later, before it resolves: what a test changes there reaches only a caller that waited for the check.
+ * served by accident. In place of values a reason makes every setting unknown for it. It counts the calls of
+ * `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of the event loop later, before it resolves:
+ * what a test changes there reaches only a caller that waited for the check.
  */
 import type { ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
 import {
