@@ -220,7 +220,9 @@ describe("the variables Studio could hold", () => {
     const said = within(region).getByText(
       /^LLM_PROVIDER and LLM_API_URL are saved in Studio, and their lines are gone from the environment\./,
     );
-    expect(said.textContent).toContain("Studio does not use the saved values while the line of LLM_API_KEY is there.");
+    expect(said.textContent).toContain(
+      "While the line of LLM_API_KEY is there, Studio uses that key without the saved values.",
+    );
     expect(said.textContent).toContain(
       "If you copied the key too, delete the line of LLM_API_KEY. Otherwise put the lines of LLM_PROVIDER and LLM_API_URL back. Then restart Studio.",
     );

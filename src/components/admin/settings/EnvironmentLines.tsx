@@ -193,7 +193,7 @@ function LeftBehind({ settings }: { settings: readonly SettingRow[] }) {
   const isOne = places.length === 1;
   return (
     <p className="rounded-lg border border-warning-tint/25 bg-warning-tint/10 p-3 text-warning">
-      {`${inWords(places)} ${are(places)} saved in Studio, and ${isOne ? "its line is" : "their lines are"} gone from the environment. Studio does not use ${saved} while the line of ${KEY} is there. `}
+      {`${inWords(places)} ${are(places)} saved in Studio, and ${isOne ? "its line is" : "their lines are"} gone from the environment. While the line of ${KEY} is there, Studio uses that key without ${saved}. `}
       {key.stored === null
         ? `To use ${saved} with this key, put ${linesOf(places)} back and restart Studio. `
         : `If you copied the key too, delete the line of ${KEY}. Otherwise put ${linesOf(places)} back. Then restart Studio. `}
