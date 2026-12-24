@@ -439,7 +439,7 @@ test.describe("with a model that asks for a key", () => {
       const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
       expect(kept).not.toContain(key);
     };
-    const ready = `Ready. Studio asks ${model.model} at an OpenAI-compatible server.`;
+    const ready = `Set up. Studio asks ${model.model} at an OpenAI-compatible server.`;
     const card = modelCard(page);
     const history = page.getByRole("region", { name: "History" });
     const line = (version: number) =>
@@ -473,7 +473,7 @@ test.describe("with a model that asks for a key", () => {
       await expect(card).toContainText(ready);
       await expect(keyField(page)).toHaveValue("");
       await expect(keyField(page)).toHaveAccessibleDescription(/A key is saved\. It is never shown\./);
-      await expect(agentCard(page)).toContainText("Ready. People can ask the agent about the operator's connections");
+      await expect(agentCard(page)).toContainText("On. People can ask the agent about the operator's connections");
       await expect(listed(page, "LLM_API_KEY")).toContainText("SetSaved here");
       await expectNoKey();
     });
