@@ -59,6 +59,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
     person: who,
     place: at,
     saveOwnConnections: async () => ({ ok: true }),
+    columnValues: () => null,
     readingOf: () => ({}),
   });
   const store = new ConversationStore(settings(place), 1);
@@ -76,6 +77,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
       host={{ masking: null }}
       nameOf={nameOf}
       asks={0}
+      columnValues={() => null}
       isPersonUnread={false}
       onSwitchTo={onSwitchTo}
       onSignIn={onSignIn}
@@ -157,6 +159,24 @@ describe("asking in the panel", () => {
     await press(view, "Show the newest rows in orders");
     expect(server.questions).toMatchObject([{ objective: "Show the newest rows in orders" }]);
     expect(document.activeElement).toBe(view.box());
+  });
+
+  test("the values of columns are named before the first question only where one would send them", async () => {
+    const reading = (declaredColumnValues: boolean) => ({
+      target: { name: "shop_db", engine: engine && { ...engine, declaredColumnValues }, refusals: [] },
+    });
+    const asks = () => ({ except: [] });
+    const values = "the values of columns that hold few different ones";
+    const view = await panel({ ...reading(true), columnValues: asks });
+    const said = () => view.getByTestId("agent-first-open").textContent;
+    expect(said()).toContain(values);
+    await view.again({ ...reading(false), columnValues: asks });
+    expect(said()).not.toContain(values);
+    await view.again({ ...reading(true), columnValues: () => null });
+    expect(said()).not.toContain(values);
+    await view.again({ ...reading(true), columnValues: asks });
+    act(() => view.store.choose("suggest-only"));
+    expect(said()).not.toContain(values);
   });
 
   test("the chosen permission goes with the question and stays with the turn", async () => {

@@ -53,6 +53,7 @@ import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentAttachment } from "./attachments";
+import type { AgentColumnValuesRequest } from "./column-values-request";
 import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
@@ -892,6 +893,12 @@ export interface AgentInventoryKind {
 }
 
 /**
+ * Why the values of columns could not be read: the statement did not complete, its rows are gone, or the provider
+ * package's own function failed or answered what Studio refuses.
+ */
+export type AgentColumnValuesUnread = "READ_REFUSED" | "RESULT_UNAVAILABLE" | "PACKAGE_ANSWER_REFUSED";
+
+/**
  * The inventory itself: what was read, what the kinds MEAN, and whether it is all of it.
  *
  * `truncated` is the field that stops an absence being read as an absence in the database.
@@ -1297,6 +1304,8 @@ export type AgentRunNote = AgentRunEventBase &
         readonly results: number;
         readonly steps: number;
       }
+    /** A drive that went on could not read the values of columns again, so the model worked without them from here. */
+    | { readonly kind: "column-values-unread"; readonly reason: AgentColumnValuesUnread }
   );
 
 /**
@@ -1413,6 +1422,11 @@ export type AgentRunEvent =
        * (#477). A reader folds an entry without one exactly as it always folded it.
        */
       readonly charged?: AgentContextCharge;
+      /**
+       * How many columns had values the model could be shown, or why they could not be read; never a value. Absent where
+       * none were asked for (`column-values.ts`).
+       */
+      readonly columnValues?: { readonly columns: number } | { readonly unread: AgentColumnValuesUnread };
     })
   | (AgentRunEventBase & {
       /**
@@ -2291,6 +2305,8 @@ export interface AgentRunRecord {
   readonly objective: string;
   /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What the question said of the columns whose values may not go to the model; absent, no values are read for it. */
+  readonly columnValues?: AgentColumnValuesRequest;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   /** The run's ledger, in order. The only history there is. */

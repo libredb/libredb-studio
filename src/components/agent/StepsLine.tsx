@@ -12,6 +12,7 @@ function StepBody({ step }: { readonly step: AgentTurnStep }) {
   switch (step.kind) {
     case "schema":
     case "schema-unread":
+    case "column-values-unread":
     case "looked-up":
       return null;
     case "schema-part-unread":

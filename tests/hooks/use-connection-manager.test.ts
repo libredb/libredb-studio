@@ -917,6 +917,33 @@ describe("useConnectionManager", () => {
     expect(result.current.activeConnection!.id).toBe("plain-1");
   });
 
+  test.each([
+    ["turned on", undefined, true],
+    ["turned off", true, undefined],
+  ])("a stored copy of a seed follows the file where column values were %s", async (_, stored, served) => {
+    const copy = { id: "seed:shop", name: "My shop", seedId: "shop", managed: false, agentColumnValues: stored };
+    storage.saveConnection(makeConnection(copy));
+    const seed = { id: "seed:shop", seedId: "shop", managed: false, host: "moved.internal", agentColumnValues: served };
+    mockGlobalFetch({
+      "/api/connections/managed": { ok: true, json: { connections: [makeManagedConnection(seed)] } },
+      "/api/db/health": { ok: true, json: { status: "healthy" } },
+    });
+
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:shop"));
+    // In the storage too, from which the list is read again when a connection is saved or deleted.
+    for (const connection of [
+      result.current.activeConnection,
+      result.current.connections[0],
+      storage.getConnections()[0],
+    ])
+      expect(connection).toMatchObject({ name: "My shop", host: "localhost" });
+    expect(result.current.activeConnection?.agentColumnValues).toBe(served);
+    expect(result.current.connections[0].agentColumnValues).toBe(served);
+    expect(storage.getConnections()[0].agentColumnValues).toBe(served);
+  });
+
   // The rail needs the server's own descriptors, not just the merged list: an
   // editable seed copy is startable by id exactly while it still matches the
   // descriptor it came from, and the merged list has already lost that side.

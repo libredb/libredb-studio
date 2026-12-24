@@ -109,9 +109,21 @@ const SENT: Readonly<Record<AgentPermission, string>> = {
   "server-activity": "your questions, and what the server reports about itself",
 };
 
-/** What leaves for the model, said before the first question. `window` is null while nobody has read it. */
-export function dataNotice(model: string, permission: AgentPermission, window: ModelWindow | null): string {
-  const sent = `Sent to ${model}: ${SENT[permission]}.`;
+const SENT_WITH_COLUMN_VALUES =
+  "your questions, table and column names, the values of columns that hold few different ones, and the rows it reads";
+
+/**
+ * What leaves for the model, said before the first question. `window` is null while nobody has read it, and
+ * `sendsColumnValues` counts only for a question that may read data.
+ */
+export function dataNotice(
+  model: string,
+  permission: AgentPermission,
+  window: ModelWindow | null,
+  sendsColumnValues: boolean,
+): string {
+  const what = permission === "read-data" && sendsColumnValues ? SENT_WITH_COLUMN_VALUES : SENT[permission];
+  const sent = `Sent to ${model}: ${what}.`;
   if (permission !== "read-data" || window === null) return sent;
   return window.basis === "served" && window.setting === undefined
     ? `${sent} Its window is ${figure(window.total)} tokens, read from the model server.`
@@ -179,6 +191,8 @@ export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string 
       return `Read the names of ${counted(step.objectCount, noun.singular, noun.plural)}`;
     case "schema-unread":
       return "The schema could not be read";
+    case "column-values-unread":
+      return "The values of columns could not be read, so the model worked without them";
     case "schema-part-unread":
       return `Could not read ${step.part}`;
     case "read":

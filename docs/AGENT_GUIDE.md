@@ -196,8 +196,9 @@ To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the mod
 - **That path is the agent's only.** A query you run in the editor does not pass through it and is not in the agent's audit trail.
 - **Each query is bounded** in rows and seconds.
   A read over a bound is refused and never cut without a word.
-- **Masked values reach the model as they are.** Masking is for the screen.
+- **Masked values in the rows it reads reach the model as they are.** Masking is for the screen.
   The rows of an answer are masked, and its text is not: the model can write such a value into it.
+  Only the values of columns that a connection can send with the schema leave out the columns a masking rule names ([AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW.md#what-a-run-sends)).
 - **It reads what your connection's login can read**, and no more.
 - **It opens a connection the server can open itself**: a seed connection, or one you keep in Studio's server storage where the operator allows it.
   For any other the panel says why.

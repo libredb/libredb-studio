@@ -242,6 +242,11 @@ export interface PackageFunctionArguments {
   ];
   readonly "/agent/overlay/dialect/statistics/build": readonly [rows: readonly Record<string, unknown>[]];
   readonly "/agent/overlay/dialect/catalogCapture/build": readonly [rows: CatalogRows, kindOf: ComposedKindResolver];
+  readonly "/agent/overlay/dialect/columnValues/compose": readonly [most: number];
+  readonly "/agent/overlay/dialect/columnValues/build": readonly [
+    rows: readonly Record<string, unknown>[],
+    most: number,
+  ];
   readonly "/statementLanguageData/agent/request/reader": readonly [text: string];
   readonly "/editor/dialect/requestFunctions/table": readonly [
     path: readonly string[],
@@ -479,6 +484,8 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "its digit run shape test",
   "/agent/overlay/dialect/statistics/build": "its statistics builder",
   "/agent/overlay/dialect/catalogCapture/build": "its catalog capture",
+  "/agent/overlay/dialect/columnValues/compose": "its read of column values",
+  "/agent/overlay/dialect/columnValues/build": "its builder of column values",
   "/statementLanguageData/agent/request/reader": "its request reader",
   "/editor/dialect/requestFunctions/table": "its tree click request",
   "/editor/dialect/requestFunctions/select": "its Generate Query request",
@@ -545,6 +552,8 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/statistics/build": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogCapture/build": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/columnValues/compose": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/columnValues/build": AGENT_FAILURE_LINE,
   "/statementLanguageData/agent/request/reader": READER_FAILURE_LINE,
   "/editor/dialect/requestFunctions/table": EDITOR_FAILURE_LINE,
   "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,

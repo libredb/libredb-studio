@@ -63,6 +63,7 @@
  * `mock.module`, which has no undo within the process it runs in.
  */
 
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import {
   AGENT_READING_PANELS,
   type HealthInfo,
@@ -3804,8 +3805,9 @@ function topLevelListing(
 /**
  * One server-composed statement, taken as part of a run's grounding.
  *
- * The narrow companion to `readCatalogForGrounding`, for the one composed statement
- * that is not a catalog KIND: an embedded engine's statistics table availability probe, which has
+ * The narrow companion to `readCatalogForGrounding`, for the two composed statements
+ * that are not a catalog KIND: the reading of column values (`column-values.ts`), whose rows go to the
+ * server and which asks for `"catalog"` limits, and an embedded engine's statistics table availability probe, which has
  * to be its own statement because that engine resolves table names at prepare time (see
  * `composeStatisticsAvailabilityProbe`). The caller composes it — this layer neither
  * accepts nor builds SQL from anything a model wrote — and the statement guard,
@@ -3814,12 +3816,14 @@ function topLevelListing(
 export async function readStatementForGrounding(
   context: AgentToolContext,
   request: { readonly sql: string; readonly label: string },
+  resultLimits?: AgentResultLimits,
 ): Promise<AgentToolOutcome> {
   return executeAgentOperation(context, {
     operationId: "sql.query.read",
     sql: request.sql,
     label: request.label,
     grounding: true,
+    ...(resultLimits === undefined ? {} : { resultLimits }),
   });
 }
 
@@ -4909,6 +4913,7 @@ export async function profileTableTool(
  * @param inventory What the drive shows the model of its schema; the tools are offered only where it holds an object
  *   (`offeredTools`).
  * @param share The most tokens the answer may take.
+ * @param values The values of columns this drive read, which `describe_tables` shows.
  */
 export function schemaToolAnswer(
   context: AgentToolContext,
@@ -4916,6 +4921,7 @@ export function schemaToolAnswer(
   name: AgentSchemaToolName,
   input: unknown,
   share: number,
+  values?: AgentColumnValues,
 ): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
@@ -4927,7 +4933,10 @@ export function schemaToolAnswer(
   }
   const parsed = parseToolInput(describeTablesInput, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-  return { kind: "answered", ...describeTables(inventory, parsed.value, options) };
+  return {
+    kind: "answered",
+    ...describeTables(inventory, parsed.value, { ...options, ...(values === undefined ? {} : { values }) }),
+  };
 }
 
 /**

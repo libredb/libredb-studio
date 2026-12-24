@@ -75,6 +75,13 @@ Each request of a run holds these parts, with any permission and on any engine; 
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
+   A column type goes as the provider package writes it, so where that lists the labels of an enumeration, they are in it.
+   No other value of a column is in it, unless the connection's setting for the values of columns is on and the question was asked with **Can read data**.
+   Then a text column of at most 20 different values shows them behind its type, at most 240 characters for one column (`src/lib/agent/column-values.ts`).
+   They come from the statistics the engine keeps, and only where the engine's provider package has a reading for them.
+   A value that stands on more than one row can be among them whatever it is, a person's name or address included.
+   A column named by a built-in masking rule never shows its values, nor does one named by the masking rules of the person who asks, which the browser sends as names with the question, also while masking is switched off.
+   A question that says nothing about masking gets no values.
    A provider may work out a document collection's fields from a sample of stored documents: no value from them is sent, but such a field name is derived from data, and it is sent unless the provider marked it as `sampled`.
    When the reading cannot be taken, a server sentence saying why goes in its place.
    When only the foreign keys or the indexes could not be read, a sentence in the inventory names the part and the reason, which can be the engine's error text.
@@ -83,7 +90,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 
 A question with one of the other two permissions also sends, for what the model asked for:
 
-6. With **Can read data**, more of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
+6. With **Can read data**, more of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, and with `describe_tables` the values of columns where the inventory may show them, at most 5% of the window and 8,000 tokens per answer.
 7. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
    Where not all rows fit, the part is the first rows and, where there is room beside them, the last one.
    The facts hold the smallest and largest value of each column of numbers or dates.
@@ -146,6 +153,10 @@ Studio keeps each question, what was attached to it, the model's text, the state
 The ledger is under `WORKFLOW_LOCAL_DATA_DIR`, or in the database `WORKFLOW_POSTGRES_URL` names.
 The app has no delete: **New**, the limit of 50 in **History** and signing out remove nothing on the server.
 An operator deletes it by removing that data.
+
+The values of columns that were shown with the schema are not kept: the ledger holds how many columns had them, or that they could not be read, and a run that goes on after a stop reads them again.
+The names of the columns that were left out are kept with the question.
+The model's text and statements can repeat a value, as they can repeat a cell of a result.
 
 ## The other AI surfaces
 

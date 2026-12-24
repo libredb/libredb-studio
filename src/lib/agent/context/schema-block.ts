@@ -9,9 +9,12 @@
  * server can reuse what it computed for them. The described tables are a part of their own, because the earlier
  * questions of a conversation stand between the two in a request (#3887).
  *
+ * The values of columns, where a question has them, never cost a table its name or a line its columns.
+ *
  * Names are written by whoever can write to the database, so everything read from it stands inside the untrusted
  * content fence, and the fence is counted inside the share.
  */
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, neutraliseUntrustedMarkers, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import type { AgentInventoryNoun } from "../inventory-noun";
 import { addressSegments } from "../inventory-address";
@@ -19,7 +22,7 @@ import type { AgentContextSnapshot, AgentInventory, AgentInventoryObject } from 
 import type { ContextBudget } from "./budget";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, type RankedQuestion } from "./rank";
-import { LINE_END_WEIGHT, tableLines } from "./table-line";
+import { LINE_END_WEIGHT, tableLines, VALUES_NOTE } from "./table-line";
 import { byName, tableNames, type TableNames } from "./tables";
 
 /** A family is folded to its count only when it is larger than this: a smaller one saves next to nothing. */
@@ -44,6 +47,8 @@ export interface SchemaBlockOptions {
    * the language, so a run without tools is not told.
    */
   readonly advice?: string;
+  /** The values of columns this drive read (`column-values.ts`). */
+  readonly values?: AgentColumnValues;
   /** Tables that earlier statements of the conversation used. */
   readonly forced?: readonly string[];
   /** What was written about the schema beside this block, in tokens: it is paid from the same share, before the columns. */
@@ -267,7 +272,7 @@ export function schemaBlock(
 ): SchemaBlock {
   const { noun, tools } = options;
   const names = tableNames(snapshot);
-  const lines = tableLines(snapshot, names);
+  const lines = tableLines(snapshot, names, options.values);
   const form = { types: true, indexes: false };
   const share = weightWithin(Math.max(0, options.budget.schema - (options.taken ?? 0)));
   const compose = (preface: string | undefined, body: readonly string[], closing: string): string =>
@@ -295,12 +300,20 @@ export function schemaBlock(
 
   const count = countOf(snapshot, snapshot.objects, noun);
   const only = snapshot.objects.length === 1;
-  const all = compose(
-    options.preface,
-    [...lead, ...snapshot.objects.map((table) => lines.whole(table, form))],
-    `${count}. ${only ? "It is" : "All of them are"} described above.`,
-  );
-  if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+  const plain = snapshot.objects.map((table) => lines.whole(table, form));
+  const valued = snapshot.objects.map((table) => lines.whole(table, form, share));
+  // With the values where every line fits with them, and otherwise without any.
+  for (const described of [
+    ...(valued.some((line, at) => line !== plain[at]) ? [[VALUES_NOTE, ...valued]] : []),
+    plain,
+  ]) {
+    const all = compose(
+      options.preface,
+      [...lead, ...described],
+      `${count}. ${only ? "It is" : "All of them are"} described above.`,
+    );
+    if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+  }
 
   const ranked = rankTables(snapshot, question, options.forced);
   const closing = (described: number): string =>
@@ -316,21 +329,23 @@ export function schemaBlock(
             ranked.anyReference ? `the ones most other ${noun.plural} refer to` : "in the order of their names"
           }.${tools ? " Search with the words the schema uses." : ""}`,
         ];
-  const heading = [
+  const headingOf = (withValues: boolean): readonly string[] => [
     ...unmatched,
+    ...(withValues ? [VALUES_NOTE] : []),
     unmatched.length > 0 ? "With their columns:" : "With their columns, the closest to the question first:",
   ];
   const named = (list: string): string => compose(options.preface, [...lead, list], "");
-  const chosen = (described: readonly string[], count: number): string =>
-    compose(undefined, [...heading, ...described], closing(count));
+  const chosen = (described: readonly string[], count: number, withValues: boolean): string =>
+    compose(undefined, [...headingOf(withValues), ...described], closing(count));
   // The frame is measured with the widest count, so the counts written at the end never pass the share.
-  const frame = tokenWeight(named("")) + tokenWeight(chosen([""], snapshot.objects.length));
+  const frame =
+    tokenWeight(named("")) + tokenWeight(chosen([""], snapshot.objects.length, (options.values?.size ?? 0) > 0));
   const list = namesList(snapshot, names, noun, Math.min(weightWithin(options.budget.names), share - frame));
   const words = new Set(questionWords(question).keys());
   const filled = lines.fill(ranked.tables, form, words, share - frame - tokenWeight(neutraliseUntrustedMarkers(list)));
   return {
     names: named(list),
-    tables: chosen(filled.lines, filled.described.length),
+    tables: chosen(filled.lines, filled.described.length, filled.valued),
     described: filled.described,
   };
 }

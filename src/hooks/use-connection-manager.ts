@@ -728,8 +728,13 @@ export function useConnectionManager(storageReady = false) {
           // managed:false — editable user copy
           if (mc.seedId && dismissed.has(mc.seedId)) continue; // user deleted it; do not re-add
           const existingCopy = userConns.find((uc: DatabaseConnection) => uc.seedId === mc.seedId);
-          if (existingCopy) {
+          if (existingCopy && existingCopy.agentColumnValues === mc.agentColumnValues) {
             merged.push(existingCopy);
+          } else if (existingCopy) {
+            // The server goes by the file, so the copy does too. Stored, because a save or a delete reads the list again.
+            const followed: DatabaseConnection = { ...existingCopy, agentColumnValues: mc.agentColumnValues };
+            storage.followSeed(followed);
+            merged.push(followed);
           } else {
             const userCopy: DatabaseConnection = { ...mc, createdAt: new Date(mc.createdAt), managed: false };
             storage.saveConnection(userCopy);

@@ -23,6 +23,7 @@ import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import {
   activationRowActionForKind,
@@ -161,6 +162,7 @@ export default function Studio() {
   // 1.5. Storage sync (write-through cache for server mode)
   const {
     isReady: storageReady,
+    hasServerRows,
     syncError: storageSyncError,
     hold: storageHold,
     refusedKeys,
@@ -698,6 +700,8 @@ export default function Studio() {
       managed: false,
       // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
       mcp: undefined,
+      // Sending values to the model is such an act too.
+      agentColumnValues: undefined,
     });
     setIsConnectionModalOpen(true);
   }, []);
@@ -872,6 +876,12 @@ export default function Studio() {
     [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
   );
 
+  // Read from the storage at each call, because the server's rules arrive there after the first render.
+  const readMasking = useCallback((): MaskingRules => {
+    if (!storageReady || !hasServerRows || storageHold !== null) return "unread";
+    return loadMaskingConfig();
+  }, [storageReady, hasServerRows, storageHold]);
+
   const agent = useAgentShell({
     enabled: agentEnabled,
     person: user?.username === undefined ? null : sessionPrincipal({ ...user, username: user.username }),
@@ -881,6 +891,7 @@ export default function Studio() {
     connections: conn.connections,
     engineCatalog,
     saveOwnConnections: flushStorage,
+    readMasking,
   });
 
   const setAgentSheetOpen = agent.sheet.onOpenChange;
@@ -1589,6 +1600,7 @@ export default function Studio() {
         nameOf={agent.nameOf}
         ref={agentPanelRef}
         asks={agentEntries.asks}
+        columnValues={agent.columnValues}
         onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}
@@ -2109,6 +2121,7 @@ export default function Studio() {
         onCloseConnectionModal={closeConnectionModal}
         onConnectConnection={handleConnect}
         ownConnections={conn.ownConnections}
+        readMasking={readMasking}
         createTableModalOpen={createTableOpenedOn !== null}
         createTableContainer={createTableOpenedOn?.container}
         onCloseCreateTable={closeCreateTable}

@@ -104,7 +104,7 @@ export class TurnSteps {
     ]);
   }
 
-  captured({ snapshot, tableCount }: EventOf<"context-captured">): void {
+  captured({ snapshot, tableCount, columnValues }: EventOf<"context-captured">): void {
     const unlisted = snapshot === undefined ? undefined : unlistedInventoryReason(snapshot);
     if (unlisted !== undefined) {
       this.list.push({ kind: "schema-part-unread", part: "the schema", reason: unlisted });
@@ -112,6 +112,7 @@ export class TurnSteps {
       return;
     }
     this.schema(tableCount, snapshot === undefined ? { named: [], notNamed: 0 } : inventoryGaps(snapshot));
+    if (columnValues !== undefined && "unread" in columnValues) this.list.push({ kind: "column-values-unread" });
   }
 
   /** The recorded detail holds the engine's own text and is not repeated. */

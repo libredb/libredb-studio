@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type AgentRunConnection, catalogField } from "@/hooks/use-connection-payload";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { columnValuesOf, type MaskingRules } from "@/lib/agent/column-values-masking";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { railLanguageOf } from "@/lib/agent/posture";
 import { readStatementTables } from "@/lib/agent/statement-tables";
 import { type ClientCatalog, engineOf } from "@/lib/catalog/client-catalog";
@@ -27,6 +29,8 @@ interface ShellState {
   readonly connections: readonly DatabaseConnection[];
   readonly engineCatalog: ClientCatalog;
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
+  /** The person's masking rules as they are at the call. */
+  readonly readMasking: () => MaskingRules;
 }
 
 export interface AgentShell {
@@ -35,6 +39,8 @@ export interface AgentShell {
   readonly target: AgentTarget | null;
   readonly place: ConversationPlace | null;
   readonly nameOf: (connectionId: string) => string | null;
+  /** What a question here asks for of the values of columns, null for none. */
+  readonly columnValues: () => AgentColumnValuesRequest | null;
   /** The panel under 768 px. Beside the editor it is always open. */
   readonly sheet: AgentSheet;
   /** Opens the panel where it is a sheet. */
@@ -51,6 +57,7 @@ export function useAgentShell({
   connections,
   engineCatalog,
   saveOwnConnections,
+  readMasking,
 }: ShellState): AgentShell {
   const [rows] = useState(() => new ResultRows());
   const target = useMemo(() => agentTarget(connection, resolved, engineCatalog), [connection, resolved, engineCatalog]);
@@ -72,8 +79,17 @@ export function useAgentShell({
     },
     [engineCatalog, connections],
   );
+  const sendsColumnValues = connection?.agentColumnValues === true;
+  const columnValues = useCallback(() => {
+    if (!sendsColumnValues) return null;
+    const answer = columnValuesOf(readMasking());
+    return "request" in answer ? answer.request : null;
+  }, [sendsColumnValues, readMasking]);
   const conversation = useConversation(
-    useMemo(() => ({ person, place, saveOwnConnections, readingOf }), [person, place, saveOwnConnections, readingOf]),
+    useMemo(
+      () => ({ person, place, saveOwnConnections, columnValues, readingOf }),
+      [person, place, saveOwnConnections, columnValues, readingOf],
+    ),
   );
   const nameOf = useCallback((id: string) => connectionOfId(connections, id)?.name ?? null, [connections]);
 
@@ -87,5 +103,5 @@ export function useAgentShell({
   const sheet = useMemo(() => ({ open: open && isMobile, onOpenChange: setOpen }), [open, isMobile]);
   const show = useCallback(() => setOpen(isMobile), [isMobile]);
 
-  return { conversation, rows, target, place, nameOf, sheet, show };
+  return { conversation, rows, target, place, nameOf, columnValues, sheet, show };
 }

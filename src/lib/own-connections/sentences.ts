@@ -172,6 +172,28 @@ export const OWN_CONNECTIONS_AVAILABLE_SENTENCE =
 export const SEED_CONNECTION_AI_ACCESS_SENTENCE =
   "This connection comes from the operator's seed file, so its AI access is set there.";
 
+/** What the AI access panel says of a seed connection that sends the values of columns, and of one that does not. */
+export const SEED_COLUMN_VALUES_ON_SENTENCE =
+  "With Can read data, the agent's model is sent the values of columns with few different values. Masked columns are left out.";
+export const SEED_COLUMN_VALUES_OFF_SENTENCE =
+  "The values of columns with few different values are not sent to the agent's model.";
+
+/** Why no values of columns are sent on a connection that has them on: one sentence per reason. */
+export const COLUMN_VALUES_RULES_UNREAD_SENTENCE =
+  "No values are sent, because your masking rules could not be read from the server yet.";
+
+export function columnValuesPatternSentence(rule: string): string {
+  return `No values are sent, because your masking rule ${rule} is a pattern, and only plain column names can be left out.`;
+}
+
+export function columnValuesNameTooLongSentence(rule: string, most: number): string {
+  return `No values are sent, because your masking rule ${rule} holds a column name longer than ${most} characters.`;
+}
+
+export function columnValuesTooManyNamesSentence(most: number): string {
+  return `No values are sent, because your masking rules hold more than ${most} column names.`;
+}
+
 /** What the AI access panel says in place of the agent credential fields of an engine that takes none. */
 export function ownNoAgentCredentialSentence(engineLabel: string): string {
   return `${engineLabel} takes no agent credential: any read of this connection runs under its own login, where ${engineLabel} accepts that login as read-only.`;

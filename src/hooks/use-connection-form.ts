@@ -129,12 +129,13 @@ const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
   group: "preserved",
   managed: "preserved",
   seedId: "preserved",
-  // The AI access panel's boxes own the agent credential and the MCP tick (#3632): emptying a box, or unticking, has to
+  // The AI access panel's boxes own the agent credential, the MCP tick and the column values tick (#3632): emptying a box, or unticking, has to
   // CLEAR it. Where no panel is drawn (the published library) no control changes them, so an edit saves them as loaded.
   agentUser: "edited",
   agentPassword: "edited",
   agentReadRoots: "preserved",
   mcp: "edited",
+  agentColumnValues: "edited",
 };
 
 const SSL_OWNERSHIP: Record<keyof SSLConfig, FieldOwnership> = {
@@ -250,6 +251,7 @@ export const CONNECTION_FORM_DEFAULTS = {
   agentUser: "",
   agentPassword: "",
   mcp: false,
+  agentColumnValues: false,
   // Every core field the dialog's one renderer draws, as the empty box, which is also where choosing an engine starts
   // it. A leftover credential, context or choice would reach the next connection, another server,
   // as one nobody typed for it, so each is reset with the rest.
@@ -294,10 +296,11 @@ const TARGET_SCOPED: Record<keyof ConnectionFormDefaults, boolean> = {
   sshPassword: false,
   sshPrivateKey: false,
   sshPassphrase: false,
-  // An agent credential signs in to the server it was typed for, as the login does; the MCP tick says nothing about it.
+  // An agent credential signs in to the server it was typed for, as the login does; the two ticks say nothing about it.
   agentUser: true,
   agentPassword: true,
   mcp: false,
+  agentColumnValues: false,
 };
 
 const TARGET_SCOPED_FIELDS = (Object.keys(TARGET_SCOPED) as (keyof ConnectionFormDefaults)[]).filter(
@@ -817,6 +820,7 @@ export function useConnectionForm({
   const [agentUser, setAgentUser] = useState(D.agentUser);
   const [agentPassword, setAgentPassword] = useState(D.agentPassword);
   const [mcp, setMcp] = useState(D.mcp);
+  const [agentColumnValues, setAgentColumnValues] = useState(D.agentColumnValues);
 
   // Every connection-scoped setter but the drawn fields', keyed like the defaults. A mapped type over the defaults'
   // keys, so a field added to CONNECTION_FORM_DEFAULTS without a setter here fails the
@@ -858,6 +862,7 @@ export function useConnectionForm({
       agentUser: setAgentUser,
       agentPassword: setAgentPassword,
       mcp: setMcp,
+      agentColumnValues: setAgentColumnValues,
     }),
     [],
   );
@@ -1036,6 +1041,7 @@ export function useConnectionForm({
       setAgentUser(editConnection.agentUser ?? "");
       setAgentPassword(editConnection.agentPassword ?? "");
       setMcp(editConnection.mcp === true);
+      setAgentColumnValues(editConnection.agentColumnValues === true);
       // SSL
       if (editConnection.ssl) {
         setSSLMode(editConnection.ssl.mode);
@@ -1315,6 +1321,10 @@ export function useConnectionForm({
       ...(agentUser !== "" ? { agentUser } : {}),
       ...(agentPassword !== "" ? { agentPassword } : {}),
       ...(mcp ? { mcp: true } : {}),
+      // Only for an engine that declares the reading, which is where the panel draws the tick: a type switch keeps it.
+      ...(agentColumnValues && servedEngine(engineCatalog, engine).declaredColumnValues
+        ? { agentColumnValues: true }
+        : {}),
     });
   }, [
     sslMode,
@@ -1344,6 +1354,7 @@ export function useConnectionForm({
     agentUser,
     agentPassword,
     mcp,
+    agentColumnValues,
     fieldValues,
     declaredValues,
     engineCatalog,
@@ -1920,6 +1931,8 @@ export function useConnectionForm({
     setAgentPassword,
     mcp,
     setMcp,
+    agentColumnValues,
+    setAgentColumnValues,
 
     // Handlers
     handleTestConnection,
