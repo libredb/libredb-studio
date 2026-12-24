@@ -144,8 +144,8 @@ export function McpSettings() {
         </h2>
         {status.state === "off" && (
           <p>
-            MCP is off on this server. An administrator turns it on under Admin, Settings, or an operator sets
-            LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.
+            MCP is off on this server. An administrator turns it on under Admin, Settings where that page can change it,
+            or an operator sets LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.
           </p>
         )}
         {status.state === "unknown" && (

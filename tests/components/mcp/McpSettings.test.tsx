@@ -67,7 +67,7 @@ describe("the states", () => {
     });
     const { findByText, queryByRole } = render(<McpSettings />);
     const sentence =
-      "MCP is off on this server. An administrator turns it on under Admin, Settings, or an operator sets LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.";
+      "MCP is off on this server. An administrator turns it on under Admin, Settings where that page can change it, or an operator sets LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.";
     expect(await findByText(sentence)).toBeTruthy();
     expect(await findByText("LIBREDB_MCP_ENABLED is off: set it to true, on or 1 to enable MCP")).toBeTruthy();
     expect(queryByRole("button", { name: "Create token" })).toBeNull();
