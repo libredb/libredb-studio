@@ -87,11 +87,14 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
+/** MCP is off on every server of these cases. */
+const mcp = { on: false, sentence: null };
+
 describe("the state of the model", () => {
   test("the first card of the page says what is missing", async () => {
     const sentence = "Gemini API key is required.";
     const off = { on: false, sentence };
-    const { view, form } = await card(over({}, { states: { ai: off, agent: off } }));
+    const { view, form } = await card(over({}, { states: { ai: off, agent: off, mcp } }));
     expect(view.getAllByRole("form")[0]).toBe(form);
     expect(within(form).getAllByText(sentence)).toHaveLength(1);
     expect(within(form).queryByText(/^Ready/)).toBeNull();
@@ -127,7 +130,7 @@ describe("the state of the model", () => {
     expect(third.inside.getByText("Ready. Studio asks OpenAI.")).not.toBeNull();
     third.view.unmount();
     const agent = { on: false, sentence: "The agent is switched off." };
-    const second = await card(over(OPENAI, { states: { ai: { on: true, sentence: null }, agent } }));
+    const second = await card(over(OPENAI, { states: { ai: { on: true, sentence: null }, agent, mcp } }));
     expect(second.inside.getByText("The agent does not run: The agent is switched off.")).not.toBeNull();
   });
 });
@@ -150,7 +153,7 @@ describe("a setup", () => {
     const ai = { on: false, sentence: missing };
     const { choose, submit, inside, view } = await card(over());
     await choose("Model provider", "OpenAI (openai)");
-    const states = { ai, agent: ai };
+    const states = { ai, agent: ai, mcp };
     posts = [{ json: over({ saved: { LLM_PROVIDER: "openai" } }, { ...version(4), states }) }];
     await submit();
     const told = inside.getByText(`The model cannot be asked yet: ${missing}`);
