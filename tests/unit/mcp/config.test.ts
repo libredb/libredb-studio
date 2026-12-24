@@ -23,12 +23,7 @@ import {
   readMcpTokenTtlDays,
   readMcpUrl,
 } from "@/lib/mcp/config";
-import {
-  launcherMcpUrl,
-  MCP_DEFAULT_URL_ENV,
-  type SettingSource,
-  type UnknownReason,
-} from "@/lib/settings/values";
+import { launcherMcpUrl, MCP_DEFAULT_URL_ENV, type SettingSource, type UnknownReason } from "@/lib/settings/values";
 import {
   NOTHING_FOR_MCP,
   type StoredTexts,

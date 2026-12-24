@@ -3,12 +3,7 @@
  * label written in words, each replaceable and each removable with null, plus tokens minted at run
  * time with the test JWT_SECRET, never committed ones.
  */
-import {
-  MCP_ENABLED_ENV,
-  MCP_TOKEN_LABEL_ENV,
-  MCP_TOKEN_TTL_DAYS_ENV,
-  MCP_URL_ENV,
-} from "@/lib/mcp/config";
+import { MCP_ENABLED_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV, MCP_URL_ENV } from "@/lib/mcp/config";
 import { mintMcpToken, type McpTokenOwner } from "@/lib/mcp/token";
 import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { MCP_TEST_URL } from "./mcp-harness";
