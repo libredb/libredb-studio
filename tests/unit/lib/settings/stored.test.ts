@@ -111,17 +111,17 @@ function edit(from: string, to: string): SettingsVersionRow {
   return row;
 }
 
-/** Whether `promise` settles without a wait: within a few turns of the event loop. */
-async function atOnce(promise: Promise<unknown>): Promise<boolean> {
-  let settled = false;
-  void promise.then(() => {
-    settled = true;
-  });
-  for (let turn = 0; turn < 5 && !settled; turn += 1) {
+/** A few turns of the event loop, for what goes on behind a caller that did not wait for it. */
+async function turns(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after the other.
     await new Promise((resolve) => setImmediate(resolve));
   }
-  return settled;
+}
+
+/** Whether `promise` settles without a wait: within a few turns of the event loop. */
+function atOnce(promise: Promise<unknown>): Promise<boolean> {
+  return Promise.race([promise.then(() => true), turns().then(() => false)]);
 }
 
 const stored = (text: string) => ({ from: "store", text }) as const;
@@ -186,7 +186,7 @@ describe("when the store is read", () => {
     expect(performance.now() - started).toBeGreaterThanOrEqual(WAIT - 2);
     // It gave up, so it starts no read of its own once the store answers.
     release();
-    await atOnce(Promise.resolve(false));
+    await turns();
     expect(store.reads).toBe(1);
 
     const hangsAgain = store.hang();
@@ -246,7 +246,7 @@ describe("a store that does not answer", () => {
     await service.upToDate();
     clocks.running = 5001;
     await service.upToDate();
-    await atOnce(Promise.resolve(false));
+    await turns();
     expect(linesWith("did not answer")).toHaveLength(1);
     expect(linesWith("connect ECONNREFUSED")).toHaveLength(1);
 
@@ -256,7 +256,7 @@ describe("a store that does not answer", () => {
     const caller = service.upToDate();
     expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "unread" });
     await caller;
-    await atOnce(Promise.resolve(false));
+    await turns();
     expect(service.read(UPLOAD)).toEqual(stored("5"));
     expect(service.snapshot().failing).toBe(false);
     expect(linesWith("answers again")).toHaveLength(1);
@@ -322,7 +322,7 @@ describe("a save", () => {
     const release = store.hang();
     const check = service.upToDate();
     const save = service.write(change(7, { values: { [UPLOAD]: "9" } }));
-    await atOnce(save);
+    await turns();
     expect(store.rows).toHaveLength(2);
     release();
     await check;

@@ -114,6 +114,7 @@ It prints one banner that names every variable to fix and never prints a secret,
 - Custom connections, the embedded samples, seed files and discovery: the governance source is the only catalog of connections.
 - The server's own cloud identity, for every provider package that offers a metadata endpoint.
 - MCP and the agent, until a later Studio release runs them under governance.
+- The settings stored in Studio's own server store: under governance they are neither read nor used ([STORAGE.md](STORAGE.md#the-settings-tables)).
 
 A governed connection carries no agent credential: a definition holding `agentUser` or `agentPassword` is skipped as `DEFINITION_HAS_SECRET`, and an envelope has no agent key.
 So for an engine MCP reads only under an agent credential, a row's `mcp_enabled` is left off and the row is still served.

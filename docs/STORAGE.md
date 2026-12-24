@@ -477,7 +477,8 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-This version neither writes nor reads a row in them yet.
+This version writes no row in them yet.
+A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
@@ -486,7 +487,18 @@ This version neither writes nor reads a row in them yet.
   Nothing else removes a row here, so whoever deletes versions with SQL leaves the sealed values in place.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
-The version that reads the settings will refuse a document that was not signed with its key, so a row edited with SQL will not be used, and neither will a row signed under another key.
+Studio refuses a document that was not signed with its key, so a row edited with SQL is not used, and neither is a row signed under another key.
+A Studio that is running keeps the values it read last, also when it finds the newest versions deleted.
+A Studio that starts on a refused row uses none of the stored values, and what depends on one is off or keeps its default until the row is genuine again.
+
+Studio reads the tables in one check when work begins, such as a request or an agent run, at most every 5 seconds, and nothing polls them.
+So a change reaches every other replica with its first request more than 5 seconds after its last check.
+A request waits at most 2 seconds for the store; while the store does not answer, requests stop waiting and the values read last stay in force.
+Until the store has answered once since the start, Studio does not know what is stored: a download and an upload answer 503, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
+
+`LIBREDB_STORED_SETTINGS=false` is the way back to the environment alone when the settings page or the store cannot help.
+Studio then does not read the tables, and the stored values are used again once the variable is gone.
+Stored settings are also not used under governance ([GOVERNANCE.md](GOVERNANCE.md#what-governance-mode-switches-off)).
 
 The highest version Studio writes is 2147483647, and no save can follow it.
 Studio never gets there by itself, so such a row was written outside Studio.
@@ -753,6 +765,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - The connection survives; only the unreadable fields are left out, so the password box is empty.
 - The server log names each value: `Stored connection secrets could not be decrypted: N field(s) were omitted: <id> <field> (unopenable), ...`.
 - Nothing is deleted by the read.
+- Stored settings are not in force under the new key ([The settings tables](#the-settings-tables)): an administrator has to confirm them, and a stored secret has to be typed again.
 - An account with a second factor cannot sign in with its password until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.
@@ -922,6 +935,11 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **`GET /api/storage` returns credentials in plaintext to their signed-in owner**, so the connection dialog can show a saved password for editing.
 - **Readable fields are not authenticated.**
   A change to an identity field outside Studio makes the sealed values unreadable instead of sending them elsewhere, but `host`, `name` and the other readable fields are not tamper-proof.
+- **An older version of the stored settings is genuine too.**
+  Whoever can write to the store can delete the newest versions, or all of them.
+  A running Studio notices and keeps its values; one that starts afterwards cannot tell, and uses the older version or none.
+- **Whoever can write to the store can make the stored settings unusable**, though not make them say something else.
+  `LIBREDB_STORED_SETTINGS=false` starts Studio without them.
 
 ## Troubleshooting
 
