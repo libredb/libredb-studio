@@ -17,6 +17,7 @@ import {
   DOWNLOAD,
   historyLine,
   limitRows,
+  modelRows,
   REVERT_PATH,
   revertChange,
   revertPreview,
@@ -561,6 +562,29 @@ describe("going back", () => {
     expect((view.getByLabelText("Largest upload") as HTMLInputElement).value).toBe("5");
     // The sentence stands under the heading, which can be far above the button that was pressed.
     await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("heading", { name: "History" })));
+  });
+
+  describe("that removes the saved key", () => {
+    const withModel = (answer: SettingsAnswer, model: Parameters<typeof modelRows>[0]) => ({
+      ...answer,
+      settings: [...answer.settings, ...modelRows(model)],
+    });
+    const TYPE_AGAIN = `${DONE} Removed with it: API key. Type it again under AI model.`;
+    const NAMED = `${DONE} Removed with it: API key.`;
+
+    test.each<[string, RevertPreview["key"], Parameters<typeof modelRows>[0], string]>([
+      ["says so, with where to type it again", "removed", {}, TYPE_AGAIN],
+      ["asks for none where a variable holds it", "removed", { environment: { LLM_API_KEY: "set" } }, NAMED],
+      ["asks for none where one is saved again", "removed", { key: true }, NAMED],
+      ["says nothing of one that stays", "stays", { key: true }, DONE],
+      ["says nothing where there was none", "none", {}, DONE],
+    ])("%s", async (_what, key, model, sentence) => {
+      const { view, dialog } = await opened({ key }, withModel(NOW, { key: key !== "none" }));
+      posts = [{ json: withModel(BACK, model) }];
+      fireEvent.click(confirm(dialog));
+      await isGone(view);
+      expect(view.getByText(sentence)).not.toBeNull();
+    });
   });
 
   test("closed without going back, gives the keyboard to the heading where the button is no longer there", async () => {

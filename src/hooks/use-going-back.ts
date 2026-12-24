@@ -80,11 +80,24 @@ function isCarriedOut(history: SettingsAnswer["history"], sent: RevertPreview): 
   return history?.some((line) => line.version === sent.base + 1 && line.wentBackTo === sent.version) ?? false;
 }
 
-function carriedOutSentence({ record }: SettingsAnswer, { base, version }: RevertPreview): string {
+/** Names the saved key as gone, as a save does, and where to type it again unless one is there already. */
+function keyGoneSentences({ settings }: SettingsAnswer): string[] {
+  return settings
+    .filter(({ group, secret }) => group === "ai" && secret)
+    .map(({ label, stored, lockedBy }) => {
+      const isMissing = stored === null && lockedBy === null;
+      return `Removed with it: ${label}.${isMissing ? " Type it again under AI model." : ""}`;
+    });
+}
+
+function carriedOutSentence(answer: SettingsAnswer, { base, version, key }: RevertPreview): string {
   const own = base + 1;
-  return record.version === own
-    ? `Version ${own} is in force, with the values of version ${version}.`
-    : `Version ${own} was saved with the values of version ${version}, and version ${record.version} came after it.`;
+  const newest = answer.record.version;
+  const what =
+    newest === own
+      ? `Version ${own} is in force, with the values of version ${version}.`
+      : `Version ${own} was saved with the values of version ${version}, and version ${newest} came after it.`;
+  return [what, ...(key === "removed" ? keyGoneSentences(answer) : [])].join(" ");
 }
 
 /** Whether Studio refused the write, so that it saved nothing. */
