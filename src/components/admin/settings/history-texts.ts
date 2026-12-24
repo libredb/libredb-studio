@@ -1,6 +1,6 @@
 /** What the page says about the versions of the stored settings, and about going back to one. */
 import type { HistoryLine, SettingRow, SettingsRecord } from "@/lib/settings/answer";
-import type { SettingTexts } from "./SettingsDrafts";
+import type { SettingTexts } from "./setting-texts";
 
 /** The id of the card's heading, which the page links to and which gets the keyboard where a button went away. */
 export const HISTORY_HEADING = "settings-history";

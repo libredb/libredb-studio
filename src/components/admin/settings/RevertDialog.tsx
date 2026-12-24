@@ -14,13 +14,14 @@ import { Spinner } from "@/components/ui/spinner";
 import type { AskedVersion, GoingBack } from "@/hooks/use-going-back";
 import type { RevertChange, RevertPreview, SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { goBackId } from "./history-texts";
-import { MCP_LABEL } from "./mcp-change";
 import { savedTextsMoveTypedKey } from "./model-drafts";
 import { meaning, SWITCH } from "./SettingField";
 import type { SettingTexts } from "./setting-texts";
 import { LoadAgain, SignInElsewhere } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { isFocusLost } from "./use-kept-focus";
+
+const MCP_LABEL = "LIBREDB_MCP_TOKEN_LABEL";
 
 /**
  * What going back to a version would change, and the button that does it. While that runs the dialog stays, so that what

@@ -15,7 +15,7 @@ import {
   labelsOf,
   listedText,
 } from "./history-texts";
-import type { SettingTexts } from "./SettingsDrafts";
+import type { SettingTexts } from "./setting-texts";
 import { LoadAgain } from "./SettingsNotices";
 
 /** How many names a line shows before it is asked for the others. */
