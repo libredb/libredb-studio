@@ -53,8 +53,8 @@ While the reason is `SETTINGS_UNKNOWN`, no question begins, and the agent's rout
 A question that is being answered goes on with the configuration it began with.
 A question that was accepted and not begun ends as failed with the reason `internal`, and the server log names the setting.
 
-While the agent is off for a reason that is known, its routes answer 404 with the code `AGENT_OFF`, or `LLM_UNCONFIGURED` where no model is set up.
-The panel then says that an administrator switched the agent off, or that no model is set up, and keeps the conversation.
+While the agent is switched off, held off or without a model, its routes answer 404 with the code `AGENT_OFF`, or `LLM_UNCONFIGURED` where no model is set up.
+The panel then says that the agent is switched off, or that no model is set up, and keeps the conversation.
 The conversations are listed again once the agent is on.
 **Stop** works in all of these states; only under a hold is it off too.
 
@@ -396,6 +396,7 @@ An objective is at most 4,000 characters.
 
 One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default and also while its stored value is not known.
 Raise it for a local model; a value that is not a positive whole number is ignored, and the value is capped below half the smallest workflow deadline.
+A model's own `turnTimeoutMs` ([llms/model-tuning.md](./llms/model-tuning.md)) wins over it, and a question under way keeps the value it began with.
 `AGENT_MODEL_TUNING_PATH` points at a JSON file of per-model settings that replaces Studio's measured entry for each model it names; [llms/model-tuning.md](./llms/model-tuning.md) has the format.
 A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
 
@@ -640,7 +641,7 @@ What a user lost:
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 | `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `LLM_CONTEXT_WINDOW`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
 `LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read from the environment first, then from the stored settings ([STORAGE.md](STORAGE.md#the-settings-tables)).
+They are read on each use, as `LLM_CONTEXT_WINDOW`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

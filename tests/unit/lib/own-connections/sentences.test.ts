@@ -22,7 +22,7 @@ import {
 } from "@/lib/own-connections/sentences";
 
 const SWITCH_OFF =
-  "Agent, Plan and MCP are off for your own connections on this server. The operator who runs Studio turns them on by setting LIBREDB_AI_ON_USER_CONNECTIONS to true.";
+  "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.";
 const STORAGE_LOCAL =
   "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.";
 const CUSTOM_CONNECTIONS_OFF =

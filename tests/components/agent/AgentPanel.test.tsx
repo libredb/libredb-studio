@@ -581,7 +581,7 @@ describe("History", () => {
 
   test("Check again stands beside an agent that is off only where a conversation is open", async () => {
     const off = () => json({ error: "off", code: ApiErrorCode.AGENT_OFF, statusCode: 404 }, 404);
-    const said = "An administrator switched the agent off. Your conversations are kept.";
+    const said = "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.";
     const view = await panel();
     server.instead.set("POST /api/agent/runs", off);
     await ask(view, "Who?");

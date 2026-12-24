@@ -9,6 +9,7 @@ import { failureOfCause } from "@/components/agent/conversation-wire";
 import { ResultRows } from "@/components/agent/result-rows";
 import type { AgentTurn } from "@/components/agent/turn-types";
 import type { TurnHost } from "@/components/agent/Turn";
+import { ApiErrorCode } from "@/lib/api/error-codes";
 import { AgentConversationServer, json } from "../../helpers/agent-conversation-server";
 import { plantResizeObserver, sizeOf } from "../../helpers/agent-scroll";
 import { agentTurn, turnResult } from "../../helpers/agent-turn";
@@ -227,6 +228,27 @@ describe("the rows of the answers", () => {
     expect(first.getAllByRole("cell")[0].textContent).toBe("Acme");
     fireEvent.click(first.getByRole("button", { name: /^Show all/ }));
     expect(onShowRows).toHaveBeenCalledWith(expect.objectContaining({ runId: "arun_1" }), "Question 1");
+  });
+
+  test("the card says that the agent is off, and other refusals in the server's words", async () => {
+    const server = new AgentConversationServer();
+    const result = { runId: "arun_1", correlationId: "c1", resultId: "r1" };
+    const refusals = [
+      [
+        json({ error: "x", code: ApiErrorCode.AGENT_OFF }, 404),
+        "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+      ],
+      [json({ error: "The server says why." }, 409), "The server says why."],
+    ] as const;
+    for (const [refusal, sentence] of refusals) {
+      server.instead.set(HELD(1), () => refusal.clone());
+      server.instead.set("POST /api/agent/runs/arun_1/results/r1/read", () => refusal.clone());
+      const rows = new ResultRows();
+      await rows.read(result);
+      expect(rows.of(result)).toEqual({ state: "unreadable", sentence });
+      await rows.readAgain(result);
+      expect(rows.of(result)).toEqual({ state: "unreadable", sentence });
+    }
   });
 });
 

@@ -10,7 +10,7 @@ import type { AgentPermission } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
-import { refusedWithStatus } from "./failure-copy";
+import { describeFailure, refusedWithStatus } from "./failure-copy";
 import { parseLedgerLine } from "./timeline";
 import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 import { isNoteLine, type TurnEntry } from "./turn-notes";
@@ -64,7 +64,11 @@ const MODEL_REFUSED = 422;
  */
 const OF_EVERY_REQUEST: ReadonlySet<AgentFailureCause> = new Set(["session-ended", "agent-off", "model-not-set-up"]);
 
-export const isOfEveryRequest = ({ cause }: AgentTurnFailure): boolean => OF_EVERY_REQUEST.has(cause);
+const isOfEveryRequest = ({ cause }: AgentTurnFailure): boolean => OF_EVERY_REQUEST.has(cause);
+
+/** What a refusal says where no answer stands, or null where the server gave no reason. */
+export const sentenceOf = (refusal: AgentTurnFailure): string | null =>
+  isOfEveryRequest(refusal) ? describeFailure(refusal, { connection: "", model: "" }).sentence : refusal.sentence;
 
 /** What a refusal says. A code this build does not know is not interpreted: the server's own sentence is shown. */
 function refusalOf(status: number, body: unknown): AgentTurnFailure {

@@ -26,7 +26,7 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 
 ## When nothing leaves
 
-- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404.
+- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404, except the one that stops it.
   A model is configured when the configuration validates, not when a key is set: `ollama`, and `custom` with an `LLM_API_URL`, need no key.
 - `GET /api/agent/config` makes no model call.
 - Opening the panel calls no model; the first model call happens when the user sends a question.

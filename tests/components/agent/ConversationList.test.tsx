@@ -91,7 +91,9 @@ describe("the list of the conversations", () => {
     await refused.findByText("Your session ended. Sign in again.");
     server.instead.set(LIST, () => json({ error: "x", code: ApiErrorCode.AGENT_OFF }, 404));
     fireEvent.click(refused.getByRole("button", { name: "Check again" }));
-    await refused.findByText("An administrator switched the agent off. Your conversations are kept.");
+    await refused.findByText(
+      "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    );
   });
 
   test("older conversations are appended once", async () => {

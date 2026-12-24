@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AgentConversationItem } from "@/lib/agent/conversations";
 import { AGENT_HISTORY_MAX_CONVERSATIONS } from "@/lib/agent/execution-policy";
-import { type ConversationPage, isOfEveryRequest, listConversations } from "./conversation-wire";
+import { type ConversationPage, listConversations, sentenceOf } from "./conversation-wire";
 import { BUTTONS, conversationLine, dayName, HISTORY } from "./copy";
 import { ACTIONS, describeFailure } from "./failure-copy";
 import type { AgentTurnFailure } from "./turn-types";
@@ -42,10 +42,7 @@ export function ConversationList({
         if (controller.signal.aborted) return;
         setReading(false);
         if ("refusal" in answer) {
-          const said = isOfEveryRequest(answer.refusal)
-            ? describeFailure(answer.refusal, { connection: "", model: "" })
-            : answer.refusal;
-          setRefusal(said.sentence ?? HISTORY.unread);
+          setRefusal(sentenceOf(answer.refusal) ?? HISTORY.unread);
           return;
         }
         const { conversations, nextCursor } = answer.value;

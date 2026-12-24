@@ -316,7 +316,10 @@ describe("rows and queries", () => {
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
   "model-not-set-up": ["No model is set up on this server.", "details"],
-  "agent-off": ["An administrator switched the agent off. Your conversations are kept.", "check-again"],
+  "agent-off": [
+    "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    "check-again",
+  ],
   "settings-unknown": ["Studio cannot use its stored settings, so the agent asks no model.", "details"],
   "model-unreachable": ["The model server did not answer.", "ask-again"],
   "model-rate-limited": ["The model provider is limiting requests. Wait a minute.", "ask-again"],

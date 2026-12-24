@@ -147,7 +147,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
-| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence. |
+| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence, except the 404 [while the agent is off](#while-the-agent-is-off). |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
@@ -175,8 +175,8 @@ While the stored value of `LIBREDB_AGENT_ENABLED` is not known, the agent routes
 
 ## While the agent is off
 
-Every `/api/agent` route except `/api/agent/config` answers 404 to every signed-in person, and `code` tells it from a run or a conversation that does not exist, which has none.
-`AGENT_OFF` says that the agent is switched off on this server, and `LLM_UNCONFIGURED` that no model is set up.
+While the agent is switched off, held off or without a model, every `/api/agent` route except `/api/agent/config` answers 404 to every signed-in person, and `code` tells it from a run or a conversation that does not exist, which has none.
+`AGENT_OFF` says that the agent is switched off or held off on this server, and `LLM_UNCONFIGURED` that no model is set up.
 `DELETE /api/agent/runs/[runId]` still stops a run, unless a mode of the server holds the agent off ([AGENT.md](AGENT.md#turning-it-on)).
 
 ## What the model's server said

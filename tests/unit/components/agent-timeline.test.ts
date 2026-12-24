@@ -881,12 +881,18 @@ describe("foldLedgerEntries", () => {
       "Stopped because an administrator no longer lets the agent use connections that people added themselves.",
     ],
   ] as const)("a run that a switch ended says which one: %s", (stopReason, sentence) => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({ kind: "event", event: { kind: "run-finished", atMs: 9, status: "failed", stopReason } }),
-    ]);
-
-    expect(view.items.at(-1)?.detail).toBe(sentence);
+    const unanswered = { outcome: "unanswered", verifier: "agent-investigation.1", unmet: ["no-report"] } as const;
+    // A run that had begun has a verdict too, and what it is missing is not why it ended.
+    for (const goalVerdict of [undefined, unanswered]) {
+      const view = foldLedgerEntries([
+        OPENED,
+        event({
+          kind: "event",
+          event: { kind: "run-finished", atMs: 9, status: "failed", stopReason, goalVerdict },
+        }),
+      ]);
+      expect(view.items.at(-1)?.detail).toBe(sentence);
+    }
   });
 
   test("a run that ran out of steps says so, and keeps what it gathered", () => {

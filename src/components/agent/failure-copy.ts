@@ -49,7 +49,7 @@ const NO_TIME: FailureWords = { says: "The model did not answer in time.", actio
 const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-not-set-up": { says: "No model is set up on this server.", action: "details" },
   "agent-off": {
-    says: "An administrator switched the agent off. Your conversations are kept.",
+    says: "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
     action: "check-again",
   },
   "settings-unknown": {

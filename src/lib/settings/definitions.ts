@@ -83,7 +83,7 @@ const DEFINITIONS = {
   AGENT_MODEL_TURN_TIMEOUT_MS: {
     group: "agent",
     label: "Model call timeout",
-    help: "How long the agent waits for one call to the model, in milliseconds.",
+    help: "Milliseconds one model call may take, unless the model has a limit of its own.",
     class: "public",
     control: { kind: "number", min: 1, max: 179_999, zero: null, unit: "ms" },
   },
