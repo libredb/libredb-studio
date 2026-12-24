@@ -594,6 +594,14 @@ describe("what is in force", () => {
     expect(service.read(DOWNLOAD)).toEqual(stored("5"));
   });
 
+  test("a value of a setting this version cannot check is unknown, and one that is not stored has its default", async () => {
+    store.rows = [genuine(1, { values: { LLM_MODEL: "gpt-4o" } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read("LLM_MODEL")).toEqual({ from: "unknown", reason: "invalid" });
+    expect(service.read("LLM_API_URL")).toEqual({ from: "default" });
+  });
+
   test("the sealed rows are those of the last read, also beside a record that did not change", async () => {
     store.rows = [genuine(1)];
     const { service, clocks } = studio();
