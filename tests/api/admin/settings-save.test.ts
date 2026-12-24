@@ -193,6 +193,15 @@ test("a server that stores settings without the service answers 500 to both meth
   expect(written.join("\n")).toContain("The stored settings service is not installed.");
 });
 
+test("a storage key that cannot sign is a defect of the server: 500, and nothing is written", async () => {
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID().slice(0, 8);
+  resetStorageEncryptionKey();
+  const response = await post({ baseVersion: 0, set: { [UPLOAD]: "5" } });
+  expect(response.status).toBe(500);
+  expect(((await response.json()) as { error: string }).error).toStartWith("STORAGE_ENCRYPTION_KEY is too short");
+  expect(store.rows).toEqual([]);
+});
+
 describe("a save", () => {
   test("is written, in force at once, answered as GET answers it, and recorded by name", async () => {
     const answer = await saved({ baseVersion: 0, set: { [UPLOAD]: "5" } });
