@@ -93,6 +93,30 @@ describe("another provider", () => {
   });
 });
 
+describe("another provider while a save runs, whose outcome nobody knows yet", () => {
+  test("back to the saved one keeps the saved texts as the last word, and never a key", () => {
+    const { [PROVIDER]: provider, ...saved } = WHOLE.saved ?? {};
+    const sentNow = { [PROVIDER]: "gemini", [MODEL]: "", [ADDRESS]: "", [EFFORT]: "", [WINDOW]: "", [KEY]: typedKey };
+    const drafts = modelDraftsAfter({ name: PROVIDER, text: "openai" }, sentNow, modelRows(WHOLE), true);
+    expect(drafts).toEqual({ [PROVIDER]: provider!, ...saved });
+  });
+
+  test("on to a third one empties also what only the running save stores", () => {
+    const sentNow = { [PROVIDER]: "openai", [MODEL]: "model-b", [KEY]: typedKey };
+    const drafts = modelDraftsAfter({ name: PROVIDER, text: "ollama" }, sentNow, modelRows(), true);
+    expect(drafts).toEqual({ [PROVIDER]: "ollama", [MODEL]: "", [ADDRESS]: "", [EFFORT]: "", [WINDOW]: "" });
+  });
+});
+
+test("a saved text the page does not show is no text of the field, so emptying the field clears it", () => {
+  const rows = modelRows({ saved: { [MODEL]: "model-a" } }).map((row) =>
+    row.stored === null ? row : { ...row, stored: { ...row.stored, value: null, held: null, inForce: false } },
+  );
+  const drafts = edited({ name: MODEL, text: "" }, {}, rows);
+  expect(drafts).toEqual({ [MODEL]: "" });
+  expect(changesOf(drafts, rows)).toEqual({ set: {}, unset: [MODEL] });
+});
+
 describe("any other field", () => {
   test("another address leaves the typed key and every other text", () => {
     const rows = modelRows(WHOLE);

@@ -3,7 +3,7 @@
  * model of one provider, and the key was typed for one provider and one address. The server decides what becomes of a
  * saved key (src/lib/settings/model-key.ts); this only says it before the save.
  */
-import { savedText, withText } from "@/hooks/use-admin-settings";
+import { comparedText, savedText, withText } from "@/hooks/use-admin-settings";
 import { addressIdentity, DEFAULT_PROVIDER, providerOf } from "@/lib/llm/model-defaults";
 import type { SettingRow } from "@/lib/settings/answer";
 
@@ -70,7 +70,7 @@ export function modelDraftsAfter(
   rows: readonly SettingRow[],
   isRunning: boolean,
 ): Drafts {
-  const after = withText(drafts, { ...edit, saved: savedText(rowOf(rows, edit.name)), isRunning });
+  const after = withText(drafts, { ...edit, saved: comparedText(rowOf(rows, edit.name)), isRunning });
   const provider = modelProvider(after, rows);
   if (provider === modelProvider(drafts, rows)) return after;
   const isOpen = (name: string) => rowOf(rows, name)?.lockedBy === null;
@@ -79,7 +79,8 @@ export function modelDraftsAfter(
   const isSaved = provider === modelProvider({}, rows);
   const decided = OF_ONE_PROVIDER.filter(isOpen).flatMap((name) => {
     const row = rowOf(rows, name);
-    if (isSaved) return isRunning ? [[name, savedText(row)]] : [];
+    const saved = comparedText(row);
+    if (isSaved) return isRunning && saved !== null ? [[name, saved]] : [];
     return isRunning || (row?.stored ?? null) !== null ? [[name, ""]] : [];
   });
   return { ...left, ...Object.fromEntries(decided) };

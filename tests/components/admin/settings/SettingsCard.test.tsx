@@ -116,6 +116,23 @@ describe("a field", () => {
     }
   });
 
+  test("a switch is chosen from its default, On and Off", async () => {
+    const agent = { name: "AGENT_SWITCH", group: "agent", label: "Agent", default: "true" } as const;
+    const row = settingRow({ ...agent, control: { kind: "switch" }, source: "default", value: "true" });
+    const off = { ...row, stored: storedValue({ value: "false", held: "false" }) };
+    const { view, form, field, sent, notice } = await card(over([row]), { json: over([off], 4) }, "Agent");
+    expect(field("Agent").textContent).toBe("Default: On");
+    fireEvent.keyDown(field("Agent"), { key: "ArrowDown" });
+    const options = await view.findAllByRole("option");
+    expect(options.map(({ textContent }) => textContent)).toEqual(["Default: On", "On", "Off"]);
+    fireEvent.click(options[2]!);
+    await waitFor(() => expect(view.queryByRole("option")).toBeNull());
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: { AGENT_SWITCH: "false" }, unset: [] }]);
+    expect(field("Agent").textContent).toBe("Off");
+  });
+
   test("beside a text that is not saved it says what is, such as the value another person saved", async () => {
     const { field, type } = await card(over(limitRows({ saved: { [UPLOAD]: "1048576" } })));
     expect(described(field("Largest upload"))).not.toContain("Saved now: 1048576 bytes, 1 MB");
@@ -264,6 +281,63 @@ describe("saving", () => {
     await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
     expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [UPLOAD] }]);
     expect(field("Largest upload").value).toBe("");
+  });
+
+  test("Use default empties the field of a rate limit in the same way, and typing goes on from there", async () => {
+    const { form, field, type, sent, notice } = await card(
+      over(rateLimitRows({ saved: { RATE_LIMIT_AI_MAX: "7" } })),
+      { json: over(rateLimitRows({ saved: { RATE_LIMIT_AI_MAX: "8" } }), 4) },
+      "Rate limits",
+    );
+    fireEvent.click(within(form).getByRole("button", { name: "Use default for AI requests" }));
+    expect(field("AI requests").value).toBe("");
+    expect(sent).toEqual([]);
+    type("AI requests", "8");
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: { RATE_LIMIT_AI_MAX: "8" }, unset: [] }]);
+  });
+
+  test("Use default clears also a stored value that is not shown", async () => {
+    const stored = storedValue({ heldLeftOut: "its value cannot be used.", inForce: false });
+    const rows = limitRows().map((row) => (row.name === UPLOAD ? { ...row, stored, problem: "Not usable." } : row));
+    const { form, field, sent, notice } = await card(over(rows), { json: over(limitRows(), 4) });
+    fireEvent.click(within(form).getByRole("button", { name: "Use default for Largest upload" }));
+    expect(described(field("Largest upload"))).toContain("Not saved yet.");
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [UPLOAD] }]);
+    expect(described(field("Largest upload"))).not.toContain("Not saved yet.");
+  });
+
+  describe("the keyboard after a refusal", () => {
+    const rows = limitRows({ environment: { [DOWNLOAD]: "1" } });
+    const refusal = (...names: string[]) => ({
+      status: 400,
+      json: {
+        error: "Nothing was saved.",
+        reason: "settings-invalid",
+        problems: Object.fromEntries(names.map((name) => [name, "No."])),
+      },
+    });
+
+    test("goes to the first refused field that can be used", async () => {
+      const { form, field, type, save, notice } = await card(over(rows), refusal(DOWNLOAD, UPLOAD));
+      type("Largest upload", "x");
+      save.focus();
+      fireEvent.submit(form);
+      await waitFor(() => expect(notice.textContent).toBe("Nothing was saved."));
+      expect(document.activeElement).toBe(field("Largest upload"));
+    });
+
+    test("goes to the notice where none can", async () => {
+      const { form, type, save, notice } = await card(over(rows), refusal(DOWNLOAD));
+      type("Largest upload", "x");
+      save.focus();
+      fireEvent.submit(form);
+      await waitFor(() => expect(notice.textContent).toBe("Nothing was saved."));
+      expect(document.activeElement).toBe(notice);
+    });
   });
 
   test("an ended session offers to sign in beside the text, in a new tab", async () => {

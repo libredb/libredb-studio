@@ -51,6 +51,12 @@ export function savedText(setting: SettingRow | undefined): string {
   return setting?.stored?.held ?? "";
 }
 
+/** The same to compare with: null for a stored text the page does not show, which an empty field is not. */
+export function comparedText(setting: SettingRow | undefined): string | null {
+  const isHidden = setting !== undefined && !setting.secret && setting.stored !== null && setting.stored.held === null;
+  return isHidden ? null : savedText(setting);
+}
+
 /**
  * Whether the store holds the text of the field in another spelling, which is not in force: saving it as it is shown
  * changes that. Nothing else keeps a text that is shown out of force without a variable.
@@ -87,7 +93,7 @@ function isStoredAs(row: SettingRow | undefined, typed: string, held: string): b
 /** `typed` with one text more: null takes it back, and so does the text the field had, unless a request runs. */
 export function withText(
   typed: SettingTexts,
-  { name, text, saved, isRunning }: { name: string; text: string | null; saved: string; isRunning: boolean },
+  { name, text, saved, isRunning }: { name: string; text: string | null; saved: string | null; isRunning: boolean },
 ): SettingTexts {
   const { [name]: _before, ...others } = typed;
   return text === null || (text === saved && !isRunning) ? others : { ...others, [name]: text };
@@ -122,7 +128,8 @@ function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: Settin
   return Object.fromEntries(
     Object.entries(typed).filter(([name, text]) => {
       const row = rowOf(answer, name);
-      return !isStoredAs(row, text, savedText(row)) && done[name] !== text;
+      const saved = comparedText(row);
+      return (saved === null || !isStoredAs(row, text, saved)) && done[name] !== text;
     }),
   );
 }
@@ -442,7 +449,7 @@ export function useAdminSettings() {
 
   /** Keeps what is typed for a setting. Null takes it back, and so does the text it had, unless a request runs. */
   function setDraft(name: string, text: string | null) {
-    const saved = view.kind === "ready" ? savedText(rowOf(view.answer, name)) : "";
+    const saved = view.kind === "ready" ? comparedText(rowOf(view.answer, name)) : "";
     changeTexts([name], (typed, isRunning) => withText(typed, { name, text, saved, isRunning }));
   }
 

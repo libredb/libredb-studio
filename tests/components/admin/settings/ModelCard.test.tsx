@@ -26,14 +26,15 @@ const OPENAI: Model = { saved: { LLM_PROVIDER: "openai", LLM_MODEL: "model-a" },
 
 const over = (model: Model = {}, more: Partial<SettingsAnswer> = {}) =>
   settingsAnswer({ settings: [...modelRows(model), ...limitRows()], ...more });
+const THREE = ["Model provider", "API address", "API key"];
 const version = (number: number) => ({ record: settingsRecord({ version: number }) });
 
 let sent: SettingsSave[];
 let gets: MockFetchResponse[];
-let posts: MockFetchResponse[];
+let posts: (MockFetchResponse | Promise<MockFetchResponse>)[];
 let signOut: MockFetchResponse;
 
-const next = (replies: MockFetchResponse[]) => (replies.length > 1 ? replies.shift()! : replies[0]!);
+const next = <Reply,>(replies: Reply[]) => (replies.length > 1 ? replies.shift()! : replies[0]!);
 
 async function card(answer: SettingsAnswer) {
   gets = [{ json: answer }];
@@ -289,11 +290,34 @@ describe("the saved key", () => {
       "Saving also clears what was saved for the other provider: Model.",
     );
     expect(field("Model").value).toBe("");
+    // The note above says it of this field.
+    expect(described(field("Model"))).toContain("Saved now: model-a");
+    expect(described(field("Model"))).not.toContain("Not saved yet.");
+    expect(described(field("Model provider"))).toContain("Not saved yet.");
     posts = [{ json: over({ saved: { LLM_PROVIDER: "gemini" } }, version(4)) }];
     await submit();
     expect(sent).toEqual([{ baseVersion: 3, set: { LLM_PROVIDER: "gemini" }, unset: ["LLM_MODEL"] }]);
     expect(inside.getByText("Saved. Version 4 is in force. Removed with it: API key.")).not.toBeNull();
     expect(described(field("API key"))).not.toContain("taken out");
+  });
+
+  test("the saved provider chosen again while the other one is saved is the last word", async () => {
+    const { field, choose, form, save } = await card(over(OPENAI));
+    await choose("Model provider", "Google Gemini (gemini)");
+    let answer: (response: MockFetchResponse) => void = () => {};
+    posts = [new Promise((resolve) => (answer = resolve))];
+    fireEvent.submit(form);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await choose("Model provider", "OpenAI (openai)");
+    expect(field("Model").value).toBe("model-a");
+    await act(async () => answer({ json: over({ saved: { LLM_PROVIDER: "gemini" } }, version(4)) }));
+    await waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("false"));
+    expect(field("Model provider").textContent).toBe("OpenAI (openai)");
+    expect(field("Model").value).toBe("model-a");
+    posts = [{ json: over({ saved: OPENAI.saved }, version(5)) }];
+    fireEvent.submit(form);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ baseVersion: 4, set: { LLM_PROVIDER: "openai", LLM_MODEL: "model-a" }, unset: [] });
   });
 
   test("the word about the key that was taken out goes with the next one typed", async () => {
@@ -422,6 +446,24 @@ describe("a typed key", () => {
     });
   }
 
+  test("waits in its open field over a visit of another section, also when the sign-in is old by then", async () => {
+    const key = randomUUID();
+    const { view, type } = await card(over());
+    type("API key", key);
+    view.rerender(<p>Accounts</p>);
+    expect(kept()).not.toContain(key);
+    gets = [{ json: over({}, { signedInRecently: false }) }];
+    view.rerender(<SettingsTab />);
+    const field = (await view.findByLabelText("API key")) as HTMLInputElement;
+    expect(field.value).toBe(key);
+    expect(field.type).toBe("password");
+    expect(THREE.map((label) => (view.getByLabelText(label) as HTMLInputElement).disabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
   test("behind a variable that turned up meanwhile it is not written out", async () => {
     const key = randomUUID();
     const { type, submit, inside, form } = await card(over());
@@ -437,8 +479,6 @@ describe("a typed key", () => {
 });
 
 describe("a sign-in that is too old", () => {
-  const THREE = ["Model provider", "API address", "API key"];
-
   test("is said before anything is typed, and only the fields that need it are closed", async () => {
     const { inside, field, type, save, view } = await card(over(OPENAI, { signedInRecently: false }));
     expect(inside.getByText(SIGN_IN)).not.toBeNull();
