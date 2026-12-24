@@ -42,16 +42,23 @@ services:
     volumes:
       - storage-data:/app/data
 
+  # Studio's own store, started only when .env holds these four lines:
+  #   COMPOSE_PROFILES=storage
+  #   STORAGE_PROVIDER=postgres
+  #   STORAGE_POSTGRES_PASSWORD=<openssl rand -hex 24>
+  #   STORAGE_POSTGRES_URL=postgresql://postgres:${STORAGE_POSTGRES_PASSWORD}@libredb-postgres:5432/libredb_storage?sslmode=disable
   libredb-postgres:
     image: postgres:18
     container_name: libredb-postgres
+    profiles: ["storage"]
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # Read once, when the image creates the database: without it that start fails and says so.
+      # A database that exists already keeps the password it has.
+      POSTGRES_PASSWORD: ${STORAGE_POSTGRES_PASSWORD:-}
       POSTGRES_DB: libredb_storage
     ports:
-      # Loopback only: this database ships with postgres/postgres committed in this file,
-      # so it must not answer on the host's LAN address.
+      # Loopback only: this database holds Studio's accounts, so it does not answer on the host's LAN address.
       - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18+ images expect the mount at /var/lib/postgresql, not /var/lib/postgresql/data.

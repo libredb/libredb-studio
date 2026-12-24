@@ -113,7 +113,8 @@ It takes the backslash escapes out of that file's fields, unless `PGPASS_NO_DEES
 It sends `PGOPTIONS` and `PGREPLICATION` when the URL gives `options` or `replication` no value, and names the connections after `PGAPPNAME` when the URL gives `application_name` no value.
 A part the URL gives a value is never read from a variable, and an empty value counts as none.
 
-A compose file with its own database:
+A compose file with its own database.
+Its password is `STORAGE_POSTGRES_PASSWORD` in `.env`, in letters and digits only, because it is also part of the URL (`openssl rand -hex 24` makes one):
 
 ```yaml
 services:
@@ -123,7 +124,7 @@ services:
       - "3000:3000"
     environment:
       - STORAGE_PROVIDER=postgres
-      - STORAGE_POSTGRES_URL=postgresql://libredb:secret@db:5432/libredb?sslmode=disable
+      - STORAGE_POSTGRES_URL=postgresql://libredb:${STORAGE_POSTGRES_PASSWORD}@db:5432/libredb?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
@@ -133,7 +134,7 @@ services:
     environment:
       - POSTGRES_DB=libredb
       - POSTGRES_USER=libredb
-      - POSTGRES_PASSWORD=secret
+      - POSTGRES_PASSWORD=${STORAGE_POSTGRES_PASSWORD:?set STORAGE_POSTGRES_PASSWORD in .env}
     volumes:
       # PostgreSQL 18 images keep their data under /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
@@ -146,6 +147,22 @@ services:
 volumes:
   pgdata:
 ```
+
+### A role of its own
+
+Use the role in `STORAGE_POSTGRES_URL` for the store and for nothing else.
+The tables hold Studio's accounts, so whoever may write them decides who is an administrator.
+Database connections that people use in Studio sign in as another role, which has no rights on these tables.
+That role is not a superuser, because a superuser reaches every table of its server.
+
+On a server that also holds other data, give the store a database that its role owns:
+
+```sql
+CREATE ROLE libredb_app LOGIN PASSWORD '<a password used nowhere else>';
+CREATE DATABASE libredb OWNER libredb_app;
+```
+
+The user that the `postgres` image creates is a superuser, so keep such a container for the store alone.
 
 ### Required privileges
 
