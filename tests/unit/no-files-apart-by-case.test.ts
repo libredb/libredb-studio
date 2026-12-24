@@ -31,7 +31,13 @@ describe("file names where letter case is ignored", () => {
       ["src/agent/Copy.ts", "src/agent/copy.ts"],
       ["docs/Guide.md", "docs/guide.md"],
     ];
-    const fine = ["src/agent/fold.ts", "src/agent/fold.css", "src/view/turn-types.ts", "src/other/Turn.tsx", "docs/copy.md"];
+    const fine = [
+      "src/agent/fold.ts",
+      "src/agent/fold.css",
+      "src/view/turn-types.ts",
+      "src/other/Turn.tsx",
+      "docs/copy.md",
+    ];
     expect(apartByCaseAlone([...fine, ...apart.flat()])).toEqual(apart);
   });
 });
