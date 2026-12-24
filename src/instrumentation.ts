@@ -186,9 +186,10 @@ export async function register(): Promise<void> {
   if (!(await resealStoreAtBoot())) return;
 
   // Stored settings (docs/STORAGE.md, "The settings tables"): install the service that holds what an administrator saved
-  // and begin its first read, after the re-seal, which may rewrite the store. Not awaited, so a store that hangs delays
-  // no boot; the first request that needs a setting joins the read. Where settings are read-only, governance, local
-  // storage and the switch off, none is installed, and the environment is all there is.
+  // and begin its first read, after the re-seal, which may rewrite the store. Not awaited, so a PostgreSQL store that
+  // hangs delays no boot; a locked SQLite file does, since its driver waits up to 5 seconds for the lock and the process
+  // stands still meanwhile. The first request that needs a setting joins the read. Where settings are read-only,
+  // governance, local storage and the switch off, none is installed, and the environment is all there is.
   const { settingsReadOnly } = await import("@/lib/settings/screen-guard");
   let settingsRead: Promise<void> | null = null;
   if (settingsReadOnly() === null) {

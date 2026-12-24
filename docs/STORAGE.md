@@ -50,7 +50,8 @@ STORAGE_PROVIDER=sqlite
 STORAGE_SQLITE_PATH=/var/lib/libredb/storage.db   # optional, default ./data/libredb-storage.db
 ```
 
-At the first storage request Studio creates the directory and the file, turns on WAL mode, turns foreign keys on and checks that they are on, and creates the tables ([Manual Table Creation](#manual-table-creation)).
+When it opens the store, Studio creates the directory and the file, turns on WAL mode, turns foreign keys on and checks that they are on, and creates the tables ([Manual Table Creation](#manual-table-creation)).
+It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
 The directory must be writable by the Studio process.
 
 In a container, put the file on a volume, or it is lost when the container is replaced:
@@ -81,8 +82,10 @@ STORAGE_POSTGRES_URL=postgresql://libredb:secret@db.example.com:5432/libredb?ssl
 ```
 
 `STORAGE_POSTGRES_URL` has no default: without it the first storage request fails with `STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres`.
-The database must exist; Studio creates the tables in it at the first storage request, with `CREATE TABLE IF NOT EXISTS` on every start.
-Studio keeps a pool of up to five connections, and a pooled connection the server drops while idle costs one log line and is opened again at the next request.
+The database must exist; Studio creates the tables in it when it opens the store, with `CREATE TABLE IF NOT EXISTS` on every start.
+It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+Studio keeps a pool of up to five connections for each of its parts that opens the store, so one server can hold more than five.
+A pooled connection the server drops while idle costs one log line and is opened again at the next request.
 
 Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslrootcert`, `sslcert` and `sslkey`, and removes them before the driver reads the URL:
 
@@ -490,12 +493,16 @@ A variable set in the environment always wins over a stored value.
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
 Studio refuses a document that was not signed with its key, so a row edited with SQL is not used, and neither is a row signed under another key.
 A Studio that is running keeps the values it had in force, also when it finds the newest versions deleted.
-A Studio that starts on a refused row uses none of the stored values, and what depends on one is off or keeps its default until the row is genuine again.
+A Studio that starts on a refused row uses none of the stored values, and a download and an upload answer 503 until the row is genuine again or a new version is saved, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
+Studio reads no document or signature longer than 1 MiB, and no sealed values longer than that together, so a longer document is refused too.
 
 Studio reads the tables in one check when work begins, such as a request or an agent run, at most every 5 seconds, and nothing polls them.
-So a change reaches every other replica with its first request more than 5 seconds after its last check.
-A request waits at most 2 seconds for the store; while the store does not answer, requests stop waiting and the values read last stay in force.
-Until the store has answered once since the start, Studio does not know what is stored: a download and an upload answer 503, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
+So a change reaches another replica with its first request more than 5 seconds after its last check, or with the next request when that check failed.
+A request waits at most 2 seconds for this check; while the store does not answer, requests stop waiting for it and the values read last stay in force.
+Until the store has answered once since the start, Studio does not know what is stored: a download and an upload answer 503, unless both limits are in the environment.
+
+Servers that share a store need clocks that agree.
+After an administrator has decided about a refused record on one server, another one that still runs can refuse the new version while its own clock is ahead, and the decision has to be made there again.
 
 `LIBREDB_STORED_SETTINGS=false` is the way back to the environment alone when the settings page or the store cannot help.
 Studio then does not read the tables, and the stored values are used again once the variable is gone.
@@ -938,7 +945,12 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
   A change to an identity field outside Studio makes the sealed values unreadable instead of sending them elsewhere, but `host`, `name` and the other readable fields are not tamper-proof.
 - **An older version of the stored settings is genuine too.**
   Whoever can write to the store can delete the newest versions, or all of them.
-  A running Studio notices and keeps its values; one that starts afterwards cannot tell, and uses the older version or none.
+  A running Studio notices and keeps its values; one that starts afterwards, or that had nothing in force when they were deleted, cannot tell, and uses the older version or none.
+- **A record that another Studio with the same key signed counts as genuine.**
+  Give each installation a `STORAGE_ENCRYPTION_KEY` of its own; a test installation with a copied `.env` shares the key.
+- **A record signed while a server's clock was far ahead stays later than all others.**
+  A copy of it can come back into force after every version was deleted.
+  A new key ends that, and makes the stored credentials unreadable ([Rotating a key](#rotating-a-key-invalidates-stored-credentials)).
 - **Whoever can write to the store can make the stored settings unusable**, but cannot store a value of their own that Studio uses.
   `LIBREDB_STORED_SETTINGS=false` starts Studio without them.
 
