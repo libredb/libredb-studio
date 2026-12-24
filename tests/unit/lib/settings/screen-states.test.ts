@@ -9,10 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import * as agentConfiguration from "@/lib/agent/config";
 import * as realAuth from "@/lib/auth";
-import { resolveConfig, validateConfig } from "@/lib/llm/utils/config";
+import { LLMConfigError } from "@/lib/llm/types";
+import * as modelReaders from "@/lib/llm/utils/config";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
-import { settingsAnswer } from "@/lib/settings/screen";
+import { settingsAnswer, shownSentence } from "@/lib/settings/screen";
 import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
@@ -69,7 +70,7 @@ async function states(): Promise<SettingsAnswer["states"]> {
   expect(answer.agent).toEqual({ on: agent.enabled, sentence: agent.detail ?? null });
   let refusal: string | null = null;
   try {
-    validateConfig(resolveConfig());
+    modelReaders.validateConfig(modelReaders.resolveConfig());
   } catch (error) {
     refusal = (error as Error).message;
   }
@@ -169,6 +170,33 @@ describe("the states of the AI model and the agent", () => {
     const effort = await settingsAnswer(SESSION);
     expect(effort.states).toEqual(both(HIDDEN("LLM_MODEL_EFFORT")));
     expect(JSON.stringify([hidden, effort])).not.toContain(secret);
+  });
+
+  test("a sentence about one setting that quotes the hidden value of another is not shown, in no place", async () => {
+    const secret = randomUUID();
+    const model = ` https://ada:${secret}@h.test/x`;
+    Object.assign(process.env, { LLM_PROVIDER: "openai", LLM_API_KEY: randomUUID(), LLM_MODEL_EFFORT: "low" });
+    process.env.LLM_MODEL = model;
+    // As src/lib/agent/model-adapter.ts words it.
+    const refuse = () => {
+      throw new LLMConfigError(`LLM_MODEL_EFFORT "low" was refused for the model "${model.trim()}" (openai).`);
+    };
+    const readers = [
+      spyOn(modelReaders, "validateConfig").mockImplementation(refuse),
+      spyOn(modelReaders, "validModelEffort").mockImplementation(refuse),
+    ];
+    const answer = await settingsAnswer(SESSION);
+    for (const reader of readers) reader.mockRestore();
+    expect(answer.states).toEqual(both(HIDDEN("LLM_MODEL")));
+    expect(answer.settings.find(({ name }) => name === "LLM_MODEL_EFFORT")?.problem).toBe(HIDDEN("LLM_MODEL"));
+    expect(JSON.stringify(answer)).not.toContain(secret);
+  });
+
+  test("a hidden value is found in a sentence that names no setting, in another case and without its spaces", () => {
+    process.env.LLM_MODEL = " https://Ada:pw@h.test/x ";
+    expect(shownSentence('No model "https://ada:pw@h.test/x".')).toBe(HIDDEN("LLM_MODEL"));
+    process.env.LLM_MODEL = "gpt-4o";
+    expect(shownSentence('No model "gpt-4o".')).toBe('No model "gpt-4o".');
   });
 
   test("a hidden value is not blamed for a setting whose name begins like its own", async () => {

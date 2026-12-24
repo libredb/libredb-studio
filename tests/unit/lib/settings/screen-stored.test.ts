@@ -348,7 +348,7 @@ describe("a row", () => {
     const hidden = rowOf(await answer(), UPLOAD);
     expect(hidden).toMatchObject({
       value: null,
-      problem: "Studio cannot use this value, and does not show it, because it may hold a password or a key.",
+      problem: `Studio cannot use the value of ${UPLOAD}, and does not show it, because it may hold a password or a key.`,
     });
   });
 });

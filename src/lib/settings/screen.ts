@@ -128,8 +128,24 @@ function mayBeShown(value: string): boolean {
   return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
 }
 
-const HIDDEN_AND_UNUSABLE =
-  "Studio cannot use this value, and does not show it, because it may hold a password or a key.";
+/**
+ * The sentence of a reader as it may leave the server, for a row, a state or whatever else says it: without a value that
+ * is not shown. A reader quotes the value it refuses, and can quote that of another setting than the one it names. So its
+ * sentence is left out where it names a setting with a hidden value, and where it holds the text of one. `about` is the
+ * setting it is about, for a sentence that does not name it.
+ */
+export function shownSentence(sentence: string, about?: SettingName): string {
+  // Whole names, since the name of one setting can begin another's.
+  const named = new Set<string | undefined>([about, ...(sentence.match(/\w+/g) ?? [])]);
+  const text = sentence.toLowerCase();
+  const hidden = SETTINGS.find(({ name }) => {
+    const value = process.env[name] ?? "";
+    return !mayBeShown(value) && (named.has(name) || text.includes(value.trim().toLowerCase()));
+  });
+  return hidden === undefined
+    ? sentence
+    : `Studio cannot use the value of ${hidden.name}, and does not show it, because it may hold a password or a key.`;
+}
 
 /**
  * What the row of a rate limit says where its variable is not the number in use, or null. It is no problem of the stored
@@ -139,7 +155,7 @@ function limiterSentence(name: SettingName): string | null {
   const text = environmentText(name);
   const inUse = RATE_LIMITS_IN_USE.get(name)?.();
   if (text === undefined || inUse === undefined || Number(text) === inUse) return null;
-  return mayBeShown(text) ? `Studio uses ${inUse} instead of this value.` : HIDDEN_AND_UNUSABLE;
+  return shownSentence(`Studio uses ${inUse} instead of this value.`, name);
 }
 
 /** `value`, or null for none: a blank one counts as none. */
@@ -215,7 +231,8 @@ function editedColumns(
   facts: Facts,
 ): EditedColumns {
   const { snapshot } = facts;
-  const problem = facts.problems[name] ?? limiterSentence(name);
+  const refusal = facts.problems[name];
+  const problem = refusal === undefined ? limiterSentence(name) : shownSentence(refusal);
   const stored = snapshot && (secret ? storedSecret : storedValue)(name, snapshot);
   const known = { lockedBy: lockOf(name), stored, problem };
   const reading = readSetting(name);
@@ -229,16 +246,8 @@ function editedColumns(
   }
   if (reading.from !== "environment")
     return { ...known, source: "store", value: known.stored?.held ?? null, isSet: true };
-  if (secret) return { ...known, source: "environment", value: null, isSet: true };
-  if (mayBeShown(reading.text)) return { ...known, source: "environment", value: reading.text, isSet: true };
-  // The reader's sentence quotes the value.
-  return {
-    ...known,
-    source: "environment",
-    value: null,
-    isSet: true,
-    problem: problem === null ? null : HIDDEN_AND_UNUSABLE,
-  };
+  const value = !secret && mayBeShown(reading.text) ? reading.text : null;
+  return { ...known, source: "environment", value, isSet: true };
 }
 
 /** The value in force of a setting the page does not edit; of these the store holds only those of MCP. */
@@ -254,7 +263,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   const byDefault = defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? null;
   const secret = setting.class === "secret";
   const hold = HOLDS[name]?.() ?? null;
-  const held = hold === null ? null : { problem: `${hold}.` };
+  const held = hold === null ? null : { problem: shownSentence(`${hold}.`) };
   const row = {
     name,
     group: setting.group,
@@ -408,19 +417,9 @@ const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
   storeRoleIsSuperuser: async () => ((await getStorageProvider()) as SettingsStore).storeRoleIsSuperuser(),
 };
 
-/**
- * The state of a feature that `sentence` keeps off, null for one that is on. The sentence of a reader quotes the value it
- * refuses and names its setting, so it is left out where the setting's row does not show that value either.
- */
+/** The state of a feature that `sentence` keeps off, null for one that is on. */
 function stateOf(sentence: string | null): FeatureState {
-  // Whole names, since the name of one setting can begin another's.
-  const named = new Set(sentence?.match(/\w+/g));
-  const hidden = SETTINGS.find(({ name }) => named.has(name) && !mayBeShown(process.env[name] ?? ""));
-  if (hidden === undefined) return { on: sentence === null, sentence };
-  return {
-    on: false,
-    sentence: `Studio cannot use the value of ${hidden.name}, and does not show it, because it may hold a password or a key.`,
-  };
+  return { on: sentence === null, sentence: sentence === null ? null : shownSentence(sentence) };
 }
 
 /** The sentence a question with `config` is refused with before it is sent, or null. */
