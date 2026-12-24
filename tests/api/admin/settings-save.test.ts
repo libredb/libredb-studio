@@ -164,6 +164,15 @@ describe("access", () => {
   });
 });
 
+test("a server that stores settings without the service answers 500 to both methods", async () => {
+  installStoredSettings(null);
+  for (const response of [await GET(new Request(URL)), await post({ baseVersion: 0, set: { [UPLOAD]: "5" } })]) {
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  }
+  expect(written.join("\n")).toContain("The stored settings service is not installed.");
+});
+
 describe("a save", () => {
   test("is written, in force at once, answered as GET answers it, and recorded by name", async () => {
     const answer = await saved({ baseVersion: 0, set: { [UPLOAD]: "5" } });

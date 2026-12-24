@@ -10,7 +10,7 @@ import { isCredentialReference } from "@/lib/seed/credential-resolver";
 import { loadOperatorSources } from "@/lib/seed/operator-loader";
 import type { OperatorEntry } from "@/lib/seed/sources/types";
 import { storagePoolConfig } from "@/lib/storage/pool-config";
-import { getStorageProviderType } from "@/lib/storage/provider-type";
+import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
 import type { SettingsWarning } from "./answer";
 
@@ -113,7 +113,8 @@ async function seedWarnings(waitMs: number): Promise<readonly SettingsWarning[]>
 function mayNotLast(): boolean {
   const persistence = dataPersistenceSetting();
   if (!("value" in persistence) || persistence.value !== "ephemeral") return false;
-  if (getStorageProviderType() === "sqlite") return true;
+  // The store replicas do not share is a file in that directory.
+  if (!storageSharedByReplicas()) return true;
   return !process.env.STORAGE_ENCRYPTION_KEY && authSecretOrigins()?.jwtSecret === "bootstrap-file";
 }
 
@@ -130,8 +131,8 @@ export async function settingsWarnings(
         },
       ]
     : [];
-  // The other store is a file, which nobody signs in to.
-  if (getStorageProviderType() !== "postgres") return last;
+  // A file is signed in to by nobody.
+  if (!storageSharedByReplicas()) return last;
   const roles = await Promise.all([roleWarning(store, waitMs), seedWarnings(waitMs)]);
   return [...roles.flat(), ...last];
 }
