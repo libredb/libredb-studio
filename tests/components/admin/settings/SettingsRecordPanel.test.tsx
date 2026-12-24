@@ -8,13 +8,16 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
-import type { SettingsAnswer, SettingsRecord, SettingsSave, StoredValue } from "@/lib/settings/answer";
+import type { SettingRow, SettingsAnswer, SettingsRecord, SettingsSave, StoredValue } from "@/lib/settings/answer";
 import { withBasePathEnv } from "../../../helpers/base-path";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
   DOWNLOAD,
   historyLine,
   limitRows,
+  MCP_ADDRESS,
+  MCP_LABEL,
+  mcpRows,
   modelRows,
   REVERT_PATH,
   revertPreview,
@@ -377,6 +380,52 @@ describe("the way back to an earlier version", () => {
     expect(within(region).getByText(/A_NEW_LIMIT/).parentElement?.textContent).toBe(
       "These settings are dropped too, and going back keeps only what version 6 holds of them: A_NEW_LIMIT",
     );
+  });
+});
+
+describe("the MCP token label", () => {
+  const RENEWED = "The MCP token label is replaced by a new one, and every MCP token stops working.";
+  const over = (label: Partial<StoredValue>, more: Partial<SettingRow> = {}) =>
+    refused(
+      BOTH,
+      {},
+      {
+        settings: mcpRows().map((row) =>
+          row.name === MCP_LABEL ? { ...row, stored: storedValue(label), ...more } : row,
+        ),
+      },
+    );
+  const what = (region: HTMLElement, way: string) =>
+    document.getElementById(within(region).getByRole("button", { name: way }).getAttribute("aria-describedby")!)!
+      .textContent;
+
+  test("is said to be replaced by both ways that keep one, where the record shows another than the one held", async () => {
+    const { region } = await panel(over({ value: "team-b", held: "team-a" }));
+    expect(what(region, PUT)).toEndWith(` ${RENEWED}`);
+    expect(what(region, KEEP)).toEndWith(` ${RENEWED}`);
+    expect(what(region, DISCARD)).not.toContain(RENEWED);
+  });
+
+  test("is replaced where the record shows none, and by the way that puts another address in force", async () => {
+    const newer = await panel(over({ value: null, held: "team-a" }));
+    expect(what(newer.region, KEEP)).toEndWith(` ${RENEWED}`);
+    cleanup();
+    const other = { value: "https://two.test/api/mcp", held: "https://one.test/api/mcp" };
+    const answer = over({ value: "team-a", held: "team-a" });
+    const settings = answer.settings.map((row) =>
+      row.name === MCP_ADDRESS ? { ...row, stored: storedValue(other) } : row,
+    );
+    const moved = await panel({ ...answer, settings });
+    expect(what(moved.region, PUT)).toEndWith(` ${RENEWED}`);
+    expect(what(moved.region, KEEP)).not.toContain(RENEWED);
+  });
+
+  test("is not spoken of where it stays, or where its variable is what counts", async () => {
+    const same = await panel(over({ value: "team-a", held: "team-a" }));
+    expect(same.region.textContent).not.toContain(RENEWED);
+    cleanup();
+    const locked = await panel(over({ value: "team-b", held: "team-a" }, { lockedBy: MCP_LABEL }));
+    expect(locked.region.textContent).not.toContain(RENEWED);
   });
 });
 

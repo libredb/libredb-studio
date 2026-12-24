@@ -6,6 +6,17 @@
 
 export const MCP_PATH = "/api/mcp";
 
+/** The spellings of src/lib/security/config.ts, in lower case; an empty value is off too. */
+const ON_VALUES = new Set(["true", "on", "1"]);
+const OFF_VALUES = new Set(["false", "off", "0", ""]);
+
+/** What the switch of MCP is set to in `text`, or null for a text that is neither. */
+export function mcpSwitch(text: string): "on" | "off" | null {
+  const value = text.trim().toLowerCase();
+  if (ON_VALUES.has(value)) return "on";
+  return OFF_VALUES.has(value) ? "off" : null;
+}
+
 /** What keeps a text from being the address of MCP. */
 export type McpAddressFault = "unreadable" | "scheme" | "user" | "query" | "path";
 

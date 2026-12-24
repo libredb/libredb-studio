@@ -1,6 +1,6 @@
 /**
  * The MCP server's configuration (#246): four settings, read on every call from the environment and
- * then the stored settings (src/lib/settings/values.ts), so a changed value is seen by the next
+ * then the settings saved on Admin, Settings (src/lib/settings/values.ts), so a changed value is seen by the next
  * request, the launcher's address, which counts while neither has one, and the governance and
  * Kubernetes access review holds, which keep MCP off in either mode whatever those settings say.
  *
@@ -17,7 +17,7 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewSwitch } from "@/lib/kubernetes-access/config";
 import type { McpSettingName } from "@/lib/settings/definitions";
-import { mcpAddress, type McpAddressFault } from "./setting-rules";
+import { mcpAddress, type McpAddressFault, mcpSwitch } from "./setting-rules";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { readSetting, type SettingReading, type SettingSource, type UnknownReason } from "@/lib/settings/values";
 
@@ -32,10 +32,6 @@ export const MCP_ROUTE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "P
 
 export const MCP_ENABLED_INVALID_MESSAGE =
   "LIBREDB_MCP_ENABLED has an unrecognized value; use true, on or 1 to enable MCP, or false, off or 0 to disable it";
-
-/** The spellings of src/lib/security/config.ts; an empty value is off too. */
-const ON_VALUES = new Set(["true", "on", "1"]);
-const OFF_VALUES = new Set(["false", "off", "0", ""]);
 
 const SWITCH_OFF_PROBLEM = `${MCP_ENABLED_ENV} is off: set it to true, on or 1 to enable MCP`;
 const GOVERNANCE_HOLD_PROBLEM = `GOVERNANCE_SOURCE is set: this version of Studio does not run MCP under governance, so MCP stays off whatever ${MCP_ENABLED_ENV} says`;
@@ -75,6 +71,8 @@ export type McpSetting<T> = { readonly ok: true; readonly value: T } | McpRefuse
 export interface McpChannelStatus {
   /** `unknown` while the stored switch is not known: MCP is not served, and it is not known to be off. */
   readonly state: "off" | "unknown" | "misconfigured" | "ready";
+  /** Set where MCP is misconfigured only because Studio could not read its store, which is nobody's to fix. */
+  readonly isUnread?: true;
   readonly problems: readonly string[];
   readonly url: string | null;
   readonly tokenTtlDays: number | null;
@@ -171,10 +169,8 @@ export function readMcpSwitch(source: SettingSource = readSetting): McpSwitchRea
   const reading = source(MCP_ENABLED_ENV);
   if (reading.from === "unknown") return { state: "unknown", reason: reading.reason };
   const raw = reading.from === "default" ? "" : reading.text;
-  const value = raw.trim().toLowerCase();
-  if (OFF_VALUES.has(value)) return { state: "off" };
-  if (ON_VALUES.has(value)) return { state: "on" };
-  return { state: "invalid", raw };
+  const state = mcpSwitch(raw);
+  return state === null ? { state: "invalid", raw } : { state };
 }
 
 /**
@@ -232,10 +228,13 @@ export function mcpChannelStatus(source: SettingSource = readSetting): McpChanne
   const url = readMcpUrl(source);
   const label = readMcpTokenLabel(source);
   const ttl = readMcpTokenTtlDays(source);
-  const problems = mcpProblems([switchSetting(reading), url, label, ttl]);
+  const settings = [switchSetting(reading), url, label, ttl];
+  const problems = mcpProblems(settings);
+  const isWaiting = settings.every((setting) => setting.ok || setting.unknown?.reason === "unread");
   const notServed = reading.state === "off" || reading.state === "unknown";
   return {
     state: notServed ? reading.state : problems.length > 0 ? "misconfigured" : "ready",
+    ...(reading.state === "on" && problems.length > 0 && isWaiting && { isUnread: true }),
     problems,
     url: url.ok ? url.value : null,
     tokenTtlDays: ttl.ok ? ttl.value : null,

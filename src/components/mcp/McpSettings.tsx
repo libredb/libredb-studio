@@ -20,7 +20,7 @@ import {
 /**
  * The MCP settings screen (#246), in its simplest form; its visual design is later work.
  *
- * It shows whether MCP is ready on this server and, when it is not, what an operator sets; how
+ * It shows whether MCP is ready on this server and, when it is not, who sets what; how
  * many opted-in connections the user reaches, with the empty-list explanation at zero; whether MCP may list the
  * user's own connections, read from the connection policy (#3632); a
  * token minted on request and shown once; and each client's configuration for the deployment's
@@ -29,6 +29,8 @@ import {
 
 interface McpStatus {
   readonly state: "off" | "unknown" | "misconfigured" | "ready";
+  /** Set where the only problem is that Studio could not read its settings. */
+  readonly isUnread?: true;
   readonly problems: readonly string[];
   readonly url: string | null;
   readonly tokenTtlDays: number | null;
@@ -142,15 +144,19 @@ export function McpSettings() {
         </h2>
         {status.state === "off" && (
           <p>
-            MCP is off on this server. An operator enables it by setting LIBREDB_MCP_ENABLED to true, with
-            LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.
+            MCP is off on this server. An administrator turns it on under Admin, Settings, or an operator sets
+            LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.
           </p>
         )}
         {status.state === "unknown" && (
           <p>Studio does not know whether MCP is on, so MCP is not served until it does.</p>
         )}
         {status.state === "misconfigured" && (
-          <p>MCP is not ready on this server. An operator has to fix every problem below.</p>
+          <p>
+            {status.isUnread
+              ? "MCP is not ready on this server yet, because Studio could not read its settings."
+              : "MCP is not ready on this server. An administrator or operator has to fix every problem below."}
+          </p>
         )}
         {status.state === "ready" && (
           <p>
@@ -206,8 +212,8 @@ export function McpSettings() {
               </pre>
               <CopyButton text={minted.token} testId="mcp-token-copy" label="Copy token" />
               <p>
-                It expires on {minted.expiresAt.slice(0, 10)}. Rotating LIBREDB_MCP_TOKEN_LABEL revokes every MCP token
-                at once.
+                It expires on {minted.expiresAt.slice(0, 10)}. Changing the MCP token label (LIBREDB_MCP_TOKEN_LABEL)
+                ends every MCP token at once.
               </p>
             </>
           )}

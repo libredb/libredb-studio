@@ -363,7 +363,10 @@ describe("the features another setting holds off", () => {
         lockedBy: holding,
         problem: `Without effect while ${holding} holds the agent off.`,
       });
-      expect((await settingsAnswer(SESSION)).settings.filter(({ problem }) => problem !== null)).toHaveLength(3);
+      const { settings, states } = await settingsAnswer(SESSION);
+      expect(settings.filter(({ problem }) => problem !== null)).toHaveLength(3);
+      // By this the card of MCP knows a hold, and says it once.
+      expect(states.mcp.sentence).toBe((await row("LIBREDB_MCP_ENABLED")).problem);
     },
   );
 });

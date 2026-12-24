@@ -11,6 +11,7 @@ import { GoingBackNotice, HistoryCard } from "@/components/admin/settings/Histor
 import { RevertDialog } from "@/components/admin/settings/RevertDialog";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { AgentCard } from "@/components/admin/settings/AgentCard";
+import { McpCard } from "@/components/admin/settings/McpCard";
 import { ModelCard } from "@/components/admin/settings/ModelCard";
 import type { EditedRow } from "@/components/admin/settings/SettingField";
 import { PlaceLink } from "@/components/admin/settings/PlaceLink";
@@ -142,14 +143,16 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
     void edit.readAgain();
   }
 
+  const readPageAgain = () => readAgain(RECORD_HEADING, HEADING);
+
   const cards = bySettingGroup(settings.filter((setting): setting is EditedRow => setting.control !== null));
   return (
     <>
-      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={() => readAgain(RECORD_HEADING, HEADING)} />
+      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readPageAgain} />
       <RequestNotice
         edit={edit}
         isHere={(notice) => record.state !== "refused" && isAboutPage(notice)}
-        onReadAgain={() => readAgain(RECORD_HEADING, HEADING)}
+        onReadAgain={readPageAgain}
       />
       <GoingBackNotice answer={answer} goingBack={goingBack} from="panel" />
       {record.state === "refused" && (
@@ -158,7 +161,7 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           edit={edit}
           onDecide={decide}
           onGoBack={(version) => goingBack.open(version, "panel")}
-          onReadAgain={() => readAgain(RECORD_HEADING, HEADING)}
+          onReadAgain={readPageAgain}
         />
       )}
       {cards.map(({ group, label, settings: rows }) => {
@@ -167,13 +170,14 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           <CopyToStudio of={label} id={`${id}-copy`} onClick={() => copying.start(group, `${id}-copy`, id)} />
         );
         const card = { id, label, settings: rows, edit, isOff, action };
-        if (group === "ai") {
-          return (
-            <ModelCard key={group} {...card} answer={answer} onReadAgain={() => readAgain(RECORD_HEADING, HEADING)} />
-          );
-        }
+        if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={readPageAgain} />;
         if (group === "agent") return <AgentCard key={group} {...card} answer={answer} modelCard={cardId("ai")} />;
-        return <SettingsCard key={group} {...card} intro={INTROS[group]} />;
+        const intro = INTROS[group];
+        return group === "mcp" ? (
+          <McpCard key={group} {...card} intro={intro} answer={answer} onReadAgain={readPageAgain} />
+        ) : (
+          <SettingsCard key={group} {...card} intro={intro} />
+        );
       })}
       <EnvironmentLines
         answer={answer}

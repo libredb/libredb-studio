@@ -1,5 +1,5 @@
 import { formatBytes } from "@libredb/provider-sdk/values";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { NumberControl, SettingControl, SettingRow } from "@/lib/settings/answer";
 import { cn } from "@/lib/utils";
-import { savedText } from "./setting-texts";
+import { savedText, type SettingTexts } from "./setting-texts";
 import { sourceText } from "./SettingsTable";
 
 export const settingFieldId = (name: string) => `setting-${name}`;
@@ -22,8 +22,11 @@ export interface FieldExtras {
   /** What another field of the card changed about this one. It is read out when it appears. */
   readonly notes?: readonly string[];
   readonly warning?: string | null;
-  /** Why a variable that is not the setting's own closes the field, where the card knows more than the field. */
-  readonly lock?: string;
+  /**
+   * Why a variable that is not the setting's own closes the field, where the card knows more than the field; null where
+   * it says so itself.
+   */
+  readonly lock?: string | null;
   /** What else goes when the value saved behind a variable is removed. */
   readonly goesWithIt?: string;
   /** Whether another field says already that a save clears this one. */
@@ -34,6 +37,10 @@ export interface FieldExtras {
   readonly isClosed?: boolean;
   /** The words for the values of a choice that do not explain themselves. */
   readonly valueLabels?: Readonly<Record<string, string>>;
+  /** What the card saves in a field nobody typed in. The field shows it as no text of its own. */
+  readonly suggestion?: string;
+  /** Draws what sets the value in place of a field. `save` saves the card with the texts given to it. */
+  readonly control?: (shared: SharedProps, save: (given: SettingTexts, names?: readonly string[]) => void) => ReactNode;
 }
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary aria-disabled:opacity-50";
@@ -101,11 +108,12 @@ const OTHER_LOCKS: Readonly<Record<string, string>> = {
     "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address can only be set in the environment, as LLM_API_URL.",
 };
 
-function lockText({ name, lockedBy, problem }: SettingRow, byCard: string | undefined): string | null {
+function lockText({ name, lockedBy, problem }: SettingRow, byCard: string | null | undefined): string | null {
   if (lockedBy === null) return null;
   const itsOwn = `Set by ${lockedBy} in the environment.`;
   if (lockedBy === name) return itsOwn;
-  return problem?.includes(lockedBy) ? null : (byCard ?? OTHER_LOCKS[lockedBy] ?? itsOwn);
+  if (byCard === null || problem?.includes(lockedBy)) return null;
+  return byCard ?? OTHER_LOCKS[lockedBy] ?? itsOwn;
 }
 
 function sourceOf(setting: SettingRow): string | null {
@@ -129,12 +137,14 @@ export interface SettingFieldProps {
   readonly onUseDefault: () => void;
   /** Removes at once a stored value the field does not show. */
   readonly onRemove: () => void;
+  /** Saves the settings of the card, or those in `names`, with `given` in place of what was typed. */
+  readonly onSave: (given: SettingTexts, names?: readonly string[]) => void;
 }
 
 /** One setting of a card: its field, where its value comes from, what that value means, and what is wrong with it. */
 export function SettingField(props: SettingFieldProps) {
-  const { setting, extras = {}, draft, refused, isBusy, onType, onUseDefault, onRemove } = props;
-  const { hints = [], notes = [], warning = null, isClosed = false, goesWithIt } = extras;
+  const { setting, extras = {}, draft, refused, isBusy, onType, onUseDefault, onRemove, onSave } = props;
+  const { hints = [], notes = [], warning = null, isClosed = false, goesWithIt, control: ownControl } = extras;
   const { name, label, help, control, lockedBy, stored, problem, secret } = setting;
   const id = settingFieldId(name);
   const choices = choicesOf(control);
@@ -151,12 +161,13 @@ export function SettingField(props: SettingFieldProps) {
   const inLabel = (value: string) => valueLabels[value] ?? value;
   const byDefault = setting.default === null ? null : (meaning(control, setting.default) ?? inLabel(setting.default));
 
+  const isPicked = choices !== null && ownControl === undefined;
   const isReplaced = !isLocked && draft !== undefined && saved !== "";
   // A choice that stands on its default names it itself.
-  const namesDefault = byDefault !== null && !(choices !== null && text === "");
+  const namesDefault = byDefault !== null && !(isPicked && text === "");
   const isUnsaved = !isLocked && draft !== undefined && !extras.isClearingTold && !(secret && draft.trim() === "");
   // A choice has its default among its values, and a secret has none.
-  const canUseDefault = stored !== null && !isLocked && !secret && choices === null && draft !== "";
+  const canUseDefault = stored !== null && !isLocked && !secret && !isPicked && draft !== "";
 
   // Each line under the field with the words after its id, in the order a person reads them.
   const lines = [
@@ -215,7 +226,8 @@ export function SettingField(props: SettingFieldProps) {
         {help}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        {choices !== null && (
+        {ownControl?.(shared, onSave)}
+        {choices !== null && isPicked && (
           <ChoiceControl
             shared={shared}
             values={choices}
@@ -234,7 +246,7 @@ export function SettingField(props: SettingFieldProps) {
             autoCapitalize="none"
             spellCheck={false}
             value={text}
-            placeholder={setting.default ?? undefined}
+            placeholder={extras.suggestion ?? setting.default ?? undefined}
             onChange={(event) => onType(event.target.value)}
             className={cn(CONTROL, "font-mono", control.kind === "number" ? "sm:w-72" : "sm:w-96")}
           />
@@ -307,7 +319,7 @@ export function SettingField(props: SettingFieldProps) {
   );
 }
 
-interface SharedProps {
+export interface SharedProps {
   readonly id: string;
   readonly disabled: boolean;
   readonly "aria-invalid": boolean;

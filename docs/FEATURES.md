@@ -133,7 +133,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Single sign-on:** OpenID Connect with PKCE and role mapping from a claim ([OIDC](OIDC.md)), or the OpenShift OAuth server ([OpenShift](OPENSHIFT.md)).
 - **Launch sign-in:** a hosting platform signs a user in with a short-lived signed link ([launch](LAUNCH.md)).
 - **Roles:** admin and user; the admin role reaches the dashboard, maintenance and connection management.
-- **MCP server:** an AI client of your own reads Studio's connections through MCP, off by default, with tokens from the settings page.
+- **MCP server:** an AI client of your own reads Studio's connections through MCP, off by default, set up on Admin, Settings without a restart, or by `LIBREDB_MCP_*` variables, with tokens each person makes on the MCP page of their own settings ([MCP](MCP.md)).
 
 ## Running Studio
 

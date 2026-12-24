@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/answer";
 import { goBackId, HISTORY_UNOFFERED, newestGenuine, noneGenuineText } from "./history-texts";
+import { renewsMcpLabel } from "./mcp-change";
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { inFieldWords } from "./value-words";
@@ -58,6 +59,8 @@ const KEY_GOES =
 const ONLY_GOING_BACK_KEEPS_KEY =
   "Only going back can keep the saved key, and the preview says whether it does. Every other way removes it: type it again afterwards under AI model.";
 
+const LABEL_RENEWED = "The MCP token label is replaced by a new one, and every MCP token stops working.";
+
 /**
  * Stored settings that are not in force, with what they hold and the ways out. Each way saves a new version that
  * replaces the record as a whole, by the values handed to `onDecide`. A saved key is in none of them: the server keeps it
@@ -102,6 +105,7 @@ export function SettingsRecordPanel({
       what: [
         `Saves the values of version ${record.heldVersion}, which this Studio still holds, as a new version.`,
         ...inForce.leftOut.map((why) => `Leaves out ${why}`),
+        ...(renewsMcpLabel(settings, inForce.set) ? [LABEL_RENEWED] : []),
       ].join(" "),
       set: inForce.set,
       unset: [],
@@ -112,6 +116,7 @@ export function SettingsRecordPanel({
       what: [
         "Saves the values in the store, as shown here, as a new version.",
         ...inStore.leftOut.map((why) => `Leaves out ${why}`),
+        ...(renewsMcpLabel(settings, inStore.set) ? [LABEL_RENEWED] : []),
       ].join(" "),
       set: inStore.set,
       unset: [],
