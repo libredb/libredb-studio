@@ -1,6 +1,6 @@
 /**
- * What `GET` and `POST /api/admin/settings` take and answer (./screen), imported by the page as types only, so the list
- * of settings itself never reaches the browser.
+ * What `/api/admin/settings` (./screen) and `/api/admin/settings/revert` (./going-back) take and answer, imported by the
+ * page as types only, so the list of settings itself never reaches the browser.
  */
 import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
 
@@ -154,6 +154,25 @@ export interface FeatureState {
   readonly sentence: string | null;
 }
 
+/** One version of the stored settings. It holds the names of settings and never a value. */
+export interface HistoryLine {
+  readonly version: number;
+  /**
+   * `genuine` as this Studio signed it, `changed` when it was changed outside Studio or signed under another encryption
+   * key, `newer` when a newer Studio saved it in a form this one cannot read. Nobody vouches for what the last two say,
+   * so their other members are null and `changed` is empty.
+   */
+  readonly state: "genuine" | "changed" | "newer";
+  readonly at: string | null;
+  readonly by: string | null;
+  /** What it was saved for, a word this Studio may not know when a newer one saved it. */
+  readonly action: string | null;
+  /** The version whose values it took, or null. */
+  readonly wentBackTo: number | null;
+  /** The names whose stored text it changed. */
+  readonly changed: readonly string[];
+}
+
 /** Something about the store an administrator should know. It never holds up a save. */
 export interface SettingsWarning {
   readonly id:
@@ -178,6 +197,11 @@ export interface SettingsAnswer {
   readonly states: { readonly ai: FeatureState; readonly agent: FeatureState };
   /** Empty on a server where nothing can be saved. */
   readonly warnings: readonly SettingsWarning[];
+  /**
+   * The newest 20 versions in the store, newest first, so the first one is `record.version`; empty on a server that
+   * stores no settings, and null when the store did not answer, or answered three times with another newest version.
+   */
+  readonly history: readonly HistoryLine[] | null;
   readonly settings: readonly SettingRow[];
 }
 
@@ -199,6 +223,54 @@ export interface SettingsCopy {
   readonly baseVersion: number;
   /** The settings to copy from the environment into the store. The key takes its provider and its address with it. */
   readonly names: readonly string[];
+}
+
+/** The body of `POST /api/admin/settings/revert`: what the preview said, so that what was approved is what happens. */
+export interface SettingsRevert {
+  /** `base` of the preview. */
+  readonly baseVersion: number;
+  /** The version whose values are wanted. */
+  readonly version: number;
+  readonly at: RevertPreview["at"];
+  readonly key: RevertPreview["key"];
+}
+
+/** A value that going back changes, or another secret than the model's key that goes with it. */
+export interface RevertChange {
+  readonly name: string;
+  /** Null for a name this version does not know. */
+  readonly label: string | null;
+  /**
+   * What this Studio holds now, or the store where it holds nothing, and what would be stored. Either can be out of force
+   * behind a variable. Null for the default, and for both where `shown` is false.
+   */
+  readonly now: string | null;
+  readonly then: string | null;
+  /** False where one of the two is not shown: a save would refuse it, or this version does not edit the name. */
+  readonly shown: boolean;
+  /** The variable that keeps the value out of force, or null. */
+  readonly lockedBy: string | null;
+}
+
+/** The answer of `GET /api/admin/settings/revert`: what going back to a version changes. */
+export interface RevertPreview {
+  readonly version: number;
+  readonly at: string;
+  readonly by: string;
+  /** The `baseVersion` of the write. */
+  readonly base: number;
+  /** False where this Studio holds nothing and cannot read what is stored, so that `now` is null whatever it is. */
+  readonly nowKnown: boolean;
+  /** Empty where the values are the same; over a refused record, going back writes them all the same. */
+  readonly changes: readonly RevertChange[];
+  /**
+   * What becomes of the stored key of the AI model. It is removed where it was typed for another provider or address, and
+   * over a refused record also where Studio cannot tell whose it is.
+   */
+  readonly key: "none" | "stays" | "removed";
+  /** Why the version cannot be gone back to, a sentence for each name; empty where it can. */
+  readonly problems: Readonly<Record<string, string>>;
+  readonly needsRecentSignIn: boolean;
 }
 
 export type SettingsRefusalReason =

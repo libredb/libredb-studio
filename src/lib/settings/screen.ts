@@ -37,6 +37,7 @@ import type { SettingsStore } from "@/lib/storage/types";
 import type {
   EnvironmentCopy,
   FeatureState,
+  HistoryLine,
   SettingRow,
   SettingsAnswer,
   SettingsRecord,
@@ -56,7 +57,12 @@ import { environmentCopies } from "./from-environment";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { mayBeShown, shownSentence } from "./shown";
-import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
+import {
+  installedStoredSettings,
+  type JudgedVersion,
+  type SettingsSnapshot,
+  type StoredSettingsService,
+} from "./stored";
 import { judgeStoredText, lockOf } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { modelConfig, type Problems, problemsOf } from "./validate";
@@ -154,7 +160,7 @@ function storedInForce(name: EditableSettingName): boolean {
 }
 
 /** The names and texts of the newest record in the store, in force or not. */
-function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
+export function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
   return (refused === null ? held?.values : refused.shown) ?? {};
 }
 
@@ -180,12 +186,17 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
 }
 
 /**
- * The same of a secret, whose name alone stands in a record. A record Studio did not sign vouches for none, but over a
- * refused one a sealed row counts too: a decision that types no key can delete it, whoever named it.
+ * Whether the store has a secret of this name. A record Studio did not sign vouches for none, but over a refused one a
+ * sealed row counts too: a decision that types no key can delete it, whoever named it.
  */
-function storedSecret(name: EditableSettingName, { held, refused, sealed }: SettingsSnapshot): StoredValue | null {
+export function storesSecret(name: EditableSettingName, { held, refused, sealed }: SettingsSnapshot): boolean {
   const places = [held?.secrets, refused?.genuine?.secrets, refused === null ? undefined : sealed];
-  if (places.every((secrets) => secrets?.[name] === undefined)) return null;
+  return places.some((secrets) => secrets?.[name] !== undefined);
+}
+
+/** `storedValue` of a secret, whose name alone stands in a record. */
+function storedSecret(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
+  if (!storesSecret(name, snapshot)) return null;
   return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: storedInForce(name) };
 }
 
@@ -395,6 +406,21 @@ const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
   storeRoleIsSuperuser: async () => ((await getStorageProvider()) as SettingsStore).storeRoleIsSuperuser(),
 };
 
+/** How many versions the page lists. */
+const HISTORY_MAX = 20;
+
+/** How often one answer asks for a list that ends in the version this Studio read. */
+const HISTORY_TRIES = 3;
+
+function historyLine(judged: JudgedVersion): HistoryLine {
+  const { version, kind: state } = judged;
+  if (judged.kind !== "genuine") {
+    return { version, state, at: null, by: null, action: null, wentBackTo: null, changed: [] };
+  }
+  const { at, by, action, wentBackTo = null, changed } = judged.document;
+  return { version, state, at, by, action, wentBackTo, changed };
+}
+
 /** The state of a feature that `sentence` keeps off, null for one that is on. */
 function stateOf(sentence: string | null): FeatureState {
   return { on: sentence === null, sentence: sentence === null ? null : shownSentence(sentence) };
@@ -432,6 +458,8 @@ function windowProblem(): string | null {
 interface Awaited {
   readonly warnings: readonly SettingsWarning[];
   readonly agent: AgentAvailability;
+  /** The newest in the store; null from one that did not answer. */
+  readonly versions: readonly JudgedVersion[] | null;
 }
 
 /**
@@ -440,7 +468,7 @@ interface Awaited {
  */
 function answerFrom(
   snapshot: SettingsSnapshot | null,
-  { warnings, agent }: Awaited,
+  { warnings, agent, versions }: Awaited,
   session: UserPayload,
 ): SettingsAnswer {
   const reason = settingsReadOnly();
@@ -455,6 +483,7 @@ function answerFrom(
     signedInRecently: signedInRecently(session),
     states: { ai: stateOf(ai), agent: stateOf(agent.available ? (ai ?? windowProblem()) : agent.detail) },
     warnings,
+    history: versions && versions.map(historyLine),
     settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],
   };
 }
@@ -472,21 +501,35 @@ function hasSameRows(a: SettingsSnapshot, b: SettingsSnapshot): boolean {
 
 /**
  * The answer from what the service holds once everything else is known, for a store that `answered` or did not. The
- * agent's availability waits for a directory and reads the settings before that, so it is asked again where another
- * request read the store meanwhile: one answer never holds two versions. A directory that did not answer in time is not
- * asked again, and what is known without it is read together with the rows.
+ * agent's availability waits for a directory and reads the settings before that, and the versions are a read of their
+ * own, so both are asked again where another request read the store meanwhile. Where another replica saved meanwhile, the
+ * store is read again first, and a list that never agrees is left out: one answer never holds two versions. A directory
+ * that did not answer in time is not asked again, and what is known without it is read together with the rows.
  */
 async function answerAsHeld(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
   const service = storedSettings();
   const warnings = await settingsWarnings(answered ? STORE : null);
+  let answers = answered;
+  let disagreed = 0;
+  let isLedgerSilent = false;
   for (;;) {
     const before = service.snapshot();
     // oxlint-disable-next-line no-await-in-loop -- asked again only where the rows changed under the answer.
-    const inTime = await agentInTime();
+    const [agent, versions]: [AgentAvailability | null, readonly JudgedVersion[] | null] = await Promise.all([
+      isLedgerSilent ? null : agentInTime(),
+      answers && disagreed < HISTORY_TRIES ? service.versions(HISTORY_MAX) : null,
+    ]);
+    isLedgerSilent = agent === null;
     const snapshot = service.snapshot();
-    if (inTime !== null && !hasSameRows(before, snapshot)) continue;
-    const agent = inTime ?? availabilityWhileLedgerIsSilent(WAIT_MS);
-    return answerFrom({ ...snapshot, failing: snapshot.failing || !answered }, { warnings, agent }, session);
+    if (!hasSameRows(before, snapshot)) continue;
+    if (versions !== null && (versions[0]?.version ?? 0) !== snapshot.storeVersion) {
+      disagreed += 1;
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      answers = await service.readNow();
+      continue;
+    }
+    const awaited = { warnings, agent: agent ?? availabilityWhileLedgerIsSilent(WAIT_MS), versions };
+    return answerFrom({ ...snapshot, failing: snapshot.failing || !answers }, awaited, session);
   }
 }
 
@@ -502,7 +545,7 @@ export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
 export async function settingsAnswer(session: UserPayload): Promise<SettingsAnswer> {
   if (settingsReadOnly() !== null) {
     const agent = (await agentInTime()) ?? availabilityWhileLedgerIsSilent(WAIT_MS);
-    return answerFrom(null, { warnings: [], agent }, session);
+    return answerFrom(null, { warnings: [], agent, versions: [] }, session);
   }
   const service = storedSettings();
   const answered = !service.snapshot().failing && (await service.readNow());

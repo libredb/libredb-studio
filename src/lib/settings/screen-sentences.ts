@@ -42,3 +42,10 @@ export function refusedSentence(reason: RefusedReason, held: number, newest: num
       return "The stored settings were saved by a newer Studio that this version cannot read. They are not in force.";
   }
 }
+
+/** Why a version cannot be gone back to: nobody vouches for what it says, or this Studio cannot read it. */
+export function versionSentence(kind: "changed" | "newer", version: number): string {
+  return kind === "newer"
+    ? `Version ${version} was saved by a newer Studio that this version cannot read.`
+    : `Version ${version} was changed outside Studio, or Studio's encryption key changed since it was saved. Studio cannot say who saved it.`;
+}

@@ -904,6 +904,103 @@ describe("rows that were deleted or replaced", () => {
   });
 });
 
+describe("earlier versions", () => {
+  /** A row somebody without the key wrote or changed: the signature is another text's. */
+  const forged = (row: SettingsVersionRow): SettingsVersionRow => ({ ...row, signature: signDocument("another text") });
+
+  test("each version is judged alone, newest first", async () => {
+    const first = genuine(1, { values: { [UPLOAD]: "1" } });
+    const row = genuine(2, { values: { [UPLOAD]: "2" } });
+    store.rows = [
+      first,
+      { ...row, document: row.document.replace('"2"', '"3"') },
+      { ...genuine(1), version: 3 },
+      genuine(4, { v: 2 }),
+    ];
+    const { service } = studio();
+    const document = JSON.parse(first.document) as SettingsDocument;
+    expect(await service.versions(20)).toEqual([
+      { version: 4, kind: "newer" },
+      { version: 3, kind: "changed" },
+      { version: 2, kind: "changed" },
+      { version: 1, kind: "genuine", document },
+    ]);
+    expect(await service.versions(1)).toEqual([{ version: 4, kind: "newer" }]);
+    expect(await service.version(1)).toEqual({ version: 1, kind: "genuine", document });
+    expect(await service.version(2)).toEqual({ version: 2, kind: "changed" });
+    expect(await service.version(4)).toEqual({ version: 4, kind: "newer" });
+    // Neither read takes part in what is in force.
+    expect(service.snapshot()).toMatchObject({ held: null, refused: null, failing: false });
+  });
+
+  test("a version is genuine or not whatever this Studio holds", async () => {
+    store.rows = [genuine(1), genuine(2)];
+    const { service } = studio();
+    await service.upToDate();
+    store.rows = [genuine(1), genuine(2, { at: new Date(START - 2 * HOUR).toISOString() }), forged(genuine(3))];
+    await service.readNow();
+    expect(service.snapshot().refused?.reason).toBe("changed");
+    expect((await service.versions(20))?.map(({ kind }) => kind)).toEqual(["changed", "genuine", "genuine"]);
+  });
+
+  test("a version that is not there is absent, and an empty store has none", async () => {
+    const { service } = studio();
+    expect(await service.version(3)).toBe("absent");
+    expect(await service.versions(20)).toEqual([]);
+  });
+
+  test("a store that hangs answers null after the wait, and the values in force are not in doubt", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    const release = store.hang();
+    const started = performance.now();
+    expect(await Promise.all([service.versions(20), service.version(1)])).toEqual([null, null]);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(WAIT - 2);
+    expect(service.snapshot().failing).toBe(false);
+    expect(linesWith("No answer within")).toHaveLength(2);
+    release();
+  });
+
+  test("a store that fails, or that cannot be opened, answers null, and the log says why", async () => {
+    const { service } = studio();
+    store.failWith(new Error("connect ECONNREFUSED"));
+    expect([await service.versions(20), await service.version(1)]).toEqual([null, null]);
+    const line =
+      'warn "Earlier versions of the stored settings could not be read" {"route":"stored-settings","reason":"connect ECONNREFUSED"}';
+    expect(lines).toEqual([line, line]);
+    const closed = createStoredSettings({
+      open: () => {
+        throw new Error("SQLITE_CANTOPEN");
+      },
+      waitMs: WAIT,
+    });
+    expect(await closed.versions(20)).toBeNull();
+  });
+
+  test("a number no version has is an error, and nothing is asked", async () => {
+    const { service } = studio();
+    for (const number of [0, 1.5, HIGHEST_SETTINGS_VERSION + 1]) {
+      // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+      await expect(service.versions(number)).rejects.toThrow(RangeError);
+      // oxlint-disable-next-line no-await-in-loop -- one refusal at a time.
+      await expect(service.version(number)).rejects.toThrow(RangeError);
+    }
+    expect(store.versionReads).toBe(0);
+    expect(lines).toEqual([]);
+  });
+
+  test("a version says which one it went back to, as its last member", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    await service.write(change(0, { values: { [UPLOAD]: "5" } }));
+    await service.write(change(1, { action: "revert", wentBackTo: 1, values: { [UPLOAD]: "5" } }));
+    expect(store.rows[0].document).not.toContain("wentBackTo");
+    expect(store.rows[1].document).toEndWith(`"values":{"${UPLOAD}":"5"},"secrets":{},"wentBackTo":1}`);
+    expect(await service.version(2)).toMatchObject({ kind: "genuine", document: { action: "revert", wentBackTo: 1 } });
+    expect(service.snapshot()).toMatchObject({ held: { version: 2 }, refused: null });
+  });
+});
+
 test("no log line holds a value, a sealed text or a digest", async () => {
   const markers = Array.from({ length: 5 }, () => `marker-${randomUUID()}`);
   const [value, digest, sealed, changedTo, name] = markers;

@@ -8,23 +8,20 @@
  * neither a version nor an event.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
-import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
+import { isJsonObject } from "@/lib/api/json-object-body";
 import type { UserPayload } from "@/lib/auth";
 import type { SettingsSave } from "./answer";
 import {
   answerRefusal,
-  bodyTooLarge,
   carryOut,
   changedSettings,
-  invalid,
   plannedChange,
-  refuse,
+  refusedBody,
   refusedChange,
+  refusedServer,
   type ScreenAnswer,
+  startingRecord,
 } from "./change";
-import type { StoredRecord } from "./model-key";
-import { settingsReadOnly } from "./screen-guard";
-import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
 import type { SettingsAction, SettingsSnapshot } from "./stored";
 
 /** The body of a save as it was sent, its names not looked at yet. */
@@ -47,27 +44,15 @@ function actionOf(request: SaveRequest | null): SettingsAction {
   return Object.keys(request.set).length === 0 ? "discard" : "start-over";
 }
 
-/**
- * The record a change is made on: the one this Studio holds, also when a save starts over. A refused record that Studio
- * did sign is an older one, so the key it names is one that was removed or replaced since.
- */
-export function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
-  return { values: held?.values ?? {}, secrets: held?.secrets ?? {}, sealed };
-}
-
 /** Carries out the save in the body `read` for the administrator of `session`. */
 export async function saveSettings(read: BoundedJson, session: UserPayload): Promise<ScreenAnswer> {
   const request = read.ok ? readRequest(read.body) : null;
   const action = actionOf(request);
   const names = request === null ? [] : [...Object.keys(request.set), ...request.unset];
   const asked = { action, base: request?.baseVersion ?? null, names };
-  const readOnly = settingsReadOnly();
-  if (readOnly !== null) {
-    const sentence = SETTINGS_READ_ONLY_SENTENCES[readOnly];
-    return answerRefusal(refuse(409, "settings_unavailable", readOnly, sentence), asked, session);
-  }
-  if (!read.ok && read.status === 413) return answerRefusal(bodyTooLarge(), asked, session);
-  if (request === null) return answerRefusal(invalid({}, INVALID_REQUEST_BODY), asked, session);
+  const readOnly = refusedServer();
+  if (readOnly !== null) return answerRefusal(readOnly, asked, session);
+  if (request === null) return answerRefusal(refusedBody(read), asked, session);
   const refused = refusedChange(request, session);
   if (refused !== null) return answerRefusal(refused, asked, session);
   const whenRefused = request.startOver ? "only" : "stop";

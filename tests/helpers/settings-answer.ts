@@ -121,6 +121,7 @@ export function settingsAnswer(answer: Partial<SettingsAnswer> = {}): SettingsAn
     signedInRecently: true,
     states: { ai: { on: true, sentence: null }, agent: { on: true, sentence: null } },
     warnings: [],
+    history: [],
     settings: limitRows(),
     ...answer,
   };
