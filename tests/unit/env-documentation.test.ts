@@ -235,6 +235,16 @@ describe("environment variable documentation", () => {
     }
   });
 
+  test("the shipped files set no model, so a copy of them asks no provider", () => {
+    // `.env` is a copy of the example, and a set variable wins over whatever is set up elsewhere.
+    expect(ENV_EXAMPLE.split("\n").filter((line) => line.startsWith("LLM_"))).toEqual([]);
+
+    const compose = readFileSync(path.join(ROOT, "docker-compose.yml"), "utf8");
+    const passed = [...compose.matchAll(/^ +- (LLM_[A-Z_]+)=(.*)$/gm)].map(([, name, value]) => ({ name, value }));
+    expect(passed.map(({ name }) => name)).toContain("LLM_API_KEY");
+    expect(passed.filter(({ name, value }) => value !== `\${${name}:-}`)).toEqual([]);
+  });
+
   test("no allowlisted name is also documented", () => {
     // Both would mean the reason is wrong: it is operator-facing after all.
     for (const name of Object.keys(ALLOWLIST)) {
