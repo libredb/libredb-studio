@@ -4,7 +4,7 @@
  */
 import "../../../setup-dom";
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
@@ -273,6 +273,22 @@ describe("Admin, Settings", () => {
     }
     expect(view.queryByRole("link")).toBeNull();
     expect(view.queryByText(/^Version/)).toBeNull();
+  });
+
+  test("warnings with one id, also with the same words, are each listed, and none is an element's id", async () => {
+    const rows = limitRows();
+    const unchecked = (sentence: string) => ({ id: "seed-role-unchecked", sentence }) as const;
+    const sentences = ["Studio could not check one.", "Studio could not check two.", "Studio could not check two."];
+    const errors = spyOn(console, "error");
+    try {
+      const view = await shown(rows, settingsAnswer({ settings: rows, warnings: sentences.map(unchecked) }));
+      const list = view.getByRole("list", { name: "Warnings about the settings store" });
+      expect([...list.children].map(({ textContent }) => textContent)).toEqual(sentences);
+      expect(view.container.querySelector('[id*="seed-role"]')).toBeNull();
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("the warnings about the store are listed and hold up no card", async () => {

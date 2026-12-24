@@ -7,8 +7,8 @@ export function isFocusLost(): boolean {
 }
 
 /**
- * Keeps the keyboard where the person was when the button of a request goes away or is closed with its answer: once the request has
- * ended, the first of the elements named to the returned function that takes the focus gets it.
+ * Keeps the keyboard where the person was when the button of a request goes away or is closed with its answer: once the
+ * request has ended, the first of the elements named to the returned function that takes the focus gets it.
  */
 export function useKeptFocus(running: boolean): (...ids: readonly string[]) => void {
   const targets = useRef<readonly string[]>([]);

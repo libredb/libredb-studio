@@ -10,7 +10,9 @@ import { sourceText } from "./SettingsTable";
 export const settingFieldId = (name: string) => `setting-${name}`;
 
 /** What a text means in words, or null where the text says it all or is no number. */
-function meaning({ zero, unit }: SettingControl, text: string): string | null {
+function meaning(control: SettingControl, text: string): string | null {
+  if (control.kind !== "number") return null;
+  const { zero, unit } = control;
   const typed = text.trim();
   if (!/^\d+$/.test(typed)) return null;
   const number = Number(typed);

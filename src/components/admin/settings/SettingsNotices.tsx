@@ -114,8 +114,9 @@ export function StoreNotices({
           aria-label="Warnings about the settings store"
           className={cn(BOX, "border-warning-tint/25 bg-warning-tint/10 text-warning")}
         >
-          {warnings.map(({ id, sentence }) => (
-            <li key={`${id}:${sentence}`}>{sentence}</li>
+          {/* By place: several can have one id, and even the same words. */}
+          {warnings.map(({ sentence }, index) => (
+            <li key={index}>{sentence}</li>
           ))}
         </ul>
       )}

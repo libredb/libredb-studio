@@ -46,8 +46,9 @@ const sessionEndedHandlers: (() => boolean | void)[] = [];
  * Registers what the page does when an API call reports that the session has ended, and returns
  * the function that removes it. The handler registered last is the one called: the standalone app
  * registers one for every page (its root layout), and a page that holds typed text puts its own
- * before it for as long as it does, which answers true: the page stays open. An application that embeds the published components and
- * handles sign-in itself registers nothing, and a 401 then reaches its own code untouched, as before.
+ * before it for as long as it does, which answers true: the page stays open. An application that
+ * embeds the published components and handles sign-in itself registers nothing, and a 401 then
+ * reaches its own code untouched, as before.
  */
 export function onSessionEnded(handler: () => boolean | void): () => void {
   sessionEndedHandlers.push(handler);
