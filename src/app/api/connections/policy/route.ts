@@ -5,6 +5,7 @@ import { customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 /**
  * What Studio captures when the control plane set no valid `queryLog.statementCapture`: the default
@@ -44,6 +45,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   }
+  await settingsUpToDate();
   const customConnections = customConnectionsAllowed();
   const ownConnections = ownConnectionsAvailability();
   if (!governanceEnabled()) return NextResponse.json({ customConnections, ownConnections });

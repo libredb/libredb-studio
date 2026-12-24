@@ -296,6 +296,13 @@ export const ApiErrorCode = {
    */
   UPLOAD_TOKEN_INVALID: "UPLOAD_TOKEN_INVALID",
 
+  /**
+   * The request needs a stored setting whose value this server cannot tell (503, src/lib/settings/unknown.ts): its store
+   * has not answered yet, the stored settings are not in force, or the stored value cannot be used. The request was not
+   * carried out. The sentence names the setting and who can help.
+   */
+  SETTINGS_UNKNOWN: "SETTINGS_UNKNOWN",
+
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",
 

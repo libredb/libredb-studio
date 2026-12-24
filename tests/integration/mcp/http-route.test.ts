@@ -33,6 +33,7 @@ import {
 } from "../../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 import {
   openedPackageStandIn,
   FakePackageProvider,
@@ -147,6 +148,30 @@ describe("the route in front of the SDK", () => {
       );
     } finally {
       await session.close();
+    }
+  });
+
+  test.each(["POST", "GET", "DELETE"])("has the stored settings checked before all else on %s", async (method) => {
+    const label = process.env.LIBREDB_MCP_TOKEN_LABEL;
+    const ask = (headers: Record<string, string> = {}) =>
+      serve(
+        method === "POST"
+          ? legacyPost({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { token, headers })
+          : new Request(MCP_TEST_URL, { method, headers: mcpPostHeaders({ token, headers }) }),
+      );
+    process.env.LIBREDB_MCP_TOKEN_LABEL = "another-label";
+    expect((await ask()).status).toBe(401);
+    // The label the token was made under comes into force only with the check.
+    const remove = useStoredSettings({}, () => {
+      process.env.LIBREDB_MCP_TOKEN_LABEL = label;
+    });
+    try {
+      expect((await ask()).status).toBe(method === "POST" ? 200 : 405);
+      expect(settingsChecks()).toBe(1);
+      expect((await ask({ origin: "http://elsewhere.example" })).status).toBe(403);
+      expect(settingsChecks()).toBe(2);
+    } finally {
+      remove();
     }
   });
 

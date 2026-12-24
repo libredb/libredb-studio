@@ -33,6 +33,7 @@ import {
 import { resetTuning } from "@/lib/agent/model-tuning";
 import * as realAuth from "@/lib/auth";
 import { parseResponseJSON } from "../../helpers/mock-next";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
   role: "user",
@@ -116,6 +117,26 @@ function asAdmin(): void {
 }
 
 describe("GET /api/agent/config", () => {
+  test("has the stored settings checked after the session, before it reads any", async () => {
+    configureModel();
+    const remove = useStoredSettings({}, () => {
+      process.env[AGENT_ENABLED_ENV] = "false";
+    });
+    try {
+      mockGetSession.mockResolvedValue(null);
+      expect((await GET()).status).toBe(401);
+      expect(settingsChecks()).toBe(0);
+      mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
+      expect(await parseResponseJSON<Record<string, unknown>>(await GET())).toMatchObject({
+        enabled: false,
+        reason: "OPERATOR_DISABLED",
+      });
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+    }
+  });
+
   test("reports the runtime as enabled when a model is configured and the ledger is writable", async () => {
     configureModel();
 

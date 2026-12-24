@@ -8,6 +8,7 @@ import { recordMcpMint } from "@/lib/mcp/audit";
 import { mcpChannelStatus } from "@/lib/mcp/config";
 import { MCP_CONNECTIONS_UNREADABLE, McpConnectionContext, type McpUnreadableSource } from "@/lib/mcp/context";
 import { mintMcpToken } from "@/lib/mcp/token";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,7 @@ function hasSessionShape(session: UserPayload | null): session is UserPayload {
 export async function GET(): Promise<Response> {
   const session = await getSession();
   if (!hasSessionShape(session)) return NextResponse.json(UNAUTHENTICATED, { status: 401 });
+  await settingsUpToDate();
   const status = mcpChannelStatus();
   const context = new McpConnectionContext({
     username: session.username,

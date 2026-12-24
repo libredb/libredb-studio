@@ -4,6 +4,7 @@ import { windowFix } from "@/lib/agent/context/window/ranges";
 import { modelWindowAnswer } from "@/lib/agent/model-window";
 import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { getSession } from "@/lib/auth";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 /**
  * GET /api/agent/window: how many tokens the configured model is served with, for the panel's model line (#3883).
@@ -29,6 +30,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   }
+  await settingsUpToDate();
   if (!isAgentRuntimeEnabled()) {
     return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
   }
