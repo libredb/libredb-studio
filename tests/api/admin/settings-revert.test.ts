@@ -18,6 +18,7 @@ import type { RevertPreview, SettingsAnswer, SettingsRefusal, SettingsRevert } f
 import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
 import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
+import { sealModelKey } from "@/lib/settings/model-key";
 import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { readSetting } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
@@ -136,14 +137,16 @@ const wanted = (version: number, baseVersion: number): SettingsRevert => ({
   version,
   at: settingsRecordTime(version),
   key: "none",
+  mcpLabel: "none",
 });
 
 /** The body that approves what `preview` said. */
-const approved = ({ base, version, at, key }: RevertPreview): SettingsRevert => ({
+const approved = ({ base, version, at, key, mcpLabel }: RevertPreview): SettingsRevert => ({
   baseVersion: base,
   version,
   at,
   key,
+  mcpLabel,
 });
 
 /** Goes back as its preview says. */
@@ -223,6 +226,90 @@ describe("control 3.52: the key after going back", () => {
     expect(readSetting(K)).toEqual({ from: "default" });
   });
 
+  describe("on a Studio that started on a refused record", () => {
+    /** Saves a key with version 1, goes on with `since`, and starts Studio over the record of a newer one. */
+    async function restarted(since: () => Promise<void> = async () => {}, address = PROXY): Promise<string> {
+      const key = aKey();
+      await save({ set: { [P]: "openai", [U]: address, [K]: key } });
+      await since();
+      store.rows.push(settingsRecord(highest() + 1, { v: 2 }));
+      restart();
+      return key;
+    }
+
+    /** Goes back to version 1 and holds that no key is left in either table. */
+    async function losesKey(key: RevertPreview["key"]): Promise<void> {
+      expect(await previewOf(1)).toMatchObject({ key, needsRecentSignIn: true });
+      await goBack(1);
+      expect(newest().secrets).toEqual({});
+      expect(store.sealed).toEqual({});
+      expect(readSetting(K)).toEqual({ from: "default" });
+    }
+
+    test("stays where it is the one the version was saved with", async () => {
+      const key = await restarted();
+      const { sealed } = tables();
+      const preview = await previewOf(1);
+      expect(preview).toMatchObject({ key: "stays", needsRecentSignIn: true });
+      await refused({ ...approved(preview), key: "removed" }, 409, {
+        error:
+          "Nothing was saved: going back to version 1 does not change what its preview said. Look at the preview again.",
+        reason: "settings-conflict",
+        version: 2,
+      });
+      audit.getServerAuditBuffer().clear();
+      await goBack(1);
+      expect(newest().changed.toSorted()).toEqual([U, P]);
+      expect(events()).toMatchObject([{ action: "revert", result: "success", settings: `${P}, ${U}` }]);
+      expect(newest().secrets).toEqual({ [K]: sealedDigest(sealed[K]) });
+      expect(store.sealed).toEqual(sealed);
+      expect(readSetting(K)).toEqual({ from: "store", text: key });
+    });
+
+    test("that stays is sent with the next request", async () => {
+      const server = await startAnsweringModelServer();
+      const sent: (string | undefined)[] = [];
+      server.answer = (response, request) => {
+        sent.push(request.headers.authorization);
+        response.writeHead(401).end();
+      };
+      try {
+        const key = await restarted(undefined, `http://${server.host}/v1`);
+        await goBack(1);
+        const body = JSON.stringify({ query: "SELECT 1" });
+        await explain(new NextRequest("http://localhost:3000/api/ai/explain", { method: "POST", body }));
+        expect(sent).toEqual([`Bearer ${key}`]);
+      } finally {
+        await server.stop();
+      }
+    });
+
+    test("is gone where another one was saved since", async () => {
+      await restarted(() => save({ set: { [K]: aKey() } }));
+      await losesKey("removed");
+    });
+
+    test("is none where it was removed since", async () => {
+      await restarted(() => save({ unset: [K] }));
+      await losesKey("none");
+    });
+
+    test.each([
+      [U, OTHER],
+      [P, "gemini"],
+    ])("is gone where %s names another place now", async (name, text) => {
+      await restarted();
+      process.env[name] = text;
+      await losesKey("removed");
+    });
+
+    test("is gone where another sealed text was put beside the record", async () => {
+      await restarted();
+      store.sealed = { [K]: sealModelKey(aKey(), { [P]: "openai", [U]: PROXY }).sealed };
+      await losesKey("removed");
+    });
+  });
+
   test("stays where the address does not change", async () => {
     const key = aKey();
     await save({ set: { [P]: "openai", [M]: "gpt-4o", [K]: key } });
@@ -253,6 +340,7 @@ describe("the preview", () => {
         { name: UPLOAD, label: "Largest upload", now: null, then: "5", shown: true, lockedBy: UPLOAD },
       ],
       key: "none",
+      mcpLabel: "none",
       problems: {},
       needsRecentSignIn: false,
     });
@@ -323,9 +411,9 @@ describe("the preview", () => {
     ],
   ];
 
-  /** What each case saves, with the variables it sets then, and whether going back to the first makes a new label. */
-  test.each<[string, readonly Texts[], Texts, boolean]>([
-    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, true],
+  /** What each case saves, with the variables it sets then, and the label after going back to the first. */
+  test.each<[string, readonly Texts[], Texts, RevertPreview["mcpLabel"]]>([
+    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, "kept"],
     [
       "another address",
       [
@@ -333,9 +421,9 @@ describe("the preview", () => {
         { [ADDRESS]: TWO, [LABEL]: "team-a" },
       ],
       {},
-      true,
+      "new",
     ],
-    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, false],
+    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, "same"],
     [
       "another address behind a variable",
       [
@@ -343,52 +431,59 @@ describe("the preview", () => {
         { [ADDRESS]: TWO, [LABEL]: "team-a" },
       ],
       { [ADDRESS]: "https://three.test/api/mcp" },
-      false,
+      "same",
     ],
     [
       "another label behind a variable",
       [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }],
       { [LABEL]: "of-the-environment" },
-      true,
+      "kept",
     ],
-    ["no label", [{ [ADDRESS]: ONE }, { [ADDRESS]: TWO, [LABEL]: "team-a" }], {}, false],
-  ])(
-    "says that the label of the MCP tokens is made anew exactly when it is: %s",
-    async (_what, saves, behind, renews) => {
-      for (const set of saves) await save({ set });
-      Object.assign(process.env, behind);
-      const before = newest().values[LABEL];
-      const { changes } = await previewOf(1);
-      const line = changes.find(({ name }) => name === LABEL);
-      await goBack(1);
-      const { values, changed } = newest();
-      const old = (JSON.parse(store.rows[0].document) as SettingsDocument).values;
-      expect({ ...values, [LABEL]: null }).toEqual({ ...old, [LABEL]: null });
-      if (renews) {
-        const lockedBy = behind[LABEL] === undefined ? null : LABEL;
-        expect(line).toEqual({
-          name: LABEL,
-          label: "Token label",
-          now: before,
-          then: null,
-          shown: true,
-          lockedBy,
-          renewed: true,
-        });
-        expect(values[LABEL]).toStartWith("studio-");
-        expect(changed).toContain(LABEL);
-      } else {
-        expect(line?.renewed).toBeUndefined();
-        expect(line === undefined).toBe(before === values[LABEL]);
-        expect(values[LABEL]).toBe(old[LABEL]);
-      }
-    },
-  );
+    [
+      "another address, with the label behind a variable",
+      [
+        { [ADDRESS]: ONE, [LABEL]: "team-a" },
+        { [ADDRESS]: TWO, [LABEL]: "team-b" },
+      ],
+      { [LABEL]: "of-the-environment" },
+      "new",
+    ],
+    ["no label", [{ [ADDRESS]: ONE }, { [ADDRESS]: TWO, [LABEL]: "team-a" }], {}, "none"],
+  ])("says of the label of the MCP tokens what becomes of it: %s", async (_what, saves, behind, becomes) => {
+    for (const set of saves) await save({ set });
+    Object.assign(process.env, behind);
+    const before = newest().values[LABEL];
+    const { changes, mcpLabel } = await previewOf(1);
+    expect(mcpLabel).toBe(becomes);
+    const line = changes.find(({ name }) => name === LABEL);
+    await goBack(1);
+    const { values, changed } = newest();
+    const old = (JSON.parse(store.rows[0].document) as SettingsDocument).values;
+    expect({ ...values, [LABEL]: null }).toEqual({ ...old, [LABEL]: null });
+    if (becomes === "new") {
+      const lockedBy = behind[LABEL] === undefined ? null : LABEL;
+      expect(line).toEqual({
+        name: LABEL,
+        label: "Token label",
+        now: before,
+        then: null,
+        shown: true,
+        lockedBy,
+        renewed: true,
+      });
+      expect(values[LABEL]).toStartWith("studio-");
+      expect(changed).toContain(LABEL);
+    } else {
+      expect(line?.renewed).toBeUndefined();
+      expect(line === undefined).toBe(before === values[LABEL]);
+      expect(values[LABEL]).toBe(becomes === "kept" ? before : old[LABEL]);
+    }
+  });
 
   test("shows no label it made up, also where another value stops the version", async () => {
     store.rows = [
-      settingsRecord(1, { values: { [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "2 GiB" } }),
-      settingsRecord(2, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
+      settingsRecord(1, { values: { [ADDRESS]: TWO, [LABEL]: "team-a", [UPLOAD]: "2 GiB" } }),
+      settingsRecord(2, { values: { [ADDRESS]: ONE } }),
       settingsRecord(3, { values: { [ADDRESS]: TWO, [LABEL]: "two\nlines" } }),
       settingsRecord(4, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
     ];
@@ -396,13 +491,30 @@ describe("the preview", () => {
     expect(Object.keys(stopped.problems)).toEqual([UPLOAD]);
     expect(stopped.changes.find(({ name }) => name === LABEL)).toMatchObject({ then: null, renewed: true });
     expect(JSON.stringify(stopped)).not.toContain("studio-");
-    // A label of the version that cannot be used is the problem, and none is made in its place.
+    // The version's own that cannot be used stops nothing: it would not be taken anyway.
     const unusable = await previewOf(3);
-    expect(Object.keys(unusable.problems)).toEqual([LABEL]);
+    expect(unusable.problems).toEqual({});
     expect(unusable.changes).toEqual([
+      { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
+      { name: LABEL, label: "Token label", now: "team-b", then: null, shown: true, lockedBy: null, renewed: true },
+    ]);
+    // With none stored now it would be, so it is the problem, and none is made in its place.
+    store.rows.push(settingsRecord(5, { values: { [ADDRESS]: ONE } }));
+    const taken = await previewOf(3);
+    expect(Object.keys(taken.problems)).toEqual([LABEL]);
+    expect(taken.changes).toEqual([
       { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
       { name: LABEL, label: "Token label", now: null, then: null, shown: false, lockedBy: null },
     ]);
+  });
+
+  test("changes nothing for a version that differs in the label of the MCP tokens alone, and shows neither label", async () => {
+    await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+    await save({ set: { [LABEL]: "team-b" } });
+    mockGetSession.mockImplementation(async () => admin(seconds() - 601));
+    const preview = await previewOf(1);
+    expect(preview).toMatchObject({ changes: [], mcpLabel: "kept", problems: {}, needsRecentSignIn: false });
+    expect(JSON.stringify(preview)).not.toMatch(/team-[ab]/);
   });
 
   /** The values in force, or those the newest record says where this Studio holds none. */
@@ -570,6 +682,8 @@ describe("a refusal of going back", () => {
     ["no time of the version", { ...wanted(1, 1), at: undefined }],
     ["no word about the key", { ...wanted(1, 1), key: undefined }],
     ["another word about the key", { ...wanted(1, 1), key: "kept" }],
+    ["no word about the label", { ...wanted(1, 1), mcpLabel: undefined }],
+    ["another word about the label", { ...wanted(1, 1), mcpLabel: "stays" }],
   ])("of a body that is none: %s", async (_what, body) => {
     store.rows = [settingsRecord(1)];
     await refused(body, 400, { error: "Invalid request body", reason: "settings-invalid", problems: {} });
@@ -626,7 +740,7 @@ describe("a refusal of going back", () => {
       version: 2,
     };
     await save({ set: { [P]: "openai", [K]: aKey() } });
-    await save({ set: { [UPLOAD]: "5" } });
+    await save({ set: { [UPLOAD]: "5", [K]: aKey() } });
     store.rows[1] = changedOutsideStudio(store.rows[1], '"5"', '"6"');
     const running = await previewOf(1);
     expect(running.key).toBe("stays");
@@ -644,6 +758,40 @@ describe("a refusal of going back", () => {
       { action: "revert", reason: "settings_conflict", details: "to version 1" },
     ]);
     await goBack(1);
+  });
+
+  describe("where the label would end otherwise than its preview said", () => {
+    const conflict = (version: number): SettingsRefusal => ({
+      error:
+        "Nothing was saved: going back to version 1 does not change what its preview said. Look at the preview again.",
+      reason: "settings-conflict",
+      version,
+    });
+
+    test("is a conflict on a replica that started on the refused record, though the key ends the same", async () => {
+      await save({ set: { [P]: "openai", [K]: aKey(), [M]: "gpt-4o", [ADDRESS]: ONE, [LABEL]: "team-a" } });
+      await save({ set: { [M]: "gpt-4.1" } });
+      store.rows[1] = changedOutsideStudio(store.rows[1], "gpt-4.1", "gpt-4.2");
+      const running = await previewOf(1);
+      expect(running).toMatchObject({ key: "stays", mcpLabel: "same" });
+      restart();
+      await refused(approved(running), 409, conflict(2));
+      expect(await previewOf(1)).toMatchObject({ key: "stays", mcpLabel: "new" });
+      await goBack(1);
+      expect(newest().values[LABEL]).toStartWith("studio-");
+    });
+
+    test("is a conflict on a replica with another address in its environment", async () => {
+      await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+      await save({ set: { [ADDRESS]: TWO } });
+      process.env[ADDRESS] = TWO;
+      const behind = await previewOf(1);
+      expect(behind.mcpLabel).toBe("kept");
+      delete process.env[ADDRESS];
+      await refused(approved(behind), 409, conflict(2));
+      expect((await previewOf(1)).mcpLabel).toBe("new");
+      await goBack(1);
+    });
   });
 
   test("of values a reader refuses together, with the reader's sentence in both methods", async () => {
@@ -690,13 +838,15 @@ describe("a refusal of going back", () => {
     await refused(wanted(1, 2), 503, expected);
   });
 
-  test("without a recent sign-in: another address or label of MCP, but not its switch and lifetime alone", async () => {
+  test("without a recent sign-in: another address of MCP, but not its switch, lifetime and label alone", async () => {
     const [address, label] = ["LIBREDB_MCP_URL", "LIBREDB_MCP_TOKEN_LABEL"];
     const now = { [address]: "https://one.test/api/mcp", [label]: "team-a", LIBREDB_MCP_ENABLED: "true" };
     store.rows = [
       settingsRecord(1, { values: { ...now, [address]: "https://two.test/api/mcp" } }),
-      settingsRecord(2, { values: { ...now, [label]: "team-b" } }),
-      settingsRecord(3, { values: { ...now, LIBREDB_MCP_ENABLED: "false", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" } }),
+      settingsRecord(2, { values: { [address]: now[address], LIBREDB_MCP_ENABLED: "true" } }),
+      settingsRecord(3, {
+        values: { ...now, [label]: "team-b", LIBREDB_MCP_ENABLED: "false", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" },
+      }),
       settingsRecord(4, { values: now }),
     ];
     mockGetSession.mockImplementation(async () => admin(seconds() - 601));

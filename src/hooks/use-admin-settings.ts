@@ -333,10 +333,26 @@ export function useAdminSettings() {
   }
 
   /** Shows `answer`, and lets go of what it holds and of `done`. */
-  function show(answer: SettingsAnswer, done?: SettingTexts) {
+  function show(answer: SettingsAnswer, done?: SettingTexts, keepsProblems = false) {
     setView({ kind: "ready", answer });
-    setProblems({});
+    if (!keepsProblems) setProblems({});
     settle(answer, done);
+  }
+
+  /**
+   * Shows what another request of the page read. Over the same version, what is wrong with a typed text and the notice
+   * stay true. Over another one only the word of a save that is still to be looked up does.
+   */
+  function showRead(answer: SettingsAnswer) {
+    const isSame = answer.record.version === answered()?.record.version;
+    show(answer, undefined, isSame);
+    if (!isSame && unsettled.current === null) setNotice(null);
+  }
+
+  /** Shows what another change of the page came to. A save from before it, whose outcome nobody told, is over with it. */
+  function showCarriedOut(answer: SettingsAnswer) {
+    unsettled.current = null;
+    showRead(answer);
   }
 
   function saved(answer: SettingsAnswer, { change, names, texts }: Sent) {
@@ -559,9 +575,10 @@ export function useAdminSettings() {
     startOver,
     signedOut,
     takeRefusal,
-    // For another request of the page (use-environment-copy.ts).
+    // For another request of the page (use-going-back.ts, use-environment-copy.ts).
     alone,
-    show: (answer: SettingsAnswer) => show(answer),
+    show: showRead,
+    showCarriedOut,
     latest: answered,
   };
 }

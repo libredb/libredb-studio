@@ -412,7 +412,8 @@ function removedOf(sealed: Texts, remove: SettingsWrite["remove"]): readonly str
 export function changedSecrets({ held, refused, sealed }: SettingsSnapshot, after: PlannedChange): string[] {
   const genuine = refused?.genuine ?? null;
   return [
-    ...differing(held?.secrets ?? {}, after.secrets),
+    // Where nothing is held, a secret that stays is the one in the store: only one that is sealed now is another.
+    ...(held === null ? Object.keys(after.seal) : differing(held.secrets, after.secrets)),
     ...(genuine === null ? [] : differing(genuine.secrets, after.secrets)),
     ...removedOf(sealed, after.remove).filter(isSettingName),
   ];

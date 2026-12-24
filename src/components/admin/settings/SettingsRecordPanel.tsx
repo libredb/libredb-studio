@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
+import { Time } from "@/components/admin/providers/screen-parts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/answer";
+import { goBackId, HISTORY_UNOFFERED, newestGenuine, noneGenuineText } from "./history-texts";
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { inFieldWords } from "./value-words";
@@ -52,6 +55,8 @@ const KEY_MAY_STAY =
   "The saved key stays only where Studio can tell that it was typed for the provider and the address that are put in force. Otherwise it is removed: type it again afterwards under AI model.";
 const KEY_GOES =
   "The saved key is removed with each of these, because Studio cannot tell that it belongs to these settings. Type it again afterwards under AI model.";
+const ONLY_GOING_BACK_KEEPS_KEY =
+  "Only going back can keep the saved key, and the preview says whether it does. Every other way removes it: type it again afterwards under AI model.";
 
 /**
  * Stored settings that are not in force, with what they hold and the ways out. Each way saves a new version that
@@ -62,14 +67,17 @@ export function SettingsRecordPanel({
   answer,
   edit,
   onDecide,
+  onGoBack,
   onReadAgain,
 }: {
   answer: SettingsAnswer;
   edit: AdminSettings;
   onDecide: (set: Readonly<Record<string, string>>, unset: readonly string[]) => void;
+  /** Opens the preview of going back to a version. */
+  onGoBack: (version: number) => void;
   onReadAgain: () => void;
 }) {
-  const { record, settings, signedInRecently } = answer;
+  const { record, settings, signedInRecently, history } = answer;
   const rows = settings.filter(({ stored }) => stored !== null);
   const inStore = takeOver(rows, inStoreOf);
   const inForce = takeOver(rows, inForceOf);
@@ -79,6 +87,10 @@ export function SettingsRecordPanel({
 
   const key = rows.find(({ secret }) => secret);
   const canKeep = holdsRecord && (hasAny(inForce.set) || key !== undefined);
+
+  // Where it holds one, keeping its values takes the place of going back to them.
+  const earlier = holdsRecord || history === null ? null : newestGenuine(history);
+  const noneEarlier = history === null ? HISTORY_UNOFFERED : noneGenuineText(history);
 
   const hasDrafts = Object.keys(edit.drafts).length > 0;
   // The notice leads to the sign-in then.
@@ -114,7 +126,12 @@ export function SettingsRecordPanel({
     },
   ].filter(({ isOffered }) => isOffered);
   // Where discarding is the only way, it says itself that the key goes.
-  const keySentence = key === undefined || ways.length === 1 ? null : holdsRecord ? KEY_MAY_STAY : KEY_GOES;
+  const sentenceOfKey = () => {
+    if (holdsRecord) return KEY_MAY_STAY;
+    if (earlier !== null) return ONLY_GOING_BACK_KEEPS_KEY;
+    return ways.length === 1 ? null : KEY_GOES;
+  };
+  const keySentence = key === undefined ? null : sentenceOfKey();
   // Why a way that seems to be there is not offered.
   const closed = [
     { sentence: "Nothing of the store can be put in force.", isOffered: hasAny(inStore.set), ...inStore },
@@ -173,7 +190,10 @@ export function SettingsRecordPanel({
       )}
       {record.unknownNames.length > 0 && (
         <p className="text-sm break-words text-fg-secondary">
-          These settings are dropped too: <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
+          {earlier === null
+            ? "These settings are dropped too: "
+            : `These settings are dropped too, and going back keeps only what version ${earlier.version} holds of them: `}
+          <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
         </p>
       )}
       {keySentence !== null && <p className="text-sm break-words text-fg-secondary">{keySentence}</p>}
@@ -185,28 +205,76 @@ export function SettingsRecordPanel({
           {[sentence, ...leftOut].join(" ")}
         </p>
       ))}
+      {!holdsRecord && earlier === null && <p className="text-sm break-words text-fg-secondary">{noneEarlier}</p>}
       <ul className="space-y-3">
+        {earlier !== null && (
+          <Way
+            id="settings-record-way-back"
+            buttonId={goBackId("panel", earlier.version)}
+            label={`Go back to version ${earlier.version}`}
+            isDisabled={false}
+            isBusy={edit.saving}
+            onClick={() => !edit.saving && onGoBack(earlier.version)}
+          >
+            {`Shows first what it would change. Version ${earlier.version} is the newest one as Studio saved it, by ${earlier.by} on `}
+            {earlier.at !== null && <Time iso={earlier.at} />}.
+          </Way>
+        )}
         {ways.map(({ label, what, set, unset }, index) => (
-          <li key={label} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!signedInRecently}
-              aria-disabled={edit.saving}
-              aria-describedby={`settings-record-way-${index}`}
-              className="self-start border-hairline-strong bg-panel text-fg aria-disabled:opacity-50 dark:border-hairline-strong dark:bg-panel sm:w-64"
-              onClick={() => onDecide(set, unset)}
-            >
-              {label}
-            </Button>
-            <p id={`settings-record-way-${index}`} className="text-xs text-fg-secondary">
-              {what}
-            </p>
-          </li>
+          <Way
+            key={label}
+            id={`settings-record-way-${index}`}
+            label={label}
+            isDisabled={!signedInRecently}
+            isBusy={edit.saving}
+            onClick={() => onDecide(set, unset)}
+          >
+            {what}
+          </Way>
         ))}
       </ul>
       <RequestNotice edit={edit} isHere={isAboutPage} onReadAgain={onReadAgain} />
     </section>
+  );
+}
+
+/** One way out of the decision: its button, and beside it what that does. */
+function Way({
+  id,
+  buttonId,
+  label,
+  isDisabled,
+  isBusy,
+  onClick,
+  children,
+}: {
+  /** The id of the text. */
+  id: string;
+  buttonId?: string;
+  label: string;
+  isDisabled: boolean;
+  isBusy: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+      <Button
+        id={buttonId}
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={isDisabled}
+        aria-disabled={isBusy}
+        aria-describedby={id}
+        className="self-start border-hairline-strong bg-panel text-fg aria-disabled:opacity-50 dark:border-hairline-strong dark:bg-panel sm:w-64"
+        onClick={onClick}
+      >
+        {label}
+      </Button>
+      <p id={id} className="text-xs text-fg-secondary">
+        {children}
+      </p>
+    </li>
   );
 }

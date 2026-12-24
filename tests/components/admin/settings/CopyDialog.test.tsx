@@ -355,6 +355,24 @@ describe("a copy that is carried out", () => {
     expect(field().value).toBe("9");
   });
 
+  test("ends the story of an earlier save nobody confirmed", async () => {
+    const rows = [...limitRows({ saved: { [DOWNLOAD]: "3" } }).slice(0, 1), environmentRow(UP)];
+    const silent = { ...settingsRecord({ version: 4 }), sentence: "Slow." };
+    gets = [{ json: over(rows) }, refusal(503, "settings-store-unavailable", MAYBE), new Error("offline")];
+    posts = [{ json: over(rows, { record: silent }) }];
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
+    fireEvent.change(await view.findByLabelText("Largest download"), { target: { value: "9" } });
+    fireEvent.click(view.getByRole("button", { name: "Save File limits" }));
+    await view.findByText(`${MAYBE} Your text is still here.`);
+    fireEvent.click(view.getByRole("button", { name: "Copy all to Studio" }));
+    await send(await view.findByRole("dialog"));
+    await isGone(view);
+    gets = [{ json: over(rows, { record: settingsRecord({ version: 5, by: "bob@example.com" }) }) }];
+    fireEvent.click(view.getByRole("button", { name: "Load again" }));
+    await waitFor(() => expect(view.queryByText("Slow.")).toBeNull());
+    expect(view.queryByText(/^The save was not confirmed/)).toBeNull();
+  });
+
   test("is found although its answer was lost", async () => {
     for (const lost of [
       HTML,

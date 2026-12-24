@@ -250,6 +250,7 @@ export interface SettingsRevert {
   readonly version: number;
   readonly at: RevertPreview["at"];
   readonly key: RevertPreview["key"];
+  readonly mcpLabel: RevertPreview["mcpLabel"];
 }
 
 /** A value that going back changes, or another secret than the model's key that goes with it. */
@@ -268,7 +269,7 @@ export interface RevertChange {
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
   /**
-   * Only on the MCP token label, where the write makes a new one in place of the version's; `then` is null, as no text is
+   * Only on the MCP token label, where the write makes a new one; `then` is null, as no text is
    * known yet. With `lockedBy` the label in force does not change, so this ends no token.
    */
   readonly renewed?: true;
@@ -287,9 +288,14 @@ export interface RevertPreview {
   readonly changes: readonly RevertChange[];
   /**
    * What becomes of the stored key of the AI model. It is removed where it was typed for another provider or address, and
-   * over a refused record also where Studio cannot tell whose it is.
+   * where this Studio holds nothing also unless it is the one the version was saved with.
    */
   readonly key: "none" | "stays" | "removed";
+  /**
+   * What becomes of the MCP token label: `none` is left, it is the `same` in the version and now, the one of now is `kept`
+   * while the version has another one, or Studio makes a `new` one.
+   */
+  readonly mcpLabel: "none" | "same" | "kept" | "new";
   /** Why the version cannot be gone back to, a sentence for each name; empty where it can. */
   readonly problems: Readonly<Record<string, string>>;
   readonly needsRecentSignIn: boolean;

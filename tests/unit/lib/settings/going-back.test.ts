@@ -176,13 +176,123 @@ describe("over a record that is not in force", () => {
     expect(moved.planned).toEqual({ values: { [P]: "gemini" }, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
   });
 
-  test("a Studio that holds none cannot tell whether the version's key was removed since, so it goes", () => {
-    const before = withKey({ [P]: "openai" });
-    const state = { ...holding(before, CHANGED), held: null };
-    const back = goingBackTo(version(before.values, before.secrets), state);
-    expect(back).toMatchObject({ key: "removed", needsRecentSignIn: true });
-    expect(back.planned).toEqual({ values: before.values, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
-    expect(goingBackTo(version(before.values), { ...state, sealed: {} }).key).toBe("none");
+  describe("a Studio that holds none", () => {
+    const NEWER: SettingsSnapshot["refused"] = { reason: "newer", genuine: null, shown: null };
+    const nothingHeld = (sealed: Values, refused = NEWER): SettingsSnapshot => ({
+      ...holding({ values: {}, secrets: {}, sealed }, refused),
+      held: null,
+    });
+
+    test("keeps the key the version was saved with, over each record", () => {
+      const before = withKey({ [P]: "openai", [U]: PROXY });
+      for (const refused of [NEWER, CHANGED]) {
+        const state = nothingHeld({ ...before.sealed, LATER_KEY: "sealed" }, refused);
+        const back = goingBackTo(version(before.values, { ...before.secrets, EARLIER_KEY: "digest" }), state);
+        expect(back).toMatchObject({ key: "stays", needsRecentSignIn: true });
+        expect(back.planned).toEqual({
+          values: before.values,
+          secrets: before.secrets,
+          ...NOTHING_ELSE,
+          remove: { allBut: [MODEL_KEY] },
+        });
+      }
+    });
+
+    test("removes one that is not the version's, though it is for the same place", () => {
+      const before = withKey({ [P]: "openai" });
+      const other = withKey({ [P]: "openai" });
+      for (const named of [before.secrets, {}]) {
+        const back = goingBackTo(version(before.values, named), nothingHeld(other.sealed));
+        expect(back.key).toBe("removed");
+        expect(back.planned).toMatchObject({ secrets: {}, remove: { allBut: [] } });
+      }
+    });
+
+    test("has none where the version's was removed since", () => {
+      const before = withKey({ [P]: "openai" });
+      const back = goingBackTo(version(before.values, before.secrets), nothingHeld({}));
+      expect(back.key).toBe("none");
+      expect(back.planned.secrets).toEqual({});
+    });
+
+    test("removes the version's own where a variable names another place now", () => {
+      const before = withKey({ [P]: "openai", [U]: PROXY });
+      for (const [name, text] of [
+        [U, OTHER],
+        [P, "gemini"],
+      ]) {
+        process.env[name] = text;
+        const back = goingBackTo(version(before.values, before.secrets), nothingHeld(before.sealed));
+        delete process.env[name];
+        expect(back.key, name).toBe("removed");
+        expect(back.planned.secrets, name).toEqual({});
+      }
+    });
+  });
+});
+
+describe("the MCP token label", () => {
+  const LABEL = "LIBREDB_MCP_TOKEN_LABEL";
+  const ADDRESS = "LIBREDB_MCP_URL";
+  const ONE = "https://one.test/api/mcp";
+  const record = (values: Values): StoredRecord => ({ values: { [ADDRESS]: ONE, ...values }, secrets: {}, sealed: {} });
+  const back = (values: Values, state: SettingsSnapshot) => {
+    const { planned, mcpLabel, needsRecentSignIn } = goingBackTo(version({ [ADDRESS]: ONE, ...values }), state);
+    return { label: planned.values[LABEL], problems: planned.problems, mcpLabel, needsRecentSignIn };
+  };
+  const refused = (label: string): SettingsSnapshot["refused"] => ({
+    reason: "changed",
+    genuine: null,
+    shown: { [ADDRESS]: ONE, [LABEL]: label },
+  });
+  const MADE = expect.stringMatching(/^studio-/);
+  const WITHOUT = { problems: {}, needsRecentSignIn: false };
+
+  test("is the one of now where the version has another one, also one that cannot be used", () => {
+    const state = holding(record({ [LABEL]: "team-b" }));
+    for (const older of ["team-a", "two\nlines"]) {
+      expect(back({ [LABEL]: older }, state)).toEqual({ ...WITHOUT, label: "team-b", mcpLabel: "kept" });
+    }
+    expect(back({ [LABEL]: "team-b" }, state)).toEqual({ ...WITHOUT, label: "team-b", mcpLabel: "same" });
+  });
+
+  test("is none where the version has none, and a new one where only the version has one", () => {
+    const asked = { needsRecentSignIn: true };
+    const { label, ...rest } = back({}, holding(record({ [LABEL]: "team-b" })));
+    expect(label).toBeUndefined();
+    expect(rest).toEqual({ ...WITHOUT, ...asked, mcpLabel: "none" });
+    const none = holding(record({}));
+    expect(back({ [LABEL]: "team-a" }, none)).toEqual({ ...WITHOUT, ...asked, label: MADE, mcpLabel: "new" });
+    const { problems, mcpLabel } = back({ [LABEL]: "two\nlines" }, none);
+    expect(Object.keys(problems)).toEqual([LABEL]);
+    expect(mcpLabel).toBe("none");
+  });
+
+  test("is a new one where the address changes", () => {
+    const state = holding(record({ [LABEL]: "team-b", [ADDRESS]: "https://two.test/api/mcp" }));
+    expect(back({ [LABEL]: "team-a" }, state)).toEqual({
+      ...WITHOUT,
+      label: MADE,
+      mcpLabel: "new",
+      needsRecentSignIn: true,
+    });
+  });
+
+  test("over a record that is not in force stays where it is held and that record shows the same one", () => {
+    const now = record({ [LABEL]: "team-b" });
+    const asked = { needsRecentSignIn: true };
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-b")))).toEqual({
+      ...WITHOUT,
+      ...asked,
+      label: "team-b",
+      mcpLabel: "kept",
+    });
+    const renewed = { ...WITHOUT, ...asked, label: MADE, mcpLabel: "new" } as const;
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-c")))).toEqual(renewed);
+    // Also where that record shows the label of the version.
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-a")))).toEqual(renewed);
+    const started = { ...holding(now, refused("team-b")), held: null };
+    expect(back({ [LABEL]: "team-a" }, started)).toEqual(renewed);
   });
 });
 

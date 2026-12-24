@@ -107,7 +107,7 @@ export function useEnvironmentCopy(
   }
 
   function done(answer: SettingsAnswer) {
-    edit.show(answer);
+    edit.showCarriedOut(answer);
     focusAfter.current = [linesId, ...focusAfter.current];
     setCopied(answer.record.version);
     setOpen(null);

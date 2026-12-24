@@ -489,7 +489,7 @@ A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
-  So every version is kept, about 2 kB each, and an administrator can go back to one ([API_DOCS.md](API_DOCS.md#going-back-to-an-earlier-version)), which writes its values as a new version.
+  So every version is kept, about 2 kB each, and an administrator can go back to one, from the newest 20 under **History** on the page or to any by its number over HTTP ([API_DOCS.md](API_DOCS.md#going-back-to-an-earlier-version)), which writes its values as a new version.
   That works only while the key that signed it is in use: after `STORAGE_ENCRYPTION_KEY` changed, or `JWT_SECRET` where that is not set, no earlier version can be used.
 - `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
   Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
@@ -965,7 +965,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **An older version of the stored settings is genuine too.**
   Whoever can write to the store can delete the newest versions, or all of them.
   A running Studio notices and keeps its values; one that starts afterwards, or that had nothing in force when they were deleted, cannot tell, and uses the older version or none.
-  An older version put back together with its sealed key brings that key back after a restart, so revoke a key that must not be used again at its provider.
+  An older version put back together with its sealed key brings that key back after a restart, and so does its sealed key alone once somebody goes back to that version on a Studio that started on a record that is not in force, so revoke a key that must not be used again at its provider.
 - **A record that another Studio with the same key signed counts as genuine.**
   Give each installation a `STORAGE_ENCRYPTION_KEY` of its own; a test installation with a copied `.env` shares the key.
 - **A record signed while a server's clock was far ahead stays later than all others.**
@@ -995,8 +995,12 @@ The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by
 The record was changed or deleted outside Studio, a newer Studio wrote it, or the encryption key changed ([The settings tables](#the-settings-tables)).
 The page shows what the store holds and, on a Studio that was running at the time, what that Studio still holds.
 **Keep the values in force** saves the second as a new version, **Put the values in the store in force** saves the first, and **Discard them** removes every saved value and the saved key.
-With the first two, a saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
-Each needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
+A Studio that was started since offers **Go back to version N** in place of the first: the newest version that is as Studio saved it, unless none of the newest 20 is.
+The **History** card at the end of the page goes back to any other version it lists, if that one is as Studio saved it.
+Going back shows first what it changes.
+With every way but **Discard them**, a saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
+On a Studio that was started since, going back to a version can keep it too, where it is the key that version was saved with.
+Each way needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
 
 When the page itself cannot help, start Studio with `LIBREDB_STORED_SETTINGS=false`: it then uses the environment and the defaults alone.
 

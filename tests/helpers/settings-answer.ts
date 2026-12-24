@@ -1,6 +1,9 @@
 /** Answers of GET and POST /api/admin/settings as the page's tests make them up, typed by src/lib/settings/answer.ts. */
 import type {
   EnvironmentCopy,
+  HistoryLine,
+  RevertChange,
+  RevertPreview,
   SettingControl,
   SettingRow,
   SettingsAnswer,
@@ -10,6 +13,7 @@ import type {
 import { decidesAboutASecret } from "@/lib/settings/definitions";
 
 export const SETTINGS_PATH = "/api/admin/settings";
+export const REVERT_PATH = "/api/admin/settings/revert";
 export const COPY_PATH = "/api/admin/settings/copy";
 export const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 export const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
@@ -241,5 +245,44 @@ export function settingsAnswer(answer: Partial<SettingsAnswer> = {}): SettingsAn
     history: [],
     settings: limitRows(),
     ...answer,
+  };
+}
+
+/** A version as this Studio saved it, unless `line` says otherwise. */
+export function historyLine(line: Partial<HistoryLine> & Pick<HistoryLine, "version">): HistoryLine {
+  return {
+    state: "genuine",
+    at: "2026-12-24T11:02:41.518Z",
+    by: "ada@example.com",
+    action: "save",
+    wentBackTo: null,
+    changed: [UPLOAD],
+    ...line,
+  };
+}
+
+/** A version nobody vouches for. */
+export function strangeLine(version: number, state: "changed" | "newer"): HistoryLine {
+  return { version, state, at: null, by: null, action: null, wentBackTo: null, changed: [] };
+}
+
+export function revertChange(change: Partial<RevertChange> & Pick<RevertChange, "name">): RevertChange {
+  return { label: null, now: null, then: null, shown: true, lockedBy: null, ...change };
+}
+
+/** What going back from version 3 to version 1 changes: the limit for uploads. */
+export function revertPreview(preview: Partial<RevertPreview> = {}): RevertPreview {
+  return {
+    version: 1,
+    at: "2026-12-24T09:00:00.000Z",
+    by: "ada@example.com",
+    base: 3,
+    nowKnown: true,
+    changes: [revertChange({ name: UPLOAD, label: "Largest upload", now: "7", then: "5" })],
+    key: "none",
+    mcpLabel: "none",
+    problems: {},
+    needsRecentSignIn: false,
+    ...preview,
   };
 }

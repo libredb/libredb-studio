@@ -309,33 +309,39 @@ Nothing is copied while the stored record is not in force.
 - `changes` compares each value this Studio holds with that of the version, and where it holds none after a start on a record that is not in force, the value that record shows.
   Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
   A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
-  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label in place of the version's; `then` is null there, because no text is known yet.
+  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label; `then` is null there, because no text is known yet.
   With `lockedBy` beside it the label in force does not change, and the tokens of the address the version has work on.
   `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
+- `mcpLabel` says what becomes of the MCP token label: `none` when none is left, `same` when the version has the one stored now, `kept` when it has another one and the one stored now stays, and `new` when Studio makes one.
+  `changes` has no line for a label that is `same` or `kept`.
 - `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
 
 `POST /api/admin/settings/revert` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does:
 
 ```json
-{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays" }
+{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays", "mcpLabel": "kept" }
 ```
 
-`baseVersion` is the `base` of the preview, and `at` and `key` are what it said.
-Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
+`baseVersion` is the `base` of the preview, and `at`, `key` and `mcpLabel` are what it said.
+Where the version, or what becomes of the key or the label, is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
 The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
-That one stays only where the version has the label this Studio holds, a record that is not in force shows the same one, and the address in force stays; otherwise a new one is made, so no token of an earlier time is accepted again, unless a variable holds the label ([Saving settings](#saving-settings)).
-A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
+Where the version has a label, the one this Studio holds stays, whatever the version's is, so the tokens of now work on.
+A new one is made where the address in force changes, where this Studio holds no label, and where a record that is not in force shows another one or none.
+A version without a label removes it.
+So no token of an earlier time is accepted again, unless a variable holds the label, or held the address in force while the stored one changed behind it ([Saving settings](#saving-settings)).
+A version names its key and does not hold it, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
 All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
 Going back is also a way out of a record that is not in force.
-It then deletes what the new version does not name, as starting over does, and a Studio that started on the refused record removes the key.
+It then deletes what the new version does not name, as starting over does.
+A Studio that started on the refused record holds no key to compare with, so the stored one stays only where it is the one the version was saved with, and where the provider and the address after going back are those it was typed for.
 
 Both methods refuse as a save does, with these differences:
 
 - A `version` that is no whole number from 1 to 2147483647 is 400 `settings-invalid`.
 - A version the store does not hold, that is not as Studio signed it, or that a newer Studio saved is 409 `settings-record-refused`.
-- 403 `settings-sign-in-again` is for a version with another provider or address of the model, or another address or token label of MCP, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
+- 403 `settings-sign-in-again` is for a version with another provider or address of the model, or another address of MCP, or with a token label of MCP where none is stored now or the other way round, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
 - No variable refuses it, so there is no `settings-locked`.
 
 Each `POST` that changes something or is refused is one `settings` audit event with the action `revert`; its `details` names the version gone back to.
