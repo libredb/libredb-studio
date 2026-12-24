@@ -17,7 +17,7 @@ Any other request needs one of these:
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An agent route that starts model work is counted with the questions (20 in 60 seconds by default); one that reads what is stored, runs a recorded statement again or stops a run is counted with the queries (120 in 60 seconds).
-`GET /api/admin/settings` has a limit of its own, 120 in 60 seconds, which no setting changes.
+`/api/admin/settings` has a limit of its own, 120 in 60 seconds for both methods, which no setting changes.
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
 
 A state-changing request (any method but `GET`, `HEAD` and `OPTIONS`) must come from Studio's own host: its `Origin` or `Referer` host must match, or it must carry neither and be `application/json`.
@@ -100,7 +100,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/providers/packages/[name]` | DELETE | admin | Applies a removal plan, `?plan=<id>`, of one provider package. |
 | `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report with its failed install, if any, and the set's history. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
-| `/api/admin/settings` | GET | admin | Every setting of the server: its value, or only that it is set, and where it comes from. |
+| `/api/admin/settings` | GET, POST | admin | Every setting of the server: its value, or only that it is set, and where it comes from; saves the ones the page edits ([Saving settings](#saving-settings)). |
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
@@ -188,3 +188,39 @@ The key is found as it is, percent-encoded, in Base64 at the end of the encoded 
 A word shows a part of a key when it has three or more stars or bullets in a row, dots beside the start or the end of the configured key, or 8 or more characters in a row of that key.
 Not found are, among others, a key in upper case or in hex, a key split by blanks into pieces of fewer than 8 characters, one masked with other characters that leaves fewer than 8 in a row, and a value of the query that the server names without the rest of the query.
 When the server fails after the answer began, the answer ends there without an error text, and only the log says why.
+
+## Saving settings
+
+`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`) and whether this session signed in within the last 10 minutes (`signedInRecently`).
+The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
+While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`.
+
+`POST /api/admin/settings` saves all of its body or nothing, and answers as GET does:
+
+```json
+{ "baseVersion": 7, "set": { "OBJECT_UPLOAD_MAX_BYTES": "1048576" }, "unset": ["OBJECT_DOWNLOAD_MAX_BYTES"] }
+```
+
+- `baseVersion` is the `record.version` the change was made on, 0 for a store without one.
+- `set` maps names to texts, without the space around them, and `unset` lists the stored values to remove; both are optional.
+- `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards everything.
+
+A saved value is in force at once on the replica that saved it, and [STORAGE.md](STORAGE.md#the-settings-tables) says when the others follow.
+A save that changes nothing writes no version.
+
+A refusal carries `error` and `reason`, and nothing was saved unless its sentence says otherwise:
+
+| Status | `reason` | When | More |
+|---|---|---|---|
+| 400 | `settings-invalid` | The body, a name or a value cannot be used | `problems`, a sentence for each name |
+| 403 | `settings-sign-in-again` | `startOver` without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
+| 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
+| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds; removing the stored one is allowed | `names` |
+| 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
+| 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
+| 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet | `version` |
+
+Each save and each refusal in this table is one `settings` audit event.
+Its action is `save`, `start-over` or `discard`, its target `version <n>`, and its details name the settings and never a value.
+Its reason on a refusal is `settings_invalid`, `settings_sign_in_again`, `settings_unavailable`, `settings_locked`, `settings_conflict` or `settings_record_refused`.
+Both methods answer with `Cache-Control: no-store`.

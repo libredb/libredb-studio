@@ -115,6 +115,9 @@ function isGovernanceRuntime(file: string): boolean {
 const SETTINGS_RUNTIME = [
   "src/lib/settings/stored.ts",
   "src/lib/settings/screen.ts",
+  "src/lib/settings/save.ts",
+  "src/lib/settings/validate.ts",
+  "src/lib/settings/warnings.ts",
   "src/lib/storage/settings-record.ts",
 ];
 

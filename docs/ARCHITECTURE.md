@@ -74,6 +74,7 @@ Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_
 Each mode ends in the same signed session cookie, carrying the user and a role, `admin` or `user`.
 An administrator also reaches `/admin` and the routes that change the server ([`src/app/admin/`](../src/app/admin/)).
 Admin, Settings shows every setting of the server from one list ([`src/lib/settings/`](../src/lib/settings/)), which decides for each whether its value may leave the server.
+[`save.ts`](../src/lib/settings/save.ts) carries out a save, which has the setting's own reader check the new values before anything is written.
 A reader asks [`values.ts`](../src/lib/settings/values.ts) for the environment first and then for what the server store holds.
 [`stored.ts`](../src/lib/settings/stored.ts) is the one service that reads, checks and writes the store's record, installed by the boot; the npm package and the VS Code extension have none ([STORAGE.md](STORAGE.md#the-settings-tables)).
 Under governance a control plane decides who may use which connection ([GOVERNANCE.md](GOVERNANCE.md), [`src/lib/governance/`](../src/lib/governance/)).

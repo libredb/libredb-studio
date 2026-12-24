@@ -78,6 +78,12 @@ export type AuditEventType =
    */
   | "provider_set"
   /**
+   * A save on Admin, Settings (src/lib/settings/save.ts), carried out or refused: `save`, or for a record that is not in
+   * force `start-over` and `discard`. `target` is `version <n>`, the version written or the one the save was made on;
+   * `details` holds the names of the settings and how many names Studio does not know. Never a value.
+   */
+  | "settings"
+  /**
    * Schema migration applied through Schema Diff (`POST /api/db/schema-migration`): one PLAN decision event before
    * execution and one outcome event afterwards joined by one correlationId. Never records raw SQL, credentials, or
    * driver error strings.
@@ -116,6 +122,19 @@ export type AuditReason =
   | "provider_plan_expired"
   /** A plan applied over a set version that moved since, or one that is gone. */
   | "provider_set_conflict"
+  // A save on Admin, Settings that was not carried out (`settings` events).
+  /** This server stores no settings, or its store did not answer or did not confirm the save. */
+  | "settings_unavailable"
+  /** A new value for a setting a variable of the environment holds. */
+  | "settings_locked"
+  /** A body, a name or a value the page does not take. */
+  | "settings_invalid"
+  /** Another version was saved since, or the stored settings are in force again. */
+  | "settings_conflict"
+  /** A plain save over a record that is not in force, or a row no version can follow. */
+  | "settings_record_refused"
+  /** A decision about a record that is not in force, without a recent sign-in. */
+  | "settings_sign_in_again"
   | "bad_credentials"
   /**
    * A correct password on a TOTP-protected local account, with no code presented yet. Recorded

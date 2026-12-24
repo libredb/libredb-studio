@@ -13,7 +13,7 @@ export function settingsRecord(
   const document = JSON.stringify({
     v: 1,
     version,
-    at: settingsRecordTime(version),
+    at: fields.at ?? settingsRecordTime(version),
     by: "ada@example.com",
     action: "save",
     changed: [],
