@@ -420,7 +420,7 @@ describe("the switch", () => {
     const { inside } = await card(
       over({ saved: SET_UP, hold }, { on: false, sentence: `${hold} is on, so MCP stays off.` }),
     );
-    expect(inside.getByText(`Another value is saved here. It is used once ${hold} is off.`)).not.toBeNull();
+    expect(inside.getByText(`"On" is saved here. It is used once ${hold} is off.`)).not.toBeNull();
   });
 
   test("a hold suggests nothing, also over a switch of the environment", async () => {

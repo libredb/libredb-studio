@@ -298,6 +298,19 @@ describe("an address that is not shown", () => {
   });
 });
 
+test("a saved address behind another variable is named, so the card shows whom a key is for", async () => {
+  const address = "https://proxy.test/v1";
+  stores({ [P]: "openai", [U]: address });
+  setEgressFlag("true");
+  const page = await admin();
+  expect(page.field("API address").value).toBe("");
+  expect(page.text()).toContain(`"${address}" is saved here. It is used once DB_HTTP_BLOCK_PRIVATE_HOSTS is off.`);
+  await page.type("API key", aKey());
+  await page.press("Save AI model");
+  expect(posted[0].body.keyFor).toEqual({ provider: "openai", address });
+  expect(Object.keys(newest().secrets)).toEqual([K]);
+});
+
 describe("an answer that does not say what is in force", () => {
   /** A page with a typed key whose server starts again over a store that does not answer. */
   async function silent(variables: Readonly<Record<string, string | undefined>> = {}) {

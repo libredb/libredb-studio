@@ -266,22 +266,23 @@ test("a locked field says that Studio holds the same value, once it does", async
   expect(within(card).queryByRole("button", { name: /^Copy/ })).toBeNull();
   cleanup();
   const other = await page(over(row({ stored: "other", problem: null, removable: false })));
-  expect(other.getByText(`Another value is saved here. ${once}`)).not.toBeNull();
+  expect(other.getByText(`"5" is saved here. ${once}`)).not.toBeNull();
 });
 
-test("the locked provider and address say what the server says about when they are used, beside the same value", async () => {
+test("a locked field names the saved value, unless it is the same or not shown, and says when it is used", async () => {
   const once = "LLM_API_KEY and LLM_PROVIDER are gone from the environment";
-  for (const [stored, start] of [
-    ["same", "Studio holds the same value."],
-    ["other", "Another value is saved here."],
+  for (const [stored, side, start] of [
+    ["same", { held: "openai" }, "Studio holds the same value."],
+    ["other", { held: "openai" }, '"OpenAI (openai)" is saved here.'],
+    ["other", { heldLeftOut: "its value cannot be used." }, "Another value is saved here."],
   ] as const) {
-    const saved = storedValue({ held: "openai", inForce: false, usedOnce: once });
+    const saved = storedValue({ ...side, inForce: false, usedOnce: once });
     const row = environmentRow({ ...PROVIDER, copy: { stored }, stored: saved });
     // oxlint-disable-next-line no-await-in-loop -- one page after the other.
     const view = await page(over([row]));
-    expect(within(view.getByRole("form", { name: "AI model" })).getByText(new RegExp(`^${start}`)).textContent).toBe(
-      `${start} It is used once ${once}.`,
-    );
+    expect(
+      within(view.getByRole("form", { name: "AI model" })).getByText(`${start} It is used once ${once}.`),
+    ).not.toBeNull();
     cleanup();
   }
 });

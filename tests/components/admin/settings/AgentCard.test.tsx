@@ -325,13 +325,14 @@ describe("what holds the agent off", () => {
   });
 
   test.each([
-    ["Agent", AGENT, "false"],
-    ["AI on users' connections", OWN, "true"],
-  ])("a value saved behind it for %s can be removed, which changes nothing for people", async (label, name, value) => {
+    ["Agent", AGENT, "false", "Off"],
+    ["AI on users' connections", OWN, "true", "On"],
+  ])("a value saved behind it for %s can be removed, which changes nothing for people", async (...saved) => {
+    const [label, name, value, word] = saved;
     const { inside, field } = await card(await served(REVIEW, { [name]: value }));
-    expect(field(label).textContent).toBe(value === "true" ? "On" : "Off");
+    expect(field(label).textContent).toBe(word);
     expect(
-      inside.getByText("Another value is saved here. It is used once KUBERNETES_ACCESS_REVIEW is off."),
+      inside.getByText(`"${word}" is saved here. It is used once KUBERNETES_ACCESS_REVIEW is off.`),
     ).not.toBeNull();
     expect(inside.getAllByRole("button", { name: /^Remove it/ })).toHaveLength(1);
     reply = { json: await served(REVIEW) };
@@ -349,7 +350,7 @@ describe("what holds the agent off", () => {
     const { inside } = await card(await served({ ...REVIEW, [OWN]: "true" }, { [OWN]: "false" }));
     expect(
       inside.getByText(
-        `Another value is saved here. It is used once ${OWN} is gone from the environment and KUBERNETES_ACCESS_REVIEW is off.`,
+        `"Off" is saved here. It is used once ${OWN} is gone from the environment and KUBERNETES_ACCESS_REVIEW is off.`,
       ),
     ).not.toBeNull();
   });

@@ -648,8 +648,11 @@ describe("a variable in the environment", () => {
   test("a saved provider and address behind the key's variable and their own name both", async () => {
     const destination = { LLM_PROVIDER: "custom", LLM_API_URL: "https://b.test/v1" };
     const { inside } = await card(over({ saved: destination, environment: { ...destination, LLM_API_KEY: "" } }));
-    for (const name of Object.keys(destination)) {
-      const sentence = `Another value is saved here. It is used once LLM_API_KEY and ${name} are gone from the environment.`;
+    for (const [name, saved] of [
+      ["LLM_PROVIDER", "OpenAI-compatible server (custom)"],
+      ["LLM_API_URL", "https://b.test/v1"],
+    ]) {
+      const sentence = `"${saved}" is saved here. It is used once LLM_API_KEY and ${name} are gone from the environment.`;
       expect(inside.getByText(sentence), name).not.toBeNull();
     }
   });
