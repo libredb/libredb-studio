@@ -166,7 +166,7 @@ export function useGoingBack(edit: AdminSettings) {
     if (own !== null && isCarriedOut(history, own)) {
       if (own.version === open.version) return done(answer, open, own);
       if (!read.ok) return sayUnread(read.failure);
-      settled(answer);
+      settled(answer, edit.showCarriedOut);
       return say({ preview: read.body, said: `${carriedOutSentence(answer, own)} Check the changes.` });
     }
     if (!read.ok) return sayUnread(read.failure);
@@ -186,8 +186,8 @@ export function useGoingBack(edit: AdminSettings) {
    * Shows `answer`, which told what became of the last write. While its base is the newest version, one nobody confirmed
    * can still arrive.
    */
-  function settled(answer: SettingsAnswer) {
-    edit.show(answer);
+  function settled(answer: SettingsAnswer, show = edit.show) {
+    show(answer);
     failed.current = null;
     if (unsettled.current?.base !== answer.record.version) unsettled.current = null;
   }
@@ -222,7 +222,7 @@ export function useGoingBack(edit: AdminSettings) {
   }
 
   function done(answer: SettingsAnswer, { from }: AskedVersion, sent: RevertPreview) {
-    settled(answer);
+    settled(answer, edit.showCarriedOut);
     setWentBack({ from, version: answer.record.version, sentence: carriedOutSentence(answer, sent) });
     isDone.current = true;
     close();

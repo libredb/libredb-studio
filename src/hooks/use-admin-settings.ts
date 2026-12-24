@@ -349,6 +349,12 @@ export function useAdminSettings() {
     if (!isSame && unsettled.current === null) setNotice(null);
   }
 
+  /** Shows what another change of the page came to. A save from before it, whose outcome nobody told, is over with it. */
+  function showCarriedOut(answer: SettingsAnswer) {
+    unsettled.current = null;
+    showRead(answer);
+  }
+
   function saved(answer: SettingsAnswer, { change, names, texts }: Sent) {
     const before = answered();
     const gone = before === null ? [] : secretsGone(before, answer, change);
@@ -572,6 +578,7 @@ export function useAdminSettings() {
     // For another request of the page (use-going-back.ts, use-environment-copy.ts).
     alone,
     show: showRead,
+    showCarriedOut,
     latest: answered,
   };
 }

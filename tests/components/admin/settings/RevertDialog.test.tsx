@@ -128,6 +128,15 @@ const confirm = (dialog: HTMLElement) => within(dialog).getByRole("button", { na
 const hasConfirm = (dialog: HTMLElement) => within(dialog).queryByRole("button", { name: /^Go back/ }) !== null;
 const isGone = (view: View) => waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
 
+/** Types a limit for uploads and saves it; `after` are the answers of the save and of the readings that follow. */
+async function savedLimit(...after: Reply[]) {
+  const view = await page();
+  settings = after;
+  fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "9" } });
+  fireEvent.submit(view.getByRole("form", { name: "File limits" }));
+  return view;
+}
+
 async function shownAgain() {
   await act(async () => {
     document.dispatchEvent(new window.Event("visibilitychange"));
@@ -395,15 +404,6 @@ describe("the preview", () => {
     expect(view.queryByText("Nothing was saved.")).toBeNull();
   });
 
-  /** Types a limit for uploads and saves it; `after` are the answers of the save and of the readings that follow. */
-  async function savedLimit(...after: Reply[]) {
-    const view = await page();
-    settings = after;
-    fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "9" } });
-    fireEvent.submit(view.getByRole("form", { name: "File limits" }));
-    return view;
-  }
-
   test("over somebody else's newer version takes away what a card says of the last save", async () => {
     const saved = settingsAnswer({ ...NOW, record: settingsRecord({ version: 4 }) });
     const record = settingsRecord({ version: 5, by: "bob@example.com" });
@@ -609,6 +609,19 @@ describe("going back", () => {
     expect(view.getByText(DONE)).not.toBeNull();
   });
 
+  test("carried out it ends the story of an earlier save nobody confirmed", async () => {
+    const view = await savedLimit(UNCONFIRMED, new Error("offline"), { json: NOW });
+    await view.findByText(`${NOT_CONFIRMED} Your text is still here.`);
+    fireEvent.click(opener(view));
+    posts = [{ json: { ...BACK, history: null } }];
+    fireEvent.click(await view.findByRole("button", { name: "Go back to version 1" }));
+    await isGone(view);
+    settings = [{ json: { ...OVERTAKEN, record: settingsRecord({ version: 5, by: "bob@example.com" }) } }];
+    fireEvent.click(within(view.getByRole("region", { name: "History" })).getByRole("button", { name: "Load again" }));
+    expect(await view.findByText("Version 4")).not.toBeNull();
+    expect(view.queryByText(/^The save was not confirmed/)).toBeNull();
+  });
+
   test("does not say that the version is in force once the record is not", async () => {
     const { view, dialog } = await opened();
     fireEvent.click(confirm(dialog));
@@ -802,6 +815,35 @@ describe("what keeps it from being carried out", () => {
     fireEvent.click(opener(view, 2));
     expect(await view.findByText(`${DONE} Check the changes.`)).not.toBeNull();
     expect(view.getByRole("alertdialog", { name: "Go back to version 2?" }).textContent).not.toContain("meanwhile");
+  });
+
+  test("found carried out in the preview of another version, it ends the story of an earlier save too", async () => {
+    const view = await savedLimit(UNCONFIRMED, new Error("offline"), { json: NOW });
+    await view.findByText(`${NOT_CONFIRMED} Your text is still here.`);
+    fireEvent.click(opener(view));
+    const dialog = await view.findByRole("alertdialog");
+    await waitFor(() => expect(hasConfirm(dialog)).toBe(true));
+    posts = [UNCONFIRMED];
+    settings = [new Error("offline"), { json: BACK }];
+    fireEvent.click(confirm(dialog));
+    await within(dialog).findByRole("button", { name: "Load again" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    previews = [{ json: revertPreview({ version: 2, base: 4 }) }];
+    fireEvent.click(opener(view, 2));
+    expect(await view.findByText(`${DONE} Check the changes.`)).not.toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    // The card offers to load the versions again once the store was silent.
+    settings = [{ json: SILENT }];
+    fireEvent.click(opener(view, 2));
+    await within(await view.findByRole("alertdialog")).findByRole("button", { name: "Load again" });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    settings = [{ json: { ...OVERTAKEN, record: settingsRecord({ version: 5, by: "bob@example.com" }) } }];
+    fireEvent.click(within(view.getByRole("region", { name: "History" })).getByRole("button", { name: "Load again" }));
+    await waitFor(() => expect(opener(view, 2)).not.toBeNull());
+    expect(view.queryByText(/^The save was not confirmed/)).toBeNull();
   });
 
   test("a write that arrives after the store was asked for it is not somebody else's", async () => {
