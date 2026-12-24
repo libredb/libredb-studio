@@ -211,7 +211,7 @@ describe("control 1.4: AuditTab", () => {
     }
   });
 
-  test("a CSV names the settings of a save in the details column", async () => {
+  test("a CSV names the settings of a save and of a model test in the details column", async () => {
     fetchMock = mockGlobalFetch({
       "/api/admin/audit": {
         json: {
@@ -226,6 +226,18 @@ describe("control 1.4: AuditTab", () => {
               result: "success",
               settings: "OBJECT_UPLOAD_MAX_BYTES, 1 unknown name",
             },
+            {
+              id: "a-test",
+              timestamp: "2026-12-24T09:00:00.000Z",
+              type: "settings",
+              action: "model-test",
+              target: "version 1",
+              user: "admin",
+              result: "success",
+              settings: "LLM_MODEL",
+              details: "ready",
+              duration: 900,
+            },
           ],
         },
       },
@@ -235,9 +247,10 @@ describe("control 1.4: AuditTab", () => {
     await waitFor(() => expect(view.queryByText("version 2")).not.toBeNull());
     await user.click(view.getByRole("button", { name: "Export" }));
     await user.click(view.getByRole("menuitem", { name: "Export as CSV" }));
-    expect(String(mockDownloadText.mock.calls.at(-1)![0]).split("\n")[1]).toBe(
+    expect(String(mockDownloadText.mock.calls.at(-1)![0]).split("\n").slice(1)).toEqual([
       '2026-12-24T10:00:00.000Z,settings,save,version 2,,admin,success,,"OBJECT_UPLOAD_MAX_BYTES, 1 unknown name",,,,,,a-save',
-    );
+      "2026-12-24T09:00:00.000Z,settings,model-test,version 1,,admin,success,900,LLM_MODEL; ready,,,,,,a-test",
+    ]);
   });
 
   test.each(["csv", "json"])(

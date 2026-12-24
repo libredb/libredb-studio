@@ -122,6 +122,7 @@ const SETTINGS_RUNTIME = [
   "src/lib/settings/save.ts",
   "src/lib/settings/going-back.ts",
   "src/lib/settings/model-test.ts",
+  "src/lib/settings/model-test-answer.ts",
   "src/lib/settings/validate.ts",
   "src/lib/settings/warnings.ts",
   "src/lib/storage/settings-record.ts",

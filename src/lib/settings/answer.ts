@@ -280,7 +280,9 @@ export type SettingsRefusalReason =
   | "settings-sign-in-again"
   | "settings-conflict"
   | "settings-record-refused"
-  | "settings-store-unavailable";
+  | "settings-store-unavailable"
+  /** The browser ended its request for a model test, so nobody reads this one. */
+  | "settings-test-cancelled";
 
 /** What a test of the AI model found: whether the agent can work with it, or what is in the way. */
 export type ModelTestResult =
@@ -302,6 +304,9 @@ export type ModelTestResult =
   /** No usable answer came. */
   | "unreachable";
 
+/** The body of POST /api/admin/settings/model-test: a change as a save takes it, and what is in force where it is empty. */
+export type ModelTestRequest = Pick<SettingsSave, "set" | "unset">;
+
 /** The answer of POST /api/admin/settings/model-test. Nothing in it is a text of the model's server. */
 export interface ModelTestAnswer {
   readonly result: ModelTestResult;
@@ -310,7 +315,7 @@ export interface ModelTestAnswer {
   readonly status?: number;
 }
 
-/** The answer of a POST that was not carried out, or whose outcome is not known; `error` says which. */
+/** The answer of a save or a model test that was not carried out, or whose outcome is not known; `error` says which. */
 export interface SettingsRefusal {
   readonly error: string;
   readonly reason: SettingsRefusalReason;

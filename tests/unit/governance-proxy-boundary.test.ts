@@ -103,6 +103,9 @@ const SETTINGS_MODULES = [
   "src/lib/settings/warnings.ts",
 ];
 
+/** What asks the AI model for Admin, Settings, which loads the agent's model client. */
+const MODEL_TEST_MODULES = ["src/lib/settings/model-test.ts", "src/lib/settings/model-test-answer.ts"];
+
 /** What the service answers its readers from: the rule of each value, the model's key and the locks. */
 const SETTINGS_ANSWERS = [
   "src/lib/settings/accepted.ts",
@@ -171,6 +174,14 @@ describe("the settings", () => {
     // The positive control, as above: the route that answers the settings reaches every one of them.
     expect([...route.files]).toEqual(expect.arrayContaining(SETTINGS_MODULES));
     expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test("src/proxy.ts never reaches the model test, and neither does the route that answers the settings", () => {
+    const route = walkFrom("src/app/api/admin/settings/model-test/route.ts");
+    const others = [walkFrom("src/proxy.ts"), walkFrom("src/app/api/admin/settings/route.ts")];
+
+    expect([...route.files]).toEqual(expect.arrayContaining(MODEL_TEST_MODULES));
+    expect(MODEL_TEST_MODULES.filter((module) => others.some(({ files }) => files.has(module)))).toEqual([]);
   });
 
   test("src/proxy.ts reaches the reader of the settings and never the service, which the boot does", () => {

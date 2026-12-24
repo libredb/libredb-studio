@@ -17,7 +17,7 @@ Any other request needs one of these:
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An agent route that starts model work is counted with the questions (20 in 60 seconds by default); one that reads what is stored, runs a recorded statement again or stops a run is counted with the queries (120 in 60 seconds).
-`/api/admin/settings`, `/api/admin/settings/copy` and `/api/admin/settings/revert` share a limit of their own, 120 in 60 seconds for all their methods, which no setting changes.
+`/api/admin/settings`, `/api/admin/settings/copy` and `/api/admin/settings/revert` share a limit of their own, 120 in 60 seconds for all their methods, which no setting changes; the model test is counted with the questions.
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
 
 A state-changing request (any method but `GET`, `HEAD` and `OPTIONS`) must come from Studio's own host: its `Origin` or `Referer` host must match, or it must carry neither and be `application/json`.
@@ -102,6 +102,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
 | `/api/admin/settings` | GET, POST | admin | Every setting of the server: its value, or only that it is set, and where it comes from; saves the ones the page edits ([Saving settings](#saving-settings)). |
 | `/api/admin/settings/copy` | POST | admin | Copies settings from the environment of the server into its store ([Copying settings from the environment](#copying-settings-from-the-environment)). |
+| `/api/admin/settings/model-test` | POST | admin | Asks the AI model once whether the agent can work with it, also with values that are not saved ([Testing the AI model](#testing-the-ai-model)). |
 | `/api/admin/settings/revert` | GET, POST | admin | What going back to an earlier version of the stored settings changes, and going back ([Going back to an earlier version](#going-back-to-an-earlier-version)). |
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
@@ -317,3 +318,40 @@ Both methods refuse as a save does, with these differences:
 - No variable refuses it, so there is no `settings-locked`.
 
 Each `POST` that changes something or is refused is one `settings` audit event with the action `revert`; its `details` names the version gone back to.
+
+## Testing the AI model
+
+`POST /api/admin/settings/model-test` asks the model one fixed question that offers one tool, with no question of a user, schema or row in it, and saves nothing:
+
+```json
+{ "set": { "LLM_MODEL": "gpt-4o" }, "unset": ["LLM_CONTEXT_WINDOW"] }
+```
+
+`set` and `unset` are those of a save, for the settings of the AI model alone, and the test runs with what a save of them would give.
+With neither, or with both empty, it tests what is in force, also on a server that stores no settings.
+A key in the environment and a saved key never go to a provider or an address from the body: the first locks both, and the second is sent only to the place it was typed for.
+A key in the body is used for this test and kept nowhere.
+
+The answer is 200 with a `result`, a `sentence` that says what to do, and the HTTP `status` the model's server refused with, where it stated one.
+Nothing else the server sent is answered, logged or audited.
+
+| `result` | What was found |
+|---|---|
+| `ready` | The model called the tool, in an answer sent piece by piece |
+| `no-tools` | The model answered without calling the tool; the agent asks it for each step as text |
+| `unsuitable` | The answer was not sent piece by piece, or the call of the tool had values that do not fit |
+| `request-refused` | The server refused the request (400 or 422), which some servers also do for a wrong key or model |
+| `key-refused` | The server refused the key, or asks for one that is not set |
+| `not-found` | The server answered 404: it does not know the address or the model |
+| `rate-limited` | The server answered 429 |
+| `timeout` | No answer within the time of one model call (`AGENT_MODEL_TURN_TIMEOUT_MS`) |
+| `configuration` | The settings cannot be used, and nothing was sent |
+| `unreachable` | Any other error of the server, no usable answer, or one longer than 16 MiB |
+
+A refusal is one of [Saving settings](#saving-settings) with the same status and `reason`, and nothing was sent.
+There is no `settings-conflict`, because a test names no version, and `settings-invalid` also answers a setting of another part of Studio.
+The test ends when the caller ends its request.
+
+Each test and each refusal is one `settings` audit event with the action `model-test`.
+Its target is `version <n>`, or `environment` on a server that stores no settings, its `settings` names the settings of the body and is absent for a test of what is in force, and its `details` is the result, `cancelled` for a test the caller ended.
+Every answer carries `Cache-Control: no-store`.

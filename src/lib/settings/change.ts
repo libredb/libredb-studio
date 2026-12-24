@@ -6,7 +6,7 @@
  * `ChangedSettings.typedKey` holds it until `plannedChange` has it sealed (./model-key.ts).
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
-import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
+import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
@@ -89,6 +89,15 @@ export interface RequestedChange {
   readonly unset: readonly string[];
   /** `set` is the complete new record, in place of the one that is stored. */
   readonly startOver?: boolean;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+
+/** The `set` and `unset` of a body, or null where they are not of their kind. */
+export function readChange({ set = {}, unset = [] }: Record<string, unknown>): RequestedChange | null {
+  if (!isJsonObject(set) || !Object.values(set).every(isText)) return null;
+  if (!Array.isArray(unset) || !unset.every(isText)) return null;
+  return { set: set as Texts, unset };
 }
 
 /** What a change is checked for: a save, or a test of the AI model before one. It is the word of the refusals too. */
@@ -310,7 +319,7 @@ export interface ChangeOrder extends AskedChange {
 }
 
 /** The names of an event. One this version does not know is the client's text, or a newer Studio's, and only counted. */
-function namesFor(names: readonly string[]): { readonly settings?: string } {
+export function namesFor(names: readonly string[]): { readonly settings?: string } {
   const known = [...new Set(names)].filter(isEditableSetting);
   const unknown = new Set(names).size - known.length;
   const told: string[] = [...known];
