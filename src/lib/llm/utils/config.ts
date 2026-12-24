@@ -9,7 +9,7 @@ import { type LLMConfig, type LLMModelEffort, type LLMProviderType, LLM_MODEL_EF
 // Default Configuration
 // ============================================================================
 
-const DEFAULT_PROVIDER: LLMProviderType = "gemini";
+export const DEFAULT_PROVIDER: LLMProviderType = "gemini";
 
 export const DEFAULT_MODELS: Record<LLMProviderType, string> = {
   gemini: "gemini-2.5-flash",
@@ -37,19 +37,21 @@ function isProviderNamed(): boolean {
   return (process.env.LLM_PROVIDER ?? "").trim() !== "";
 }
 
+/** The provider `LLM_PROVIDER` selects, without a word about a value it does not know: `resolveProvider` reports that. */
+export function providerInEffect(): LLMProviderType {
+  const provider = process.env.LLM_PROVIDER?.toLowerCase() as LLMProviderType;
+  return VALID_PROVIDERS.includes(provider) ? provider : DEFAULT_PROVIDER;
+}
+
 function resolveProvider(): LLMProviderType {
   const provider = process.env.LLM_PROVIDER?.toLowerCase();
+  const inEffect = providerInEffect();
 
-  if (!provider) {
-    return DEFAULT_PROVIDER;
-  }
-
-  if (!VALID_PROVIDERS.includes(provider as LLMProviderType)) {
+  if (provider && provider !== inEffect) {
     console.error(`[LLM] Invalid provider "${provider}", falling back to "${DEFAULT_PROVIDER}"`);
-    return DEFAULT_PROVIDER;
   }
 
-  return provider as LLMProviderType;
+  return inEffect;
 }
 
 function resolveApiKey(provider: LLMProviderType): string | undefined {

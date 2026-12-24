@@ -328,6 +328,17 @@ export function isAgentHeldByGovernance(): boolean {
   return governanceEnabled();
 }
 
+/** Whether the cluster access review holds the agent off, or a sign-in mode that always runs it. */
+function isAgentHeldByAccessReview(): boolean {
+  return accessReviewEnabled() || heldBySignInMode();
+}
+
+/** Why the agent stays off whatever its switch says, or null when nothing holds it. */
+export function agentHoldSentence(): string | null {
+  if (isAgentHeldByGovernance()) return governanceHoldMessage();
+  return isAgentHeldByAccessReview() ? accessReviewHoldMessage() : null;
+}
+
 /**
  * The off-switch's two states, and the governance hold that wins over it. `auto`
  * covers absent, empty, affirmative and unrecognised alike: the pre-T5 rule was
@@ -344,7 +355,7 @@ export function isAgentHeldByGovernance(): boolean {
  */
 function readAgentEnableFlag(): "held" | "review-held" | "runtime-off" | "off" | "auto" {
   if (isAgentHeldByGovernance()) return "held";
-  if (accessReviewEnabled() || heldBySignInMode()) return "review-held";
+  if (isAgentHeldByAccessReview()) return "review-held";
   // A valid runtime value from the control plane wins over the variable (docs/GOVERNANCE.md#runtime-settings), and true
   // still needs a model. Only governance sets one, and governance holds the agent above, so in this version the value
   // has no effect.

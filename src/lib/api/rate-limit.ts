@@ -14,10 +14,10 @@
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;
  * entries expire lazily on access instead.
  *
- * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 9 buckets = 9000 counters total. Each counter is a
+ * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 10 buckets = 10000 counters total. Each counter is a
  * map entry keyed by up to MAX_KEY_LENGTH (200) UTF-16 characters (~400 bytes) plus a small
  * {count, resetAt, notified} object and Map/object overhead, so the realistic bound is roughly
- * 4.5-5.4 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
+ * 5-6 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
  * changes. Nobody may add a second, unbounded map alongside these.
  *
  * Capacity is partitioned PER BUCKET, not shared across buckets: see pruneIfAtCapacity. A single
@@ -31,7 +31,16 @@
  */
 
 export type RateLimitBucket =
-  "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "upload" | "import" | "paste" | "anon";
+  | "login_client"
+  | "login_account"
+  | "passkey_client"
+  | "ai"
+  | "query"
+  | "upload"
+  | "import"
+  | "paste"
+  | "settings"
+  | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -50,11 +59,18 @@ export class RateLimitError extends Error {
   }
 }
 
-interface BucketSpec {
+/** A budget the operator sets with two variables. */
+interface ConfiguredBucket {
   maxVar: string;
   windowVar: string;
   maxDefault: number;
   windowDefault: number;
+}
+
+/** A budget no variable changes. */
+interface FixedBucket {
+  max: number;
+  windowSeconds: number;
 }
 
 interface Counter {
@@ -74,7 +90,8 @@ const MAX_KEY_LENGTH = 200;
 const MAX_LIMIT = 1_000_000;
 const MAX_WINDOW_SECONDS = 86_400;
 
-const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
+/** Exported for Admin, Settings, which shows the variables and defaults this module reads (src/lib/settings/screen.ts). */
+export const BUCKETS: Record<RateLimitBucket, ConfiguredBucket | FixedBucket> = {
   // Failed logins per client key. The sixth within the window returns 429.
   login_client: {
     maxVar: "RATE_LIMIT_LOGIN_MAX",
@@ -279,6 +296,10 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     maxDefault: 30,
     windowDefault: 60,
   },
+  // GET /api/admin/settings, the one route that passes bucket: "settings" to guardRoute: it reads the settings of this
+  // process and reaches no database. Its budget is fixed, so that no value of a rate limit can keep an administrator
+  // from the page that shows it.
+  settings: { max: 120, windowSeconds: 60 },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
   // scanner can fill a container log volume.
   anon: { maxVar: "RATE_LIMIT_ANON_MAX", windowVar: "RATE_LIMIT_ANON_WINDOW_SEC", maxDefault: 5, windowDefault: 300 },
@@ -298,16 +319,17 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   upload: new Map(),
   import: new Map(),
   paste: new Map(),
+  settings: new Map(),
   anon: new Map(),
 };
 
 /**
  * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of eighteen configurable numbers is one small tested function.
+ * coverage cost of nineteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this
- * function backs sixteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
+ * function backs eighteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
  * request or need its own per-variable latch for a case that isn't a security-relevant mistake.
  */
 export function parsePositiveInt(value: string | undefined, fallback: number, max: number): number {
@@ -319,6 +341,7 @@ export function parsePositiveInt(value: string | undefined, fallback: number, ma
 
 function limitFor(bucket: RateLimitBucket): { max: number; windowSeconds: number } {
   const spec = BUCKETS[bucket];
+  if ("max" in spec) return spec;
   return {
     max: parsePositiveInt(process.env[spec.maxVar], spec.maxDefault, MAX_LIMIT),
     // A window of 0 would make every request its own window, which reads as "configured a limit"

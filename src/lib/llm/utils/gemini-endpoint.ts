@@ -29,6 +29,9 @@
 /** The version segment both SDKs default to; the only one this repository composes. */
 export const GEMINI_DEFAULT_API_VERSION = "v1beta";
 
+/** The base URL `@ai-sdk/google` uses when none is configured; the package does not export it. */
+export const GEMINI_DEFAULT_BASE_URL = `https://generativelanguage.googleapis.com/${GEMINI_DEFAULT_API_VERSION}`;
+
 /** Version segments Google serves, so a configured one is preserved rather than doubled. */
 const API_VERSION_SUFFIX = /\/v1(?:alpha|beta)?$/;
 
