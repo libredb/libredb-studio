@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   readScreenAnswer,
   type ScreenFailure,
   type ScreenRead,
   unreachable,
 } from "@/components/admin/providers/screen-answer";
-import { appFetch, onSessionEnded } from "@/lib/config/base-path";
+import { type SettingTexts, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
+import { appFetch } from "@/lib/config/base-path";
 import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 
 export type AdminSettingsView =
   | { readonly kind: "loading" }
-  | { readonly kind: "failed"; readonly sentence: string }
+  | { readonly kind: "failed"; readonly sentence: string; readonly next: "sign-in" | null }
   | { readonly kind: "ready"; readonly answer: SettingsAnswer };
 
 /** What became of the last request, shown where it was made. */
@@ -25,14 +26,21 @@ export interface SettingsNotice {
   readonly names: readonly string[];
 }
 
-type Texts = Readonly<Record<string, string>>;
 type Change = Omit<SettingsSave, "baseVersion">;
 type Ready = Extract<AdminSettingsView, { kind: "ready" }>;
 
-/** A save whose outcome is not known, until the settings are read again. */
-interface Unsettled {
+/** A change as it was sent. */
+interface Sent {
   readonly change: Change;
   readonly names: readonly string[];
+  /** The version it was made on. */
+  readonly base: number;
+  /** What was typed for the settings of the change, which goes once the change is carried out. */
+  readonly texts: SettingTexts;
+}
+
+/** A save whose outcome is not known, until the settings are read again. */
+interface Unsettled extends Sent {
   readonly failure: ScreenFailure;
 }
 
@@ -45,19 +53,34 @@ function rowOf(answer: SettingsAnswer, name: string): SettingRow | undefined {
   return answer.settings.find((setting) => setting.name === name);
 }
 
-/** What was typed and is not what `answer` holds. The server leaves out the space around a text. */
-function unsavedDrafts(drafts: Texts, answer: SettingsAnswer): Texts {
+/** Whether `held` is what the server stores for `typed`: it leaves out the space around a text and may write a number in another form. */
+function isStoredAs(row: SettingRow | undefined, typed: string, held: string): boolean {
+  const text = typed.trim();
+  if (text === held) return true;
+  return row?.control?.kind === "number" && /^\d+$/.test(text) && /^\d+$/.test(held) && Number(text) === Number(held);
+}
+
+/** What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. */
+function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: SettingTexts = {}): SettingTexts {
   return Object.fromEntries(
-    Object.entries(drafts).filter(([name, text]) => text.trim() !== savedText(rowOf(answer, name))),
+    Object.entries(typed).filter(([name, text]) => {
+      const row = rowOf(answer, name);
+      return !isStoredAs(row, text, savedText(row)) && done[name] !== text;
+    }),
   );
 }
 
 /** Whether the stored settings in `answer` are in force and as `change` wants them. */
-function holds(answer: SettingsAnswer, { set = {}, unset = [] }: Change): boolean {
+function holds(answer: SettingsAnswer, { set = {}, unset = [], startOver = false }: Change): boolean {
+  const stored = answer.settings.filter((row) => row.stored !== null).map(({ name }) => name);
   return (
     isInForce(answer) &&
-    Object.entries(set).every(([name, text]) => rowOf(answer, name)?.stored?.held === text.trim()) &&
-    unset.every((name) => rowOf(answer, name)?.stored === null)
+    Object.entries(set).every(([name, text]) => {
+      const row = rowOf(answer, name);
+      const held = row?.stored?.held ?? null;
+      return held !== null && isStoredAs(row, text, held);
+    }) &&
+    !stored.some((name) => unset.includes(name) || (startOver && !Object.hasOwn(set, name)))
   );
 }
 
@@ -95,114 +118,139 @@ async function request(init?: RequestInit): Promise<ScreenRead<SettingsAnswer>> 
   }
 }
 
+const ENDED = "Your session has ended.";
+
+/** What a save that got no answer comes to, once a version other than its own is found in force. */
+function overtakenSentence({ record }: SettingsAnswer, isTypedChange: boolean): string {
+  const by = record.by === null ? "" : `, saved by ${record.by},`;
+  const next = isTypedChange ? "save again if yours is missing" : "try again if your change is missing";
+  return `The save was not confirmed. Version ${record.version}${by} is in force now: check the values, then ${next}.`;
+}
+
 /**
  * The settings of the server for Admin, Settings (GET and POST /api/admin/settings), and the texts typed on the page.
  *
  * One request runs at a time. What was typed goes only once an answer shows that Studio holds it: every refusal, and
- * every request without an answer, leaves it in place, and a save nobody confirmed is looked up.
+ * every request without an answer, leaves it in place, and a save nobody confirmed is looked up. It outlives the section
+ * (components/admin/settings/SettingsDrafts.tsx), and so does a request that runs when the section is left.
  */
 export function useAdminSettings() {
+  const { drafts, latest, change: changeDrafts, hold, held, listen } = useSettingsDrafts();
   const [view, setView] = useState<AdminSettingsView>({ kind: "loading" });
   const [reload, setReload] = useState(0);
-  const [drafts, setDrafts] = useState<Texts>({});
-  const [problems, setProblems] = useState<Texts>({});
+  const [problems, setProblems] = useState<SettingTexts>({});
   const [notice, setNotice] = useState<SettingsNotice | null>(null);
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
   const unsettled = useRef<Unsettled | null>(null);
+  /** The answer the page shows, for a function that has waited for another one. */
+  const shown = useRef<SettingsAnswer | null>(null);
+
+  const hasDrafts = useCallback(() => Object.keys(latest()).length > 0, [latest]);
 
   useEffect(() => {
     let ignore = false;
-    void request().then((read) => {
+    void (async () => {
+      // The save of an earlier visit decides about its text before the settings are read.
+      const earlier = held();
+      if (earlier !== null) await earlier;
+      const read = await request();
       if (ignore) return;
-      setView(read.ok ? { kind: "ready", answer: read.body } : { kind: "failed", sentence: read.failure.sentence });
-    });
+      if (read.ok) {
+        shown.current = read.body;
+        changeDrafts((typed) => unsavedDrafts(typed, read.body));
+        setNotice(null);
+        return setView({ kind: "ready", answer: read.body });
+      }
+      if (read.failure.status !== 401 || !hasDrafts()) {
+        return setView({ kind: "failed", sentence: read.failure.sentence, next: null });
+      }
+      const sentence = `${ENDED} What you typed is still here: sign in again in a new tab, then come back.`;
+      setView({ kind: "failed", sentence, next: "sign-in" });
+    })();
     return () => {
       ignore = true;
     };
-  }, [reload]);
+  }, [reload, changeDrafts, hasDrafts, held]);
 
-  const hasDrafts = Object.keys(drafts).length > 0;
-  useEffect(() => {
-    if (!hasDrafts) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    // An ended session sends the browser to sign in, which would drop what was typed: the notice says it here instead.
-    const stay = onSessionEnded(() => {});
-    return () => {
-      window.removeEventListener("beforeunload", ask);
-      stay();
-    };
-  }, [hasDrafts]);
+  /** Says that no session is left, on the settings in `names`. */
+  const sayEnded = useCallback(
+    (names: readonly string[]) => {
+      const sentence = sentences(
+        ENDED,
+        hasDrafts() && "Your text is still here: sign in again in a new tab, then come back and save it.",
+      );
+      setNotice({ kind: "failed", sentence, next: "sign-in", names });
+    },
+    [hasDrafts],
+  );
+  useEffect(() => listen(() => sayEnded(Object.keys(latest()))), [listen, sayEnded, latest]);
 
   function refresh() {
     setView({ kind: "loading" });
     setReload((value) => value + 1);
   }
 
-  /** Shows `answer`, and forgets what was typed for the settings of a change it carried out. */
-  function show(answer: SettingsAnswer, done: readonly string[] = []) {
+  /** Shows `answer`, and lets go of what it holds and of `done`. */
+  function show(answer: SettingsAnswer, done?: SettingTexts) {
+    shown.current = answer;
     setView({ kind: "ready", answer });
     setProblems({});
-    setDrafts((typed) => {
-      const left = unsavedDrafts(typed, answer);
-      return Object.fromEntries(Object.entries(left).filter(([name]) => !done.includes(name)));
-    });
+    changeDrafts((typed) => unsavedDrafts(typed, answer, done));
   }
 
-  function saved(answer: SettingsAnswer, change: Change, names: readonly string[]) {
-    show(answer, change.unset);
+  function saved(answer: SettingsAnswer, { names, texts }: Sent) {
+    show(answer, texts);
     setNotice({ kind: "saved", sentence: `Saved. Version ${answer.record.version} is in force.`, next: null, names });
   }
 
-  function sayEnded(names: readonly string[], hasText: boolean) {
-    const sentence = sentences(
-      "Your session has ended.",
-      hasText && "Your text is still here: sign in again in a new tab, then come back and save it.",
-    );
-    setNotice({ kind: "failed", sentence, next: "sign-in", names });
-  }
-
   /** Reads the settings after a save that was refused or not confirmed, and says what became of it. */
-  async function lookUp({ change, names, failure }: Unsettled) {
-    const typed = isTyped(change);
+  async function lookUp(open: Unsettled) {
+    const { change, names, base, failure } = open;
     const say = (kind: SettingsNotice["kind"], sentence: string, next: SettingsNotice["next"] = null) =>
       setNotice({ kind, sentence, next, names });
-    const refusal = sentences(failure.sentence, typed && "Your text is still here.");
+    const refusal = () => sentences(failure.sentence, hasDrafts() && "Your text is still here.");
+    const again = () => (isTyped(change) && hasDrafts() ? "Your text is still here: save it again." : "Try again.");
 
     const read = await request();
     if (!read.ok) {
-      if (read.failure.status === 401) return sayEnded(names, typed);
-      unsettled.current = { change, names, failure };
-      return say("failed", refusal, "read-again");
+      unsettled.current = open;
+      return read.failure.status === 401 ? sayEnded(names) : say("failed", refusal(), "read-again");
     }
     const answer = read.body;
+    const { version } = answer.record;
     const isHeld = holds(answer, change);
-    const wasRefused = failure.reason !== null && failure.reason !== "settings-store-unavailable";
-    if (!wasRefused && isHeld) return saved(answer, change, names);
+    const isStoreSilent = failure.reason === "settings-store-unavailable";
+    const isRefused = failure.nothingSaved === true || (failure.reason !== null && !isStoreSilent);
+    if (!isRefused && isHeld) return saved(answer, open);
     show(answer);
-    if (wasRefused) {
-      const isConflict = failure.reason === "settings-conflict" && isInForce(answer);
-      return isConflict ? say("conflict", conflictSentence(answer, change, isHeld)) : say("failed", refusal);
+    if (!isInForce(answer)) {
+      if (isRefused && !isStoreSilent) return say("failed", refusal());
+      unsettled.current = open;
+      return say("failed", refusal(), "read-again");
     }
-    if (isInForce(answer)) {
-      const next = typed ? "Your text is still here: save it again." : "Try again.";
-      return say("failed", `The save was not confirmed, and the stored settings do not hold it. ${next}`);
+    if (failure.reason === "settings-conflict" || (isRefused && isStoreSilent && version !== base)) {
+      return say("conflict", conflictSentence(answer, change, isHeld));
     }
-    unsettled.current = { change, names, failure };
-    say("failed", refusal, "read-again");
+    if (isRefused) {
+      const sentence = `Nothing was saved, and the settings store answers again. ${again()}`;
+      return say("failed", isStoreSilent ? sentence : refusal());
+    }
+    if (version !== base) return say("conflict", overtakenSentence(answer, isTyped(change)));
+    const still = version === 0 ? "nothing is saved yet" : `version ${version} is still in force`;
+    say("failed", `The save was not confirmed, and ${still}. ${again()}`);
   }
 
-  async function send({ answer }: Ready, change: Change, names: readonly string[]) {
+  async function send({ answer }: Ready, sent: Sent) {
+    const { change, names, base } = sent;
     const read = await request({
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseVersion: answer.record.version, ...change } satisfies SettingsSave),
+      body: JSON.stringify({ baseVersion: base, ...change } satisfies SettingsSave),
     });
-    if (read.ok) return saved(read.body, change, names);
+    if (read.ok) return saved(read.body, sent);
     const { failure } = read;
-    const typed = isTyped(change);
-    if (failure.status === 401) return sayEnded(names, typed);
+    if (failure.status === 401) return sayEnded(names);
     if (failure.reason === "settings-invalid") {
       setProblems(failure.problems ?? {});
       return setNotice({ kind: "failed", sentence: failure.sentence, next: null, names });
@@ -212,71 +260,93 @@ export function useAdminSettings() {
       return setNotice({ kind: "failed", sentence: failure.sentence, next: null, names });
     }
     if (failure.status === 429 || failure.status === 403) {
-      const sentence = sentences(failure.sentence, typed && "Your text is still here.");
+      const sentence = sentences(failure.sentence, hasDrafts() && "Your text is still here.");
       return setNotice({ kind: "failed", sentence, next: null, names });
     }
-    return lookUp({ change, names, failure });
+    return lookUp({ ...sent, failure });
   }
 
   /** Runs one request at a time: a second click while one runs does nothing. */
-  async function alone(work: (ready: Ready) => Promise<void>) {
-    if (running.current || view.kind !== "ready") return;
+  function alone(work: (ready: Ready) => Promise<void>): Promise<void> {
+    if (running.current || view.kind !== "ready") return Promise.resolve();
     running.current = true;
     setSaving(true);
     setNotice(null);
-    await work(view);
-    running.current = false;
-    setSaving(false);
+    const run = async () => {
+      await work(view);
+      running.current = false;
+      setSaving(false);
+      // A text put back to the saved one while the request ran was kept until its answer.
+      const answer = shown.current;
+      if (answer !== null) changeDrafts((typed) => unsavedDrafts(typed, answer));
+    };
+    const request = run();
+    hold(request);
+    return request;
   }
 
   /** Reads the settings again behind the page. */
   function readAgain() {
+    const names = notice?.names ?? [];
     return alone(async () => {
       const open = unsettled.current;
       unsettled.current = null;
       if (open !== null) return lookUp(open);
       const read = await request();
       if (read.ok) return show(read.body);
-      if (read.failure.status === 401) return sayEnded([], hasDrafts);
+      if (read.failure.status === 401) return sayEnded(names);
       const sentence = `The settings could not be read. ${read.failure.sentence}`;
       setNotice({ kind: "failed", sentence, next: "read-again", names: [] });
     });
   }
 
-  function change(what: Change, names: readonly string[]) {
+  function change(what: Change, names: readonly string[], texts: SettingTexts = {}) {
     return alone((ready) => {
       unsettled.current = null;
-      return send(ready, what, names);
+      return send(ready, { change: what, names, base: ready.answer.record.version, texts });
     });
   }
 
-  /** Keeps what is typed for a setting; null, or the text it had, is no change. */
+  /** The texts typed for `names`. */
+  function typedFor(names: readonly string[]): SettingTexts {
+    return Object.fromEntries(Object.entries(drafts).filter(([name]) => names.includes(name)));
+  }
+
+  /** Keeps what is typed for a setting. Null takes it back, and so does the text it had, unless a request runs. */
   function setDraft(name: string, text: string | null) {
     const saved = view.kind === "ready" ? savedText(rowOf(view.answer, name)) : "";
-    const without = (texts: Texts) => Object.fromEntries(Object.entries(texts).filter(([other]) => other !== name));
-    setDrafts((typed) => (text === null || text === saved ? without(typed) : { ...typed, [name]: text }));
-    setProblems(without);
+    changeDrafts((typed) => {
+      const { [name]: _before, ...others } = typed;
+      return text === null || (text === saved && !running.current) ? others : { ...others, [name]: text };
+    });
+    setProblems(({ [name]: _solved, ...others }) => others);
     setNotice((said) => (said?.kind === "saved" ? null : said));
   }
 
   /** Saves what was typed for `names`. */
   function save(names: readonly string[]) {
-    const typed = names.filter((name) => drafts[name] !== undefined);
-    if (typed.length === 0) return Promise.resolve();
-    return change({ set: Object.fromEntries(typed.map((name) => [name, drafts[name] ?? ""])), unset: [] }, typed);
+    const texts = typedFor(names);
+    const typed = Object.keys(texts);
+    return typed.length === 0 ? Promise.resolve() : change({ set: texts, unset: [] }, typed, texts);
   }
 
-  /** Removes the stored value of `name`. */
+  /** Removes the stored value of `name`, and what was typed over it. */
   function clear(name: string) {
-    return change({ set: {}, unset: [name] }, [name]);
+    return change({ set: {}, unset: [name] }, [name], typedFor([name]));
   }
 
   /** Replaces a record that is not in force by `set` alone. */
-  function startOver(set: Texts) {
+  function startOver(set: SettingTexts) {
     return change({ set, startOver: true }, []);
   }
 
-  return { view, refresh, readAgain, drafts, setDraft, problems, notice, saving, save, clear, startOver };
+  /** Says, once the page itself has ended the session, that what was typed is still here. */
+  function signedOut() {
+    const sentence = "You are signed out. Your text is still here: sign in again in a new tab, then come back.";
+    setNotice({ kind: "failed", sentence, next: "sign-in", names: [] });
+  }
+
+  return { view, refresh, readAgain, drafts, setDraft, problems, notice, saving, save, clear, startOver, signedOut };
 }
 
 export type AdminSettings = ReturnType<typeof useAdminSettings>;

@@ -3,8 +3,10 @@
 import { CHANGES_KEPT } from "@/lib/storage/sign-out";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { type EndedSession, endSession } from "@/components/admin/end-session";
+import { LeaveConfirm } from "@/components/admin/settings/LeaveConfirm";
+import { SettingsDraftsProvider, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
 import { useStorageOwners } from "@/components/admin/storage-owners/use-storage-owners";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +42,16 @@ interface AdminDashboardProps {
   children: ReactNode;
 }
 
+/** The frame of Admin. It stays while its sections come and go, and so does what is typed on Settings. */
 export default function AdminDashboard({ children }: AdminDashboardProps) {
+  return (
+    <SettingsDraftsProvider>
+      <AdminFrame>{children}</AdminFrame>
+    </SettingsDraftsProvider>
+  );
+}
+
+function AdminFrame({ children }: AdminDashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const activeSection = adminSectionFromPathname(pathname);
@@ -48,6 +59,14 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
   // Only OIDC sign-in with a server store has earlier keys; a read that failed keeps the link, whose page says why.
   const ownersKept = owners.kind === "ready" || owners.kind === "failed";
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
+
+  const { drafts, discard } = useSettingsDrafts();
+  const [asked, setAsked] = useState<"editor" | "logout" | null>(null);
+
+  function goToEditor() {
+    discard();
+    router.push("/");
+  }
 
   const handleLogout = async () => {
     let ended: EndedSession;
@@ -57,6 +76,7 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
       toast.error("Failed to logout");
       return;
     }
+    discard();
     toast.success("Logged out successfully", ended.changesKept ? { description: CHANGES_KEPT } : undefined);
 
     if (ended.redirectUrl !== null) {
@@ -67,8 +87,27 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
     }
   };
 
+  function leave(way: "editor" | "logout") {
+    setAsked(null);
+    if (way === "editor") goToEditor();
+    else void handleLogout();
+  }
+
+  /** Leaves Admin, which asks first while something typed on Settings is not saved. */
+  function askToLeave(way: "editor" | "logout") {
+    if (Object.keys(drafts).length > 0) setAsked(way);
+    else leave(way);
+  }
+
   return (
     <div className="min-h-screen bg-surface flex flex-col">
+      {asked !== null && (
+        <LeaveConfirm
+          action={asked === "editor" ? "Open the editor" : "Log out"}
+          onLeave={() => leave(asked)}
+          onStay={() => setAsked(null)}
+        />
+      )}
       <header className="border-b border-hairline bg-surface">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="space-y-0.5">
@@ -80,7 +119,7 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
               variant="outline"
               size="sm"
               className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg"
-              onClick={() => router.push("/")}
+              onClick={() => askToLeave("editor")}
             >
               <ArrowLeft className="mr-2 h-3.5 w-3.5" />
               <span className="hidden sm:inline">Editor</span>
@@ -89,7 +128,7 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
               variant="outline"
               size="sm"
               className="border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright"
-              onClick={handleLogout}
+              onClick={() => askToLeave("logout")}
             >
               <LogOut className="mr-2 h-3.5 w-3.5" />
               <span className="hidden sm:inline">Logout</span>

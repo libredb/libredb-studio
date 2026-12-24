@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
-import { isAboutPage, RequestNotice, StoreNotices } from "@/components/admin/settings/SettingsNotices";
+import { isAboutPage, RequestNotice, SignInElsewhere, StoreNotices } from "@/components/admin/settings/SettingsNotices";
 import { SettingsRecordPanel } from "@/components/admin/settings/SettingsRecordPanel";
 import { SettingsTable } from "@/components/admin/settings/SettingsTable";
 import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
@@ -87,10 +87,14 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
       // A key of its own, so that each failure is a new element, which a screen reader announces.
       <div key="failed" role="alert" className="space-y-3">
         <p className="text-sm text-danger">{`The settings could not be read. ${view.sentence}`}</p>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          <RefreshCw aria-hidden className="size-3.5" />
-          Try again
-        </Button>
+        {view.next === "sign-in" ? (
+          <SignInElsewhere onBack={onRetry} />
+        ) : (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <RefreshCw aria-hidden className="size-3.5" />
+            Try again
+          </Button>
+        )}
       </div>
     );
   }

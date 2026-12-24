@@ -6,6 +6,7 @@ import "../../../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import type { SettingsAnswer, SettingsRecord, SettingsSave, StoredValue } from "@/lib/settings/answer";
 import { withBasePathEnv } from "../../../helpers/base-path";
@@ -66,7 +67,7 @@ async function panel(answer: SettingsAnswer, reply: MockFetchResponse = { json: 
     "/api/auth/logout": { json: { success: true } },
     "/api/storage/config": { json: { provider: "local", serverMode: false } },
   });
-  const view = render(<SettingsTab />);
+  const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
   const region = await view.findByRole("region", { name: "The stored settings need your decision" });
   return { view, region };
 }

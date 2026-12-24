@@ -50,6 +50,7 @@ export function SettingField(props: SettingFieldProps) {
   // Each line under the field with the words after its id, in the order a person reads them.
   const lines = [
     { part: "refused", tone: "text-danger", line: isLocked ? undefined : refused },
+    { part: "unsaved", tone: "text-warning", line: !isLocked && draft !== undefined ? "Not saved yet." : null },
     { part: "meaning", tone: "text-fg-secondary", line: inWords },
     {
       part: "saved",

@@ -31,6 +31,8 @@ export interface ScreenFailure {
   readonly installerOutput: readonly string[];
   /** What is wrong with single settings, by name, on a `settings-invalid` refusal. */
   readonly problems?: Readonly<Record<string, string>>;
+  /** Whether a `settings-store-unavailable` refusal is certain that nothing was saved. */
+  readonly nothingSaved?: boolean;
 }
 
 export type ScreenRead<T> =
@@ -71,6 +73,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     packages?: string[];
     installerOutput?: string[];
     problems?: Record<string, string>;
+    nothingSaved?: boolean;
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
   return {
@@ -82,6 +85,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
       packages: answer.packages ?? [],
       installerOutput: answer.installerOutput ?? [],
       problems: answer.problems,
+      nothingSaved: answer.nothingSaved,
     }),
   };
 }

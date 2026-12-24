@@ -7,13 +7,13 @@ import { useEffect, useRef } from "react";
 export function useKeptFocus(running: boolean): (...ids: readonly string[]) => void {
   const targets = useRef<readonly string[]>([]);
   useEffect(() => {
-    if (running) return;
+    if (running || targets.current.length === 0) return;
     for (const id of targets.current) {
       if (document.activeElement !== document.body) break;
       document.getElementById(id)?.focus({ preventScroll: true });
     }
     targets.current = [];
-  }, [running]);
+  });
   return (...ids) => {
     targets.current = ids;
   };

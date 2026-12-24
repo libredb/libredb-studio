@@ -3,7 +3,8 @@ import "../../setup-dom";
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
-import { onSessionEnded } from "@/lib/config/base-path";
+import { useEffect } from "react";
+import { appFetch, holdWorkspaceOwner, onSessionEnded } from "@/lib/config/base-path";
 
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { useWorkspaceClaim, WorkspaceClaimOutsideGateError } from "@/hooks/use-workspace-claim";
@@ -633,6 +634,72 @@ describe("WorkspaceOwnerGate", () => {
       expect(view.queryByText("workspace page")).toBeNull();
       expect(view.queryByRole("alert")).toBeNull();
       expect(reload).not.toHaveBeenCalled();
+    });
+
+    test("server mode: a page that says it stays is kept when the session has ended", async () => {
+      const unregister = onSessionEnded(() => true);
+      const { view, asked } = await renderPage({
+        ...SERVER_ROUTES,
+        "/api/auth/me": () =>
+          signedIn === null
+            ? { status: 401, json: { authenticated: false } }
+            : { json: { user: { username: signedIn } } },
+      });
+      const before = asked();
+      signedIn = null;
+      shown();
+      await waitFor(() => expect(asked()).toBe(before + 1));
+      await wait(10);
+      unregister();
+      expect(view.queryByText("workspace page")).not.toBeNull();
+
+      // It still listens: another account in the meantime takes the page away.
+      signedIn = "user@libredb.org";
+      shown();
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(view.queryByText("workspace page")).toBeNull();
+    });
+
+    test("server mode: the page is gone before the reload, so nothing on it asks to stay", async () => {
+      /** A page that asks before it is closed, as one with typed text does. */
+      function Asking() {
+        useEffect(() => {
+          const ask = (event: Event) => event.preventDefault();
+          window.addEventListener("beforeunload", ask);
+          return () => window.removeEventListener("beforeunload", ask);
+        }, []);
+        return <p>asking page</p>;
+      }
+      const asks = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+      const atReload: boolean[] = [];
+      reload.mockImplementation(() => void atReload.push(asks()));
+      mockGlobalFetch({
+        ...SERVER_ROUTES,
+        "/api/storage/x": { status: 409, json: { error: "x", code: "WORKSPACE_OWNER_MISMATCH" } },
+      });
+      const open = async () => {
+        const view = render(
+          <WorkspaceOwnerGate>
+            <Asking />
+          </WorkspaceOwnerGate>,
+        );
+        await view.findByText("asking page");
+        expect(asks()).toBe(true);
+        return view;
+      };
+      const first = await open();
+      signedIn = "user@libredb.org";
+      // Outside act, which would hold the unmount back until its end.
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await waitFor(() => expect(atReload).toEqual([false]));
+      first.unmount();
+
+      // The same where a request of the page is the first to hear of the other account.
+      const second = await open();
+      await appFetch("/api/storage/x");
+      expect(atReload).toEqual([false, false]);
+      expect(second.queryByText("asking page")).toBeNull();
+      holdWorkspaceOwner(null);
     });
 
     test("server mode: an account that cannot be read now keeps the page as it is", async () => {

@@ -7,6 +7,7 @@ import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
@@ -29,7 +30,7 @@ async function card(answer: SettingsAnswer, reply: MockFetchResponse = { json: a
       return reply;
     },
   });
-  const view = render(<SettingsTab />);
+  const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
   const form = await view.findByRole("form", { name: "File limits" });
   const field = (label: string) => within(form).getByLabelText(label) as HTMLInputElement;
   const type = (label: string, text: string) => fireEvent.change(field(label), { target: { value: text } });
@@ -68,9 +69,13 @@ describe("a field", () => {
 
   test("says what a number means while it is typed, and nothing of a text that is none", async () => {
     const { field, type } = await card(over(limitRows({ saved: { [UPLOAD]: "5" } })));
-    const meaning = () => described(field("Largest upload"))[1];
+    expect(described(field("Largest upload"))[1]).toBe("5 bytes");
+    const meaning = () => {
+      const [, unsaved, next] = described(field("Largest upload"));
+      expect(unsaved).toBe("Not saved yet.");
+      return next;
+    };
     expect(field("Largest upload").value).toBe("5");
-    expect(meaning()).toBe("5 bytes");
     type("Largest upload", " 1048576 ");
     expect(meaning()).toBe("1048576 bytes, 1 MB");
     type("Largest upload", "0");

@@ -40,16 +40,16 @@ export function currentAppPath(): string {
  */
 export const SESSION_REQUIRED_CODE = "AUTH_REQUIRED";
 
-const sessionEndedHandlers: (() => void)[] = [];
+const sessionEndedHandlers: (() => boolean | void)[] = [];
 
 /**
  * Registers what the page does when an API call reports that the session has ended, and returns
  * the function that removes it. The handler registered last is the one called: the standalone app
  * registers one for every page (its root layout), and a page that holds typed text puts its own
- * before it for as long as it does. An application that embeds the published components and
+ * before it for as long as it does, which answers true: the page stays open. An application that embeds the published components and
  * handles sign-in itself registers nothing, and a 401 then reaches its own code untouched, as before.
  */
-export function onSessionEnded(handler: () => void): () => void {
+export function onSessionEnded(handler: () => boolean | void): () => void {
   sessionEndedHandlers.push(handler);
   return () => {
     const at = sessionEndedHandlers.lastIndexOf(handler);
@@ -59,11 +59,11 @@ export function onSessionEnded(handler: () => void): () => void {
 
 /**
  * Reports that the session has ended, from a check that is not an appFetch answer (GET
- * /api/auth/me answering 401): the registered handler sends the tab to sign in. Nothing happens
- * without one.
+ * /api/auth/me answering 401): the registered handler sends the tab to sign in, or answers that the
+ * page stays, which this returns. Nothing happens without one.
  */
-export function reportSessionEnded(): void {
-  sessionEndedHandlers.at(-1)?.();
+export function reportSessionEnded(): boolean {
+  return sessionEndedHandlers.at(-1)?.() === true;
 }
 
 /**
@@ -120,6 +120,19 @@ function withWorkspaceOwner(path: string, init: [RequestInit?], owner: string | 
   return [{ ...init[0], headers }];
 }
 
+let leaveForOtherAccount: (() => void) | null = null;
+
+/**
+ * Registers how the page leaves when an API call reports that the browser copy is another
+ * account's now, in place of the plain reload, and returns the function that removes it.
+ */
+export function onWorkspaceOwnerMismatch(leave: () => void): () => void {
+  leaveForOtherAccount = leave;
+  return () => {
+    if (leaveForOtherAccount === leave) leaveForOtherAccount = null;
+  };
+}
+
 /**
  * The browser copy this tab claimed belongs to a different account than the one signed in now
  * (another tab signed in as someone else). The tab reloads, so the owner check runs again for the
@@ -133,7 +146,9 @@ async function noticeOwnerMismatch(response: Response, owner: string | null): Pr
   } catch {
     return;
   }
-  if ((body as { code?: unknown } | null)?.code === WORKSPACE_OWNER_MISMATCH_CODE) window.location.reload();
+  if ((body as { code?: unknown } | null)?.code !== WORKSPACE_OWNER_MISMATCH_CODE) return;
+  if (leaveForOtherAccount === null) window.location.reload();
+  else leaveForOtherAccount();
 }
 
 /**

@@ -6,6 +6,7 @@ import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { createErrorResponse } from "@/lib/api/errors";
 import { RateLimitError } from "@/lib/api/rate-limit";
@@ -77,7 +78,7 @@ function readOnly(rows: readonly SettingRow[]): SettingsAnswer {
 
 async function shown(rows = ROWS, answer = readOnly(rows)) {
   mockGlobalFetch({ [PATH]: { json: answer } });
-  const view = render(<SettingsTab />);
+  const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
   await view.findByRole("searchbox");
   return view;
 }
@@ -96,7 +97,7 @@ afterEach(() => {
 describe("Admin, Settings", () => {
   test("says that it is loading until the answer is here", async () => {
     mockGlobalFetch({ [PATH]: { json: readOnly(ROWS) } });
-    const view = render(<SettingsTab />);
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
     expect(view.getByText("Loading settings")).not.toBeNull();
     expect(view.container.querySelector('[aria-busy="true"]')).not.toBeNull();
     await view.findByRole("searchbox");
@@ -189,7 +190,7 @@ describe("Admin, Settings", () => {
       headers: { "retry-after": refusal.headers.get("retry-after") ?? "" },
     };
     mockGlobalFetch({ [PATH]: refused });
-    const view = render(<SettingsTab />);
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
     const first = await view.findByRole("alert");
     expect(first.querySelector("p")?.textContent).toBe(
       "The settings could not be read. Too many requests. Try again in 12 seconds.",
@@ -225,14 +226,14 @@ describe("Admin, Settings", () => {
     globalThis.fetch = (async () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    const view = render(<SettingsTab />);
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
     expect((await view.findByRole("alert")).textContent).toContain("Studio could not be reached (offline).");
   });
 
   test("an answer that lands after the page was left changes nothing", async () => {
     let answer: (response: Response) => void = () => {};
     globalThis.fetch = (() => new Promise<Response>((resolve) => (answer = resolve))) as unknown as typeof fetch;
-    const view = render(<SettingsTab />);
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
     view.unmount();
     answer(Response.json(readOnly(ROWS)));
     await Promise.resolve();

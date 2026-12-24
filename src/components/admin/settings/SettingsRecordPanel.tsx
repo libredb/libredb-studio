@@ -64,6 +64,10 @@ export function SettingsRecordPanel({
   // Version 0 is an empty store, whose values are none: keeping them is what "Discard them" does.
   const holdsRecord = record.heldVersion !== null && record.heldVersion > 0;
 
+  const hasDrafts = Object.keys(edit.drafts).length > 0;
+  // The notice leads to the sign-in then.
+  const isSignedOut = edit.notice?.next === "sign-in" && isAboutPage(edit.notice);
+
   const ways = [
     {
       label: "Keep the values in force",
@@ -141,7 +145,9 @@ export function SettingsRecordPanel({
           These settings are dropped too: <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
         </p>
       )}
-      {!signedInRecently && <SignInAgain />}
+      {!signedInRecently && !isSignedOut && (
+        <SignInAgain onSignedOut={hasDrafts ? edit.signedOut : undefined} onBack={onReadAgain} />
+      )}
       <ul className="space-y-3">
         {ways.map(({ label, what, set }, index) => (
           <li key={label} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">

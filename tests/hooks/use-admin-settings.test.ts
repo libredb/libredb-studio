@@ -6,6 +6,7 @@ import "../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { type SettingsNotice, useAdminSettings } from "@/hooks/use-admin-settings";
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
@@ -52,7 +53,7 @@ function serve() {
 
 async function page(...answers: Reply[]) {
   gets = answers;
-  const { result, unmount } = renderHook(() => useAdminSettings());
+  const { result, unmount } = renderHook(() => useAdminSettings(), { wrapper: SettingsDraftsProvider });
   await waitFor(() => expect(result.current.view.kind).toBe("ready"));
   return { result, unmount };
 }
@@ -129,6 +130,35 @@ describe("what is sent", () => {
     expect(sent).toHaveLength(1);
     expect(result.current.saving).toBe(false);
     expect(result.current.drafts).toEqual({ [UPLOAD]: "56" });
+  });
+
+  test("a text put back to the saved one while a save runs stays until the answer decides", async () => {
+    for (const [reply, left] of [
+      [ok(saved(4, "2000")), { [UPLOAD]: "1001" }],
+      [refusal(429, "x", "Too many requests."), {}],
+    ] as const) {
+      let answer: (response: MockFetchResponse) => void = () => {};
+      posts = [() => new Promise((resolve) => (answer = resolve))];
+      const { result, unmount } = await page(ok(saved(3, "1001")));
+      act(() => result.current.setDraft(UPLOAD, "2000"));
+      let save: Promise<void> = Promise.resolve();
+      const before = sent.length;
+      act(() => void (save = result.current.save([UPLOAD])));
+      await waitFor(() => expect(sent).toHaveLength(before + 1));
+      act(() => result.current.setDraft(UPLOAD, "1001"));
+      expect(result.current.drafts).toEqual({ [UPLOAD]: "1001" });
+      await act(async () => {
+        answer(reply);
+        await save;
+      });
+      expect(result.current.drafts).toEqual(left);
+      unmount();
+    }
+  });
+
+  test("after a confirmed save the text that was sent goes, in whatever form the server keeps it", async () => {
+    const { result } = await saveFive(ok(saved(4, "five")), ok(EMPTY));
+    expect(result.current.drafts).toEqual({});
   });
 
   test("clearing names the setting and drops what was typed for it", async () => {
@@ -266,7 +296,7 @@ describe("a save nobody confirmed is looked up", () => {
       expect(result.current.notice).toEqual({
         kind: "failed",
         sentence:
-          "The save was not confirmed, and the stored settings do not hold it. Your text is still here: save it again.",
+          "The save was not confirmed, and version 3 is still in force. Your text is still here: save it again.",
         next: null,
         names: [UPLOAD],
       });
@@ -291,12 +321,76 @@ describe("a save nobody confirmed is looked up", () => {
     expect(result.current.drafts).toEqual({});
   });
 
+  test("a save is never called confirmed from the memory of a store that does not answer", async () => {
+    const remembered = settingsAnswer({
+      record: settingsRecord({ version: 4, sentence: "The settings store did not answer the last check." }),
+      settings: limitRows({ saved: { [UPLOAD]: "5" } }),
+    });
+    const { result } = await saveFive(new Error("offline"), ok(remembered));
+    expect(result.current.notice).toMatchObject({ kind: "failed", next: "read-again" });
+    expect(result.current.notice?.sentence).not.toContain("Saved");
+  });
+
+  test("a later version with the same number is the save", async () => {
+    posts = [new Error("offline")];
+    const { result } = await page(ok(EMPTY), ok(saved(4, "99")));
+    act(() => result.current.setDraft(UPLOAD, " 0099"));
+    await act(() => result.current.save([UPLOAD]));
+    expect(result.current.notice).toMatchObject({ kind: "saved", sentence: "Saved. Version 4 is in force." });
+    expect(result.current.drafts).toEqual({});
+  });
+
+  test("a later version that holds something else is named with who saved it", async () => {
+    const { result } = await saveFive(new Error("offline"), ok(saved(8, "77", "ada@example.com")));
+    expect(result.current.notice).toMatchObject({
+      kind: "conflict",
+      sentence:
+        "The save was not confirmed. Version 8, saved by ada@example.com, is in force now: check the values, then save again if yours is missing.",
+    });
+    expect(result.current.drafts).toEqual({ [UPLOAD]: "5" });
+  });
+
+  test("a discarded record is not taken for saved while a version with values is in force", async () => {
+    posts = [new Error("offline")];
+    const { result } = await page(ok(EMPTY), ok(saved(8, "77", "ada@example.com")));
+    await act(() => result.current.startOver({}));
+    expect(result.current.notice?.kind).toBe("conflict");
+  });
+
+  test("over an empty store there is no version to name", async () => {
+    const empty = settingsAnswer({ record: settingsRecord({ state: "empty", version: 0, at: null, by: null }) });
+    posts = [new Error("offline")];
+    const { result } = await page(ok(empty));
+    act(() => result.current.setDraft(UPLOAD, "5"));
+    await act(() => result.current.save([UPLOAD]));
+    expect(result.current.notice?.sentence).toBe(
+      "The save was not confirmed, and nothing is saved yet. Your text is still here: save it again.",
+    );
+  });
+
+  test("what is certain not to be saved stays certain after Load again", async () => {
+    const error = "Nothing was saved: the settings store did not answer.";
+    const { result } = await saveFive(
+      refusal(503, "settings-store-unavailable", error, { nothingSaved: true }),
+      ok(fromMemory),
+    );
+    expect(result.current.notice).toMatchObject({
+      sentence: `${error} Your text is still here.`,
+      next: "read-again",
+    });
+    gets = [ok(EMPTY)];
+    await act(() => result.current.readAgain());
+    expect(result.current.notice?.sentence).toBe(
+      "Nothing was saved, and the settings store answers again. Your text is still here: save it again.",
+    );
+  });
+
   test("a cleared value is looked up too", async () => {
     posts = [new Error("offline")];
     const { result, unmount } = await page(ok(saved(3, "5")), ok(saved(3, "5")));
     await act(() => result.current.clear(UPLOAD));
     expect(result.current.notice?.sentence).toBe(
-      "The save was not confirmed, and the stored settings do not hold it. Try again.",
+      "The save was not confirmed, and version 3 is still in force. Try again.",
     );
     unmount();
     const second = await page(ok(saved(3, "5")), ok(settingsAnswer({ record: settingsRecord({ version: 4 }) })));
@@ -346,6 +440,22 @@ describe("a session that has ended", () => {
     const second = await saveFive(new Error("offline"), ENDED);
     expect(second.result.current.notice).toEqual(SIGN_IN);
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  test("the sentence asks whether something is typed, not whether the request carried it", async () => {
+    posts = [ENDED];
+    const { result } = await page(ok(saved(3, "5")));
+    act(() => result.current.setDraft(DOWNLOAD, "26"));
+    await act(() => result.current.clear(UPLOAD));
+    expect(result.current.notice).toEqual(SIGN_IN);
+  });
+
+  test("a save whose look-up met the ended session is looked up after the sign-in", async () => {
+    const { result } = await saveFive(new Error("offline"), ENDED);
+    gets = [ok(saved(4, "5"))];
+    await act(() => result.current.readAgain());
+    expect(result.current.notice).toMatchObject({ kind: "saved", sentence: "Saved. Version 4 is in force." });
+    expect(result.current.drafts).toEqual({});
   });
 
   test("with nothing typed the browser goes to sign in, as from every page", async () => {
