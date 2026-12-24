@@ -277,6 +277,70 @@ function serviceCases(url: string): LiveCase[] {
       }),
     },
     {
+      name: "another replica reads each earlier version by itself, and answers null after 2 seconds of a locked table",
+      run: replicas(async (here, there) => {
+        await here.write(limitOf(0, "5"));
+        await here.write(limitOf(1, "7"));
+        await here.write({ ...limitOf(2, "5"), action: "revert", wentBackTo: 1 });
+        await sql(`UPDATE settings_versions SET document = replace(document, '"7"', '"8"') WHERE version = 2`);
+        const versions = await there.versions(20);
+        assert.deepEqual(
+          versions?.map((each) => [each.version, each.kind, each.kind === "genuine" ? each.document.wentBackTo : null]),
+          [
+            [3, "genuine", 1],
+            [2, "changed", null],
+            [1, "genuine", undefined],
+          ],
+        );
+        assert.deepEqual([await there.version(3), await there.version(4)], [versions?.[0], "absent"]);
+        await withClient(url, async (holder) => {
+          await holder.query("BEGIN");
+          await holder.query("LOCK TABLE settings_versions IN ACCESS EXCLUSIVE MODE");
+          const started = performance.now();
+          assert.deepEqual(await Promise.all([there.versions(20), there.version(1)]), [null, null]);
+          const took = performance.now() - started;
+          assert.ok(took > 1800 && took < 2500, `the reads ended after ${Math.round(took)} ms`);
+          await holder.query("ROLLBACK");
+        });
+        assert.deepEqual(await there.versions(20), versions);
+      }),
+    },
+    {
+      name: "the newest 20 of 10,000 versions, and one of them, are found by the primary key",
+      run: replicas(async (here) => {
+        await sql(
+          "INSERT INTO settings_versions SELECT n, repeat('x', 1600), repeat('s', 43) FROM generate_series(1, 10000) n",
+        );
+        await sql("ANALYZE settings_versions");
+        const query = spyOn(Pool.prototype, "query");
+        const took: number[] = [];
+        let texts: string[];
+        try {
+          for (let time = 0; time < 20; time += 1) {
+            const started = performance.now();
+            // oxlint-disable-next-line no-await-in-loop -- one list at a time is what is measured.
+            assert.equal((await here.versions(20))?.[19].version, 9981);
+            took.push(performance.now() - started);
+          }
+          await here.version(5000);
+          texts = (query.mock.calls as unknown as [{ text: string }][]).map(([{ text }]) => text);
+        } finally {
+          query.mockRestore();
+        }
+        const median = took.toSorted((a, b) => a - b)[10];
+        console.log(`     the list of 20 took ${median.toFixed(2)} ms, the median of ${took.length}`);
+        for (const text of [texts[0], texts[20]]) {
+          const [limit, select] = text.split("; ");
+          assert.match(limit, /^SET LOCAL statement_timeout/);
+          // oxlint-disable-next-line no-await-in-loop -- one plan after the other.
+          const { rows } = (await sql(`EXPLAIN ${select}`)) as { rows: { "QUERY PLAN": string }[] };
+          const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+          assert.match(plan, /Index Scan/);
+          assert.doesNotMatch(plan, /Seq Scan/);
+        }
+      }),
+    },
+    {
       name: "saves that wait for a held lock end after 2 seconds with nothing written, and the next one is saved",
       run: replicas(async (here) => {
         await withClient(url, async (holder) => {

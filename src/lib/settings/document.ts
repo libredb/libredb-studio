@@ -24,6 +24,8 @@ export interface SettingsDocument {
   readonly values: Readonly<Record<string, string>>;
   /** The name of each stored secret, with the SHA-256 of its sealed text. */
   readonly secrets: Readonly<Record<string, string>>;
+  /** The version whose values it took, only with the action `revert`. */
+  readonly wentBackTo?: number;
 }
 
 export type ReadDocument =
@@ -36,6 +38,9 @@ export type ReadDocument =
 export const SETTING_TEXT_MAX = 4096;
 
 const UNREADABLE: ReadDocument = { kind: "unreadable" };
+
+const isVersion = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
@@ -67,12 +72,13 @@ export function readDocument(text: string): ReadDocument {
   const read = objectIn(text);
   if (read === null || read.v === undefined) return UNREADABLE;
   if (read.v !== 1) return { kind: "newer" };
-  const { version, at, by, action, changed, values, secrets } = read;
-  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return UNREADABLE;
+  const { version, at, by, action, changed, values, secrets, wentBackTo } = read;
+  if (!isVersion(version) || (wentBackTo !== undefined && !isVersion(wentBackTo))) return UNREADABLE;
   if (!isTime(at) || !isText(by) || !isText(action)) return UNREADABLE;
   if (!Array.isArray(changed) || !changed.every(isText)) return UNREADABLE;
   if (!isTexts(values) || !isTexts(secrets)) return UNREADABLE;
-  return { kind: "document", document: { v: 1, version, at, by, action, changed, values, secrets } };
+  const document: SettingsDocument = { v: 1, version, at, by, action, changed, values, secrets };
+  return { kind: "document", document: wentBackTo === undefined ? document : { ...document, wentBackTo } };
 }
 
 /** A name as an environment variable is written, which is how a setting is named. */

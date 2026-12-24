@@ -20,6 +20,8 @@ export class FakeSettingsStore implements SettingsStore {
   /** How many reads of the newest version began, and the most that ran at one moment. */
   reads = 0;
   mostReadsAtOnce = 0;
+  /** How many reads of earlier versions began, of a list or of one. */
+  versionReads = 0;
   private running = 0;
   private held: Promise<void> | null = null;
   private error: Error | null = null;
@@ -52,12 +54,8 @@ export class FakeSettingsStore implements SettingsStore {
     this.reads += 1;
     this.running += 1;
     this.mostReadsAtOnce = Math.max(this.mostReadsAtOnce, this.running);
-    const answer = { newest: this.newest() ?? null, sealed: { ...this.sealed } };
-    const { error } = this;
     try {
-      await this.held;
-      if (error !== null) throw error;
-      return answer;
+      return await this.answered({ newest: this.newest() ?? null, sealed: { ...this.sealed } });
     } finally {
       this.running -= 1;
     }
@@ -79,15 +77,25 @@ export class FakeSettingsStore implements SettingsStore {
   }
 
   async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
-    return this.rows.toSorted((a, b) => b.version - a.version).slice(0, limit);
+    this.versionReads += 1;
+    return this.answered(this.rows.toSorted((a, b) => b.version - a.version).slice(0, limit));
   }
 
   async readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
-    return this.rows.find((row) => row.version === version) ?? null;
+    this.versionReads += 1;
+    return this.answered(this.rows.find((row) => row.version === version) ?? null);
   }
 
   async storeRoleIsSuperuser(): Promise<null> {
     return null;
+  }
+
+  /** `answer` as a read gets it: after the hang, or not at all, by what the test had set when the read began. */
+  private async answered<T>(answer: T): Promise<T> {
+    const { error } = this;
+    await this.held;
+    if (error !== null) throw error;
+    return answer;
   }
 
   private newest(): SettingsVersionRow | undefined {

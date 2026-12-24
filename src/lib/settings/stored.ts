@@ -15,7 +15,7 @@
 import { logger } from "@/lib/logger";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { documentIsGenuine, signDocument } from "@/lib/storage/settings-record";
-import { versionAfter } from "@/lib/storage/settings-row";
+import { versionAfter, versionNumber } from "@/lib/storage/settings-row";
 import {
   SettingsConflict,
   type SettingsStore,
@@ -27,6 +27,7 @@ import { readDocument, type SettingsDocument, shownValues } from "./document";
 import type { RefusedReason } from "./screen-sentences";
 import { storedSource } from "./stored-source";
 import { type SettingReading, STORED_SETTINGS_KEY, type StoredSettingsReader } from "./values";
+import { within } from "./wait";
 
 /** What a version was saved for. */
 export type SettingsAction = "save" | "revert" | "copy" | "start-over" | "discard";
@@ -74,7 +75,17 @@ export interface SettingsChange {
   /** The sealed texts to insert or replace, by name, and what goes of those that are stored. */
   readonly seal: SettingsWrite["seal"];
   readonly remove: SettingsWrite["remove"];
+  /** The version whose values these are, only with the action `revert`. */
+  readonly wentBackTo?: number;
 }
+
+/**
+ * What one row says by itself: `genuine` when this server's key signed it under its number and this Studio can read it,
+ * `newer` when a newer Studio wrote it, and `changed` for any other. Whether it may be in force is another question.
+ */
+export type JudgedVersion = { readonly version: number } & (
+  { readonly kind: "genuine"; readonly document: SettingsDocument } | { readonly kind: "changed" | "newer" }
+);
 
 export type WriteOutcome =
   /**
@@ -91,6 +102,14 @@ export interface StoredSettingsService extends StoredSettingsReader {
   snapshot(): SettingsSnapshot;
   /** Reads the store afresh; false when it did not answer within the wait, or its answer could not be checked. */
   readNow(): Promise<boolean>;
+  /**
+   * The newest `limit` versions, newest first, read from the store at this moment. Null when it did not answer within the
+   * wait, or its answer could not be checked; neither changes what is in force. Rejects with a RangeError for a number no
+   * version has.
+   */
+  versions(limit: number): Promise<readonly JudgedVersion[] | null>;
+  /** One version, or `absent` when the store does not hold it; null and the RangeError as for `versions`. */
+  version(version: number): Promise<JudgedVersion | "absent" | null>;
   /**
    * Writes the version after `change.base`. Throws a RangeError when no version can follow it, and the error of the
    * storage key when it cannot sign the document; nothing was sent then.
@@ -147,6 +166,15 @@ const sameRow = (a: SettingsVersionRow | null, b: SettingsVersionRow | null): bo
   a === b ||
   (a !== null && b !== null && a.version === b.version && a.document === b.document && a.signature === b.signature);
 
+/** `row` by its signature, its text and its number alone. */
+function judgedAlone({ version, document: text, signature }: SettingsVersionRow): JudgedVersion {
+  if (!documentIsGenuine(text, signature)) return { version, kind: "changed" };
+  const read = readDocument(text);
+  if (read.kind === "newer") return { version, kind: "newer" };
+  if (read.kind === "unreadable" || read.document.version !== version) return { version, kind: "changed" };
+  return { version, kind: "genuine", document: read.document };
+}
+
 /** An error's message, or its code where it has none, as the AggregateError of a host with two addresses. */
 function reasonOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error).slice(0, REASON_MAX);
@@ -182,13 +210,11 @@ export function createStoredSettings({
       return held !== null && held.version > 0 ? refuse("deleted") : { held: NEVER_SAVED, refused: null };
     // The record held here, put back after it was changed or deleted.
     if (held !== null && sameRow(row, heldRow)) return { held, refused: null };
-    if (!documentIsGenuine(row.document, row.signature)) return refuse("changed");
-    const read = readDocument(row.document);
-    if (read.kind === "newer") return refuse("newer");
-    if (read.kind === "unreadable" || read.document.version !== row.version) return refuse("changed");
-    const { version, at, by, values, secrets } = read.document;
+    const judged = judgedAlone(row);
+    if (judged.kind !== "genuine") return refuse(judged.kind);
+    const { version, at, by, values, secrets } = judged.document;
     if (held !== null && held.at !== null && Date.parse(at) <= Date.parse(held.at)) {
-      return refuse(version < held.version ? "deleted" : "older", read.document);
+      return refuse(version < held.version ? "deleted" : "older", judged.document);
     }
     return { held: { version, at, by, values, secrets }, refused: null };
   }
@@ -289,6 +315,29 @@ export function createStoredSettings({
     }
   }
 
+  /** What `read` makes of the store, or null when that fails or takes longer than the wait. */
+  async function earlier<T>(read: (store: SettingsStore) => Promise<T>): Promise<T | null> {
+    try {
+      return await within((async () => read(await open()))(), waitMs);
+    } catch (error) {
+      logger.warn("Earlier versions of the stored settings could not be read", { ...LOG, reason: reasonOf(error) });
+      return null;
+    }
+  }
+
+  async function versions(limit: number): Promise<readonly JudgedVersion[] | null> {
+    const newest = versionNumber("limit", limit);
+    return earlier(async (store) => (await store.listSettingsVersions(newest)).map(judgedAlone));
+  }
+
+  async function version(number: number): Promise<JudgedVersion | "absent" | null> {
+    const wanted = versionNumber("version", number);
+    return earlier(async (store) => {
+      const row = await store.readSettingsVersion(wanted);
+      return row === null ? "absent" : judgedAlone(row);
+    });
+  }
+
   /** Later than the record held here, whatever this clock says, since a record that is not later is refused. */
   function timeOfSave(): string {
     const after = held === null || held.at === null ? 0 : Date.parse(held.at) + 1;
@@ -296,9 +345,11 @@ export function createStoredSettings({
   }
 
   async function write(change: SettingsChange): Promise<WriteOutcome> {
-    const { base, by, action, changed, values, secrets, seal, remove } = change;
+    const { base, by, action, changed, values, secrets, seal, remove, wentBackTo } = change;
     const version = versionAfter(base);
-    const written: SettingsDocument = { v: 1, version, at: timeOfSave(), by, action, changed, values, secrets };
+    const at = timeOfSave();
+    // JSON.stringify leaves a member out that is undefined, so only a version that goes back has the last one.
+    const written: SettingsDocument = { v: 1, version, at, by, action, changed, values, secrets, wentBackTo };
     const document = JSON.stringify(written);
     const signature = signDocument(document);
     try {
@@ -323,6 +374,8 @@ export function createStoredSettings({
     upToDate,
     snapshot: () => ({ held, storeVersion: lastRow?.version ?? 0, refused, sealed, failing }),
     readNow,
+    versions,
+    version,
     write,
   };
 }

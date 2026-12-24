@@ -31,6 +31,15 @@ describe("the document of a version", () => {
     });
   });
 
+  test("a version says which one it went back to, and every other document is read without the member", () => {
+    expect(readDocument(textWith({ action: "revert", wentBackTo: 3 }))).toEqual({
+      kind: "document",
+      document: { ...DOCUMENT, action: "revert", wentBackTo: 3 },
+    });
+    const read = readDocument(JSON.stringify(DOCUMENT));
+    expect(read.kind === "document" && Object.hasOwn(read.document, "wentBackTo")).toBe(false);
+  });
+
   test("another v is newer, whatever else the document holds", () => {
     for (const v of [2, 0, "1", null]) expect(readDocument(textWith({ v }))).toEqual({ kind: "newer" });
     expect(readDocument('{"v":2}')).toEqual({ kind: "newer" });
@@ -55,6 +64,10 @@ describe("the document of a version", () => {
     ["a value that is a number", textWith({ values: { OBJECT_UPLOAD_MAX_BYTES: 5 } })],
     ["values in a list", textWith({ values: ["5"] })],
     ["no values", textWith({ values: undefined })],
+    ["a version of zero gone back to", textWith({ wentBackTo: 0 })],
+    ["a part of a version gone back to", textWith({ wentBackTo: 1.5 })],
+    ["a version gone back to in text", textWith({ wentBackTo: "3" })],
+    ["no version gone back to", textWith({ wentBackTo: null })],
     ["a digest that is no text", textWith({ secrets: { SOME_NAME: null } })],
   ])("a shape that does not fit is unreadable: %s", (_what, text) => {
     expect(readDocument(text)).toEqual({ kind: "unreadable" });
