@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { getJwtSecret, JWT_SECRET_MIN_LENGTH } from "@/lib/config/auth-env";
 import type { CredentialEnvelopeState, RefusalReason } from "./types";
 import { BINDING_FORMAT, bindingAad, type EnvelopeBinding } from "./envelope-binding";
@@ -44,6 +44,9 @@ import { isEnvelopeClaim } from "./envelope-claim";
  *       field and identity fields it was sealed for (./envelope-binding.ts). Every seal writes v2.
  *   v1  `v1:<iv>:<ciphertext+tag>`, the previous format, bound to nothing. Read, never written, and
  *       only while the store accepts it: the operator re-seal (./reseal.ts) retires it.
+ *
+ * The same root also gives the key that signs the stored settings, under an info string of its own
+ * (`signSettingsRecord`): neither key can be computed from the other, and neither leaves this file.
  */
 
 const ALGORITHM = "aes-256-gcm";
@@ -57,6 +60,8 @@ export const ENVELOPE_VERSION = BINDING_FORMAT;
 /** The previous format: opened without additional data, and only by `openSecret`. */
 const PREVIOUS_VERSION = "v1";
 const HKDF_INFO = "libredb-studio/storage-encryption/v1";
+/** The info string of the key that signs a settings record. Every stored signature depends on it, so it never changes. */
+const SETTINGS_RECORD_INFO = "libredb-studio/settings-record/v1";
 const HKDF_SALT = new Uint8Array(0);
 
 // Single-line messages, hoisted to module scope: bun's line coverage under-counts the continuation
@@ -71,10 +76,13 @@ export const STORAGE_ENCRYPTION_KEY_MISSING_MESSAGE = `Server storage cannot enc
  * a restart in any deployment this product ships to.
  */
 let cachedKey: Buffer | null = null;
+/** The key that signs a settings record, derived once like the one above. */
+let cachedSettingsKey: Buffer | null = null;
 
-/** Test seam: clears the derived key so each case observes a fresh process. */
+/** Test seam: clears the derived keys so each case observes a fresh process. */
 export function resetStorageEncryptionKey(): void {
   cachedKey = null;
+  cachedSettingsKey = null;
 }
 
 function inputKeyMaterial(): Uint8Array {
@@ -93,11 +101,32 @@ function inputKeyMaterial(): Uint8Array {
   return getJwtSecret({ missingMessage: STORAGE_ENCRYPTION_KEY_MISSING_MESSAGE });
 }
 
+function derivedKey(info: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", inputKeyMaterial(), HKDF_SALT, info, KEY_BYTES));
+}
+
 function encryptionKey(): Buffer {
-  if (!cachedKey) {
-    cachedKey = Buffer.from(hkdfSync("sha256", inputKeyMaterial(), HKDF_SALT, HKDF_INFO, KEY_BYTES));
-  }
+  cachedKey ??= derivedKey(HKDF_INFO);
   return cachedKey;
+}
+
+/**
+ * The signature of a settings record: HMAC-SHA256 over the UTF-8 text, in unpadded base64url. Throws by name when no
+ * usable key material exists, as a seal does.
+ */
+export function signSettingsRecord(text: string): string {
+  cachedSettingsKey ??= derivedKey(SETTINGS_RECORD_INFO);
+  return createHmac("sha256", cachedSettingsKey).update(text, "utf8").digest("base64url");
+}
+
+/**
+ * Whether `signature` is the one Studio writes for `text`, compared in constant time. The spelling is compared and not
+ * the decoded bytes, because base64url has more than one spelling for the same bytes and Studio writes one.
+ */
+export function settingsRecordHolds(text: string, signature: string): boolean {
+  const expected = Buffer.from(signSettingsRecord(text), "utf8");
+  const given = Buffer.from(signature, "utf8");
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /**

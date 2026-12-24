@@ -177,6 +177,26 @@ class CaptureProvider implements SealableStorageProvider {
   listConnectionEngines(): never {
     return this.noProviderSet("listConnectionEngines");
   }
+  // The settings reach the store signed and sealed by their caller; tests/unit/lib/storage/providers/sqlite-settings.test.ts
+  // covers them.
+  private noSettings(method: string): never {
+    throw new Error(`CaptureProvider does not model the settings (${method})`);
+  }
+  readNewestSettings(): never {
+    return this.noSettings("readNewestSettings");
+  }
+  listSettingsVersions(): never {
+    return this.noSettings("listSettingsVersions");
+  }
+  readSettingsVersion(): never {
+    return this.noSettings("readSettingsVersion");
+  }
+  saveSettings(): never {
+    return this.noSettings("saveSettings");
+  }
+  storeRoleIsSuperuser(): never {
+    return this.noSettings("storeRoleIsSuperuser");
+  }
   // The owner claims hold no credential; tests/unit/lib/storage/providers/sqlite-owner-claims.test.ts covers them, and
   // the credentials a move seals again.
   private noOwnerClaims(method: string): never {

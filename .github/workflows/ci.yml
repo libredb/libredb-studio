@@ -567,6 +567,9 @@ jobs:
           # The owner claim store contract on the same server, in a throwaway database: eight moves of one key at once
           # from eight pools, exactly one of which may win.
           bun tests/live/owner-claim-store-postgres.ts
+          # The settings store contract on the same server, in a throwaway database: eight saves of one base at once from
+          # eight pools, exactly one of which may win, and a read held by a lock, which ends after 2 seconds.
+          bun tests/live/settings-store-postgres.ts
           # STORAGE_POSTGRES_SCHEMA on the same server: a throwaway database and a role that owns only schema
           # studio and has no CREATE on public, so one unqualified table, foreign key or index fails the step.
           bun tests/live/storage-schema-postgres.ts
