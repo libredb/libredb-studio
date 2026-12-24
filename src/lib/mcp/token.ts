@@ -5,8 +5,8 @@ import { getJwtSecret } from "@/lib/config/auth-env";
 import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } from "./config";
 
 /**
- * The credential an MCP client presents on /api/mcp (#246), verified by src/proxy.ts and again by
- * the route:
+ * The credential an MCP client presents on /api/mcp (#246), verified by the route, and before it by
+ * src/proxy.ts while the environment holds the address and the token label:
  *
  *  - Not a session, by construction rather than by inspection. The signing key is DERIVED from
  *    JWT_SECRET under "libredb.mcp.token:" plus the configured label, so a session token does not

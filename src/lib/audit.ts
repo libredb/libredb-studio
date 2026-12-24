@@ -317,8 +317,8 @@ export type AuditReason =
   // `Record<AgentDeadlineDenyCode, AuditReason>`.
   | "agent_run_deadline_exceeded"
   | "agent_insufficient_time_remaining"
-  // The MCP endpoint (#246). The first three are its identity refusals, written by src/proxy.ts
-  // or by the route when the proxy was bypassed: a bearer that is missing, malformed, forged,
+  // The MCP endpoint (#246). The first three are its identity refusals, written once, by whichever
+  // of src/proxy.ts and the route refuses the request: a bearer that is missing, malformed, forged,
   // expired, revoked or foreign (one code covers missing and invalid); any bearer while
   // LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while LIBREDB_MCP_URL is unset
   // or invalid; and a Host the loopback-bind check refused.

@@ -146,8 +146,8 @@ export async function proxy(request: NextRequest) {
   // The MCP endpoint (#246). Matched before the cookie is read, so the session cookie is never
   // consulted on this path: an MCP client authenticates with a scoped bearer token of its own,
   // and a browser cannot attach one on its own. The exact match keeps /api/mcp/token, which mints
-  // those tokens for a signed-in user, on the ordinary session path below. The route verifies all
-  // of this again: middleware is an optimisation, not the authorization boundary.
+  // those tokens for a signed-in user, on the ordinary session path below. The route runs every
+  // check of mcpGate itself: middleware is an optimisation, not the authorization boundary.
   if (pathname === MCP_PATH) {
     return withSecurityHeaders(await mcpGate(request));
   }
@@ -415,6 +415,11 @@ function signInRequired(request: NextRequest, pathname: string, error: string): 
 /**
  * Origin on every method, Host on a loopback bind, then the bearer, each refusal audited by the
  * helper the route uses too. A request that passes continues to the route.
+ *
+ * The proxy checks the Host and the bearer only while the environment holds both the address and
+ * the token label, because the environment is all it reads; otherwise the route decides, with the
+ * same answers and the same audit lines. It keeps every check for a method the route does not
+ * serve: Next.js answers those itself, without calling the route.
  */
 async function mcpGate(request: NextRequest): Promise<NextResponse> {
   const decides = mcpSetInEnvironment() || !MCP_ROUTE_METHODS.has(request.method);
