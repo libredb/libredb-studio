@@ -49,6 +49,8 @@ const ENV_EXAMPLE = readFileSync(path.join(ROOT, ".env.example"), "utf8");
 const ALLOWLIST: Record<string, string> = {
   NEXT_PUBLIC_BASE_PATH:
     "Derived from BASE_PATH by next.config.ts and baked into routes/bundles; not an independent operator setting",
+  NEXT_PUBLIC_BUILT_MONACO_VS_PATH:
+    "Written by next.config.ts from NEXT_PUBLIC_MONACO_VS_PATH at build time; not an independent operator setting",
   NODE_ENV: "Set by the runtime and by `next build`, never by an operator.",
   NEXT_RUNTIME: "Injected by Next.js to distinguish the edge and Node runtimes.",
   PORT: "Supplied by the platform (Docker, systemd, the chart), not by `.env`.",

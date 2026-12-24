@@ -20,6 +20,8 @@ const MUTATED = [
   "RATE_LIMIT_ANON_WINDOW_SEC",
   "RATE_LIMIT_PASSKEY_MAX",
   "RATE_LIMIT_PASSKEY_WINDOW_SEC",
+  "RATE_LIMIT_SETTINGS_MAX",
+  "RATE_LIMIT_SETTINGS_WINDOW_SEC",
 ] as const;
 const snapshot: Record<string, string | undefined> = {};
 
@@ -95,6 +97,19 @@ describe("control 1.2: consumeRateLimit", () => {
     // A file's parts spend none of the budget the person's browsing has, nor the other way round.
     expect(consumeRateLimit("query", "u").allowed).toBe(false);
     expect(consumeRateLimit("upload", "u").allowed).toBe(true);
+  });
+
+  test("the settings bucket answers 120 requests in 60 seconds, whatever any variable says", () => {
+    for (const name of ["RATE_LIMIT_SETTINGS_MAX", "RATE_LIMIT_QUERY_MAX", "RATE_LIMIT_AI_MAX"])
+      process.env[name] = "1";
+    process.env.RATE_LIMIT_SETTINGS_WINDOW_SEC = "86400";
+    for (let request = 1; request <= 120; request++) {
+      expect(consumeRateLimit("settings", "u").allowed, `request ${request}`).toBe(true);
+    }
+    expect(consumeRateLimit("settings", "u")).toEqual({ allowed: false, retryAfterSeconds: 60, tripped: true });
+
+    setSystemTime(new Date(T0.getTime() + 60_000));
+    expect(consumeRateLimit("settings", "u").allowed).toBe(true);
   });
 
   test("keeps keys independent so one caller cannot exhaust another's budget", () => {

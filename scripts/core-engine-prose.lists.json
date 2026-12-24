@@ -130,7 +130,7 @@
       "reason": "Studio's own storage, governance store or agent ledger backend, not an engine"
     },
     {
-      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
+      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/settings/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
       "words": [
         "kubernetes",
         "K8s",

@@ -1,5 +1,10 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { getStorageProviderType, SERVER_STORE_PROVIDERS, storageSharedByReplicas } from "@/lib/storage/provider-type";
+import {
+  getStorageProviderType,
+  SERVER_STORE_PROVIDERS,
+  storageProviderProblem,
+  storageSharedByReplicas,
+} from "@/lib/storage/provider-type";
 
 // Clean env before every test to prevent leakage
 beforeEach(() => {
@@ -34,6 +39,26 @@ describe("storage provider type: getStorageProviderType", () => {
   test("is case-insensitive", () => {
     process.env.STORAGE_PROVIDER = "SQLite";
     expect(getStorageProviderType()).toBe("sqlite");
+  });
+});
+
+describe("storage provider type: storageProviderProblem", () => {
+  test("is null while the value is unset, blank or a name Studio knows", () => {
+    expect(storageProviderProblem()).toBeNull();
+    for (const value of ["", "  ", "local", "LOCAL", ...SERVER_STORE_PROVIDERS]) {
+      process.env.STORAGE_PROVIDER = value;
+      expect(storageProviderProblem(), value).toBeNull();
+    }
+  });
+
+  test("says of any other value what is used instead and which names there are", () => {
+    // The reader does not trim, so a name with a space around it is one it does not know.
+    for (const value of ["postgress", " sqlite"]) {
+      process.env.STORAGE_PROVIDER = value;
+      expect(storageProviderProblem(), value).toBe(
+        `Studio does not know this storage and uses ${getStorageProviderType()} instead; the ones it knows are local, sqlite, postgres`,
+      );
+    }
   });
 });
 

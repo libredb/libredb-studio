@@ -18,6 +18,17 @@ export function getStorageProviderType(): StorageProviderType {
 }
 
 /**
+ * What Studio does with a STORAGE_PROVIDER it does not know, for Admin, Settings, or null where the value is unset, blank
+ * or known.
+ */
+export function storageProviderProblem(): string | null {
+  const value = process.env.STORAGE_PROVIDER ?? "";
+  const used = getStorageProviderType();
+  if (value.trim() === "" || value.toLowerCase() === used) return null;
+  return `Studio does not know this storage and uses ${used} instead; the ones it knows are ${["local", ...SERVER_STORE_PROVIDERS].join(", ")}`;
+}
+
+/**
  * Whether the store of `type` is one every replica shares, which a rolling restart needs: the server database store is;
  * the file store and local storage each belong to one process. Read by the provider install screen's restart cost.
  */

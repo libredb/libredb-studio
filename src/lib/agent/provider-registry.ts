@@ -58,7 +58,7 @@
 
 import type { CallWarning, LanguageModel } from "ai";
 import { type LLMConfig, type LLMModelEffort, type LLMProviderType, LLMConfigError } from "@/lib/llm/types";
-import { resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
+import { GEMINI_DEFAULT_BASE_URL, resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
 import {
   readCompatibleWindow,
   readGeminiWindow,
@@ -170,9 +170,6 @@ function openAICompatibleEndpoint(config: LLMConfig): WindowEndpoint {
     headers: headers === undefined ? { Authorization: `Bearer ${apiKey}` } : {},
   };
 }
-
-/** The endpoint `@ai-sdk/google` uses when none is configured; the package does not export it. */
-const GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 function geminiEndpoint(config: LLMConfig): WindowEndpoint {
   return {

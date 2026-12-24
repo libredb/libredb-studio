@@ -32,7 +32,10 @@ export function authProvider(): AuthProvider {
   return setting;
 }
 
-/** The raw value, for refusal messages only (the preflights quote it through their own `shown()`). */
+/**
+ * The raw value, for refusal messages (the preflights quote it through their own `shown()`) and for Admin, Settings, which
+ * says whether it was set (src/lib/settings/screen.ts).
+ */
 export function authProviderValue(): string | undefined {
   return process.env.NEXT_PUBLIC_AUTH_PROVIDER;
 }

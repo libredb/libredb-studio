@@ -134,16 +134,18 @@ export function readMcpTokenTtlDays(): McpSetting<number> {
   return { ok: true, value: days };
 }
 
+/** Why MCP stays off whatever its switch says, or null when nothing holds it. */
+export function mcpHoldProblem(): string | null {
+  if (isMcpHeldByGovernance()) return GOVERNANCE_HOLD_PROBLEM;
+  if (!isMcpHeldByAccessReview()) return null;
+  // The problem names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
+  return accessReviewSwitch() !== "off" ? ACCESS_REVIEW_HOLD_PROBLEM : SIGN_IN_MODE_HOLD_PROBLEM;
+}
+
 export function mcpChannelStatus(): McpChannelStatus {
   // Under the hold no setting enables MCP, so the hold is the one problem named, and no address is offered.
-  if (isMcpHeldByGovernance()) {
-    return { state: "off", problems: [GOVERNANCE_HOLD_PROBLEM], url: null, tokenTtlDays: null };
-  }
-  if (isMcpHeldByAccessReview()) {
-    // The problem names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
-    const problem = accessReviewSwitch() !== "off" ? ACCESS_REVIEW_HOLD_PROBLEM : SIGN_IN_MODE_HOLD_PROBLEM;
-    return { state: "off", problems: [problem], url: null, tokenTtlDays: null };
-  }
+  const hold = mcpHoldProblem();
+  if (hold !== null) return { state: "off", problems: [hold], url: null, tokenTtlDays: null };
   const reading = readMcpSwitch();
   const url = readMcpUrl();
   const label = readMcpTokenLabel();

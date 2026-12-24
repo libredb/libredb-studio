@@ -73,6 +73,7 @@ Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_
 `NEXT_PUBLIC_AUTH_PROVIDER` is `local` (email and password, with optional TOTP and passkeys), `oidc` (an identity provider, PKCE) or `openshift` (the cluster's OAuth server); it is read only through [`src/lib/config/auth-provider.ts`](../src/lib/config/auth-provider.ts), and any other value stops the boot.
 Each mode ends in the same signed session cookie, carrying the user and a role, `admin` or `user`.
 An administrator also reaches `/admin` and the routes that change the server ([`src/app/admin/`](../src/app/admin/)).
+Admin, Settings shows every setting of the server from one list ([`src/lib/settings/`](../src/lib/settings/)), which decides for each whether its value may leave the server.
 Under governance a control plane decides who may use which connection ([GOVERNANCE.md](GOVERNANCE.md), [`src/lib/governance/`](../src/lib/governance/)).
 
 ## Operator connections
