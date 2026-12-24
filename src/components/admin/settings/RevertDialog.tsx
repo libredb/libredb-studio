@@ -130,7 +130,7 @@ export function RevertDialog({
 }
 
 function Preview({ preview, answer }: { preview: RevertPreview; answer: SettingsAnswer }) {
-  const { version, nowKnown, changes, problems } = preview;
+  const { version, nowKnown, changes, problems, labelStays } = preview;
   const isRefused = answer.record.state === "refused";
   const rowOf = (name: string) => answer.settings.find((row) => row.name === name);
   const refused = Object.entries(problems);
@@ -138,7 +138,10 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
   const isNoneInForce = isRefused && answer.record.heldVersion === null;
   const ofKey = keyText(preview, answer);
 
-  if (changes.length === 0 && refused.length === 0 && !isRefused) return <p>This version holds what is stored now.</p>;
+  if (changes.length === 0 && refused.length === 0 && !isRefused) {
+    const but = labelStays ? " but for the MCP token label, which stays as it is" : "";
+    return <p>{`This version holds what is stored now${but}.`}</p>;
+  }
   return (
     <>
       {refused.length > 0 && (
@@ -158,6 +161,9 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
         </div>
       )}
       {refused.length === 0 && ofKey !== null && <p className="break-words">{ofKey}</p>}
+      {refused.length === 0 && labelStays && (
+        <p>The MCP token label stays as it is now, because an earlier one would let its old tokens work again.</p>
+      )}
       {!nowKnown && changes.length > 0 && (
         <p>{`Studio cannot read what is stored now, so these are the values of version ${version} alone.`}</p>
       )}

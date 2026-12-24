@@ -43,11 +43,15 @@ import { judgeStoredText } from "./stored-source";
 type Texts = Readonly<Record<string, string>>;
 
 export interface GoingBack {
+  /** The values of the version, with the MCP token label of now where both have one. */
+  readonly wanted: Texts;
   readonly planned: PlannedChange;
   /** What becomes of the model's key. */
   readonly key: "none" | "stays" | "removed";
-  /** Whether the MCP token label of `planned` is a new one in place of the version's. */
+  /** Whether the MCP token label of `planned` is a new one. */
   readonly newLabel: boolean;
+  /** Whether it is the one of now while the version has another one. */
+  readonly labelStays: boolean;
   readonly needsRecentSignIn: boolean;
 }
 
@@ -57,35 +61,43 @@ const picked = (texts: Texts, keeps: (name: string) => boolean): Texts =>
 const isUnknown = (name: string): boolean => !isEditableSetting(name);
 
 /**
+ * The values of `target` with the MCP token label of `now` where both have one: an earlier label would let its old tokens
+ * work again, and a new one would end those of now.
+ */
+function withLabelOfNow(target: Texts, now: Texts): Texts {
+  const label = now[MCP_TOKEN_LABEL_ENV];
+  if (label === undefined || target[MCP_TOKEN_LABEL_ENV] === undefined) return target;
+  return { ...target, [MCP_TOKEN_LABEL_ENV]: label };
+}
+
+/**
  * What the store holds after going back to `target`. Over a record that is not in force this is a decision about it like
  * starting over, so what neither the version nor the kept key accounts for goes.
  */
 export function goingBackTo(target: SettingsDocument, state: SettingsSnapshot): GoingBack {
   const start = startingRecord(state);
   const startOver = state.refused !== null;
+  const wanted = withLabelOfNow(target.values, start.values);
   // A text that is the stored one already is no part of the change, so what was wrong with it holds nothing up.
-  const set = picked(
-    target.values,
-    (name) => isEditableSetting(name) && (startOver || start.values[name] !== target.values[name]),
-  );
-  const unset = Object.keys(start.values).filter(
-    (name) => isEditableSetting(name) && target.values[name] === undefined,
-  );
+  const set = picked(wanted, (name) => isEditableSetting(name) && (startOver || start.values[name] !== wanted[name]));
+  const unset = Object.keys(start.values).filter((name) => isEditableSetting(name) && wanted[name] === undefined);
   const known = changedSettings(
     { ...start, values: picked(start.values, isEditableSetting) },
     { set, unset, startOver },
   );
-  // Nobody typed the label for this change: it is the version's, and tokens of its time may have been ended since.
+  // Nobody typed the label for this change, and tokens of the version's may have been ended since.
   // The names this Studio does not know are the version's too, as they stand.
-  const values = { ...known.record.values, ...picked(target.values, isUnknown) };
+  const values = { ...known.record.values, ...picked(wanted, isUnknown) };
   const changed: ChangedSettings = { ...known, record: { ...known.record, values }, typedLabel: false };
 
   const stays = changed.record.secrets[MODEL_KEY] !== undefined;
   const key = stays ? "stays" : storesSecret(MODEL_KEY, state) ? "removed" : "none";
-  const needsRecentSignIn = startOver || differing(start.values, target.values).some(decidesAboutASecret);
+  const needsRecentSignIn = startOver || differing(start.values, wanted).some(decidesAboutASecret);
   const planned = plannedChange(state, changed);
-  const newLabel = planned.values[MCP_TOKEN_LABEL_ENV] !== values[MCP_TOKEN_LABEL_ENV];
-  return { planned, key, newLabel, needsRecentSignIn };
+  const label = values[MCP_TOKEN_LABEL_ENV];
+  const newLabel = planned.values[MCP_TOKEN_LABEL_ENV] !== label;
+  const labelStays = !newLabel && label !== target.values[MCP_TOKEN_LABEL_ENV];
+  return { wanted, planned, key, newLabel, labelStays, needsRecentSignIn };
 }
 
 const isVersion = (value: unknown): value is number =>
@@ -119,14 +131,10 @@ function revertChange(name: string, before: Texts, after: Texts): RevertChange {
  * What `goingBackTo` changes of the values this Studio holds, or of those the store shows where it holds none. The values
  * a problem kept out of the plan are among them, and the secrets that go, but for the model's key.
  */
-function revertChanges(
-  target: SettingsDocument,
-  state: SettingsSnapshot,
-  { planned, newLabel }: GoingBack,
-): RevertChange[] {
+function revertChanges(state: SettingsSnapshot, { wanted, planned, newLabel }: GoingBack): RevertChange[] {
   const { values, secrets, problems } = planned;
   const before = state.held?.values ?? newestValues(state);
-  const after = { ...values, ...picked(target.values, (name) => Object.hasOwn(problems, name)) };
+  const after = { ...values, ...picked(wanted, (name) => Object.hasOwn(problems, name)) };
   const gone = changedSecrets(state, planned).filter((name) => name !== MODEL_KEY && secrets[name] === undefined);
   const names = new Set([...differing(before, after), ...gone]);
   const listed = [...LABELS.keys()].filter((name) => names.has(name));
@@ -155,15 +163,16 @@ export async function revertPreview(text: string | null): Promise<ScreenAnswer> 
   const { document } = taken;
   const state = service.snapshot();
   const back = goingBackTo(document, state);
-  const { planned, key, needsRecentSignIn } = back;
+  const { planned, key, labelStays, needsRecentSignIn } = back;
   const preview: RevertPreview = {
     version,
     at: document.at,
     by: document.by,
     base: state.storeVersion,
     nowKnown: state.held !== null || state.refused?.shown !== null,
-    changes: revertChanges(document, state, back),
+    changes: revertChanges(state, back),
     key,
+    labelStays,
     problems: shownProblems(planned.problems),
     needsRecentSignIn,
   };

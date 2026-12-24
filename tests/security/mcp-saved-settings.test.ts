@@ -292,6 +292,18 @@ describe("control 1.4: a token over going back to an earlier version", () => {
     expect(await withToken(await tokenOf())).toMatchObject({ status: 405, reasons: [] });
   });
 
+  test("one of now works on after going back over another label, and one of the older version stays refused", async () => {
+    await save({ set: { ...SET_UP, [UPLOADS]: "5" } });
+    const older = await tokenOf();
+    await save({ set: { [LABEL]: "team-b", [UPLOADS]: "6" } });
+    const token = await tokenOf();
+    expect(await preview(1)).toMatchObject({ labelStays: true, needsRecentSignIn: false });
+    await goBack(1);
+    expect(storedValues()).toEqual({ ...SET_UP, [LABEL]: "team-b", [UPLOADS]: "5" });
+    expect(await withToken(token)).toMatchObject({ status: 405, reasons: [] });
+    expect(await withToken(older)).toMatchObject({ status: 401, body: REFUSED });
+  });
+
   test("one of the older version stays refused also over a record that is not in force", async () => {
     await save({ set: SET_UP });
     const older = await tokenOf();

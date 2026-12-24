@@ -253,6 +253,7 @@ describe("the preview", () => {
         { name: UPLOAD, label: "Largest upload", now: null, then: "5", shown: true, lockedBy: UPLOAD },
       ],
       key: "none",
+      labelStays: false,
       problems: {},
       needsRecentSignIn: false,
     });
@@ -323,9 +324,9 @@ describe("the preview", () => {
     ],
   ];
 
-  /** What each case saves, with the variables it sets then, and whether going back to the first makes a new label. */
-  test.each<[string, readonly Texts[], Texts, boolean]>([
-    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, true],
+  /** What each case saves, with the variables it sets then, and the label after going back to the first. */
+  test.each<[string, readonly Texts[], Texts, "new" | "of now" | "the same" | "none"]>([
+    ["another label", [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }], {}, "of now"],
     [
       "another address",
       [
@@ -333,9 +334,9 @@ describe("the preview", () => {
         { [ADDRESS]: TWO, [LABEL]: "team-a" },
       ],
       {},
-      true,
+      "new",
     ],
-    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, false],
+    ["another file limit", [{ [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "5" }, { [UPLOAD]: "6" }], {}, "the same"],
     [
       "another address behind a variable",
       [
@@ -343,52 +344,59 @@ describe("the preview", () => {
         { [ADDRESS]: TWO, [LABEL]: "team-a" },
       ],
       { [ADDRESS]: "https://three.test/api/mcp" },
-      false,
+      "the same",
     ],
     [
       "another label behind a variable",
       [{ [ADDRESS]: ONE, [LABEL]: "team-a" }, { [LABEL]: "team-b" }],
       { [LABEL]: "of-the-environment" },
-      true,
+      "of now",
     ],
-    ["no label", [{ [ADDRESS]: ONE }, { [ADDRESS]: TWO, [LABEL]: "team-a" }], {}, false],
-  ])(
-    "says that the label of the MCP tokens is made anew exactly when it is: %s",
-    async (_what, saves, behind, renews) => {
-      for (const set of saves) await save({ set });
-      Object.assign(process.env, behind);
-      const before = newest().values[LABEL];
-      const { changes } = await previewOf(1);
-      const line = changes.find(({ name }) => name === LABEL);
-      await goBack(1);
-      const { values, changed } = newest();
-      const old = (JSON.parse(store.rows[0].document) as SettingsDocument).values;
-      expect({ ...values, [LABEL]: null }).toEqual({ ...old, [LABEL]: null });
-      if (renews) {
-        const lockedBy = behind[LABEL] === undefined ? null : LABEL;
-        expect(line).toEqual({
-          name: LABEL,
-          label: "Token label",
-          now: before,
-          then: null,
-          shown: true,
-          lockedBy,
-          renewed: true,
-        });
-        expect(values[LABEL]).toStartWith("studio-");
-        expect(changed).toContain(LABEL);
-      } else {
-        expect(line?.renewed).toBeUndefined();
-        expect(line === undefined).toBe(before === values[LABEL]);
-        expect(values[LABEL]).toBe(old[LABEL]);
-      }
-    },
-  );
+    [
+      "another address, with the label behind a variable",
+      [
+        { [ADDRESS]: ONE, [LABEL]: "team-a" },
+        { [ADDRESS]: TWO, [LABEL]: "team-b" },
+      ],
+      { [LABEL]: "of-the-environment" },
+      "new",
+    ],
+    ["no label", [{ [ADDRESS]: ONE }, { [ADDRESS]: TWO, [LABEL]: "team-a" }], {}, "none"],
+  ])("says of the label of the MCP tokens what becomes of it: %s", async (_what, saves, behind, becomes) => {
+    for (const set of saves) await save({ set });
+    Object.assign(process.env, behind);
+    const before = newest().values[LABEL];
+    const { changes, labelStays } = await previewOf(1);
+    expect(labelStays).toBe(becomes === "of now");
+    const line = changes.find(({ name }) => name === LABEL);
+    await goBack(1);
+    const { values, changed } = newest();
+    const old = (JSON.parse(store.rows[0].document) as SettingsDocument).values;
+    expect({ ...values, [LABEL]: null }).toEqual({ ...old, [LABEL]: null });
+    if (becomes === "new") {
+      const lockedBy = behind[LABEL] === undefined ? null : LABEL;
+      expect(line).toEqual({
+        name: LABEL,
+        label: "Token label",
+        now: before,
+        then: null,
+        shown: true,
+        lockedBy,
+        renewed: true,
+      });
+      expect(values[LABEL]).toStartWith("studio-");
+      expect(changed).toContain(LABEL);
+    } else {
+      expect(line?.renewed).toBeUndefined();
+      expect(line === undefined).toBe(before === values[LABEL]);
+      expect(values[LABEL]).toBe(becomes === "of now" ? before : old[LABEL]);
+    }
+  });
 
   test("shows no label it made up, also where another value stops the version", async () => {
     store.rows = [
-      settingsRecord(1, { values: { [ADDRESS]: ONE, [LABEL]: "team-a", [UPLOAD]: "2 GiB" } }),
-      settingsRecord(2, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
+      settingsRecord(1, { values: { [ADDRESS]: TWO, [LABEL]: "team-a", [UPLOAD]: "2 GiB" } }),
+      settingsRecord(2, { values: { [ADDRESS]: ONE } }),
       settingsRecord(3, { values: { [ADDRESS]: TWO, [LABEL]: "two\nlines" } }),
       settingsRecord(4, { values: { [ADDRESS]: ONE, [LABEL]: "team-b" } }),
     ];
@@ -396,13 +404,30 @@ describe("the preview", () => {
     expect(Object.keys(stopped.problems)).toEqual([UPLOAD]);
     expect(stopped.changes.find(({ name }) => name === LABEL)).toMatchObject({ then: null, renewed: true });
     expect(JSON.stringify(stopped)).not.toContain("studio-");
-    // A label of the version that cannot be used is the problem, and none is made in its place.
+    // The version's own that cannot be used stops nothing: it would not be taken anyway.
     const unusable = await previewOf(3);
-    expect(Object.keys(unusable.problems)).toEqual([LABEL]);
+    expect(unusable.problems).toEqual({});
     expect(unusable.changes).toEqual([
+      { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
+      { name: LABEL, label: "Token label", now: "team-b", then: null, shown: true, lockedBy: null, renewed: true },
+    ]);
+    // With none stored now it would be, so it is the problem, and none is made in its place.
+    store.rows.push(settingsRecord(5, { values: { [ADDRESS]: ONE } }));
+    const taken = await previewOf(3);
+    expect(Object.keys(taken.problems)).toEqual([LABEL]);
+    expect(taken.changes).toEqual([
       { name: ADDRESS, label: "MCP address", now: ONE, then: TWO, shown: true, lockedBy: null },
       { name: LABEL, label: "Token label", now: null, then: null, shown: false, lockedBy: null },
     ]);
+  });
+
+  test("changes nothing for a version that differs in the label of the MCP tokens alone, and shows neither label", async () => {
+    await save({ set: { [ADDRESS]: ONE, [LABEL]: "team-a" } });
+    await save({ set: { [LABEL]: "team-b" } });
+    mockGetSession.mockImplementation(async () => admin(seconds() - 601));
+    const preview = await previewOf(1);
+    expect(preview).toMatchObject({ changes: [], labelStays: true, problems: {}, needsRecentSignIn: false });
+    expect(JSON.stringify(preview)).not.toMatch(/team-[ab]/);
   });
 
   /** The values in force, or those the newest record says where this Studio holds none. */
@@ -690,13 +715,15 @@ describe("a refusal of going back", () => {
     await refused(wanted(1, 2), 503, expected);
   });
 
-  test("without a recent sign-in: another address or label of MCP, but not its switch and lifetime alone", async () => {
+  test("without a recent sign-in: another address of MCP, but not its switch, lifetime and label alone", async () => {
     const [address, label] = ["LIBREDB_MCP_URL", "LIBREDB_MCP_TOKEN_LABEL"];
     const now = { [address]: "https://one.test/api/mcp", [label]: "team-a", LIBREDB_MCP_ENABLED: "true" };
     store.rows = [
       settingsRecord(1, { values: { ...now, [address]: "https://two.test/api/mcp" } }),
-      settingsRecord(2, { values: { ...now, [label]: "team-b" } }),
-      settingsRecord(3, { values: { ...now, LIBREDB_MCP_ENABLED: "false", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" } }),
+      settingsRecord(2, { values: { [address]: now[address], LIBREDB_MCP_ENABLED: "true" } }),
+      settingsRecord(3, {
+        values: { ...now, [label]: "team-b", LIBREDB_MCP_ENABLED: "false", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" },
+      }),
       settingsRecord(4, { values: now }),
     ];
     mockGetSession.mockImplementation(async () => admin(seconds() - 601));

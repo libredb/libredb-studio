@@ -280,6 +280,7 @@ export function revertPreview(preview: Partial<RevertPreview> = {}): RevertPrevi
     nowKnown: true,
     changes: [revertChange({ name: UPLOAD, label: "Largest upload", now: "7", then: "5" })],
     key: "none",
+    labelStays: false,
     problems: {},
     needsRecentSignIn: false,
     ...preview,

@@ -186,6 +186,73 @@ describe("over a record that is not in force", () => {
   });
 });
 
+describe("the MCP token label", () => {
+  const LABEL = "LIBREDB_MCP_TOKEN_LABEL";
+  const ADDRESS = "LIBREDB_MCP_URL";
+  const ONE = "https://one.test/api/mcp";
+  const record = (values: Values): StoredRecord => ({ values: { [ADDRESS]: ONE, ...values }, secrets: {}, sealed: {} });
+  const back = (values: Values, state: SettingsSnapshot) => {
+    const { planned, newLabel, labelStays, needsRecentSignIn } = goingBackTo(
+      version({ [ADDRESS]: ONE, ...values }),
+      state,
+    );
+    return { label: planned.values[LABEL], problems: planned.problems, newLabel, labelStays, needsRecentSignIn };
+  };
+  const refused = (label: string): SettingsSnapshot["refused"] => ({
+    reason: "changed",
+    genuine: null,
+    shown: { [ADDRESS]: ONE, [LABEL]: label },
+  });
+  const MADE = expect.stringMatching(/^studio-/);
+  const WITHOUT = { problems: {}, newLabel: false, labelStays: false, needsRecentSignIn: false };
+
+  test("is the one of now where the version has another one, also one that cannot be used", () => {
+    const state = holding(record({ [LABEL]: "team-b" }));
+    for (const older of ["team-a", "two\nlines"]) {
+      expect(back({ [LABEL]: older }, state)).toEqual({ ...WITHOUT, label: "team-b", labelStays: true });
+    }
+    expect(back({ [LABEL]: "team-b" }, state)).toEqual({ ...WITHOUT, label: "team-b" });
+  });
+
+  test("is none where the version has none, and a new one where only the version has one", () => {
+    const asked = { needsRecentSignIn: true };
+    const { label, ...rest } = back({}, holding(record({ [LABEL]: "team-b" })));
+    expect(label).toBeUndefined();
+    expect(rest).toEqual({ ...WITHOUT, ...asked });
+    const none = holding(record({}));
+    expect(back({ [LABEL]: "team-a" }, none)).toEqual({ ...WITHOUT, ...asked, label: MADE, newLabel: true });
+    const { problems } = back({ [LABEL]: "two\nlines" }, none);
+    expect(Object.keys(problems)).toEqual([LABEL]);
+  });
+
+  test("is a new one where the address changes", () => {
+    const state = holding(record({ [LABEL]: "team-b", [ADDRESS]: "https://two.test/api/mcp" }));
+    expect(back({ [LABEL]: "team-a" }, state)).toEqual({
+      ...WITHOUT,
+      label: MADE,
+      newLabel: true,
+      needsRecentSignIn: true,
+    });
+  });
+
+  test("over a record that is not in force stays where it is held and that record shows the same one", () => {
+    const now = record({ [LABEL]: "team-b" });
+    const asked = { needsRecentSignIn: true };
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-b")))).toEqual({
+      ...WITHOUT,
+      ...asked,
+      label: "team-b",
+      labelStays: true,
+    });
+    const renewed = { ...WITHOUT, ...asked, label: MADE, newLabel: true };
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-c")))).toEqual(renewed);
+    // Also where that record shows the label of the version.
+    expect(back({ [LABEL]: "team-a" }, holding(now, refused("team-a")))).toEqual(renewed);
+    const started = { ...holding(now, refused("team-b")), held: null };
+    expect(back({ [LABEL]: "team-a" }, started)).toEqual(renewed);
+  });
+});
+
 describe("a recent sign-in", () => {
   test("is needed for the provider and the address and for nothing else the page edits", () => {
     const state = holding({ values: { [P]: "openai", [U]: PROXY, [M]: "gpt-4o" }, secrets: {}, sealed: {} });

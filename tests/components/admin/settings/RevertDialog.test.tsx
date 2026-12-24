@@ -424,6 +424,28 @@ describe("the preview", () => {
     expect(within(dialog).getByRole("region", { name: "What changes" }).tabIndex).toBe(0);
   });
 
+  test("of a version with another label of the MCP tokens says that the one of now stays", async () => {
+    const STAYS = "The MCP token label stays as it is now, because an earlier one would let its old tokens work again.";
+    const other = await opened({ labelStays: true });
+    expect(within(other.dialog).getByText(STAYS)).not.toBeNull();
+    expect(hasConfirm(other.dialog)).toBe(true);
+    cleanup();
+    const alone = await opened({ labelStays: true, changes: [] });
+    expect(
+      within(alone.dialog).getByText(
+        "This version holds what is stored now but for the MCP token label, which stays as it is.",
+      ),
+    ).not.toBeNull();
+    expect(within(alone.dialog).queryByText(STAYS)).toBeNull();
+    expect(hasConfirm(alone.dialog)).toBe(false);
+    cleanup();
+    const none = await opened();
+    expect(within(none.dialog).queryByText(STAYS)).toBeNull();
+    cleanup();
+    const stopped = await opened({ labelStays: true, problems: { [UPLOAD]: "Too much." } });
+    expect(within(stopped.dialog).queryByText(STAYS)).toBeNull();
+  });
+
   test("a new label is named as one, with what it does to the tokens", async () => {
     const label = { name: "LIBREDB_MCP_TOKEN_LABEL", label: "Token label", now: "team-a" };
     const { dialog } = await opened({ changes: [revertChange({ ...label, then: null, renewed: true })] });
