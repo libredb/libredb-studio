@@ -136,10 +136,11 @@ describe("whose conversations a caller sees", () => {
     for (const id of [running, finished, foreignLanguage, "../../etc/passwd", "a".repeat(400)]) {
       expect(await bytes(await one(id)), id).toEqual(missing);
     }
-    // And with the runtime off, which must not tell the two apart either.
+    // And with the agent off, which says so and must not tell the two apart either.
     process.env[AGENT_ENABLED_ENV] = "false";
-    expect(await bytes(await one(running))).toEqual(missing);
-    expect(await bytes(await one("arun_nobody"))).toEqual(missing);
+    const off = await bytes(await one("arun_nobody"));
+    expect(JSON.parse(off.body)).toMatchObject({ code: "AGENT_OFF" });
+    expect(await bytes(await one(running))).toEqual(off);
 
     delete process.env[AGENT_ENABLED_ENV];
     expect(await listed()).toEqual({ conversations: [], nextCursor: null });
@@ -182,7 +183,11 @@ describe("whose conversations a caller sees", () => {
     process.env[AGENT_ENABLED_ENV] = "false";
     const response = await list();
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "The agent runtime is not enabled on this server" });
+    expect(await response.json()).toEqual({
+      error: "The agent runtime is not enabled on this server",
+      code: "AGENT_OFF",
+      statusCode: 404,
+    });
   });
 });
 

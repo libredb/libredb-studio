@@ -335,7 +335,11 @@ export const AgentPanel = memo(function AgentPanel({
             model={model}
             keeps={false}
             details={details}
-            actions={{ ...actions, "ask-again": undefined, "check-again": conversation.readAgain }}
+            actions={{
+              ...actions,
+              "ask-again": undefined,
+              "check-again": shown.id === null ? undefined : conversation.readAgain,
+            }}
           />
         </div>
       )}

@@ -579,6 +579,27 @@ describe("History", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
+  test("Check again stands beside an agent that is off only where a conversation is open", async () => {
+    const off = () => json({ error: "off", code: ApiErrorCode.AGENT_OFF, statusCode: 404 }, 404);
+    const said = "An administrator switched the agent off. Your conversations are kept.";
+    const view = await panel();
+    server.instead.set("POST /api/agent/runs", off);
+    await ask(view, "Who?");
+    await view.findByText(said);
+    expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    server.instead.clear();
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_1", DRIVER, closing("Acme."), ended()));
+    server.instead.set("POST /api/agent/runs", off);
+    await ask(view, "And now?");
+    await view.findByText(said);
+    server.instead.clear();
+    await press(view, "Check again");
+    await waitFor(() => expect(view.queryByText(said)).toBeNull());
+    expect(view.getByText("Acme.")).toBeTruthy();
+  });
+
   test("one that cannot be opened keeps the list", async () => {
     server.keep("Who?", [DRIVER, closing("Acme."), ended()]);
     const view = await panel();

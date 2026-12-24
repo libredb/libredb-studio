@@ -811,6 +811,54 @@ describe("while an answer is written", () => {
   });
 });
 
+describe("while the agent is off", () => {
+  const PATHS = [
+    "DELETE /api/agent/runs/arun_1",
+    "GET /api/agent/runs/arun_1/stream",
+    "GET /api/agent/conversations/arun_1",
+    "POST /api/agent/runs",
+  ];
+  const off = (code: string) => {
+    for (const path of PATHS) server.instead.set(path, () => json({ error: "off", code, statusCode: 404 }, 404));
+  };
+  const kept = (store: ConversationStore, cause: string) =>
+    waitFor(() => {
+      expect(store.snapshot()).toMatchObject({ id: "arun_1", stopping: false, trouble: { cause } });
+      expect(turns(store)).toHaveLength(1);
+    });
+
+  test.each([
+    [ApiErrorCode.AGENT_OFF, "agent-off"],
+    [ApiErrorCode.LLM_UNCONFIGURED, "model-not-set-up"],
+  ])("Stop, a cut stream and a new question say so and keep the conversation: %s", async (code, cause) => {
+    const { store } = page();
+    await ask(store, "One");
+    off(code);
+    await store.stop();
+    await kept(store, cause);
+
+    server.instead.clear();
+    store.readAgain();
+    await waitFor(() => expect(store.snapshot()).toMatchObject({ opening: false, trouble: null }));
+    off(code);
+    server.cut("arun_1");
+    await kept(store, cause);
+
+    server.instead.clear();
+    server.record("arun_1", ended({ status: "failed", stopReason: "agent-switched-off", goalVerdict: undefined }));
+    store.readAgain();
+    await settled(store);
+    expect(turns(store)[0].failure?.cause).toBe("agent-switched-off");
+    off(code);
+    expect(await ask(store, "Two")).toBe(false);
+    await kept(store, cause);
+
+    server.instead.clear();
+    expect(await ask(store, "Two")).toBe(true);
+    expect(server.questions.at(-1)?.conversationId).toBe("arun_1");
+  });
+});
+
 describe("a reload, another browser, another database", () => {
   test("a reload reads the conversation and asks nothing", async () => {
     const first = page();

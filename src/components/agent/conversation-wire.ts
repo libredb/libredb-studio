@@ -58,11 +58,21 @@ export const isTooLong = (question: string, attachments: readonly AgentAttachmen
 
 const MODEL_REFUSED = 422;
 
+/**
+ * The refusals that say the same of every request, whatever it asked for. Each keeps its own words: the conversation is
+ * not gone, and pressing Stop again does not help.
+ */
+const OF_EVERY_REQUEST: ReadonlySet<AgentFailureCause> = new Set(["session-ended", "agent-off", "model-not-set-up"]);
+
+export const isOfEveryRequest = ({ cause }: AgentTurnFailure): boolean => OF_EVERY_REQUEST.has(cause);
+
 /** What a refusal says. A code this build does not know is not interpreted: the server's own sentence is shown. */
 function refusalOf(status: number, body: unknown): AgentTurnFailure {
   const { code, error, refused, disproved, workingRunId } = isRecord(body) ? body : {};
   const sentence = typeof error === "string" && error.trim() !== "" ? error : null;
   if (status === 401 && code === ApiErrorCode.AUTH_REQUIRED) return failureOfCause("session-ended");
+  if (status === 404 && code === ApiErrorCode.AGENT_OFF) return failureOfCause("agent-off");
+  if (status === 404 && code === ApiErrorCode.LLM_UNCONFIGURED) return failureOfCause("model-not-set-up");
   if (status === 413) return failureOfCause("question-too-long");
   if (status === 409 && typeof workingRunId === "string") return failureOfCause("another-question");
   if (status === 429 && code === ApiErrorCode.RATE_LIMITED) return failureOfCause("asked-too-often", sentence);
@@ -114,8 +124,8 @@ const isServedConversation = (value: unknown): value is AgentConversationView =>
 export async function readConversation(id: string, signal?: AbortSignal): Promise<Answer<AgentConversationView>> {
   const answer = await answered(`/api/agent/conversations/${encodeURIComponent(id)}`, { signal });
   if ("refusal" in answer) {
+    if (isOfEveryRequest(answer.refusal)) return answer;
     if (answer.status === 404) return { refusal: failureOfCause("conversation-gone") };
-    if (answer.refusal.cause === "session-ended") return answer;
     const cause = answer.status === 409 ? "conversation-of-another-version" : "conversation-not-read";
     return { refusal: failureOfCause(cause, answer.refusal.sentence) };
   }
@@ -197,7 +207,7 @@ export async function askQuestion(
 export async function askToStop(runId: string): Promise<AgentTurnFailure | null> {
   const answer = await answered(`/api/agent/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
   if ("value" in answer) return null;
-  return answer.refusal.cause === "session-ended" ? answer.refusal : failureOfCause("stop-refused");
+  return isOfEveryRequest(answer.refusal) ? answer.refusal : failureOfCause("stop-refused");
 }
 
 function parseLine(line: string): TurnEntry | null {
