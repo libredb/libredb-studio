@@ -117,6 +117,7 @@ const SETTINGS_READERS = [
   "src/lib/api/object-download.ts",
   "src/lib/api/object-upload-limits.ts",
   "src/lib/llm/utils/config.ts",
+  "src/lib/mcp/config.ts",
   "src/lib/settings/screen.ts",
 ];
 
@@ -171,10 +172,12 @@ describe("the settings", () => {
     expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
   });
 
-  test("src/proxy.ts never reaches the stored settings service, which the boot does", () => {
+  test("src/proxy.ts reaches the reader of the settings and never the service, which the boot does", () => {
     const boot = walkFrom("src/instrumentation.ts");
     const proxy = walkFrom("src/proxy.ts");
 
+    // The readers of the MCP settings, which the proxy calls, ask it (src/lib/mcp/config.ts).
+    expect([...proxy.files]).toContain("src/lib/settings/values.ts");
     expect([...boot.files]).toEqual(expect.arrayContaining(SETTINGS_SERVICE));
     expect(SETTINGS_SERVICE.filter((module) => proxy.files.has(module))).toEqual([]);
   });

@@ -54,6 +54,8 @@ const STORED_MCP = {
   LIBREDB_MCP_ENABLED: "true",
   LIBREDB_MCP_URL: MCP_TEST_URL,
   LIBREDB_MCP_TOKEN_LABEL: "stored-channel-label",
+  // Asked with the status of MCP: whether it may use the connections people keep for themselves.
+  LIBREDB_AI_ON_USER_CONNECTIONS: null,
 } as const satisfies StoredTexts;
 
 /**

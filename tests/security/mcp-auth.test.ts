@@ -29,8 +29,8 @@ import { config, proxy } from "@/proxy";
 import { withBasePathEnv } from "../helpers/base-path";
 import { grantedSnapshot } from "../helpers/governance/granted-snapshot";
 import { countMethod, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../helpers/mcp-fixtures";
-import { legacyPost, readJsonRpc, routeServe } from "../helpers/mcp-harness";
-import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
+import { connectClient, legacyPost, readJsonRpc, routeServe } from "../helpers/mcp-harness";
+import { mintTestToken, useMcpChannel, useStoredMcpChannel as setStoredMcpChannel } from "../helpers/mcp-token";
 import { mcpAnswer } from "./helpers/mcp-gate";
 import { mcpRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -582,6 +582,88 @@ describe("control 0.3: no identity, no work", () => {
     } finally {
       connects.restore();
     }
+  });
+});
+
+/** An address and a label an administrator saved on Admin, Settings, through the proxy and then the route. */
+describe("control 0.3, 1.4: with the MCP settings in the store", () => {
+  /** What a client meets: the proxy's answer, or the route's. */
+  const serve = async (request: Request): Promise<Response> => (await mcpAnswer(new NextRequest(request))).response;
+  const ask = async (token: string) => mcpAnswer(mcpRequest("GET", { authorization: `Bearer ${token}` }));
+
+  function store(...channel: Parameters<typeof setStoredMcpChannel>): void {
+    restoreChannel();
+    restoreChannel = setStoredMcpChannel(...channel);
+  }
+
+  /** The status of `token` and the reasons of the lines its request wrote. */
+  async function observed(token: string): Promise<{ status: number; body: unknown; reasons: unknown[] }> {
+    clearRateLimitState();
+    const spy = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const { by, response } = await ask(token);
+      expect(by).toBe("route");
+      const reasons = permissionDeniedLines(spy).map((line) => line.reason);
+      return { status: response.status, body: await response.json(), reasons };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  const REFUSED = { error: "invalid_token", error_description: "The MCP token is invalid, expired or revoked" };
+
+  test.each(["admin", "user"] as const)(
+    "a token made with the address and label only in the store is accepted by the route, for the role %s",
+    async (role) => {
+      store();
+      const { client, close } = await connectClient(serve, { token: await mintTestToken({ username: "alice", role }) });
+      try {
+        expect((await client.listTools()).tools.map(({ name }) => name)).toContain("list_connections");
+      } finally {
+        await close();
+      }
+    },
+  );
+
+  test.each([
+    ["label", { LIBREDB_MCP_TOKEN_LABEL: "the-next-channel-label" }],
+    ["address", { LIBREDB_MCP_URL: "http://127.0.0.1:3000/api/mcp" }],
+  ])("a saved %s ends the tokens of the one before", async (_name, change) => {
+    store();
+    const before = await mintTestToken();
+    // 405 is the SDK's own answer to a GET, behind every check.
+    expect(await observed(before)).toMatchObject({ status: 405, reasons: [] });
+    store(change);
+    expect(await observed(before)).toEqual({ status: 401, body: REFUSED, reasons: ["mcp_token_invalid"] });
+    expect(await observed(await mintTestToken())).toMatchObject({ status: 405, reasons: [] });
+  });
+
+  test.each(["unread", "refused"] as const)(
+    "with the store %s, a token that was valid gets the 401 of a forged one",
+    async (reason) => {
+      store();
+      const token = await mintTestToken();
+      store(reason);
+      const answer = { status: 401, body: REFUSED, reasons: ["mcp_channel_unconfigured"] };
+      expect(await observed(token)).toEqual(answer);
+      expect(await observed("forged-token-written-in-words")).toEqual(answer);
+    },
+  );
+
+  test("with the address and label in the environment and an unknown switch, a valid token gets 404", async () => {
+    store({ LIBREDB_MCP_ENABLED: { unknown: "invalid" } }, { enabled: null });
+    expect(await observed(await mintTestToken())).toEqual({
+      status: 404,
+      body: { error: "MCP is not enabled on this server" },
+      reasons: [],
+    });
+  });
+
+  test("a stored lifetime that is not known leaves a token that was made valid", async () => {
+    store();
+    const token = await mintTestToken();
+    store({ LIBREDB_MCP_TOKEN_TTL_DAYS: { unknown: "invalid" } });
+    expect(await observed(token)).toMatchObject({ status: 405, reasons: [] });
   });
 });
 
