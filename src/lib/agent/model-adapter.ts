@@ -40,6 +40,7 @@ import {
   LLMStreamError,
 } from "@/lib/llm/types";
 import { resolveConfig, validateConfig, validModelEffort } from "@/lib/llm/utils/config";
+import { modelFetch } from "@/lib/llm/utils/model-fetch";
 import {
   type AgentFetch,
   type AgentLanguageModel,
@@ -80,6 +81,7 @@ export interface AgentModelOptions {
    * The SDK providers document `fetch` as the interception point for tests and
    * proxies; injecting it keeps the suite off a global stub, which would leak
    * into every other test in the same process and has to be restored by hand.
+   * It is called once for each request, so a redirect calls it again.
    */
   readonly fetch?: AgentFetch;
 }
@@ -103,7 +105,7 @@ export async function createAgentModel(options: AgentModelOptions = {}): Promise
     return {
       provider: config.provider,
       modelId: config.model,
-      model: await adapter.createModel(config, options.fetch),
+      model: await adapter.createModel(config, modelFetch(options.fetch)),
       ...(effort === undefined ? {} : { effort }),
       ...(config.apiUrl === undefined ? {} : { apiUrl: config.apiUrl }),
     };

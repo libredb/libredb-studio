@@ -6,6 +6,7 @@
 import { type LLMConfig, type LLMProvider, type LLMProviderType, type LLMStreamOptions, LLMConfigError } from "./types";
 import { withoutTrailingSlashes } from "./model-defaults";
 import { validateConfig, getSafeConfigForLogging, unconfiguredReason } from "./utils/config";
+import { modelFetch } from "./utils/model-fetch";
 import { failureWithoutModelSecrets, withoutModelSecrets } from "./utils/model-secrets";
 import { withRetry, type RetryOptions } from "./utils/retry";
 import { withStreamFailure } from "./utils/streaming";
@@ -32,6 +33,9 @@ export abstract class BaseLLMProvider implements LLMProvider {
    * `factory.ts` does at every one of its four, so no shipped behaviour changes.
    */
   protected readonly retryOptions: RetryOptions | undefined;
+
+  /** Sends every request of a provider; `utils/model-fetch.ts` says what a redirect passes on. */
+  protected readonly send = modelFetch();
 
   protected constructor(config: LLMConfig, retryOptions?: RetryOptions) {
     this.name = config.provider;

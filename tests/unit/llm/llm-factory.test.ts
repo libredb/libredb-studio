@@ -1,4 +1,4 @@
-import { describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { LLMConfigError } from "@/lib/llm/types";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { useStoredSettings } from "../../helpers/stored-settings";
@@ -19,30 +19,11 @@ const LLM_ENV_KEYS = [
 ];
 
 // ============================================================================
-// Module Mocks (must be before await import)
-// Mocking provider constructors to avoid real SDK initialization
-// ============================================================================
-
-mock.module("@google/generative-ai", () => ({
-  GoogleGenerativeAI: function (apiKey: string) {
-    // Sentinel key lets tests exercise the factory's non-config error wrapping
-    if (apiKey === "throw-plain-error") {
-      throw new Error("SDK exploded");
-    }
-    return {
-      getGenerativeModel: () => ({
-        // The SDK's result carries `response`, the aggregate of the stream's chunks, beside `stream`.
-        generateContentStream: async () => ({ stream: (async function* () {})(), response: Promise.resolve({}) }),
-      }),
-    };
-  },
-}));
-
-// ============================================================================
-// Import module under test (after mocks)
+// Import module under test
 // ============================================================================
 
 const { logger } = await import("@/lib/logger");
+const { GeminiProvider } = await import("@/lib/llm/providers/gemini");
 const { createLLMProvider, getDefaultProvider, resetDefaultProvider } = await import("@/lib/llm/factory");
 
 // ============================================================================
@@ -146,28 +127,32 @@ describe("LLM Factory", () => {
       ).rejects.toThrow(LLMConfigError);
     });
 
-    test("created gemini provider can stream via the mocked SDK", async () => {
-      const provider = await createLLMProvider({
-        provider: "gemini",
-        apiKey: "test-gemini-key",
-        model: "gemini-2.0-flash",
-      });
-
-      const stream = await provider.stream({ messages: [{ role: "user", content: "hello" }] });
-      const reader = stream.getReader();
-      const { done } = await reader.read();
-      expect(done).toBe(true);
+    test("created gemini provider can stream", async () => {
+      const answered = spyOn(globalThis, "fetch").mockImplementation(
+        (async () =>
+          new Response('data: {"candidates":[{"content":{"parts":[{"text":"Hi"}]}}]}\n\n')) as unknown as typeof fetch,
+      );
+      try {
+        const provider = await createLLMProvider({ provider: "gemini", apiKey: "k", model: "gemini-2.0-flash" });
+        const stream = await provider.stream({ messages: [{ role: "user", content: "hi" }] });
+        expect(await new Response(stream).text()).toBe("Hi");
+      } finally {
+        answered.mockRestore();
+      }
     });
 
     test("wraps non-config provider errors in LLMConfigError", async () => {
-      const promise = createLLMProvider({
-        provider: "gemini",
-        apiKey: "throw-plain-error",
-        model: "gemini-2.0-flash",
+      const validate = spyOn(GeminiProvider.prototype, "validate").mockImplementation(() => {
+        throw new Error("no such file");
       });
+      try {
+        const promise = createLLMProvider({ provider: "gemini", apiKey: "k", model: "gemini-2.0-flash" });
 
-      await expect(promise).rejects.toThrow(LLMConfigError);
-      await expect(promise).rejects.toThrow("Failed to load gemini provider: SDK exploded");
+        await expect(promise).rejects.toThrow(LLMConfigError);
+        await expect(promise).rejects.toThrow("Failed to load gemini provider: no such file");
+      } finally {
+        validate.mockRestore();
+      }
     });
 
     test("logs provider creation as a single line via structured logger with masked apiKey", async () => {
