@@ -5,6 +5,7 @@ import type { SettingRow } from "@/lib/settings/answer";
 const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset">, string> = {
   environment: "Environment",
   generated: "Generated at first start",
+  launcher: "Launcher",
   default: "Default",
 };
 

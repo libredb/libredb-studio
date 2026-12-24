@@ -70,6 +70,8 @@ const ALLOWLIST: Record<string, string> = {
     'Studio\'s own: the images and the npx and checkout launchers name the installer module the boot install runs (docs/DISTRIBUTION.md, "Provider installer"); not an operator setting.',
   LIBREDB_LAUNCH_DIRECTORY:
     "Studio's own: the npx launcher sets it to the directory it was run from, so a provider variable its manifest declares as a path resolves a relative value there (src/lib/provider-host/launch-directory.ts); not an operator setting.",
+  LIBREDB_MCP_DEFAULT_URL:
+    "Studio's own: the npx launcher sets it to the MCP address of this start, which the server uses while LIBREDB_MCP_URL is not set; not an operator setting.",
 };
 
 /** Every `.ts`/`.tsx` file under `src/`. */

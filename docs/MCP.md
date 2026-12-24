@@ -16,7 +16,7 @@ MCP is off by default and is set by four variables, read on every request:
 | `LIBREDB_MCP_TOKEN_LABEL` | Any non-empty value; the token signing key is derived from `JWT_SECRET` under it. |
 | `LIBREDB_MCP_TOKEN_TTL_DAYS` | How many days a token is valid, 1 to 365, 30 by default. |
 
-The npx launcher derives `LIBREDB_MCP_URL` from `--host` and `--port` when it is unset.
+While `LIBREDB_MCP_URL` is not set, a Studio started with `npx` uses the launcher's own address, made from `--host` and `--port`.
 The Helm chart writes all four from `mcp.enabled`, `mcp.url`, `mcp.tokenLabel` and `mcp.tokenTtlDays`, and refuses to render with `mcp.enabled=true` and no URL or label.
 Governance mode, the Kubernetes access review and a sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER` each hold MCP off, whatever the variables say.
 

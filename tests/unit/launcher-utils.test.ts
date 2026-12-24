@@ -28,6 +28,8 @@ import {
   MANUAL_SIGNAL_HANDLING_VARIABLE,
   mallocTunablesEnv,
   manualSignalHandlingEnv,
+  MCP_DEFAULT_URL_VARIABLE,
+  mcpDefaultUrlEnv,
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
@@ -48,6 +50,7 @@ import {
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
 import { DEFAULT_STORAGE_SQLITE_PATH } from "@/lib/data-dir";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/mcp/config";
 import { LAUNCH_DIRECTORY_VARIABLE as HOST_LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
@@ -650,6 +653,18 @@ describe("mcpUrlFor (#246)", () => {
   });
 });
 
+describe("mcpDefaultUrlEnv", () => {
+  test("the launcher's and the server's names of the MCP address variable are one", () => {
+    expect(MCP_DEFAULT_URL_VARIABLE).toBe(MCP_DEFAULT_URL_ENV);
+  });
+
+  test("states the MCP address of the host and port the server binds", () => {
+    expect(mcpDefaultUrlEnv("0.0.0.0", "4123")).toEqual({
+      [MCP_DEFAULT_URL_VARIABLE]: "http://127.0.0.1:4123/api/mcp",
+    });
+  });
+});
+
 describe("resolvePathVariables", () => {
   const cwd = path.resolve(tempDir, "invoked-from");
 
@@ -1119,7 +1134,11 @@ describe("launcher MCP URL", () => {
     const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
     const payload = path.join(home, ".libredb-studio", version, "payload");
     fs.mkdirSync(payload, { recursive: true });
-    fs.writeFileSync(path.join(payload, "server.js"), 'console.log("MCP_URL=" + process.env.LIBREDB_MCP_URL);');
+    fs.writeFileSync(
+      path.join(payload, "server.js"),
+      'console.log("URL=" + process.env.LIBREDB_MCP_URL); ' +
+        `console.log("DEFAULT=" + process.env.${MCP_DEFAULT_URL_VARIABLE});`,
+    );
     const preload = path.join(home, "home-fixture.mjs");
     fs.writeFileSync(
       preload,
@@ -1127,7 +1146,14 @@ describe("launcher MCP URL", () => {
         `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`,
     );
     const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "LIBREDB_MCP_URL"])
+    for (const name of [
+      "PORT",
+      "LIBREDB_STUDIO_ARCHIVE",
+      "LIBREDB_BIND",
+      "HOSTNAME",
+      "LIBREDB_MCP_URL",
+      MCP_DEFAULT_URL_VARIABLE,
+    ])
       delete env[name];
     Object.assign(env, overrides);
     const run = Bun.spawnSync(
@@ -1139,20 +1165,30 @@ describe("launcher MCP URL", () => {
   }
 
   test("derives it from --host and --port when the operator set none", () => {
-    expect(launch(["--host", "0.0.0.0", "--port", "4123"])).toContain("MCP_URL=http://127.0.0.1:4123/api/mcp\n");
+    expect(launch(["--host", "0.0.0.0", "--port", "4123"])).toContain(
+      "URL=undefined\nDEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 
   test("follows the bind address, so a changed --host changes it", () => {
-    expect(launch(["--host", "::"])).toContain("MCP_URL=http://[::1]:3000/api/mcp\n");
+    expect(launch(["--host", "::"])).toContain("URL=undefined\nDEFAULT=http://[::1]:3000/api/mcp\n");
   });
 
-  test("treats a whitespace-only LIBREDB_MCP_URL as unset and derives it", () => {
-    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: "   " })).toContain("MCP_URL=http://127.0.0.1:4123/api/mcp\n");
+  test("passes a blank LIBREDB_MCP_URL on and still states its own address", () => {
+    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: "   " })).toContain(
+      "URL=   \nDEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 
   test("leaves an operator's own LIBREDB_MCP_URL untouched", () => {
     const own = "https://studio.example.com/tools/libredb/api/mcp";
-    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: own })).toContain(`MCP_URL=${own}\n`);
+    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: own })).toContain(`URL=${own}\n`);
+  });
+
+  test("states its own address over one the caller set", () => {
+    expect(launch(["--port", "4123"], { [MCP_DEFAULT_URL_VARIABLE]: "https://studio.example.com/api/mcp" })).toContain(
+      "DEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 });
 

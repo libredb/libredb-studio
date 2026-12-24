@@ -16,7 +16,7 @@ import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_API_URLS, DEFAULT_MODELS, DEFAULT_PROVIDER, providerInEffect } from "@/lib/llm/utils/config";
 import { GEMINI_DEFAULT_BASE_URL } from "@/lib/llm/utils/gemini-endpoint";
-import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
+import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
@@ -30,6 +30,11 @@ const READERS: Partial<Record<SettingName, () => string | undefined>> = {
   // Both were written into Studio when it was built (next.config.ts), whatever the environment says now.
   BASE_PATH: getBasePath,
   NEXT_PUBLIC_MONACO_VS_PATH: () => process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH,
+};
+
+/** The settings the launcher gives a value of its own, which is in force while the environment holds none. */
+const LAUNCHER_VALUES: Partial<Record<SettingName, () => string | null>> = {
+  LIBREDB_MCP_URL: launcherMcpUrl,
 };
 
 /** The settings whose default depends on the model provider, each with its default for every provider. */
@@ -106,7 +111,8 @@ function generatedSecrets(): ReadonlySet<SettingName> {
 
 function listedRow(setting: ListedSetting, generated: ReadonlySet<SettingName>): SettingRow {
   const { name } = setting;
-  const set = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
+  const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
+  const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
   const defaultsByProvider = PROVIDER_DEFAULTS[name] ?? null;
   const byDefault = defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? null;
   const secret = setting.class === "secret";
@@ -125,7 +131,7 @@ function listedRow(setting: ListedSetting, generated: ReadonlySet<SettingName>):
   if (set === null) return { ...row, source: byDefault === null ? "unset" : "default", value: byDefault };
   return {
     ...row,
-    source: generated.has(name) ? "generated" : "environment",
+    source: own === null ? "launcher" : generated.has(name) ? "generated" : "environment",
     // The browser's scripts hold what the build wrote, so there is nothing to keep back.
     value: !secret && (row.fixedAtBuild || mayBeShown(set)) ? set : null,
   };

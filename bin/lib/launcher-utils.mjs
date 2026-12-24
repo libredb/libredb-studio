@@ -27,10 +27,10 @@ export function startupUrl(hostname, port) {
 }
 
 /**
- * The canonical MCP address the launcher hands the server when the operator set none (#246): the
- * startup URL of the address and port the server binds, plus /api/mcp. Every MCP token is bound to
- * it, so a changed --host or --port invalidates the tokens minted before. A prebuilt payload
- * cannot be relocated under a basePath at runtime, so none is added.
+ * The canonical MCP address the server uses when the operator set none (#246): the startup URL of
+ * the address and port the server binds, plus /api/mcp. Every MCP token is then bound to it, so a
+ * changed --host or --port invalidates the tokens minted before. A prebuilt payload cannot be
+ * relocated under a basePath at runtime, so none is added.
  *
  * @param {string | null | undefined} hostname
  * @param {string | number | null | undefined} port
@@ -38,6 +38,25 @@ export function startupUrl(hostname, port) {
  */
 export function mcpUrlFor(hostname, port) {
   return `${startupUrl(hostname, port)}/api/mcp`;
+}
+
+/**
+ * The variable that states the MCP address of this start (src/lib/mcp/config.ts reads it). It is a copy of
+ * `MCP_DEFAULT_URL_ENV` in that module, which tests/unit/launcher-utils.test.ts holds equal to this one.
+ */
+export const MCP_DEFAULT_URL_VARIABLE = "LIBREDB_MCP_DEFAULT_URL";
+
+/**
+ * The MCP address the launcher hands the server: that of the host and port the server binds, always, over any value
+ * the caller set, since it states a fact about this start. It has a variable of its own, so LIBREDB_MCP_URL holds only
+ * what the operator set, and the server uses the launcher's address while that one is not set. Pure.
+ *
+ * @param {string | null | undefined} hostname
+ * @param {string | number | null | undefined} port
+ * @returns {Record<string, string>}
+ */
+export function mcpDefaultUrlEnv(hostname, port) {
+  return { [MCP_DEFAULT_URL_VARIABLE]: mcpUrlFor(hostname, port) };
 }
 
 /**
