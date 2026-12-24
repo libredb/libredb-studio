@@ -584,7 +584,7 @@ describe("the row of the MCP address", () => {
     for (const name of ["LIBREDB_MCP_ENABLED", "LIBREDB_AGENT_ENABLED"]) {
       expect(rowOf(read, name)).toMatchObject({
         lockedBy: "KUBERNETES_ACCESS_REVIEW",
-        stored: { value: "true", held: "true", inForce: false },
+        stored: { value: "true", held: "true", inForce: false, usedOnce: "KUBERNETES_ACCESS_REVIEW is off" },
       });
       expect(rowOf(read, name).problem).toStartWith("KUBERNETES_ACCESS_REVIEW is on");
     }
@@ -637,7 +637,7 @@ describe("the rows of the model", () => {
       value: null,
       isSet: true,
       lockedBy: null,
-      stored: { value: null, held: null, inForce: true },
+      stored: { value: null, held: null, inForce: true, usedOnce: null },
       problem: null,
     });
     expect(read.record.unknownNames).toEqual([]);
@@ -697,13 +697,18 @@ describe("the rows of the model", () => {
       source: "environment",
       value: null,
       lockedBy: K,
-      stored: { inForce: false },
+      stored: { inForce: false, usedOnce: `${K} is gone from the environment` },
     });
     for (const name of ["LLM_PROVIDER", "LLM_API_URL"] as const) {
       expect(rowOf(read, name), name).toMatchObject({
         source: "default",
         lockedBy: K,
-        stored: { value: VALUES[name], held: VALUES[name], inForce: false },
+        stored: {
+          value: VALUES[name],
+          held: VALUES[name],
+          inForce: false,
+          usedOnce: `${K} is gone from the environment`,
+        },
       });
     }
     delete process.env[K];
@@ -711,7 +716,7 @@ describe("the rows of the model", () => {
     expect(rowOf(await answer(), "LLM_API_URL")).toMatchObject({
       source: "unknown",
       lockedBy: "DB_HTTP_BLOCK_PRIVATE_HOSTS",
-      stored: { value: PROXY, held: PROXY, inForce: false },
+      stored: { value: PROXY, held: PROXY, inForce: false, usedOnce: "DB_HTTP_BLOCK_PRIVATE_HOSTS is off" },
       problem: unknownSettingSentence("LLM_API_URL", "address-held"),
     });
   });

@@ -27,7 +27,7 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
 
 /** Both sides of a stored setting; a side can be saved again as it stands unless `stored` says why not. */
 export function storedValue(stored: Partial<StoredValue>): StoredValue {
-  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: true, ...stored };
+  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: true, usedOnce: null, ...stored };
 }
 
 /** What a server holds of the settings of a card, by name: a text saved on the page, or one in the environment. */
@@ -45,7 +45,9 @@ function editedRow(setting: EditedSetting, { saved, environment }: Limits): Sett
   const { name } = setting;
   const held = saved?.[name];
   const variable = environment?.[name];
-  const stored = held === undefined ? null : storedValue({ value: held, held, inForce: variable === undefined });
+  const usedOnce = variable === undefined ? null : `${name} is gone from the environment`;
+  const stored =
+    held === undefined ? null : storedValue({ value: held, held, inForce: variable === undefined, usedOnce });
   const value = variable ?? held ?? setting.default;
   let source: SettingRow["source"] = "default";
   if (held !== undefined) source = "store";
@@ -135,6 +137,9 @@ export function modelRows({ saved = {}, key = false, environment = {} }: Model =
     const text = secret ? undefined : saved[name];
     const isStored = secret ? key : text !== undefined;
     const inForce = isStored && lockedBy === null;
+    const gone = [...(lockedByKey ? ["LLM_API_KEY"] : []), ...(variable === undefined ? [] : [name])];
+    const usedOnce =
+      gone.length === 0 ? null : `${gone.join(" and ")} ${gone.length === 1 ? "is" : "are"} gone from the environment`;
     let source: SettingRow["source"] = byDefault === null ? "unset" : "default";
     if (inForce) source = "store";
     if (variable !== undefined) source = "environment";
@@ -149,7 +154,7 @@ export function modelRows({ saved = {}, key = false, environment = {} }: Model =
       default: byDefault,
       control,
       lockedBy,
-      stored: isStored ? storedValue({ value: text ?? null, held: text ?? null, inForce }) : null,
+      stored: isStored ? storedValue({ value: text ?? null, held: text ?? null, inForce, usedOnce }) : null,
     });
   };
   return [

@@ -278,9 +278,9 @@ export function SettingField(props: SettingFieldProps) {
             onAction={onRemove}
           />
         )}
-        {isLocked && stored !== null && (
+        {stored !== null && stored.usedOnce !== null && (
           <TextWithButton
-            sentence={`Another value is saved here. It is used once ${lockedBy} is gone from the environment.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
+            sentence={`Another value is saved here. It is used once ${stored.usedOnce}.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
             action="Remove it"
             actionLabel={`Remove it: the saved value of ${label}`}
             isOff={isOff}

@@ -54,7 +54,7 @@ import {
 } from "./definitions";
 import { isSettingName } from "./document";
 import { environmentCopies } from "./from-environment";
-import { lockOf } from "./locks";
+import { lockOf, usedOnce } from "./locks";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { mayBeShown, shownSentence } from "./shown";
@@ -183,7 +183,7 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
   if (newest === undefined && own === undefined) return null;
   const [value, valueLeftOut] = sideOf(name, newest);
   const [held, heldLeftOut] = sideOf(name, own);
-  return { value, valueLeftOut, held, heldLeftOut, inForce: storedInForce(name) };
+  return { value, valueLeftOut, held, heldLeftOut, inForce: storedInForce(name), usedOnce: usedOnce(name) };
 }
 
 /**
@@ -198,7 +198,8 @@ export function storesSecret(name: EditableSettingName, { held, refused, sealed 
 /** `storedValue` of a secret, whose name alone stands in a record. */
 function storedSecret(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
   if (!storesSecret(name, snapshot)) return null;
-  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: storedInForce(name) };
+  const unseen = { value: null, valueLeftOut: null, held: null, heldLeftOut: null };
+  return { ...unseen, inForce: storedInForce(name), usedOnce: usedOnce(name) };
 }
 
 /** What the rows of one answer share. */

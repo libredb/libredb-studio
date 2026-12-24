@@ -687,6 +687,7 @@ describe("a stored text is shown as a save stores it", () => {
       held: null,
       heldLeftOut: null,
       inForce: false,
+      usedOnce: null,
     });
   });
 
@@ -703,6 +704,7 @@ describe("a stored text is shown as a save stores it", () => {
         held: model,
         heldLeftOut: null,
         inForce: true,
+        usedOnce: null,
       });
       const [first] = structuredClone(store.rows);
       await save({ startOver: true, set: { [U]: PROXY, [M]: model } });

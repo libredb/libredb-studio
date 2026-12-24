@@ -15,7 +15,7 @@
  */
 import { governanceEnabled } from "@/lib/governance/config";
 import { authProviderSetting } from "@/lib/config/auth-provider";
-import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
+import { accessReviewSwitch } from "@/lib/kubernetes-access/config";
 import type { McpSettingName } from "@/lib/settings/definitions";
 import { mcpAddress, type McpAddressFault } from "./setting-rules";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
@@ -103,26 +103,38 @@ export function isMcpHeldByGovernance(): boolean {
  * Whether the Kubernetes access review holds MCP off (docs/SEED_CONNECTIONS.md, "Kubernetes access review"). An MCP
  * token carries no groups record, so no review could decide what its tools open; the hold answers off before the
  * switch is read, as governance's does, also where the boot preflight that refuses LIBREDB_MCP_ENABLED was bypassed.
- * It holds in every sign-in mode other than local and oidc as well (openshift, and an unknown value, which counts as
- * it): an MCP token cannot carry the user's cluster sign-in, which every request there is reviewed with.
  */
 function isMcpHeldByAccessReview(): boolean {
-  return accessReviewEnabled() || heldBySignInMode();
+  return accessReviewSwitch() !== "off";
 }
 
-function heldBySignInMode(): boolean {
+/**
+ * Whether the sign-in mode holds MCP off: every one other than local and oidc does (openshift, and an unknown value,
+ * which counts as it), because an MCP token cannot carry the user's cluster sign-in, which every request there is
+ * reviewed with.
+ */
+function isMcpHeldBySignInMode(): boolean {
   const mode = authProviderSetting();
   return mode !== "local" && mode !== "oidc";
 }
 
-/** What keeps MCP off whatever its switch says, or null when nothing holds it. */
+/** Everything that keeps MCP off whatever its switch says, each of which does so alone. */
+export function mcpHolds(): readonly McpHold[] {
+  const holds: McpHold[] = [];
+  if (isMcpHeldByGovernance()) holds.push({ variable: "GOVERNANCE_SOURCE", problem: GOVERNANCE_HOLD_PROBLEM });
+  // The holds name what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
+  if (isMcpHeldByAccessReview()) {
+    holds.push({ variable: "KUBERNETES_ACCESS_REVIEW", problem: ACCESS_REVIEW_HOLD_PROBLEM });
+  }
+  if (isMcpHeldBySignInMode()) {
+    holds.push({ variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_PROBLEM });
+  }
+  return holds;
+}
+
+/** The first of them, which the status names, or null when nothing holds MCP. */
 export function mcpHold(): McpHold | null {
-  if (isMcpHeldByGovernance()) return { variable: "GOVERNANCE_SOURCE", problem: GOVERNANCE_HOLD_PROBLEM };
-  if (!isMcpHeldByAccessReview()) return null;
-  // The hold names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
-  return accessReviewSwitch() !== "off"
-    ? { variable: "KUBERNETES_ACCESS_REVIEW", problem: ACCESS_REVIEW_HOLD_PROBLEM }
-    : { variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_PROBLEM };
+  return mcpHolds()[0] ?? null;
 }
 
 function refused(problem: string): McpRefusedSetting {

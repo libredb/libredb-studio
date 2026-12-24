@@ -227,6 +227,8 @@ While the store does not answer, GET still answers 200, with the values read las
 - `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards every value.
   A stored key stays only where this Studio held it before and it was typed for the provider and the address of that record; `LLM_API_KEY` in `unset` removes it.
 
+Of a value that is stored behind variables of the environment, `stored.usedOnce` on its row says what has to be so before it is used, such as `LLM_API_KEY and LLM_PROVIDER are gone from the environment`; it is null where none keeps the value out of force.
+
 A key is taken and never answered: its row says only whether one is set and whether the stored one is in force.
 It is stored for the provider and the address it is saved with.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.

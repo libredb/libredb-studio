@@ -354,12 +354,21 @@ export interface AgentHold {
   readonly problem: string;
 }
 
-/** What keeps the agent off whatever its switch says, or null when nothing holds it. */
+/** Everything that keeps the agent off whatever its switch says, each of which does so alone. */
+export function agentHolds(): readonly AgentHold[] {
+  const holds: AgentHold[] = [];
+  if (isAgentHeldByGovernance()) holds.push({ variable: "GOVERNANCE_SOURCE", problem: GOVERNANCE_HOLD_SENTENCE });
+  // The holds name what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
+  if (accessReviewSwitch() !== "off") {
+    holds.push({ variable: "KUBERNETES_ACCESS_REVIEW", problem: ACCESS_REVIEW_HOLD_SENTENCE });
+  }
+  if (heldBySignInMode()) holds.push({ variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_SENTENCE });
+  return holds;
+}
+
+/** The first of them, which the availability names, or null when nothing holds the agent. */
 export function agentHold(): AgentHold | null {
-  if (isAgentHeldByGovernance()) return { variable: "GOVERNANCE_SOURCE", problem: governanceHoldMessage() };
-  if (!isAgentHeldByAccessReview()) return null;
-  const variable = accessReviewSwitch() !== "off" ? "KUBERNETES_ACCESS_REVIEW" : "NEXT_PUBLIC_AUTH_PROVIDER";
-  return { variable, problem: accessReviewHoldMessage() };
+  return agentHolds()[0] ?? null;
 }
 
 /**

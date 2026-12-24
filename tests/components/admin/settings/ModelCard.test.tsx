@@ -609,6 +609,15 @@ describe("a variable in the environment", () => {
     expect(await behind({ LLM_PROVIDER: "gemini" })).toBe(0);
   });
 
+  test("a saved provider and address behind the key's variable and their own name both", async () => {
+    const destination = { LLM_PROVIDER: "custom", LLM_API_URL: "https://b.test/v1" };
+    const { inside } = await card(over({ saved: destination, environment: { ...destination, LLM_API_KEY: "" } }));
+    for (const name of Object.keys(destination)) {
+      const sentence = `Another value is saved here. It is used once LLM_API_KEY and ${name} are gone from the environment.`;
+      expect(inside.getByText(sentence), name).not.toBeNull();
+    }
+  });
+
   test("the guard of private addresses holds the address, and is named once", async () => {
     const guard = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
     const sentence = `${guard} is on, so the address can only be set in the environment, as LLM_API_URL.`;

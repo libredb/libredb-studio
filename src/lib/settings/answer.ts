@@ -56,6 +56,11 @@ export interface StoredValue {
   readonly heldLeftOut: string | null;
   /** Whether what is held is in force: false behind a variable, and for a text or a key this version cannot use. */
   readonly inForce: boolean;
+  /**
+   * What has to be so in the environment before what is held is used, to follow "It is used once", such as "LLM_API_KEY
+   * and LLM_PROVIDER are gone from the environment"; null where no variable keeps it out.
+   */
+  readonly usedOnce: string | null;
 }
 
 /** What copying a setting from the environment into the store would do. */
