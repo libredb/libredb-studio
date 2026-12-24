@@ -186,12 +186,17 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
 }
 
 /**
- * The same of a secret, whose name alone stands in a record. A record Studio did not sign vouches for none, but over a
- * refused one a sealed row counts too: a decision that types no key can delete it, whoever named it.
+ * Whether the store has a secret of this name. A record Studio did not sign vouches for none, but over a refused one a
+ * sealed row counts too: a decision that types no key can delete it, whoever named it.
  */
-function storedSecret(name: EditableSettingName, { held, refused, sealed }: SettingsSnapshot): StoredValue | null {
+export function storesSecret(name: EditableSettingName, { held, refused, sealed }: SettingsSnapshot): boolean {
   const places = [held?.secrets, refused?.genuine?.secrets, refused === null ? undefined : sealed];
-  if (places.every((secrets) => secrets?.[name] === undefined)) return null;
+  return places.some((secrets) => secrets?.[name] !== undefined);
+}
+
+/** `storedValue` of a secret, whose name alone stands in a record. */
+function storedSecret(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
+  if (!storesSecret(name, snapshot)) return null;
   return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: storedInForce(name) };
 }
 
@@ -506,7 +511,7 @@ async function answerAsHeld(answered: boolean, session: UserPayload): Promise<Se
   for (;;) {
     const before = service.snapshot();
     // oxlint-disable-next-line no-await-in-loop -- asked again only where the rows changed under the answer.
-    const [agent, versions] = await Promise.all([
+    const [agent, versions]: [AgentAvailability | null, readonly JudgedVersion[] | null] = await Promise.all([
       isLedgerSilent ? null : agentInTime(),
       answers ? service.versions(HISTORY_MAX) : null,
     ]);

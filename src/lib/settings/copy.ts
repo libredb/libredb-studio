@@ -8,28 +8,25 @@
  * force, and a stored one that is not in force is removed, since it would come into force with the key's variable gone.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
-import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
+import { isJsonObject } from "@/lib/api/json-object-body";
 import type { UserPayload } from "@/lib/auth";
 import { secretsMatch } from "@/lib/auth-compare";
 import type { SettingsCopy } from "./answer";
 import {
   answerRefusal,
-  bodyTooLarge,
   carryOut,
   type ChangedSettings,
   changedSettings,
-  invalid,
   plannedChange,
-  refuse,
+  refusedBody,
   refusedChange,
+  refusedServer,
   type ScreenAnswer,
+  startingRecord,
 } from "./change";
 import type { EditableSettingName } from "./definitions";
 import { copyOf, goesWithTheKey, KEY_GOES_TO } from "./from-environment";
 import { MODEL_KEY, readModelKey, type StoredRecord } from "./model-key";
-import { startingRecord } from "./save";
-import { settingsReadOnly } from "./screen-guard";
-import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
 import type { SettingsSnapshot } from "./stored";
 import { problemsOf } from "./validate";
 
@@ -76,13 +73,9 @@ export async function copySettings(read: BoundedJson, session: UserPayload): Pro
   const request = read.ok ? readRequest(read.body) : null;
   const names = request?.names ?? [];
   const asked = { action: "copy", base: request?.baseVersion ?? null, names } as const;
-  const readOnly = settingsReadOnly();
-  if (readOnly !== null) {
-    const sentence = SETTINGS_READ_ONLY_SENTENCES[readOnly];
-    return answerRefusal(refuse(409, "settings_unavailable", readOnly, sentence), asked, session);
-  }
-  if (!read.ok && read.status === 413) return answerRefusal(bodyTooLarge(), asked, session);
-  if (request === null) return answerRefusal(invalid({}, INVALID_REQUEST_BODY), asked, session);
+  const readOnly = refusedServer();
+  if (readOnly !== null) return answerRefusal(readOnly, asked, session);
+  if (request === null) return answerRefusal(refusedBody(read), asked, session);
   // As names alone, since the lock of a variable does not stop its own copy.
   const refused = refusedChange({ set: {}, unset: names }, session);
   if (refused !== null) return answerRefusal(refused, asked, session);

@@ -78,9 +78,9 @@ export type AuditEventType =
    */
   | "provider_set"
   /**
-   * A save on Admin, Settings (src/lib/settings/save.ts), carried out or refused: `save`, or for a record that is not in
-   * force `start-over` and `discard`. `target` is `version <n>`, the version written or the one the save was made on;
-   * `settings` holds the names of the settings and how many names Studio does not know. Never a value.
+   * A change on Admin, Settings (src/lib/settings/change.ts), carried out or refused: `save`, for a record that is not
+   * in force `start-over` and `discard`, or `revert` for going back to an earlier version, which `details` names.
+   * `target` is `version <n>`, the version written or the one the change was made on; `settings` holds the names of the settings and how many names Studio does not know. Never a value.
    */
   | "settings"
   /**

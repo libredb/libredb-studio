@@ -5,6 +5,7 @@
  * A key is taken apart from the other values at once. It is in no value, answer, audit event or log line of these steps:
  * `ChangedSettings.typedKey` holds it until `plannedChange` has it sealed (./model-key.ts).
  */
+import type { BoundedJson } from "@/lib/api/bounded-json";
 import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
@@ -17,6 +18,8 @@ import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTING
 import { isSettingName } from "./document";
 import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
 import { answerInMemory, storedSettings } from "./screen";
+import { settingsReadOnly } from "./screen-guard";
+import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
 import { shownSentence } from "./shown";
 import type { SettingsAction, SettingsSnapshot } from "./stored";
 import { lockOf } from "./stored-source";
@@ -52,16 +55,29 @@ export const invalid = (problems: Problems, error = "Nothing was saved: some val
 const conflict = (version: number, error = `Nothing was saved: the stored settings are at version ${version} now.`) =>
   refuse(409, "settings_conflict", "settings-conflict", error, { version });
 
-const recordRefused = (error: string) => refuse(409, "settings_record_refused", "settings-record-refused", error);
+export const recordRefused = (error: string) =>
+  refuse(409, "settings_record_refused", "settings-record-refused", error);
 
-const unavailable = (error: string, more: { readonly nothingSaved?: true } = {}) =>
+export const unavailable = (error: string, more: { readonly nothingSaved?: true } = {}) =>
   refuse(503, "settings_unavailable", "settings-store-unavailable", error, more);
 
-/** The most bytes of a body that changes settings: more than every setting the page edits needs at its longest text. */
+/** The refusal of every change on a server that stores no settings, or null. */
+export function refusedServer(): RefusedChange | null {
+  const readOnly = settingsReadOnly();
+  if (readOnly === null) return null;
+  return refuse(409, "settings_unavailable", readOnly, SETTINGS_READ_ONLY_SENTENCES[readOnly]);
+}
+
+/** The most bytes of a body the routes read: more than every setting the page edits needs at its longest text. */
 export const SETTINGS_BODY_MAX_BYTES = 256 * 1024;
 
-/** The refusal of a longer body. */
-export const bodyTooLarge = () => invalid({}, "The request body is larger than this route reads.", 413);
+/** The refusal of a body that is too large or not one of its route. */
+export function refusedBody(read: BoundedJson): RefusedChange {
+  if (!read.ok && read.status === 413) {
+    return invalid({}, "The request body is larger than this route reads.", read.status);
+  }
+  return invalid({}, INVALID_REQUEST_BODY);
+}
 
 /** A change as it was sent, its names and texts not looked at yet. */
 export interface RequestedChange {
@@ -116,9 +132,18 @@ function locked(names: readonly EditableSettingName[]): RefusedChange | null {
   });
 }
 
-/** The settings that are a secret or decide where one is sent. */
-const DECIDES_ABOUT_A_SECRET: ReadonlySet<string> = new Set(
-  SETTINGS.filter((setting) => setting.class !== "public").map(({ name }) => name),
+const PUBLIC_SETTINGS: ReadonlySet<string> = new Set(
+  SETTINGS.filter((setting) => setting.class === "public").map(({ name }) => name),
+);
+
+/** Whether `name` is a secret or decides where one is sent, which one this Studio does not know may do. */
+export const decidesAboutASecret = (name: string): boolean => !PUBLIC_SETTINGS.has(name);
+
+export const SIGN_IN_AGAIN: RefusedChange = refuse(
+  403,
+  "settings_sign_in_again",
+  "settings-sign-in-again",
+  "Nothing was saved: this needs a sign-in from the last 10 minutes.",
 );
 
 /**
@@ -133,10 +158,8 @@ export function refusedChange(change: RequestedChange, session: UserPayload): Re
   if (Object.keys(misnamed).length > 0) return invalid(misnamed);
   const behindVariables = change.startOver ? null : locked(Object.keys(change.set) as EditableSettingName[]);
   if (behindVariables !== null) return behindVariables;
-  const needsSignIn = change.startOver || names.some((name) => DECIDES_ABOUT_A_SECRET.has(name));
-  if (!needsSignIn || signedInRecently(session)) return null;
-  const error = "Nothing was saved: this needs a sign-in from the last 10 minutes.";
-  return refuse(403, "settings_sign_in_again", "settings-sign-in-again", error);
+  const needsSignIn = change.startOver || names.some(decidesAboutASecret);
+  return !needsSignIn || signedInRecently(session) ? null : SIGN_IN_AGAIN;
 }
 
 /**
@@ -152,6 +175,14 @@ export function keyAfter(
   if (record.secrets[MODEL_KEY] === undefined) return "none";
   if (from !== null && sameDestination(from, to)) return "stays";
   return readModelKey({ ...record, values: to }).from === "store" ? "stays" : "removed";
+}
+
+/**
+ * The record a change is made on: the one this Studio holds, also when the change replaces a refused one. A refused
+ * record that Studio did sign is an older one, so the key it names is one that was removed or replaced since.
+ */
+export function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
+  return { values: held?.values ?? {}, secrets: held?.secrets ?? {}, sealed };
 }
 
 export interface ChangedSettings {
@@ -243,6 +274,8 @@ interface AskedChange {
   readonly base: number | null;
   /** The names the caller gave, for the event of a refusal. */
   readonly names: readonly string[];
+  /** The version whose values the caller asked for, only with the action `revert`. */
+  readonly wentBackTo?: number;
 }
 
 export interface ChangeOrder extends AskedChange {
@@ -264,14 +297,16 @@ function namesFor(names: readonly string[]): { readonly settings?: string } {
 
 /** One `settings` event. The change is decided already, and an audit sink that fails must not turn its answer around. */
 function record(
-  { action }: AskedChange,
+  { action, wentBackTo }: AskedChange,
   session: UserPayload,
   event: { readonly target: string; readonly names: readonly string[]; readonly reason?: AuditReason },
 ): void {
   const { target, names, reason } = event;
   const result = reason === undefined ? { result: "success" as const } : { result: "failure" as const, reason };
+  const details = wentBackTo === undefined ? {} : { details: `to version ${wentBackTo}` };
+  const user = session.username;
   try {
-    emitAuditEvent({ type: "settings", action, user: session.username, target, ...result, ...namesFor(names) });
+    emitAuditEvent({ type: "settings", action, user, target, ...details, ...result, ...namesFor(names) });
   } catch (error) {
     logger.error("Failed to record settings audit event", error, { route: "stored-settings" });
   }
@@ -285,7 +320,7 @@ export function answerRefusal(refused: RefusedChange, asked: AskedChange, sessio
 }
 
 /** The names whose text is not the same in both. */
-function differing(before: Texts, after: Texts): string[] {
+export function differing(before: Texts, after: Texts): string[] {
   return Object.keys({ ...before, ...after }).filter((name) => before[name] !== after[name]);
 }
 
@@ -362,10 +397,10 @@ export async function carryOut(order: ChangeOrder, session: UserPayload): Promis
   if (changed.all.size === 0 && state.refused === null) {
     return { status: 200, body: await answerInMemory(session) };
   }
-  const { action, base } = order;
+  const { action, base, wentBackTo } = order;
   const { values, secrets, seal, remove } = planned;
   const by = session.username;
-  const write = { base, by, action, changed: [...changed.signed], values, secrets, seal, remove };
+  const write = { base, by, action, changed: [...changed.signed], values, secrets, seal, remove, wentBackTo };
   const outcome = await service.write(write);
   if (outcome.kind === "conflict") return stop(conflict(outcome.version));
   if (outcome.kind === "unconfirmed") {
