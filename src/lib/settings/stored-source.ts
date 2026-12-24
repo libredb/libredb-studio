@@ -7,7 +7,7 @@
  */
 import { EGRESS_VARIABLE, egressDecision } from "@/lib/db/egress-decision";
 import { acceptedText } from "./accepted";
-import type { StoredSettingName } from "./definitions";
+import { type ControlledSettingName, isMcpSetting, type StoredSettingName } from "./definitions";
 import { readModelKey, type StoredRecord } from "./model-key";
 import { unknownSettingSentence } from "./unknown";
 import { environmentText, lockedBy, type SettingReading, type SettingSource } from "./values";
@@ -41,7 +41,7 @@ export interface StoredText {
  * The one judgement of a stored text. A save stores the accepted text, so another spelling of it is not used: the
  * reader, the guard and the destination of the key could each take it for something else.
  */
-export function judgeStoredText(name: StoredSettingName, text: string): StoredText {
+export function judgeStoredText(name: ControlledSettingName, text: string): StoredText {
   const accepted = acceptedText(name, text);
   if ("problem" in accepted) return { text: null, problem: accepted.problem };
   return { text: accepted.text, problem: accepted.text === text ? null : unknownSettingSentence(name, "invalid") };
@@ -61,6 +61,7 @@ export function storedSource(record: StoredRecord): SettingSource {
   return (name) => {
     const reading = storedReading(record, name);
     if (reading.from !== "store") return reading;
-    return judgeStoredText(name, reading.text).problem === null ? reading : { from: "unknown", reason: "invalid" };
+    const usable = !isMcpSetting(name) && judgeStoredText(name, reading.text).problem === null;
+    return usable ? reading : { from: "unknown", reason: "invalid" };
   };
 }

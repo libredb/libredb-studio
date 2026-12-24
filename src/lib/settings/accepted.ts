@@ -8,7 +8,7 @@
 import { isLinkLocalLiteral } from "@/lib/db/http/egress-policy";
 import { httpAddress, withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import type { NumberControl } from "./answer";
-import { controlOf, type StoredSettingName } from "./definitions";
+import { type ControlledSettingName, controlOf } from "./definitions";
 import { SETTING_TEXT_MAX } from "./document";
 
 export { SETTING_TEXT_MAX };
@@ -106,7 +106,7 @@ function acceptedModelName(typed: string): Accepted {
 }
 
 /** `text` as it is stored, the space around it left out, or what is wrong with it. */
-export function acceptedText(name: StoredSettingName, text: string): Accepted {
+export function acceptedText(name: ControlledSettingName, text: string): Accepted {
   const typed = text.trim();
   if (typed === "") return { problem: "Type a value, or use the default." };
   if (typed.length > SETTING_TEXT_MAX) return TOO_LONG;

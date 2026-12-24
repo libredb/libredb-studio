@@ -917,8 +917,23 @@ export type ModelSettingName =
 export type McpSettingName =
   "LIBREDB_MCP_ENABLED" | "LIBREDB_MCP_URL" | "LIBREDB_MCP_TOKEN_LABEL" | "LIBREDB_MCP_TOKEN_TTL_DAYS";
 
-/** A setting the store may hold: one the page edits, or one of the model's or of MCP. */
-export type StoredSettingName = EditableSettingName | ModelSettingName | McpSettingName;
+const MCP_SETTINGS: ReadonlySet<string> = new Set<McpSettingName>([
+  "LIBREDB_MCP_ENABLED",
+  "LIBREDB_MCP_URL",
+  "LIBREDB_MCP_TOKEN_LABEL",
+  "LIBREDB_MCP_TOKEN_TTL_DAYS",
+]);
+
+/** Whether `name` is a setting of MCP: the store may hold one, but no control says yet how it is edited or judged. */
+export function isMcpSetting(name: string): name is McpSettingName {
+  return MCP_SETTINGS.has(name);
+}
+
+/** A setting whose control says how its value is edited, and so what a stored text may be. */
+export type ControlledSettingName = EditableSettingName | ModelSettingName;
+
+/** A setting the store may hold. */
+export type StoredSettingName = ControlledSettingName | McpSettingName;
 
 /** The control of each setting the page edits. */
 export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(
@@ -935,7 +950,7 @@ const MODEL_CONTROLS: Readonly<Record<ModelSettingName, SettingControl>> = {
   LLM_CONTEXT_WINDOW: { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
 };
 
-export function controlOf(name: StoredSettingName): SettingControl {
+export function controlOf(name: ControlledSettingName): SettingControl {
   return isEditableSetting(name) ? DEFINITIONS[name].control : MODEL_CONTROLS[name];
 }
 

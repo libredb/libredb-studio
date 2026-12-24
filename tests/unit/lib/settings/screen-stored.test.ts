@@ -14,6 +14,7 @@ import { settingsAnswer } from "@/lib/settings/screen";
 import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
 import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import type { SealedStorageProvider } from "@/lib/storage/types";
@@ -342,6 +343,63 @@ describe("a row", () => {
       value: null,
       problem: "Studio cannot use this value, and does not show it, because it may hold a password or a key.",
     });
+  });
+});
+
+describe("a row of MCP, which the page does not edit", () => {
+  const ADDRESS = "LIBREDB_MCP_URL";
+  const LAUNCHER_URL = "http://127.0.0.1:3000/api/mcp";
+  const unknown = (reason: "unread" | "refused" | "invalid") => ({
+    source: "unknown",
+    value: null,
+    isSet: false,
+    stored: null,
+    problem: unknownSettingSentence(ADDRESS, reason),
+  });
+
+  beforeEach(() => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+  });
+
+  test("a store that has not answered yet leaves the address unknown, not the launcher's", async () => {
+    store.failWith(new Error("connection refused"));
+    const read = await answer();
+    expect(rowOf(read, ADDRESS)).toMatchObject(unknown("unread"));
+    expect(rowOf(read, "LIBREDB_MCP_TOKEN_TTL_DAYS")).toMatchObject({ source: "unknown", value: null, default: "30" });
+  });
+
+  test("so does a refused record, and a stored text this version cannot judge", async () => {
+    store.rows = [changedOutsideStudio(settingsRecord(1, { values: { [UPLOAD]: "5" } }), '"5"', '"6"')];
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject(unknown("refused"));
+    store.rows = [settingsRecord(1, { values: { [ADDRESS]: "https://stored.test/api/mcp" } })];
+    restart();
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject(unknown("invalid"));
+  });
+
+  test("a store that holds none leaves the launcher's address, and a variable comes before all", async () => {
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "launcher", value: LAUNCHER_URL, isSet: true });
+    store.failWith(new Error("connection refused"));
+    restart();
+    process.env[ADDRESS] = "https://studio.example.com/api/mcp";
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "environment", value: process.env[ADDRESS] });
+  });
+
+  test("a stored address is shown as the store's, and one that may hold a password is not", async () => {
+    const service = createStoredSettings({ open: async () => store, waitMs: WAIT });
+    const holding = (text: string): void =>
+      installStoredSettings({
+        ...service,
+        read: (name) => (name === ADDRESS ? { from: "store", text } : service.read(name)),
+      });
+    holding("https://stored.test/api/mcp");
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject({
+      source: "store",
+      value: "https://stored.test/api/mcp",
+      isSet: true,
+      problem: null,
+    });
+    holding(`https://ada:${randomUUID()}@stored.test/api/mcp`);
+    expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "store", value: null, isSet: true });
   });
 });
 
