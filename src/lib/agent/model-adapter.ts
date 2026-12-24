@@ -21,7 +21,12 @@ import {
   type ModelMessage,
   type TypeValidationError,
 } from "ai";
-import { type EndpointRefusal, readContextOverflow, readEndpointStatement } from "@/lib/llm/context-overflow";
+import {
+  type EndpointRefusal,
+  readContextOverflow,
+  readEndpointStatement,
+  readKeyRefusal,
+} from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -406,6 +411,9 @@ function classOfFailure(error: unknown, provider: LLMProviderType): LLMError {
     if (error.statusCode === 401 || error.statusCode === 403) return new LLMAuthError(error.message, provider);
     if (error.statusCode === 429) return new LLMRateLimitError(error.message, provider);
   }
+
+  // Google answers a wrong key with 400. Asked for every kind, because a proxy in front of Google is a `custom` one.
+  if (error instanceof Error && readKeyRefusal(refusalOf(error))) return new LLMAuthError(error.message, provider);
 
   const overflow = overflowOf(error, provider);
   if (overflow !== null) return overflow;

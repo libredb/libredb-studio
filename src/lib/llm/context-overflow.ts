@@ -174,6 +174,21 @@ export function readEndpointStatement({ status, body }: Omit<EndpointRefusal, "m
   };
 }
 
+/** The reason Google states beside status 400 for an API key it does not know. */
+const KEY_REFUSED_REASON = "API_KEY_INVALID";
+
+/**
+ * Whether a refusal's body names the API key as its reason, in the `details` of its error.
+ *
+ * Only that field is read and never the sentence, so a body that does not state the reason is not taken for one.
+ */
+export function readKeyRefusal({ body }: Pick<EndpointRefusal, "body">): boolean {
+  return errorsIn(parsedBody(body))
+    .filter(isFields)
+    .flatMap(({ details }) => (Array.isArray(details) ? (details as readonly unknown[]) : []))
+    .some((detail) => isFields(detail) && detail.reason === KEY_REFUSED_REASON);
+}
+
 /**
  * The overflow a refusal states, or null when it is anything else.
  *

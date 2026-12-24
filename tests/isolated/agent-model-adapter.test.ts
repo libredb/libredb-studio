@@ -30,6 +30,11 @@ import {
   OVERFLOW_ANSWERS,
   type OverflowAnswer,
 } from "../fixtures/llm/context-overflow";
+import {
+  GOOGLE_COMPATIBLE_KEY_REFUSED,
+  GOOGLE_KEY_REFUSED,
+  GOOGLE_KEY_REFUSED_STATUS,
+} from "../fixtures/llm/refused-key";
 
 /**
  * T4's bar in one sentence: the agent's model instances are built from the
@@ -796,6 +801,57 @@ describe("a request larger than the model's window, through the real adapter ove
       if (refusal.status === 500) expect(isRetryableError(mapped)).toBe(true);
     },
   );
+});
+
+describe("Google's answer to a key it does not know, through the real adapter over HTTP", () => {
+  // Every kind meets it: a proxy in front of Google is configured as `custom`.
+  const kinds = ["gemini", "custom", "ollama", "openai"] as const;
+
+  test.each(kinds)("%s: the answer to the request is a refused key, with what the server said", async (kind) => {
+    const failure = await streamedFailure(kind, () => jsonResponse(GOOGLE_KEY_REFUSED, GOOGLE_KEY_REFUSED_STATUS));
+    const mapped = mapAgentModelError(failure, kind);
+
+    expect(mapped).toBeInstanceOf(LLMAuthError);
+    expect(mapped.provider).toBe(kind);
+    expect(mapped.stated).toEqual({
+      status: GOOGLE_KEY_REFUSED_STATUS,
+      code: "INVALID_ARGUMENT",
+      message: GOOGLE_KEY_REFUSED.error.message,
+    });
+    expect(isRetryableError(mapped)).toBe(false);
+  });
+
+  test("the same body in an array, as Google's compatible endpoint wraps its errors", async () => {
+    const failure = await streamedFailure("custom", () => jsonResponse([GOOGLE_KEY_REFUSED], 400));
+
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test("an error frame inside a stream", async () => {
+    const failure = await streamedFailure("gemini", () => eventStream(GOOGLE_KEY_REFUSED));
+
+    expect(mapAgentModelError(failure, "gemini")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test("a frame the SDK's schema refused, which keeps the body as its value", async () => {
+    // The compatible schema takes a text or a number as `code`, so a list there is a frame it cannot read.
+    const frame = { error: { ...GOOGLE_KEY_REFUSED.error, code: [400] } };
+    const failure = await streamedFailure("custom", () => eventStream(frame));
+
+    expect((failure as { value?: unknown }).value).toEqual(frame);
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test.each([
+    ["the sentence without the reason", GOOGLE_COMPATIBLE_KEY_REFUSED],
+    ["another reason", { error: { message: "Bad field.", details: [{ reason: "BAD_FIELD" }, null, "x"] } }],
+    ["details that are no list", { error: { message: "Bad field.", details: { reason: "API_KEY_INVALID" } } }],
+    ["the reason only inside the sentence", { error: { message: "API_KEY_INVALID" } }],
+  ])("a 400 with %s stays a stream error", async (_, body) => {
+    const failure = await streamedFailure("custom", () => jsonResponse(body, 400));
+
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMStreamError);
+  });
 });
 
 // ─── the openai kind speaks the Responses API, statelessly ──────────────────

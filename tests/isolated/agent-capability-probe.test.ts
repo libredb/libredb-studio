@@ -31,6 +31,7 @@ import {
   responsesTextStream,
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
+import { GOOGLE_KEY_REFUSED, GOOGLE_KEY_REFUSED_STATUS } from "../fixtures/llm/refused-key";
 
 /**
  * T5's probe half in one sentence: before a run starts, the configured model has
@@ -287,6 +288,13 @@ describe("a model that cannot demonstrate a capability is refused", () => {
     expect(refusal.detail).toContain("does not support tools");
     // The endpoint's words are attributed to the endpoint, and only there.
     expect(refusal.message).toContain("The endpoint refused the tool request");
+    expect(refusal.status).toBe(status);
+  });
+
+  test("a refusal of a server that answered carries no status", async () => {
+    const { result } = await probe(CHAT_CONFIG, chatTextStream("no tools here"));
+
+    expect(refusalOf(result)).not.toHaveProperty("status");
   });
 
   test("an endpoint message that already ends in a period does not gain a second one", async () => {
@@ -385,6 +393,17 @@ describe("a failure that is not about the model is inconclusive, never a refusal
     expect(error).toBeInstanceOf(LLMAuthError);
     expect((error as LLMAuthError).provider).toBe("custom");
   });
+
+  test.each([GEMINI_CONFIG, CHAT_CONFIG])(
+    "Google's 400 to a wrong key throws an auth error, configured as $provider",
+    async (config) => {
+      const answer = Response.json(GOOGLE_KEY_REFUSED, { status: GOOGLE_KEY_REFUSED_STATUS });
+      const error = await probeFailure(config, recordingFetch(answer).fetch);
+
+      expect(error).toBeInstanceOf(LLMAuthError);
+      expect((error as LLMAuthError).stated?.status).toBe(GOOGLE_KEY_REFUSED_STATUS);
+    },
+  );
 
   test("HTTP 429 throws a rate-limit error", async () => {
     const error = await probeFailure(CHAT_CONFIG, recordingFetch(endpointError(429, "slow down")).fetch);
