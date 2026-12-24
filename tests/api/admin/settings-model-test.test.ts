@@ -521,11 +521,18 @@ test("a test says how long it took, and a log that fails does not turn its answe
   expect(logged.text()).toContain("Failed to record settings audit event");
 });
 
-test("a failure of Studio itself is a 500 that is not cached", async () => {
+test("a failure of Studio itself is a 500 that is not cached, and one event", async () => {
   const broken = spyOn(modelTest, "testModel").mockRejectedValue(new TypeError("a defect"));
   try {
-    const response = await post({});
-    expect([response.status, response.headers.get("cache-control")]).toEqual([500, "no-store"]);
+    for (const body of [{}, { set: { [M]: "model-b" } }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request after the other.
+      const response = await post(body);
+      expect([response.status, response.headers.get("cache-control")]).toEqual([500, "no-store"]);
+    }
+    expect(events()).toMatchObject([
+      { result: "failure", details: "failed", duration: expect.any(Number) },
+      { result: "failure", settings: M, details: "failed", duration: expect.any(Number) },
+    ]);
   } finally {
     broken.mockRestore();
   }

@@ -31,8 +31,8 @@ import {
 import { storedSource } from "./stored-source";
 import { settingSource, type SettingSource } from "./values";
 
-/** Above any answer to the one short question, and far below what a server that never stops could fill the memory with. */
-const ANSWER_MAX_BYTES = 16 * 1024 * 1024;
+/** Above any answer to the one short question. Nested JSON takes many times its bytes once it is parsed, so not more. */
+const ANSWER_MAX_BYTES = 1024 * 1024;
 
 /**
  * The settings as they would be in force once the change was saved. The environment and its locks come first, as for the

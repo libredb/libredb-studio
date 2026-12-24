@@ -347,12 +347,12 @@ Nothing else the server sent is answered, logged or audited.
 | `rate-limited` | The server answered 429 |
 | `timeout` | No answer within the time of one model call (`AGENT_MODEL_TURN_TIMEOUT_MS`) |
 | `configuration` | The settings cannot be used, and nothing was sent |
-| `unreachable` | Any other error of the server, no usable answer, or one longer than 16 MiB |
+| `unreachable` | Any other error of the server, no usable answer, or one longer than 1 MiB |
 
 A refusal is one of [Saving settings](#saving-settings) with the same status and `reason`, and nothing was sent.
 There is no `settings-conflict`, because a test names no version, and `settings-invalid` also answers a setting of another part of Studio.
 The test ends when the caller ends its request.
 
 Each test and each refusal is one `settings` audit event with the action `model-test`.
-Its target is `version <n>`, or `environment` on a server that stores no settings, its `settings` names the settings of the body and is absent for a test of what is in force, and its `details` is the result, `cancelled` for a test the caller ended.
+Its target is `version <n>`, or `environment` on a server that stores no settings, its `settings` names the settings of the body and is absent for a test of what is in force, and its `details` is the result, `cancelled` for a test the caller ended and `failed` for one that Studio itself could not finish.
 Every answer carries `Cache-Control: no-store`.

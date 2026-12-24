@@ -284,7 +284,7 @@ describe.each(EACH)("%s: a server that sends Studio on", (provider) => {
   afterAll(() => other.stop());
 
   const SENT_ON =
-    "The server sent Studio on to another address, which does not get the key. Enter that address here if you trust it.";
+    "The server sent Studio on to another address, which does not get the key. Ask whoever runs the server for the address of its API.";
   /** Sends every request on to `to`, whose server gives this answer. */
   function sendOn(to: AnsweringModelServer, status: number, body: string, type = "application/json"): void {
     const arrived = "/arrived";
@@ -325,6 +325,25 @@ describe.each(EACH)("%s: a server that sends Studio on", (provider) => {
     expect(await askOn()).toEqual({ result: "unreachable", sentence: failed(500), status: 500 });
   });
 
+  test("to another address, which receives no key, no user name and no query of the first", async () => {
+    sendOn(other, 401, refusalBody());
+    const received: string[] = [];
+    const answer = other.answer;
+    other.answer = (response, request) => {
+      received.push(JSON.stringify([request.url, request.rawHeaders]));
+      answer(response, request);
+    };
+    const [name, password, query] = [randomUUID(), randomUUID(), randomUUID()];
+    expect(await askOn()).toMatchObject({ result: "redirected" });
+    const address = `http://${name}:${password}@${server.host}/v1?q=${query}`;
+    expect(await ask({ ...setup(provider), LLM_API_URL: address })).toMatchObject({ result: "redirected" });
+    expect(received).toHaveLength(2);
+    for (const one of received) {
+      expect(one).not.toMatch(/authorization|x-goog-api-key/i);
+      for (const text of [key, name, password, query]) expect(one).not.toContain(text);
+    }
+  });
+
   test("to another path of its own, where the key still counts", async () => {
     sendOn(server, 401, refusalBody());
     expect(await askOn()).toEqual({ result: "key-refused", sentence: keyRefused(401), status: 401 });
@@ -334,6 +353,22 @@ describe.each(EACH)("%s: a server that sends Studio on", (provider) => {
 });
 
 describe("a server that asks for a key when none is set", () => {
+  test.each([["ollama"], ["custom"]] as const)("%s, sent on to another address: no word of a key", async (provider) => {
+    const other = await startAnsweringModelServer();
+    try {
+      other.answer = (response) => response.writeHead(401).end(refusalBody());
+      answerWith((response) => response.writeHead(307, { location: `http://${other.host}/` }).end());
+      expect(await ask({ ...setup(provider), LLM_API_KEY: undefined })).toEqual({
+        result: "redirected",
+        sentence:
+          "The server sent Studio on to another address. Ask whoever runs the server for the address of its API.",
+        status: 401,
+      });
+    } finally {
+      await other.stop();
+    }
+  });
+
   test.each([["ollama"], ["custom"]] as const)("%s", async (provider) => {
     serve(401, refusalBody());
     const answer = await ask({ ...setup(provider), LLM_API_KEY: undefined });

@@ -91,14 +91,14 @@ export async function modelTestAnswer(
     return source.answer;
   }
   const started = performance.now();
-  const tested = await testModel(source, { signal });
-  const works = tested?.result === "ready" || tested?.result === "no-tools";
-  record({
-    result: works ? "success" : "failure",
-    ...names,
-    details: tested?.result ?? "cancelled",
-    duration: Math.round(performance.now() - started),
+  const recordTest = (result: "success" | "failure", found: string): void =>
+    record({ result, ...names, details: found, duration: Math.round(performance.now() - started) });
+  const tested = await testModel(source, { signal }).catch((error: unknown) => {
+    recordTest("failure", "failed");
+    throw error;
   });
+  const works = tested?.result === "ready" || tested?.result === "no-tools";
+  recordTest(works ? "success" : "failure", tested?.result ?? "cancelled");
   if (tested === null) return CANCELLED;
   // The one sentence that is not Studio's word on a result is the reader's, and it quotes the value it refuses.
   const sentence = tested.result === "configuration" ? shownSentence(tested.sentence) : tested.sentence;
