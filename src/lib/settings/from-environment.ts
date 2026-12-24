@@ -5,7 +5,6 @@
  * store in another form that a reader takes for something else is a problem, and is never changed without a word. The
  * copying itself is in ./copy.ts.
  */
-import { egressDecision } from "@/lib/db/egress-decision";
 import { withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import { resolveGeminiChatBaseUrl, resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
 import { acceptedText } from "./accepted";
@@ -13,7 +12,7 @@ import type { EnvironmentCopy } from "./answer";
 import { controlOf, EDITABLE_SETTINGS, type EditableSettingName } from "./definitions";
 import { MODEL_KEY, readModelKey, type StoredRecord } from "./model-key";
 import type { SettingsSnapshot } from "./stored";
-import { needsAddress } from "./stored-source";
+import { guardHoldsAddresses, needsAddress } from "./stored-source";
 import type { Problems } from "./validate";
 import { environmentText } from "./values";
 
@@ -64,7 +63,7 @@ function readsTheSame(name: EditableSettingName, written: string, text: string):
 
 /** Why the private network guard keeps the setting in the environment, or null. */
 function keptByGuard(name: EditableSettingName, text: string): string | null {
-  if (!egressDecision().blocksPrivateHosts) return null;
+  if (!guardHoldsAddresses()) return null;
   if (name === "LLM_API_URL") return "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address stays in the environment.";
   if (name !== "LLM_PROVIDER" || !needsAddress(text) || environmentText("LLM_API_URL") !== undefined) return null;
   return "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so this provider stays in the environment.";
@@ -91,7 +90,7 @@ export function copyOf(name: EditableSettingName, problems: Problems): CopiedTex
 
 /** Whether a copy of the key takes this one with it: not an address the guard keeps in the environment. */
 export function goesWithTheKey(name: (typeof KEY_GOES_TO)[number]): boolean {
-  const staysThere = name === "LLM_API_URL" && egressDecision().blocksPrivateHosts;
+  const staysThere = name === "LLM_API_URL" && guardHoldsAddresses();
   return !(staysThere && environmentText(name) !== undefined);
 }
 
