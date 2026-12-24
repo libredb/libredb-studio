@@ -197,6 +197,19 @@ describe("SQLite settings tables", () => {
     platformTimeoutMs(40_000),
   );
 
+  test("a save that removes all rows but some removes one whose name is NULL as well", () =>
+    withFile(async (file) => {
+      const store = { document: "d", signature: "s" };
+      await withProvider(file, async (provider) => {
+        await provider.saveSettings({ ...store, base: 0, seal: { KEPT: "sealed" }, remove: [] });
+        // SQLite takes NULL for a primary key that is TEXT.
+        outside(file, (database) => database.exec("INSERT INTO settings_secrets (name, sealed) VALUES (NULL, 'x')"));
+        await provider.saveSettings({ ...store, base: 1, seal: {}, remove: { allBut: ["KEPT"] } });
+      });
+      const names = outside(file, (database) => database.prepare("SELECT name FROM settings_secrets").all());
+      expect(names).toEqual([{ name: "KEPT" }]);
+    }));
+
   test("a store that existed before gains both tables, empty", () =>
     withFile(async (file) => {
       outside(file, (database) => {
