@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
 import { AGENT_MINIMUM_WINDOW } from "@/lib/agent/context/window/ranges";
 import { providerOf } from "@/lib/llm/model-defaults";
@@ -184,6 +184,7 @@ export function ModelCard({
   settings: readonly EditedRow[];
   edit: AdminSettings;
   isOff: boolean;
+  action?: ReactNode;
   answer: SettingsAnswer;
   onReadAgain: () => void;
 }) {

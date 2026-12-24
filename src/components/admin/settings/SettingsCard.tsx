@@ -20,6 +20,7 @@ export function SettingsCard({
   edit,
   isOff,
   intro,
+  action,
   extras = {},
   onType = edit.setDraft,
   beforeFields,
@@ -34,6 +35,8 @@ export function SettingsCard({
   isOff: boolean;
   /** A sentence under the heading. */
   intro?: string;
+  /** A button beside the heading. */
+  action?: ReactNode;
   extras?: Readonly<Record<string, FieldExtras>>;
   onType?: (name: string, text: string | null) => void;
   beforeFields?: ReactNode;
@@ -94,9 +97,12 @@ export function SettingsCard({
       onSubmit={save}
       className="@container divide-y divide-hairline rounded-xl border border-hairline bg-panel"
     >
-      <h3 id={id} tabIndex={-1} className="scroll-mt-4 p-4 text-sm font-semibold text-fg outline-none">
-        {label}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+        <h3 id={id} tabIndex={-1} className="scroll-mt-4 text-sm font-semibold text-fg outline-none">
+          {label}
+        </h3>
+        {action}
+      </div>
       {intro !== undefined && <p className="p-4 text-xs text-fg-secondary">{intro}</p>}
       {beforeFields}
       {cardLines(settings).map((line) => (

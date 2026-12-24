@@ -3,6 +3,9 @@
 import { RefreshCw, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
+import { canBeCopied } from "@/components/admin/settings/copy-choices";
+import { CopyDialog } from "@/components/admin/settings/CopyDialog";
+import { CopyToStudio, ENVIRONMENT_HEADING, EnvironmentLines } from "@/components/admin/settings/EnvironmentLines";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { AgentCard } from "@/components/admin/settings/AgentCard";
 import { ModelCard } from "@/components/admin/settings/ModelCard";
@@ -16,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type AdminSettings, useAdminSettings } from "@/hooks/use-admin-settings";
+import { useEnvironmentCopy } from "@/hooks/use-environment-copy";
 import type { SettingGroup, SettingRow, SettingsRecord } from "@/lib/settings/answer";
 
 const HEADING = "settings-heading";
@@ -78,9 +82,13 @@ function SavedLast({ record }: { record: SettingsRecord }) {
   );
 }
 
-function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => void }) {
-  const { view } = edit;
-  const keepFocus = useKeptFocus(edit.saving);
+function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: () => void }) {
+  const { view } = page;
+  const keepFocus = useKeptFocus(page.saving);
+  const copying = useEnvironmentCopy(page, ENVIRONMENT_HEADING);
+  // A card that waits for a new sign-in reads the settings when the tab is shown again, and one request runs at a time:
+  // while the dialog is open, that is the look of the dialog, whichever of them asks first.
+  const edit = copying.open === null ? page : { ...page, readAgain: copying.lookAgain };
 
   if (view.kind === "loading") {
     return (
@@ -137,11 +145,29 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
         <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} onReadAgain={readAgain} />
       )}
       {cards.map(({ group, label, settings: rows }) => {
-        const card = { id: cardId(group), label, settings: rows, edit, isOff };
+        const id = cardId(group);
+        const action = rows.some(canBeCopied) && (
+          <CopyToStudio of={label} id={`${id}-copy`} onClick={() => copying.start(group, `${id}-copy`, id)} />
+        );
+        const card = { id, label, settings: rows, edit, isOff, action };
         if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={readAgain} />;
         if (group === "agent") return <AgentCard key={group} {...card} answer={answer} modelCard={cardId("ai")} />;
         return <SettingsCard key={group} {...card} intro={INTROS[group]} />;
       })}
+      <EnvironmentLines
+        answer={answer}
+        copied={copying.copied}
+        onCopy={(opener) => copying.start(null, opener, HEADING)}
+      />
+      {copying.open !== null && (
+        <CopyDialog
+          open={copying.open}
+          answer={answer}
+          copying={copying}
+          isBusy={edit.saving}
+          hasDrafts={Object.keys(edit.drafts).length > 0}
+        />
+      )}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
       <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />
     </>

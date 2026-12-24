@@ -640,3 +640,19 @@ test("nothing repeats a key: no answer, event, log line or document", async () =
   expect(everything).not.toContain(marker);
   expect(everything).not.toContain(store.sealed[K]);
 });
+
+test("after a copy the provider and the address are said to be used once the key's variable is gone, and then theirs", async () => {
+  Object.assign(process.env, { [K]: aKey(), [P]: "custom", [U]: PROXY });
+  for (const names of [
+    [P, U],
+    [P, U, K],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- the second copy goes over the first.
+    const { settings } = await copy(...names);
+    const rowOf = (name: string) => settings.find((row) => row.name === name);
+    for (const name of [P, U]) {
+      expect(rowOf(name)?.copy?.stored).toBe("same");
+      expect(rowOf(name)?.stored?.usedOnce).toBe(`${K} and ${name} are gone from the environment`);
+    }
+  }
+});
