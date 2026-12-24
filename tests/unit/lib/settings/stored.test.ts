@@ -125,6 +125,11 @@ function atOnce(promise: Promise<unknown>): Promise<boolean> {
 }
 
 const stored = (text: string) => ({ from: "store", text }) as const;
+/** The one line of a refusal: what is wrong with what the store holds, and what is in force instead. */
+const refusal = (cause: string, instead: string, version: number, reason: string) =>
+  `warn "What the settings store holds is not applied: ${cause}. ${instead}." {"route":"stored-settings","version":${version},"reason":"${reason}"}`;
+const CHANGED = "the newest record was changed outside Studio, or the encryption key changed";
+const NONE_STORED = "The settings store holds no version, so the defaults are in force";
 const linesWith = (text: string) => lines.filter((line) => line.includes(text));
 
 describe("when the store is read", () => {
@@ -261,8 +266,9 @@ describe("a store that does not answer", () => {
     clocks.running = 5001;
     await service.upToDate();
     await turns();
-    expect(linesWith("did not answer")).toHaveLength(1);
-    expect(linesWith("connect ECONNREFUSED")).toHaveLength(1);
+    expect(lines).toEqual([
+      'warn "The settings store did not answer. No stored settings are in force." {"route":"stored-settings","reason":"connect ECONNREFUSED"}',
+    ]);
 
     store.failWith(null);
     clocks.running = 10_002;
@@ -274,6 +280,47 @@ describe("a store that does not answer", () => {
     expect(service.read(UPLOAD)).toEqual(stored("5"));
     expect(service.snapshot().failing).toBe(false);
     expect(linesWith("answers again")).toHaveLength(1);
+  });
+
+  test("that answers late is failing until it does, and is worth no line", async () => {
+    const { service } = studio();
+    const release = store.hang();
+    await service.upToDate();
+    expect(service.snapshot().failing).toBe(true);
+    release();
+    await turns();
+    expect(service.snapshot()).toMatchObject({ held: { version: 0 }, failing: false });
+    expect(lines).toEqual([`info "${NONE_STORED}" {"route":"stored-settings"}`]);
+  });
+
+  test("that fails after the wait is worth its line once it has failed", async () => {
+    const { service } = studio();
+    store.failWith(new Error("connect ETIMEDOUT"));
+    const release = store.hang();
+    await service.upToDate();
+    expect(lines).toEqual([]);
+    release();
+    await turns();
+    expect(linesWith("did not answer")).toHaveLength(1);
+    expect(linesWith("connect ETIMEDOUT")).toHaveLength(1);
+  });
+
+  test("an error is quoted up to 300 characters, and one without a message by its code", async () => {
+    const reasons = [
+      [new Error("x".repeat(5000)), "x".repeat(300)],
+      [
+        Object.assign(new AggregateError([new Error("::1"), new Error("127.0.0.1")]), { code: "ECONNREFUSED" }),
+        "ECONNREFUSED",
+      ],
+      [new AggregateError([]), "AggregateError"],
+    ] as const;
+    for (const [error, reason] of reasons) {
+      lines = [];
+      store.failWith(error);
+      // oxlint-disable-next-line no-await-in-loop -- one Studio after the other.
+      await studio().service.upToDate();
+      expect(lines[0]).toEndWith(` ${JSON.stringify({ route: "stored-settings", reason })}`);
+    }
   });
 
   test("leaves the values read last in force", async () => {
@@ -342,7 +389,7 @@ describe("a save", () => {
     await check;
     expect(await save).toEqual({ kind: "saved", version: 8, inForce: true });
     expect(service.snapshot()).toMatchObject({ held: { version: 8 }, refused: null });
-    expect(linesWith("not in force")).toEqual([]);
+    expect(linesWith("not applied")).toEqual([]);
   });
 
   test("two saves of one base: one is saved, one is a conflict with its number", async () => {
@@ -411,6 +458,15 @@ describe("a save", () => {
     expect(service.read(UPLOAD)).toEqual(reading);
   });
 
+  test("a save that cannot be signed is an error, and nothing is sent", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    process.env.STORAGE_ENCRYPTION_KEY = "short";
+    resetStorageEncryptionKey();
+    await expect(service.write(change(0))).rejects.toThrow("STORAGE_ENCRYPTION_KEY is too short");
+    expect(store.rows).toEqual([]);
+  });
+
   test("times rise along the versions whatever the clocks say", async () => {
     const studios = [0, HOUR, -HOUR].map((off) => studio({ wall: START + off, running: 0 }));
     for (let round = 0; round < 6; round += 1) {
@@ -459,12 +515,13 @@ describe("what is in force", () => {
     expect(service.snapshot()).toEqual({ held: null, storeVersion: 0, refused: null, sealed: {}, failing: false });
   });
 
-  test("an empty store leaves every setting at its default, and says nothing", async () => {
+  test("an empty store leaves every setting at its default, and says so once", async () => {
     const { service } = studio();
     await service.upToDate();
     expect(service.read(UPLOAD)).toEqual({ from: "default" });
     expect(service.snapshot().held).toEqual({ version: 0, at: null, by: null, values: {}, secrets: {} });
-    expect(lines).toEqual([]);
+    await service.readNow();
+    expect(lines).toEqual([`info "${NONE_STORED}" {"route":"stored-settings"}`]);
   });
 
   test("a stored value is in force, and a name the record does not hold has its default", async () => {
@@ -525,9 +582,7 @@ describe("control 3.51: a record Studio did not sign is not applied", () => {
       storeVersion: 2,
       refused: { reason: "changed", genuine: null, shown: { [UPLOAD]: "6" } },
     });
-    expect(linesWith("not in force")).toEqual([
-      'warn "The stored settings are not in force: they were changed outside Studio, or its encryption key changed" {"route":"stored-settings","version":2,"reason":"changed","inForce":2}',
-    ]);
+    expect(linesWith("not applied")).toEqual([refusal(CHANGED, "Version 2 stays in force", 2, "changed")]);
 
     store.rows = [before];
     await service.readNow();
@@ -544,6 +599,47 @@ describe("control 3.51: a record Studio did not sign is not applied", () => {
     expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "refused" });
     // Also a setting the record does not name, since nobody can say what it held.
     expect(service.read(DOWNLOAD)).toEqual({ from: "unknown", reason: "refused" });
+    expect(lines).toEqual([refusal(CHANGED, "No stored settings are in force", 2, "changed")]);
+
+    // Deleting the refused rows brings the defaults, which is worth a warning.
+    lines = [];
+    store.rows = [];
+    await service.readNow();
+    expect(service.read(UPLOAD)).toEqual({ from: "default" });
+    expect(lines).toEqual([`warn "${NONE_STORED}" {"route":"stored-settings"}`]);
+  });
+
+  test("a store that was empty keeps the defaults when a record is refused", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    store.rows = [{ ...genuine(1), signature: "outside" }];
+    await service.readNow();
+    expect(linesWith("not applied")).toEqual([refusal(CHANGED, "The defaults stay in force", 1, "changed")]);
+  });
+
+  test("an unusable key is another failure than a store that does not answer", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    const { service } = studio();
+    store.failWith(new Error("connect ECONNREFUSED"));
+    await service.readNow();
+    const key = process.env.STORAGE_ENCRYPTION_KEY!;
+    process.env.STORAGE_ENCRYPTION_KEY = "short";
+    resetStorageEncryptionKey();
+    store.failWith(null);
+    expect(await service.readNow()).toBe(false);
+    expect(await service.readNow()).toBe(false);
+    expect(service.snapshot()).toMatchObject({ held: null, refused: null, failing: true });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toStartWith('warn "The settings store did not answer. ');
+    expect(lines[1]).toStartWith('warn "The stored settings could not be checked. No stored settings are in force."');
+    expect(lines[1]).toContain("STORAGE_ENCRYPTION_KEY is too short");
+
+    process.env.STORAGE_ENCRYPTION_KEY = key;
+    resetStorageEncryptionKey();
+    expect(await service.readNow()).toBe(true);
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+    expect(linesWith("can be checked again")).toHaveLength(1);
+    expect(linesWith("answers again")).toEqual([]);
   });
 
   test("a record signed with another key is refused", async () => {
@@ -579,7 +675,8 @@ describe("control 3.51: a record Studio did not sign is not applied", () => {
     await service.upToDate();
     expect(service.snapshot().refused).toEqual({ reason: "newer", genuine: null, shown: null });
     expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "refused" });
-    expect(linesWith("newer Studio")).toHaveLength(1);
+    const cause = "a newer Studio saved the newest record in a form this version cannot read";
+    expect(lines).toEqual([refusal(cause, "No stored settings are in force", 1, "newer")]);
   });
 });
 
@@ -607,6 +704,10 @@ describe("rows that were deleted or replaced", () => {
       sealed: {},
       refused: { reason: "deleted", genuine: null, shown: null },
     });
+    const cause = "the newest versions were deleted outside Studio";
+    expect(linesWith("not applied")).toEqual(
+      [2, 0].map((version) => refusal(cause, "Version 3 stays in force", version, "deleted")),
+    );
 
     store.rows = all;
     await service.readNow();
@@ -633,6 +734,8 @@ describe("rows that were deleted or replaced", () => {
         held: { version: 3 },
         refused: { reason: "older", genuine: { version, by: "eve@example.com" }, shown: { [UPLOAD]: "9" } },
       });
+      const cause = "the newest record is not later than the one in force";
+      expect(lines.at(-1)).toBe(refusal(cause, "Version 3 stays in force", version, "older"));
     }
   });
 

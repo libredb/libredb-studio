@@ -65,7 +65,7 @@ export interface SettingsSnapshot {
   readonly refused: RefusedSettings | null;
   /** Every row of `settings_secrets` at the last good read, by name, whether a record names it or not. Never to be logged. */
   readonly sealed: Readonly<Record<string, string>>;
-  /** Whether the last check failed or came late. */
+  /** Whether the last check failed, or has run for longer than a caller waits. */
   readonly failing: boolean;
 }
 
@@ -96,9 +96,12 @@ export type WriteOutcome =
 
 export interface StoredSettingsService extends StoredSettingsReader {
   snapshot(): SettingsSnapshot;
-  /** Reads the store afresh; false when it did not answer within the wait. */
+  /** Reads the store afresh; false when it did not answer within the wait, or its answer could not be checked. */
   readNow(): Promise<boolean>;
-  /** Writes the version after `change.base`. Throws a RangeError when no version can follow it. */
+  /**
+   * Writes the version after `change.base`. Throws a RangeError when no version can follow it, and the error of the
+   * storage key when it cannot sign the document; nothing was sent then.
+   */
   write(change: SettingsChange): Promise<WriteOutcome>;
 }
 
@@ -119,11 +122,21 @@ const WAIT_MS = 2000;
 const LOG = { route: "stored-settings" } as const;
 
 const REFUSED_BECAUSE: Readonly<Record<RefusedReason, string>> = {
-  changed: "they were changed outside Studio, or its encryption key changed",
-  deleted: "versions of them were deleted outside Studio",
-  older: "they were replaced outside Studio by an older version",
-  newer: "a newer Studio saved them in a form this version cannot read",
+  changed: "the newest record was changed outside Studio, or the encryption key changed",
+  deleted: "the newest versions were deleted outside Studio",
+  older: "the newest record is not later than the one in force",
+  newer: "a newer Studio saved the newest record in a form this version cannot read",
 };
+
+/** How a check fails, with the line for it and the one that ends it. */
+const FAILURES = {
+  unanswered: ["The settings store did not answer", "The settings store answers again"],
+  /** The store answered, and the storage key cannot be used. */
+  unchecked: ["The stored settings could not be checked", "The stored settings can be checked again"],
+} as const;
+
+/** The most characters of an error's text in a log line. */
+const REASON_MAX = 300;
 
 const NEVER_SAVED: HeldSettings = Object.freeze({ version: 0, at: null, by: null, values: {}, secrets: {} });
 
@@ -141,7 +154,12 @@ const sameRow = (a: SettingsVersionRow | null, b: SettingsVersionRow | null): bo
   a === b ||
   (a !== null && b !== null && a.version === b.version && a.document === b.document && a.signature === b.signature);
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** An error's message, or its code where it has none, as the AggregateError of a host with two addresses. */
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error).slice(0, REASON_MAX);
+  const { code } = error as { code?: unknown };
+  return (error.message || (typeof code === "string" ? code : error.name)).slice(0, REASON_MAX);
+}
 
 export function createStoredSettings({
   open,
@@ -156,6 +174,8 @@ export function createStoredSettings({
   let refused: RefusedSettings | null = null;
   let sealed: Readonly<Record<string, string>> = {};
   let failing = false;
+  /** The failure the log speaks of; null when it speaks of none. */
+  let logged: keyof typeof FAILURES | null = null;
   let running: Check | null = null;
   /** When the last check began, by `elapsed`; null when the next caller has to read whatever the time. */
   let began: number | null = null;
@@ -180,6 +200,11 @@ export function createStoredSettings({
     return { held: { version, at, by, values, secrets }, refused: null };
   }
 
+  function inForce(): string {
+    if (held === null) return "No stored settings are in force.";
+    return held.version === 0 ? "The defaults stay in force." : `Version ${held.version} stays in force.`;
+  }
+
   function take(stored: StoredSettings): void {
     const { newest } = stored;
     if (lastRow === undefined || !sameRow(newest, lastRow)) {
@@ -187,15 +212,14 @@ export function createStoredSettings({
       const version = newest?.version ?? 0;
       if (judged.refused !== null) {
         const { reason } = judged.refused;
-        logger.warn(`The stored settings are not in force: ${REFUSED_BECAUSE[reason]}`, {
-          ...LOG,
-          version,
-          reason,
-          inForce: held?.version ?? "none",
-        });
+        const said = `What the settings store holds is not applied: ${REFUSED_BECAUSE[reason]}. ${inForce()}`;
+        logger.warn(said, { ...LOG, version, reason });
       } else {
-        // A store nobody saved in is not worth a line, unless it ends a refusal.
-        if (version > 0 || refused !== null) logger.info("The stored settings are in force", { ...LOG, version });
+        const none = "The settings store holds no version, so the defaults are in force";
+        if (version > 0) logger.info("The stored settings are in force", { ...LOG, version });
+        else if (refused === null) logger.info(none, LOG);
+        // Rows this process saw are gone.
+        else logger.warn(none, LOG);
         held = judged.held;
         heldRow = newest;
       }
@@ -205,21 +229,29 @@ export function createStoredSettings({
     ({ sealed } = stored);
   }
 
-  function setFailing(reason: string): void {
-    if (failing) return;
+  /** Ends a check that failed. False, as `readStore` answers. */
+  function failed(how: keyof typeof FAILURES, error: unknown): false {
     failing = true;
-    logger.warn("The settings store did not answer, so the settings read last stay in force", { ...LOG, reason });
+    if (logged !== how) logger.warn(`${FAILURES[how][0]}. ${inForce()}`, { ...LOG, reason: reasonOf(error) });
+    logged = how;
+    return false;
   }
 
   async function readStore(): Promise<boolean> {
+    let stored: StoredSettings;
     try {
       const store = await open();
-      take(await store.readNewestSettings());
+      stored = await store.readNewestSettings();
     } catch (error) {
-      setFailing(messageOf(error));
-      return false;
+      return failed("unanswered", error);
     }
-    if (failing) logger.info("The settings store answers again", LOG);
+    try {
+      take(stored);
+    } catch (error) {
+      return failed("unchecked", error);
+    }
+    if (logged !== null) logger.info(FAILURES[logged][1], LOG);
+    logged = null;
     failing = false;
     return true;
   }
@@ -229,7 +261,8 @@ export function createStoredSettings({
     began = elapsed();
     const late = Promise.withResolvers<void>();
     const timer = setTimeout(() => {
-      setFailing(`no answer within ${waitMs} ms`);
+      // Callers stop waiting; the log waits for how the check ends.
+      failing = true;
       late.resolve();
     }, waitMs);
     const done = readStore().finally(() => {
@@ -274,13 +307,14 @@ export function createStoredSettings({
     const version = versionAfter(base);
     const written: SettingsDocument = { v: 1, version, at: timeOfSave(), by, action, changed, values, secrets };
     const document = JSON.stringify(written);
+    const signature = signDocument(document);
     try {
       const store = await open();
-      await store.saveSettings({ base, document, signature: signDocument(document), seal, remove });
+      await store.saveSettings({ base, document, signature, seal, remove });
     } catch (error) {
       if (error instanceof SettingsConflict) return { kind: "conflict", version: error.version };
       began = null;
-      logger.warn("The settings store did not confirm a save", { ...LOG, version, reason: messageOf(error) });
+      logger.warn("The settings store did not confirm a save", { ...LOG, version, reason: reasonOf(error) });
       return { kind: "unconfirmed" };
     }
     const readBack = await readNow();
