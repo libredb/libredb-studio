@@ -530,10 +530,10 @@ mock.module("@/components/agent/AgentPanel", () => ({
     capturedAgentPanelProps = props;
     return React.createElement("div", { "data-testid": "agent-panel" });
   },
-  AgentNotSetUp: ({ details }: { details: string }) => {
+  AgentNotSetUp: ({ cause, details }: { cause: string; details: string }) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
-    return React.createElement("div", { "data-testid": "agent-not-set-up" }, details);
+    return React.createElement("div", { "data-testid": "agent-not-set-up" }, `${cause}: ${details}`);
   },
 }));
 
@@ -3833,12 +3833,15 @@ describe("Studio", () => {
     expect(capturedMobileNavProps.onOpenAgent).toBeUndefined();
   });
 
-  test("a server without a model says so to an administrator and shows nobody else anything", async () => {
-    const answer = { enabled: false, reason: "NO_MODEL_CONFIGURED", detail: "LLM_PROVIDER is not set." };
+  test.each([
+    ["NO_MODEL_CONFIGURED", "model-not-set-up"],
+    ["SETTINGS_UNKNOWN", "settings-unknown"],
+  ])("%s is said to an administrator and nobody else is shown anything", async (reason, cause) => {
+    const answer = { enabled: false, reason, detail: "LLM_PROVIDER is not known." };
     const fetchMock = mock(async () => new Response(JSON.stringify(answer), { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const { findByTestId, queryByTestId, unmount } = render(<Studio />);
-    expect((await findByTestId("agent-not-set-up")).textContent).toBe("LLM_PROVIDER is not set.");
+    expect((await findByTestId("agent-not-set-up")).textContent).toBe(`${cause}: LLM_PROVIDER is not known.`);
     expect(queryByTestId("agent-panel")).toBeNull();
     expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
     expect(capturedMobileNavProps.onOpenAgent).toBeDefined();

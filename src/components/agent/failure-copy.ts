@@ -48,6 +48,10 @@ const NO_TIME: FailureWords = { says: "The model did not answer in time.", actio
 /** Total over the causes: a new reason of the server's does not compile until it has its words here. */
 const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-not-set-up": { says: "No model is set up on this server.", action: "details" },
+  "settings-unknown": {
+    says: "Studio cannot use its stored settings, so it does not know which model to ask.",
+    action: "details",
+  },
   "model-unreachable": { says: "The model server did not answer.", action: "ask-again" },
   "model-rate-limited": { says: "The model provider is limiting requests. Wait a minute.", action: "ask-again" },
   "model-unauthorized": { says: "The model provider refused Studio's key.", action: "details" },

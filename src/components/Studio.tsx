@@ -823,11 +823,11 @@ export default function Studio() {
 
   // === The agent ===
   // Discovered at runtime the way the storage mode is: the pages are statically prerendered, so a build-time read would
-  // answer for the build rather than for the operator's container. Off, and absent, until it answers. Without a model an
-  // administrator is told so, and nobody else sees anything (#3891).
+  // answer for the build rather than for the operator's container. Off, and absent, until it answers. Without a model, or
+  // while its settings are not known, an administrator is told so, and nobody else sees anything (#3891).
   const agentCapability = useAgentCapability();
   const agentEnabled = agentCapability.enabled;
-  const agentMissing = isAdmin ? agentCapability.noModel : null;
+  const agentMissing = isAdmin ? agentCapability.missing : null;
   const showsAgent = agentEnabled || agentMissing !== null;
 
   // The rows of an answer open in the bottom panel that already draws rows, always by a press. Which of its surfaces is
@@ -1608,7 +1608,7 @@ export default function Studio() {
         onSignIn={signInAgain}
       />
     ) : (
-      <AgentNotSetUp details={agentMissing} sheet={agentSheet} />
+      <AgentNotSetUp cause={agentMissing.cause} details={agentMissing.details} sheet={agentSheet} />
     );
 
   const tabBarTabs = useTabSummaries(tabMgr.tabs);
