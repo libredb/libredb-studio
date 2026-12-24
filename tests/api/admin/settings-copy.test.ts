@@ -13,6 +13,7 @@ import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
+import { comparisonCount } from "@/lib/auth-compare";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import type { SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
@@ -364,6 +365,15 @@ describe("nothing in force changes by a copy, nor by deleting the lines", () => 
   });
 });
 
+test("the key of the environment is compared in constant time, for its row and for the copy", async () => {
+  process.env[K] = aKey();
+  await copy(K);
+  const before = comparisonCount();
+  await copy(K);
+  // Once for the plan and once for the row.
+  expect(comparisonCount() - before).toBe(2);
+});
+
 test("an equal value writes nothing, the key too", async () => {
   const key = aKey();
   Object.assign(process.env, { [K]: key, [P]: "openai", [UPLOAD]: "5" });
@@ -407,6 +417,28 @@ describe("a copy that is refused", () => {
       }),
       { reason: "settings_invalid", target: "version 0", details: [DOWNLOAD, UPLOAD, E, M].join(", ") },
     );
+  });
+
+  test("a value the page does not show is neither stored nor in the answer", async () => {
+    const marker = randomUUID();
+    const hidden = "Studio does not show this value, because it may hold a password or a key, so it is not copied.";
+    process.env[UPLOAD] = "5";
+    for (const [name, text] of [
+      [M, `ada:${marker}@h.test/m`],
+      [M, `h.test/m?key=${marker}`],
+      [M, `m#${marker}`],
+      [U, `https://h.test/v1/k:${marker}@x`],
+      [U, `https://h.test/@${marker}:8/x`],
+    ]) {
+      process.env[name] = text;
+      // oxlint-disable-next-line no-await-in-loop -- one event for each.
+      await refused({ baseVersion: 0, names: [UPLOAD, name] }, 400, invalid({ [name]: hidden }), {
+        reason: "settings_invalid",
+      });
+      delete process.env[name];
+    }
+    process.env[M] = `m#${marker}`;
+    expect(JSON.stringify([await copy(UPLOAD), store.rows, written])).not.toContain(marker);
   });
 
   test("an effort is judged with the stored provider it is used with", async () => {

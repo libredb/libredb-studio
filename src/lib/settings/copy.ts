@@ -2,13 +2,15 @@
  * What POST /api/admin/settings/copy does: it stores the values some variables of the environment hold, all of them or
  * nothing, through the steps of ./change.ts.
  *
- * Nothing in force changes by it, because a variable wins over a stored value, and nothing changes either once the
- * variables that `environmentCopies` calls removable are gone. The key goes together with its provider and its address:
+ * Nothing in force on this server changes by it, because a variable wins over a stored value, and nothing changes either
+ * once the variables that `environmentCopies` calls removable are gone. A server on the same store without the variables
+ * uses the copied values at once. The key goes together with its provider and its address:
  * it is sealed for the two in force, and a stored one that is not in force is removed, since it would come into force
  * with the key's variable gone.
  */
 import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
 import type { UserPayload } from "@/lib/auth";
+import { secretsMatch } from "@/lib/auth-compare";
 import type { SettingsCopy } from "./answer";
 import {
   answerRefusal,
@@ -63,7 +65,7 @@ function copiedSettings(held: StoredRecord, names: readonly EditableSettingName[
   const changed = changedSettings(held, { set: places, unset });
   // Each sealing has a text of its own, so the same key is not sealed again where the stored one opens for the result.
   const stored = readModelKey(changed.record);
-  const holdsIt = key === undefined || (stored.from === "store" && stored.text === key);
+  const holdsIt = key === undefined || (stored.from === "store" && secretsMatch(stored.text, key));
   const result = holdsIt ? changed : changedSettings(held, { set, unset });
   return { ...result, problems: { ...result.problems, ...problems } };
 }

@@ -141,7 +141,7 @@ describe("copyOf", () => {
     ],
     [M]: [
       ["GPT-4o", "GPT-4o"],
-      ["accounts/a/models/m#d1", "accounts/a/models/m#d1"],
+      ["accounts/a/models/m-d1", "accounts/a/models/m-d1"],
       ["a name", "a name"],
     ],
     [U]: [
@@ -199,7 +199,8 @@ describe("copyOf", () => {
 
   const OTHERWISE = "Studio uses the space around this value too. Write it without the space in the environment first.";
   const ELSEWHERE =
-    "Once stored, this address would lead to another place than it does now. Write it in the environment first with nothing but one slash behind its path: no space, no ? and no #.";
+    "Once stored, this address would lead to another place than it does now. Write it in the environment first with nothing but one slash behind its path.";
+  const HIDDEN = "Studio does not show this value, because it may hold a password or a key, so it is not copied.";
   const TYPE_BYTES = "Type a whole number of bytes, or 0: uploads are off.";
 
   test.each<[EditableSettingName, string, string]>([
@@ -218,12 +219,18 @@ describe("copyOf", () => {
     [M, "gpt\u200B", "A value cannot hold a character that is not visible, such as a zero-width space."],
     // The chat puts its path behind the text as it stands.
     [U, "https://h.test/v1 ", ELSEWHERE],
-    [U, "https://h.test/v1?", ELSEWHERE],
-    [U, "https://h.test/v1#", ELSEWHERE],
+    [U, "https://h.test/v1?", HIDDEN],
+    [U, "https://h.test/v1#", HIDDEN],
     [U, "https://h.test/v1//", ELSEWHERE],
     [U, "https://h.test/v1beta/.", ELSEWHERE],
-    [U, "https://h.test/v1?key=a", "An address cannot hold a query or a fragment."],
-    [U, "https://ada:b@h.test/v1", "An address cannot hold a user name or a password. A key goes into the key field."],
+    [U, "https://h.test/v1?key=a", HIDDEN],
+    [U, "https://ada:b@h.test/v1", HIDDEN],
+    // A save would take each of these.
+    [U, "https://h.test/v1/k:b@x", HIDDEN],
+    [U, "https://h.test/@b:8/x", HIDDEN],
+    [M, "ada:b@h.test/m", HIDDEN],
+    [M, "h.test/m?key=b", HIDDEN],
+    [M, "accounts/a/models/m#d1", HIDDEN],
     [U, "localhost:11434/v1", "Type an address that begins with http:// or https://."],
     [U, "http://169.254.169.254/v1", "Studio does not send questions to a link-local address."],
     [E, "low", "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the gemini provider."],
@@ -275,6 +282,11 @@ describe("copyOf", () => {
         expect(JSON.stringify(copied(name)), name).not.toContain(marker);
       }
     }
+  });
+
+  test("a key has no value that is shown, so the shape of a credential does not stop it", () => {
+    process.env[K] = "ada:b@h.test/m#1";
+    expect(copied(K)).toEqual({ text: "ada:b@h.test/m#1" });
   });
 
   test("with the private network guard on the address stays, and so does a provider that needs one", () => {

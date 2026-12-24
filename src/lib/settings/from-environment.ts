@@ -5,12 +5,14 @@
  * store in another form that a reader takes for something else is a problem, and is never changed without a word. The
  * copying itself is in ./copy.ts.
  */
+import { secretsMatch } from "@/lib/auth-compare";
 import { withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import { resolveGeminiChatBaseUrl, resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
 import { acceptedText } from "./accepted";
 import type { EnvironmentCopy } from "./answer";
 import { controlOf, EDITABLE_SETTINGS, type EditableSettingName } from "./definitions";
 import { MODEL_KEY, readModelKey, type StoredRecord } from "./model-key";
+import { mayBeShown, shownSentence } from "./shown";
 import type { SettingsSnapshot } from "./stored";
 import { guardHoldsAddresses, needsAddress } from "./stored-source";
 import type { Problems } from "./validate";
@@ -26,7 +28,9 @@ const SPACE_IS_USED =
   "Studio uses the space around this value too. Write it without the space in the environment first.";
 
 const ANOTHER_ADDRESS =
-  "Once stored, this address would lead to another place than it does now. Write it in the environment first with nothing but one slash behind its path: no space, no ? and no #.";
+  "Once stored, this address would lead to another place than it does now. Write it in the environment first with nothing but one slash behind its path.";
+
+const NOT_SHOWN = "Studio does not show this value, because it may hold a password or a key, so it is not copied.";
 
 /** What each caller of the model puts its own path behind: the chat, the agent's client, and the two of Gemini. */
 const ADDRESS_USES: readonly ((address: string) => string | undefined)[] = [
@@ -77,6 +81,8 @@ function keptByGuard(name: EditableSettingName, text: string): string | null {
 export function copyOf(name: EditableSettingName, problems: Problems): CopiedText | null {
   const written = environmentText(name);
   if (written === undefined) return null;
+  // The store keeps a copy for good and the page shows it. A key is sealed and shown nowhere.
+  if (name !== MODEL_KEY && !mayBeShown(written)) return { problem: NOT_SHOWN };
   const accepted = acceptedText(name, written);
   const kept = keptByGuard(name, "text" in accepted ? accepted.text : "");
   if (kept !== null) return { problem: kept };
@@ -102,7 +108,8 @@ function holdsAnotherPlace({ values }: StoredRecord): boolean {
 function storedKey(record: StoredRecord, copy: CopiedText): EnvironmentCopy["stored"] {
   if (record.secrets[MODEL_KEY] === undefined) return "none";
   const key = readModelKey(record);
-  const same = key.from === "store" && "text" in copy && key.text === copy.text && !holdsAnotherPlace(record);
+  const same =
+    key.from === "store" && "text" in copy && secretsMatch(key.text, copy.text) && !holdsAnotherPlace(record);
   return same ? "same" : "other";
 }
 
@@ -132,10 +139,11 @@ export function environmentCopies(
   );
   const key = copies.get(MODEL_KEY);
   // While the key's variable stays, a stored provider or address is not used, and the key would go to the default one.
-  const keyCanGo = key === undefined || storedKey(record, key) === "same";
+  const keyStored = key && storedKey(record, key);
+  const keyCanGo = key === undefined || keyStored === "same";
   return new Map(
     [...copies].map(([name, copy]) => {
-      const stored = name === MODEL_KEY ? storedKey(record, copy) : storedText(record, name, copy);
+      const stored = (name === MODEL_KEY && keyStored) || storedText(record, name, copy);
       const waitsForTheKey = KEY_GOES_TO.some((place) => place === name) && !keyCanGo;
       const own = "problem" in copy ? copy.problem : null;
       const beside = name === MODEL_KEY && stored !== "same" ? problemBesideTheKey(copies) : null;

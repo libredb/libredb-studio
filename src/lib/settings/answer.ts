@@ -64,7 +64,10 @@ export interface EnvironmentCopy {
   readonly stored: "none" | "other" | "same";
   /** Why it cannot be copied, or null. It repeats no part of the value. */
   readonly problem: string | null;
-  /** Whether the variable can go: with every variable marked so deleted at once, everything in force stays as it is. */
+  /**
+   * Whether the variable can go from the environment of the server that answers: with every variable marked so deleted at
+   * once, everything in force there stays as it is.
+   */
   readonly removable: boolean;
 }
 
