@@ -174,6 +174,8 @@ describe("the settings of the server", () => {
     expect(row("LIBREDB_MCP_URL")).toMatchObject({ source: "launcher", value: address, isSet: true });
     process.env.LIBREDB_MCP_URL = "   ";
     expect(row("LIBREDB_MCP_URL")).toMatchObject({ source: "launcher", value: address, isSet: true });
+    process.env[MCP_DEFAULT_URL_ENV] = "http://ada:secret@127.0.0.1:3000/api/mcp";
+    expect(row("LIBREDB_MCP_URL")).toMatchObject({ source: "launcher", value: null, isSet: true });
     process.env.LIBREDB_MCP_URL = "https://studio.example.com/api/mcp";
     expect(row("LIBREDB_MCP_URL")).toMatchObject({
       source: "environment",

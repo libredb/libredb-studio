@@ -3,7 +3,13 @@
  * label written in words, each replaceable and each removable with null, plus tokens minted at run
  * time with the test JWT_SECRET, never committed ones.
  */
-import { MCP_ENABLED_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV, MCP_URL_ENV } from "@/lib/mcp/config";
+import {
+  MCP_DEFAULT_URL_ENV,
+  MCP_ENABLED_ENV,
+  MCP_TOKEN_LABEL_ENV,
+  MCP_TOKEN_TTL_DAYS_ENV,
+  MCP_URL_ENV,
+} from "@/lib/mcp/config";
 import { mintMcpToken, type McpTokenOwner } from "@/lib/mcp/token";
 import { MCP_TEST_URL } from "./mcp-harness";
 
@@ -20,6 +26,8 @@ export function useMcpChannel(overrides: ChannelOverrides = {}): () => void {
   const values: Array<[string, string | null]> = [
     [MCP_ENABLED_ENV, overrides.enabled === undefined ? "true" : overrides.enabled],
     [MCP_URL_ENV, overrides.url === undefined ? MCP_TEST_URL : overrides.url],
+    // With `url: null` there is no address at all, whatever the shell of the test run holds.
+    [MCP_DEFAULT_URL_ENV, null],
     [MCP_TOKEN_LABEL_ENV, overrides.label === undefined ? TEST_CHANNEL_LABEL : overrides.label],
     [MCP_TOKEN_TTL_DAYS_ENV, overrides.ttlDays === undefined ? null : overrides.ttlDays],
   ];
