@@ -627,11 +627,13 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     const answer = over([...beside, environmentRow(UP)]);
     const invalid = refusal(400, "settings-invalid", "Nothing was saved.", { problems: { [DOWNLOAD]: "Type less." } });
     const first = await overASave(answer, { json: answer });
-    const focused = document.activeElement as HTMLElement;
-    focused.blur();
+    let taken = 0;
+    first.view.getByLabelText("Largest download").addEventListener("focus", () => (taken += 1));
+    (document.activeElement as HTMLElement).blur();
     await first.reply(invalid);
     expect(first.view.getByText("Type less.")).not.toBeNull();
-    expect(document.activeElement?.id).not.toBe(`setting-${DOWNLOAD}`);
+    // Not for a moment either: the dialog would take the keyboard back from it.
+    expect(taken).toBe(0);
     cleanup();
 
     const { dialog, reply } = await overASave(answer, { json: answer });

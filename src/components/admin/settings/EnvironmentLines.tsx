@@ -13,9 +13,8 @@ const linesOf = (rows: readonly SettingRow[]) => `the ${rows.length > 1 ? "lines
 const are = (rows: readonly SettingRow[]) => (rows.length > 1 ? "are" : "is");
 const savedValues = (rows: readonly SettingRow[]) => `the saved ${rows.length > 1 ? "values" : "value"}`;
 
-/** Whether nothing but another text in the environment helps: Studio does not take the one that is there as it is. */
-const isToCorrect = ({ problem, control, copy }: CopyRow): boolean =>
-  copy.problem !== null && (problem !== null || control?.kind === "switch");
+/** Whether only another text helps a line that is neither copied nor can go: Studio does not take the one there as it is. */
+const isToCorrect = ({ problem, control }: CopyRow): boolean => problem !== null || control?.kind === "switch";
 
 /** What is wrong with a line that has to be corrected, and what to do about it. */
 function correction(row: CopyRow, isKeyThere: boolean): string {
