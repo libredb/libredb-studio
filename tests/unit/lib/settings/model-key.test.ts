@@ -83,6 +83,10 @@ describe("the destination of a key", () => {
     expect(sameDestination(stored, values("openai", "https://api.openai.com:443/v1/"))).toBe(true);
     expect(sameDestination(stored, values("custom", "https://api.openai.com/v1"))).toBe(false);
     expect(sameDestination(stored, values("openai", "https://proxy.test"))).toBe(false);
+    // Only the provider differs: neither has an address of its own here, and both have the same one.
+    expect(sameDestination(stored, values("gemini", null))).toBe(false);
+    const address = "http://llm.test/v1";
+    expect(sameDestination(values("custom", address), values("ollama", address))).toBe(false);
   });
 });
 
