@@ -80,6 +80,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts, Audit, Provider packages and Settings tabs, for the admin role only; with OIDC sign-in and server storage a Storage owners tab decides whose the saved work of earlier versions is ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)); with `LIBREDB_PROVIDER_INSTALL=store` the Provider packages tab installs provider packages from the verified catalog ([PROVIDER_HOST.md](PROVIDER_HOST.md)).
 - **Settings:** every setting `.env.example` documents for the server, by group and with a search: its value, or for a secret only that it is set, where the value comes from and how to change it.
   With server storage, an administrator sets up the AI model and changes the switches of the agent and its model call timeout, the rate limits and the file limits there: a saved value needs no restart, and one set in the environment wins and locks its field.
+  Settings that stand in the environment are copied to Studio there, and the page lists the lines of the environment that can go afterwards.
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
