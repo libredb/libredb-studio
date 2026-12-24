@@ -162,6 +162,20 @@ describe("when the store is read", () => {
     expect(store.reads).toBe(2);
   });
 
+  test("the clock between checks is one the wall clock does not move", async () => {
+    let time = START;
+    const wall = spyOn(Date, "now").mockImplementation(() => time);
+    try {
+      const service = createStoredSettings({ open: async () => store, waitMs: WAIT });
+      await service.upToDate();
+      time += HOUR;
+      await service.upToDate();
+    } finally {
+      wall.mockRestore();
+    }
+    expect(store.reads).toBe(1);
+  });
+
   test("a read afresh is a read however recent the last check is, and two at once never overlap", async () => {
     const { service } = studio();
     await service.upToDate();
@@ -365,6 +379,19 @@ describe("a save", () => {
     const outcome = await service.write(change(1, { values: { [UPLOAD]: "7" } }));
     expect(outcome).toEqual({ kind: "saved", version: 2, inForce: false });
     expect(service.read(UPLOAD)).toEqual(stored("5"));
+  });
+
+  test("a save changed outside Studio before it was read back is saved and not in force", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    const save = store.saveSettings.bind(store);
+    store.saveSettings = async (write) => {
+      await save(write);
+      edit('"7"', '"8"');
+    };
+    const outcome = await service.write(change(0, { values: { [UPLOAD]: "7" } }));
+    expect(outcome).toEqual({ kind: "saved", version: 1, inForce: false });
+    expect(service.read(UPLOAD)).toEqual({ from: "default" });
   });
 
   test("times rise along the versions whatever the clocks say", async () => {
