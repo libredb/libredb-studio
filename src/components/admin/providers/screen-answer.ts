@@ -70,11 +70,9 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     installerOutput?: string[];
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
-  const retryAfter = response.status === 429 ? response.headers.get("retry-after") : null;
-  const sentence = retryAfter === null ? answer.error : `${answer.error} Try again in ${retryAfter} seconds.`;
   return {
     ok: false,
-    failure: failure(response.status, sentence, {
+    failure: failure(response.status, answer.error, {
       reason: typeof answer.reason === "string" ? answer.reason : null,
       refusals: answer.refusals ?? [],
       reasons: answer.reasons ?? [],

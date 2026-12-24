@@ -19,7 +19,7 @@ function SettingValue({ setting }: { setting: SettingRow }) {
   return setting.isSet ? <span className="text-fg">Set</span> : <span className="text-fg-muted">Not set</span>;
 }
 
-/** The settings of one group: each with its label, name and help, and beside them its value, source and how to change it. */
+/** The settings of one group: each with its label, name and help, and beside them its value and source. */
 export function SettingsTable({ labelledBy, settings }: { labelledBy: string; settings: readonly SettingRow[] }) {
   return (
     <div className="rounded-xl border border-hairline bg-panel">
@@ -51,7 +51,7 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                     )}
                   </div>
                   {setting.isSet && !setting.secret && setting.value === null && (
-                    <p className="text-xs text-fg-muted">Not shown, because it may hold a user name or password.</p>
+                    <p className="text-xs text-fg-muted">Not shown, because it may hold a password or a key.</p>
                   )}
                   {setting.isSet && setting.default !== null && (
                     <p className="text-xs break-all text-fg-muted">{`Default: ${setting.default}`}</p>
@@ -59,11 +59,7 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                   {setting.problem !== null && (
                     <p className="text-xs break-words text-warning">{`${setting.problem}.`}</p>
                   )}
-                  <p className="text-xs text-fg-muted">
-                    {setting.fixedAtBuild
-                      ? "Fixed when Studio is built."
-                      : "Set it in the environment of the server and restart Studio."}
-                  </p>
+                  {setting.fixedAtBuild && <p className="text-xs text-fg-muted">Fixed when Studio is built.</p>}
                 </TableCell>
               </TableRow>
             );

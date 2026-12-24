@@ -35,5 +35,10 @@ export function useAdminSettings() {
     };
   }, [reload]);
 
-  return { view, refresh: () => setReload((value) => value + 1) };
+  function refresh() {
+    setView({ kind: "loading" });
+    setReload((value) => value + 1);
+  }
+
+  return { view, refresh };
 }

@@ -5,10 +5,12 @@
 import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
+import { createErrorResponse } from "@/lib/api/errors";
+import { RateLimitError } from "@/lib/api/rate-limit";
 import type { SettingRow } from "@/lib/settings/answer";
-import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
+import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 
 const PATH = "/api/admin/settings";
 
@@ -68,12 +70,13 @@ const ROWS: readonly SettingRow[] = [
   }),
 ];
 
-const CHANGE = "Set it in the environment of the server and restart Studio.";
+const CHANGE =
+  "Every setting of this server: what it was given, or what applies without it. To change one, set its variable in the environment of the server and restart Studio.";
 
 async function shown(rows = ROWS) {
   mockGlobalFetch({ [PATH]: { json: { settings: rows } } });
   const view = render(<SettingsTab />);
-  await view.findByRole("heading", { name: "Settings" });
+  await view.findByRole("searchbox");
   return view;
 }
 
@@ -94,7 +97,7 @@ describe("Admin, Settings", () => {
     const view = render(<SettingsTab />);
     expect(view.getByText("Loading settings")).not.toBeNull();
     expect(view.container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    await view.findByRole("heading", { name: "Settings" });
+    await view.findByRole("searchbox");
     expect(view.queryByText("Loading settings")).toBeNull();
   });
 
@@ -112,25 +115,24 @@ describe("Admin, Settings", () => {
     expect(view.getByText("7 settings")).not.toBeNull();
   });
 
-  test("shows a value with its source and default, and how to change it", async () => {
+  test("shows a value with its source and default, and says once how to change one", async () => {
     const view = await shown();
-    expect(valueCell(view, "LLM_MODEL")).toBe(`model-aEnvironmentDefault: model-b${CHANGE}`);
-    expect(valueCell(view, "OIDC_ISSUER")).toBe(`Not set${CHANGE}`);
+    expect(view.getAllByText(/restart Studio/).map((sentence) => sentence.textContent)).toEqual([CHANGE]);
+    expect(valueCell(view, "LLM_MODEL")).toBe(`model-aEnvironmentDefault: model-b`);
+    expect(valueCell(view, "OIDC_ISSUER")).toBe(`Not set`);
     expect(valueCell(view, "BASE_PATH")).toBe("/toolsBuilt inFixed when Studio is built.");
   });
 
   test("shows of a secret only that it is set, and why an address is not shown", async () => {
     const view = await shown();
-    expect(valueCell(view, "LLM_API_KEY")).toBe(`SetEnvironment${CHANGE}`);
-    expect(valueCell(view, "JWT_SECRET")).toBe(`SetGenerated at first start${CHANGE}`);
-    expect(valueCell(view, "LLM_API_URL")).toBe(
-      `SetEnvironmentNot shown, because it may hold a user name or password.${CHANGE}`,
-    );
+    expect(valueCell(view, "LLM_API_KEY")).toBe(`SetEnvironment`);
+    expect(valueCell(view, "JWT_SECRET")).toBe(`SetGenerated at first start`);
+    expect(valueCell(view, "LLM_API_URL")).toBe(`SetEnvironmentNot shown, because it may hold a password or a key.`);
   });
 
   test("names what holds a feature off beside its value", async () => {
     const view = await shown();
-    expect(valueCell(view, "LIBREDB_MCP_ENABLED")).toBe(`falseDefaultGovernance holds MCP off.${CHANGE}`);
+    expect(valueCell(view, "LIBREDB_MCP_ENABLED")).toBe(`falseDefaultGovernance holds MCP off.`);
   });
 
   test("searches names, labels and help texts, and says when nothing matches", async () => {
@@ -153,18 +155,44 @@ describe("Admin, Settings", () => {
     expect(names()).toHaveLength(7);
   });
 
-  test("a failed read is shown with its sentence and read again on request", async () => {
-    mockGlobalFetch({
-      [PATH]: { status: 429, json: { error: "Too many requests." }, headers: { "retry-after": "12" } },
-    });
+  test("a failed read is shown with its sentence, and Try again says that it reads", async () => {
+    const refusal = createErrorResponse(new RateLimitError(12), { route: "GET /api/admin/settings" });
+    const refused = {
+      status: 429,
+      json: await refusal.json(),
+      headers: { "retry-after": refusal.headers.get("retry-after") ?? "" },
+    };
+    mockGlobalFetch({ [PATH]: refused });
     const view = render(<SettingsTab />);
-    const alert = await view.findByRole("alert");
-    expect(alert.textContent).toContain("Too many requests. Try again in 12 seconds.");
+    const first = await view.findByRole("alert");
+    expect(first.querySelector("p")?.textContent).toBe(
+      "The settings could not be read. Too many requests. Try again in 12 seconds.",
+    );
+
+    let answer: (response: MockFetchResponse) => void = () => {};
+    mockGlobalFetch({ [PATH]: () => new Promise<MockFetchResponse>((resolve) => (answer = resolve)) });
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    expect(view.getByText("Loading settings")).not.toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    const heading = view.getByRole("heading", { name: "Settings" });
+    expect(document.activeElement).toBe(heading);
+
+    // The second failure is a new alert, which a screen reader reads out as it did the first.
+    await act(async () => answer(refused));
+    const second = await view.findByRole("alert");
+    expect(second).not.toBe(first);
+    expect(document.activeElement).toBe(heading);
 
     mockGlobalFetch({ [PATH]: { json: { settings: ROWS } } });
     fireEvent.click(view.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
-    expect(view.getByText("7 settings")).not.toBeNull();
+    expect((await view.findByText("7 settings")).getAttribute("aria-live")).toBe("polite");
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(heading);
+  });
+
+  test("opening the page moves no focus", async () => {
+    await shown();
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("a request that never reached Studio says so", async () => {

@@ -123,6 +123,8 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
                 <Link
                   key={section}
                   href={adminSectionPath(section)}
+                  // Below 640 pixels the label is not drawn, and the link would have no name.
+                  aria-label={label}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     // whitespace-nowrap keeps the longest labels on one line inside the
