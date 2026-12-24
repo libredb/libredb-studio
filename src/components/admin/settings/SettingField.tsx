@@ -161,6 +161,12 @@ export function SettingField(props: SettingFieldProps) {
   const inLabel = (value: string) => valueLabels[value] ?? value;
   const byDefault = setting.default === null ? null : (meaning(control, setting.default) ?? inLabel(setting.default));
 
+  /** What Studio holds while a variable is what counts. The card names it, since a key can be typed for it. */
+  function savedBehind(): string {
+    if (setting.copy?.stored === "same") return "Studio holds the same value.";
+    return saved === "" ? "Another value is saved here." : `"${inLabel(saved)}" is saved here.`;
+  }
+
   const isPicked = choices !== null && ownControl === undefined;
   const isReplaced = !isLocked && draft !== undefined && saved !== "";
   // A choice that stands on its default names it itself.
@@ -294,7 +300,7 @@ export function SettingField(props: SettingFieldProps) {
         )}
         {stored !== null && stored.usedOnce !== null && (
           <TextWithButton
-            sentence={`${setting.copy?.stored === "same" ? "Studio holds the same value." : "Another value is saved here."} It is used once ${stored.usedOnce}.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
+            sentence={`${savedBehind()} It is used once ${stored.usedOnce}.${goesWithIt === undefined ? "" : ` ${goesWithIt}`}`}
             action="Remove it"
             actionLabel={`Remove it: the saved value of ${label}`}
             isOff={isOff}

@@ -793,7 +793,8 @@ test("no answer, event or log line holds a value that was refused", async () => 
     expect(response.status).toBe(status);
     said.push(await response.text());
   };
-  await send({ baseVersion: 0, set: { [UPLOAD]: marker(), LLM_API_KEY: marker() } }, 400);
+  const keyFor = { provider: marker(), address: marker() };
+  await send({ baseVersion: 0, set: { [UPLOAD]: marker(), LLM_API_KEY: marker() }, keyFor }, 400);
   await send({ baseVersion: 0, set: { [UPLOAD]: marker(), [DOWNLOAD]: `${marker()}\n1` } }, 400);
   await send({ baseVersion: 0, set: { [UPLOAD]: [marker()] } }, 400);
   await send(`{"baseVersion":0,"set":{"${UPLOAD}":"${marker()}"`, 400);

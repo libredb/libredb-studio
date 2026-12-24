@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { onSessionEnded } from "@/lib/config/base-path";
 import type { SettingsAnswer } from "@/lib/settings/answer";
-import type { SettingTexts } from "./setting-texts";
+import { saysWhatIsInForce, type SettingTexts } from "./setting-texts";
 
 export interface SettingsDrafts {
   /** What was typed on Admin, Settings and is not saved. */
@@ -15,6 +15,8 @@ export interface SettingsDrafts {
   readonly change: (next: (typed: SettingTexts) => SettingTexts) => void;
   /** The answer the texts stand over, also while another section is shown; null before the first one. */
   readonly answered: () => SettingsAnswer | null;
+  /** The last answer that said what is in force; null before the first one. */
+  readonly lastInForce: () => SettingsAnswer | null;
   readonly keepAnswer: (answer: SettingsAnswer) => void;
   /** Whether a typed key was taken out of its field and none was typed or saved since. */
   readonly isKeyTakenOut: boolean;
@@ -45,6 +47,7 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
   const [isKeyTakenOut, tellKeyTakenOut] = useState(false);
   const typed = useRef<SettingTexts>({});
   const answered = useRef<SettingsAnswer | null>(null);
+  const lastInForce = useRef<SettingsAnswer | null>(null);
   const request = useRef<Promise<void> | null>(null);
   const section = useRef<(() => void) | null>(null);
 
@@ -57,8 +60,10 @@ export function SettingsDraftsProvider({ children }: { children: ReactNode }) {
       latest: () => typed.current,
       change,
       answered: () => answered.current,
+      lastInForce: () => lastInForce.current,
       keepAnswer: (answer: SettingsAnswer) => {
         answered.current = answer;
+        if (saysWhatIsInForce(answer)) lastInForce.current = answer;
       },
       tellKeyTakenOut,
       discard: () =>

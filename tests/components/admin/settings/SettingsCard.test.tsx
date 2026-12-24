@@ -389,7 +389,7 @@ describe("a field the environment locks", () => {
     expect(field("Largest upload").disabled).toBe(true);
     expect(field("Largest upload").value).toBe("9");
     expect(described(field("Largest upload"))).toContain("Set by OBJECT_UPLOAD_MAX_BYTES in the environment.");
-    expect(within(form).queryByText(/Another value is saved here/)).toBeNull();
+    expect(within(form).queryByText(/is saved here/)).toBeNull();
     // The other field of the card is saved alone.
     type("Largest download", "7");
     fireEvent.click(save);
@@ -399,8 +399,7 @@ describe("a field the environment locks", () => {
   test("names a value Studio holds behind it, which can be removed", async () => {
     const after = over(limitRows({ environment: { [UPLOAD]: "9" } }), 4);
     const { form, sent, notice } = await card(over(limitRows(both)), { json: after });
-    const sentence =
-      "Another value is saved here. It is used once OBJECT_UPLOAD_MAX_BYTES is gone from the environment.";
+    const sentence = '"5" is saved here. It is used once OBJECT_UPLOAD_MAX_BYTES is gone from the environment.';
     expect(within(form).getByText(sentence)).not.toBeNull();
     const button = within(form).getByRole("button", { name: /^Remove it/ });
     button.focus();
@@ -574,7 +573,7 @@ describe("a limit and its window", () => {
         .map((line) => line.textContent),
     ).toEqual([problem]);
     expect(form.textContent).not.toContain("in the environment.");
-    expect(within(form).getByText(`Another value is saved here. It is used once ${holding} is off.`)).not.toBeNull();
+    expect(within(form).getByText(`"On" is saved here. It is used once ${holding} is off.`)).not.toBeNull();
   });
 
   test("the card of MCP says what MCP needs and what ends its tokens", async () => {

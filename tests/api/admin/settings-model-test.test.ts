@@ -19,6 +19,7 @@ import * as modelReaders from "@/lib/llm/utils/config";
 import { sessionPrincipal } from "@/lib/session-principal";
 import type { ModelTestAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
+import type { SettingsDocument } from "@/lib/settings/document";
 import * as modelTest from "@/lib/settings/model-test";
 import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
 import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
@@ -30,6 +31,7 @@ import { captureConsole } from "../../helpers/console-lines";
 import { setEgressFlag } from "../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../helpers/fake-settings-store";
 import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
+import { withKeyFor } from "../../helpers/key-for";
 import { changedOutsideStudio } from "../../helpers/settings-record";
 import { chatToolCallStream } from "../../isolated/fixtures/agent-transport";
 
@@ -126,15 +128,21 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
+/** `body` as a page posts it that shows what is stored now. */
+function asShown(body: Draft): string {
+  const newest = store.rows.at(-1);
+  const values = newest === undefined ? {} : (JSON.parse(newest.document) as SettingsDocument).values;
+  return JSON.stringify({ baseVersion: store.rows.length, ...withKeyFor(body, values) });
+}
+
 /** Posts a text as it is, and a draft on the version the store is at unless it names another. */
 function post(body: string | Draft, signal?: AbortSignal): Promise<Response> {
-  const text = typeof body === "string" ? body : JSON.stringify({ baseVersion: store.rows.length, ...body });
+  const text = typeof body === "string" ? body : asShown(body);
   return POST(new Request(ROUTE, { method: "POST", body: text, signal }));
 }
 
 async function setUp(texts: Texts): Promise<void> {
-  const body = { baseVersion: store.rows.length, set: texts };
-  const response = await save(new Request(ROUTE, { method: "POST", body: JSON.stringify(body) }));
+  const response = await save(new Request(ROUTE, { method: "POST", body: asShown({ set: texts }) }));
   expect(response.status, await response.text()).toBe(200);
   audit.getServerAuditBuffer().clear();
 }

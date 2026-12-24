@@ -224,6 +224,9 @@ While the store does not answer, GET still answers 200, with the values read las
 - `baseVersion` is the `record.version` the change was made on, 0 for a store without one.
 - `set` maps names to texts, without the space around them, and `unset` lists the stored values to remove; both are optional.
   Together they name at most as many settings as have a `control`.
+- `keyFor` says whom a key in `set` is for, such as `{ "provider": "openai", "address": "https://proxy.example.com/v1" }`: the provider and the address that hold with the change in it.
+  `address` is `""` where none is set, so that the provider's own applies, and null where the row of `LLM_API_URL` does not show the address.
+  A change with `LLM_API_KEY` in `set` needs it, also with `startOver`, and any other change is refused with it.
 - `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards every value.
   A stored key stays only where this Studio held it before and it was typed for the provider and the address of that record; `LLM_API_KEY` in `unset` removes it.
 
@@ -231,6 +234,9 @@ Of a value that is stored behind variables of the environment, `stored.usedOnce`
 
 A key is taken and never answered: its row says only whether one is set and whether the stored one is in force.
 It is stored for the provider and the address it is saved with.
+Where those are not the ones in `keyFor`, nothing is saved: a restart with another environment can change them and leaves `baseVersion` as it is.
+Another spelling of the same address is the same.
+Over a stored provider this version does not know, a key needs `LLM_PROVIDER` in the same `set`.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
 A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
 So is a context window smaller than the agent starts with, and `states.agent` says so.
@@ -262,7 +268,7 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` or `LIBREDB_MCP_TOKEN_LABEL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
 | 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
 | 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address of the model, and what holds the agent or MCP off (`GOVERNANCE_SOURCE`, `KUBERNETES_ACCESS_REVIEW` or `NEXT_PUBLIC_AUTH_PROVIDER`) for its switch, and what holds the agent off for `LIBREDB_AI_ON_USER_CONNECTIONS` too; removing the stored one is allowed | `names` |
-| 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
+| 409 | `settings-conflict` | The store is at another version, `startOver` over a record that is in force, or a key in `set` that would go to another provider or address than `keyFor` names | `version` |
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
 | 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |
 
@@ -354,10 +360,11 @@ Each `POST` that changes something or is refused is one `settings` audit event w
 { "baseVersion": 7, "set": { "LLM_MODEL": "gpt-4o" }, "unset": ["LLM_CONTEXT_WINDOW"] }
 ```
 
-`set` and `unset` are those of a save, for the settings of the AI model alone, and the test runs with what a save of them would give.
+`set`, `unset` and `keyFor` are those of a save, for the settings of the AI model alone, and the test runs with what a save of them would give.
 With neither, or with both empty, it tests what is in force, also on a server that stores no settings.
 `baseVersion` is the `record.version` of the answer the test was made on, which is 0 on a server that stores no settings, and a test of what is in force names it too.
-Where this Studio is at another version, also once it has read the store again, nothing is tested, so a key in the body goes only to the address the person saw.
+Where this Studio is at another version, also once it has read the store again, nothing is tested.
+A key in the body goes only to the provider and the address in `keyFor`: where the settings with the change name others, nothing is tested.
 A key in the environment and a saved key never go to a provider or an address from the body: the first locks both, and the second is sent only to the place it was typed for.
 A key in the body is used for this test and kept nowhere.
 
@@ -379,7 +386,7 @@ Nothing else the server sent is answered, logged or audited, except that Studio'
 | `unreachable` | Any other error of the server, no usable answer, or one longer than 1 MiB |
 
 A refusal is one of [Saving settings](#saving-settings) with the same status and `reason`, and nothing was sent.
-`settings-conflict` is checked before the names and the values, and `settings-invalid` also answers a setting of another part of Studio.
+`settings-conflict` over another version is checked before the names and the values, the one over `keyFor` after them, and `settings-invalid` also answers a setting of another part of Studio.
 The test ends when the caller ends its request.
 
 Each test and each refusal is one `settings` audit event with the action `model-test`.

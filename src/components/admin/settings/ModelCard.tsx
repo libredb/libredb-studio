@@ -91,7 +91,8 @@ function fieldTexts(edit: AdminSettings, rows: readonly EditedRow[], isOff: bool
       : [];
   const keyNotes: string[] = [];
   if (edit.isKeyTakenOut) {
-    keyNotes.push("The key you typed was taken out, because the provider or the address changed. Type it again.");
+    const again = isOpen("LLM_API_KEY") ? " Type it again." : "";
+    keyNotes.push(`The key you typed was taken out, because the provider or the address changed.${again}`);
   }
   const isKeyGoing = savingRemovesKey(drafts, rows);
   if (isKeyGoing) {

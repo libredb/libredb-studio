@@ -199,7 +199,8 @@ describe("a setup", () => {
     const saved = { LLM_PROVIDER: "custom", LLM_API_URL: "http://model.test/v1", LLM_MODEL: "model-b" };
     posts = [{ json: over({ saved, key: true }, version(4)) }];
     await submit();
-    expect(sent).toEqual([{ baseVersion: 3, set: { ...saved, LLM_API_KEY: key }, unset: [] }]);
+    const keyFor = { provider: "custom", address: "http://model.test/v1" };
+    expect(sent).toEqual([{ baseVersion: 3, set: { ...saved, LLM_API_KEY: key }, unset: [], keyFor }]);
     expect(inside.getByText("Saved. Version 4 is in force.")).not.toBeNull();
     expect(
       inside.getByText("People who have Studio open see the change to the agent after they load the page again."),
@@ -647,8 +648,11 @@ describe("a variable in the environment", () => {
   test("a saved provider and address behind the key's variable and their own name both", async () => {
     const destination = { LLM_PROVIDER: "custom", LLM_API_URL: "https://b.test/v1" };
     const { inside } = await card(over({ saved: destination, environment: { ...destination, LLM_API_KEY: "" } }));
-    for (const name of Object.keys(destination)) {
-      const sentence = `Another value is saved here. It is used once LLM_API_KEY and ${name} are gone from the environment.`;
+    for (const [name, saved] of [
+      ["LLM_PROVIDER", "OpenAI-compatible server (custom)"],
+      ["LLM_API_URL", "https://b.test/v1"],
+    ]) {
+      const sentence = `"${saved}" is saved here. It is used once LLM_API_KEY and ${name} are gone from the environment.`;
       expect(inside.getByText(sentence), name).not.toBeNull();
     }
   });

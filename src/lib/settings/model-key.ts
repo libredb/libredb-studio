@@ -42,6 +42,13 @@ export function sameDestination(a: StoredRecord["values"], b: StoredRecord["valu
   return one.provider === other.provider && one.address === other.address;
 }
 
+/** Whether a key saved with `values` is for this provider and this address in any spelling, null for whatever address. */
+export function isKeptFor(values: StoredRecord["values"], provider: string, address: string | null): boolean {
+  const destination = modelDestination(values);
+  if (destination.provider !== provider) return false;
+  return address === null || destination.address === addressIdentity(address, provider);
+}
+
 /** Seals `key` for the destination of `values`, and answers the digest the record names it with. */
 export function sealModelKey(
   key: string,

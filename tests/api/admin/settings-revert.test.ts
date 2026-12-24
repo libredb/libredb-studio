@@ -28,6 +28,7 @@ import { HIGHEST_SETTINGS_VERSION, type SealedStorageProvider } from "@/lib/stor
 import { startAnsweringModelServer } from "../../helpers/answering-model-server";
 import { setEgressFlag } from "../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../helpers/fake-settings-store";
+import { withKeyFor } from "../../helpers/key-for";
 import { changedOutsideStudio, settingsRecord, settingsRecordTime } from "../../helpers/settings-record";
 
 const seconds = () => Math.floor(Date.now() / 1000);
@@ -114,7 +115,8 @@ const tables = () => structuredClone({ rows: store.rows, sealed: store.sealed })
 const events = () => audit.getServerAuditBuffer().filter({ type: "settings" }).toReversed();
 
 async function save(change: { set?: Texts; unset?: readonly string[] }): Promise<void> {
-  const body = JSON.stringify({ baseVersion: highest(), ...change });
+  const shown = withKeyFor(change, store.rows.length === 0 ? {} : newest().values);
+  const body = JSON.stringify({ baseVersion: highest(), ...shown });
   const response = await saveSettings(new Request(SETTINGS_URL, { method: "POST", body }));
   expect(response.status, await response.clone().text()).toBe(200);
 }

@@ -186,6 +186,12 @@ function sideOf(name: EditableSettingName, text: string | undefined): readonly [
     : [judged.text, null];
 }
 
+/** Whether a row shows the text that `name`, no secret, has with `values` in the store and the environment before them. */
+export function isShownWith(name: EditableSettingName, values: Readonly<Record<string, string>>): boolean {
+  const variable = environmentText(name);
+  return variable === undefined ? sideOf(name, values[name])[1] === null : mayBeShown(variable);
+}
+
 function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
   const newest = newestValues(snapshot)[name];
   const own = snapshot.held?.values[name];
