@@ -385,12 +385,14 @@ describe("the way back to an earlier version", () => {
 
 describe("the MCP token label", () => {
   const RENEWED = "The MCP token label is replaced by a new one, and every MCP token stops working.";
+  const ONE = "https://one.test/api/mcp";
+  /** A Studio that holds an address and the label "team-a". */
   const over = (label: Partial<StoredValue>, more: Partial<SettingRow> = {}) =>
     refused(
       BOTH,
       {},
       {
-        settings: mcpRows().map((row) =>
+        settings: mcpRows({ saved: { [MCP_ADDRESS]: ONE, [MCP_LABEL]: "team-a" } }).map((row) =>
           row.name === MCP_LABEL ? { ...row, stored: storedValue(label), ...more } : row,
         ),
       },
@@ -408,7 +410,7 @@ describe("the MCP token label", () => {
 
   test("is not needed to end the tokens: each way that takes the label or the address away says that they end", async () => {
     const ENDED = " Every MCP token stops working.";
-    const settings = mcpRows({ saved: { [MCP_ADDRESS]: "https://one.test/api/mcp", [MCP_LABEL]: "team-a" } });
+    const settings = mcpRows({ saved: { [MCP_ADDRESS]: ONE, [MCP_LABEL]: "team-a" } });
     const { region } = await panel(refused(BOTH, {}, { settings }));
     expect(what(region, DISCARD)).toEndWith(ENDED);
     expect(what(region, KEEP)).not.toContain("MCP token");
@@ -426,7 +428,7 @@ describe("the MCP token label", () => {
     const newer = await panel(over({ value: null, held: "team-a" }));
     expect(what(newer.region, KEEP)).toEndWith(` ${RENEWED}`);
     cleanup();
-    const other = { value: "https://two.test/api/mcp", held: "https://one.test/api/mcp" };
+    const other = { value: "https://two.test/api/mcp", held: ONE };
     const answer = over({ value: "team-a", held: "team-a" });
     const settings = answer.settings.map((row) =>
       row.name === MCP_ADDRESS ? { ...row, stored: storedValue(other) } : row,
@@ -434,6 +436,19 @@ describe("the MCP token label", () => {
     const moved = await panel({ ...answer, settings });
     expect(what(moved.region, PUT)).toEndWith(` ${RENEWED}`);
     expect(what(moved.region, KEEP)).not.toContain(RENEWED);
+  });
+
+  test("may have been another one before a restart: no way out promises that the tokens stay", async () => {
+    const settings = [
+      ...refused(RESTARTED).settings,
+      ...mcpRows().map((row) =>
+        row.name === MCP_ADDRESS || row.name === MCP_LABEL ? { ...row, source: "unknown" as const } : row,
+      ),
+    ];
+    const { region } = await panel(refused(RESTARTED, { heldVersion: null }, { settings }));
+    for (const way of [PUT, DISCARD]) {
+      expect(what(region, way), way).toEndWith(" MCP tokens made so far may stop working.");
+    }
   });
 
   test("is not spoken of where it stays, or where its variable is what counts", async () => {

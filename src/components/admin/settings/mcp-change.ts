@@ -1,6 +1,6 @@
-/** What the card of MCP works out before a save: what the change ends, and what it suggests for an empty field. */
+/** What Admin, Settings works out about MCP before a save: what the change ends, and what an empty field is filled with. */
 import { MCP_PATH, mcpAddress, mcpSwitch } from "@/lib/mcp/setting-rules";
-import type { SettingRow } from "@/lib/settings/answer";
+import type { RevertChange, SettingRow } from "@/lib/settings/answer";
 import type { SettingTexts } from "./setting-texts";
 
 export const MCP_ENABLED = "LIBREDB_MCP_ENABLED";
@@ -12,6 +12,12 @@ export interface McpChange {
   readonly unset: readonly string[];
 }
 
+/**
+ * What a change of the stored values as a whole does to the tokens made so far: "renewed" where a new label ends them,
+ * "ended" where another address or label does, or none, and "uncertain" where this Studio cannot tell that they stay.
+ */
+export type McpTokensEnd = "renewed" | "ended" | "uncertain";
+
 /** What a token is bound to, as the reader of each makes it of a text; null for a text it does not take. */
 const READERS: Readonly<Record<string, (text: string) => string | null>> = {
   [MCP_ADDRESS]: (text) => {
@@ -22,6 +28,11 @@ const READERS: Readonly<Record<string, (text: string) => string | null>> = {
 };
 
 const rowOf = (rows: readonly SettingRow[], name: string) => rows.find((row) => row.name === name);
+
+/** The rows of what a token is bound to. */
+const boundRows = (rows: readonly SettingRow[]) => rows.filter(({ name }) => Object.hasOwn(READERS, name));
+
+const isUnknown = (row: SettingRow | undefined): boolean => row?.source === "unknown";
 
 /**
  * The value in force that a token is bound to; undefined where there is none, which one with a problem is too. A usable
@@ -38,10 +49,20 @@ function isReplaced(row: SettingRow, { set, unset }: McpChange): boolean {
   const { name, lockedBy } = row;
   const read = READERS[name]!;
   if (lockedBy !== null) return false;
-  if (unset.includes(name)) return read(row.default ?? "") !== boundTo(row);
+  if (unset.includes(name)) {
+    const left = read(row.default ?? "");
+    return left === null || left !== boundTo(row);
+  }
   const text = Object.hasOwn(set, name) ? read(set[name]!) : null;
   // The server refuses a text its reader does not take. It refuses some others too, which are asked about all the same.
   return text !== null && text !== boundTo(row);
+}
+
+/** Whether an address and a label are in force, without which no token works; null where this Studio does not know it. */
+function canTokensWork(rows: readonly SettingRow[]): boolean | null {
+  const bound = Object.keys(READERS).map((name) => rowOf(rows, name));
+  if (bound.some((row) => !isUnknown(row) && boundTo(row) === undefined)) return false;
+  return bound.some(isUnknown) ? null : true;
 }
 
 /**
@@ -49,11 +70,23 @@ function isReplaced(row: SettingRow, { set, unset }: McpChange): boolean {
  * leaves `row.default`, which is the launcher's.
  */
 export function endsMcpTokens(rows: readonly SettingRow[], change: McpChange): boolean {
-  const bound = Object.keys(READERS).map((name) => rowOf(rows, name));
-  return (
-    bound.every((row) => boundTo(row) !== undefined) &&
-    bound.some((row) => row !== undefined && isReplaced(row, change))
+  return canTokensWork(rows) === true && boundRows(rows).some((row) => isReplaced(row, change));
+}
+
+/**
+ * What a change of the stored values as a whole does to the tokens, null where they stay. A Studio that started on a
+ * refused record does not know what is in force, so there a label or an address the record shows and the change takes
+ * away counts too.
+ */
+function tokensEnd(rows: readonly SettingRow[], change: McpChange, isRenewed: boolean): McpTokensEnd | null {
+  const canWork = canTokensWork(rows);
+  if (canWork === false) return null;
+  if (isRenewed) return "renewed";
+  const isLost = boundRows(rows).some(
+    (row) => isUnknown(row) && change.unset.includes(row.name) && (row.stored?.value ?? null) !== null,
   );
+  if (isLost || endsMcpTokens(rows, change)) return "ended";
+  return canWork === null ? "uncertain" : null;
 }
 
 /** Whether MCP is switched on and nothing holds it off. */
@@ -89,17 +122,19 @@ function renewsLabel(rows: readonly SettingRow[], set: SettingTexts): boolean {
   return read(set[MCP_ADDRESS]) !== read(address.stored?.held);
 }
 
-/**
- * What replacing the record as a whole by `set` does to the tokens made so far: "renewed" where a new label ends them,
- * "ended" where another address or label does, or none, and null where they stay. A Studio that started on a refused
- * record does not know what is in force, so there a label or an address the record shows and `set` lacks counts too.
- */
-export function recordEndsMcpTokens(rows: readonly SettingRow[], set: SettingTexts): "renewed" | "ended" | null {
-  if (renewsLabel(rows, set)) return "renewed";
+/** What replacing the record as a whole by `set` does to the tokens made so far, null where they stay. */
+export function recordEndsMcpTokens(rows: readonly SettingRow[], set: SettingTexts): McpTokensEnd | null {
   const unset = Object.keys(READERS).filter((name) => !Object.hasOwn(set, name));
-  const isLost = unset.some((name) => {
-    const row = rowOf(rows, name);
-    return row?.source === "unknown" && row.stored !== null && row.stored.value !== null;
-  });
-  return isLost || endsMcpTokens(rows, { set, unset }) ? "ended" : null;
+  return tokensEnd(rows, { set, unset }, renewsLabel(rows, set));
+}
+
+/** What going back does to the tokens made so far, by the changes of its preview; null where they stay. */
+export function goingBackEndsMcpTokens(
+  rows: readonly SettingRow[],
+  changes: readonly RevertChange[],
+): McpTokensEnd | null {
+  const set = Object.fromEntries(changes.flatMap(({ name, then }) => (then === null ? [] : [[name, then]])));
+  const unset = changes.filter(({ then }) => then === null).map(({ name }) => name);
+  const isRenewed = changes.some(({ renewed, lockedBy }) => renewed === true && lockedBy === null);
+  return tokensEnd(rows, { set, unset }, isRenewed);
 }

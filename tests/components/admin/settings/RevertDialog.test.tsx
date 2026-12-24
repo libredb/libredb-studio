@@ -18,6 +18,9 @@ import {
   DOWNLOAD,
   historyLine,
   limitRows,
+  MCP_ADDRESS,
+  MCP_LABEL,
+  mcpRows,
   modelRows,
   REVERT_PATH,
   revertChange,
@@ -548,59 +551,76 @@ describe("the preview", () => {
     expect(within(stopped.dialog).queryByText(STAYS)).toBeNull();
   });
 
-  test("a new label is named as one, with what it does to the tokens", async () => {
-    const label = { name: "LIBREDB_MCP_TOKEN_LABEL", label: "Token label", now: "team-a" };
-    const { dialog } = await opened({ changes: [revertChange({ ...label, then: null, renewed: true })] });
-    expect(within(dialog).getByRole("listitem").textContent).toBe(
-      "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aAfter going backA new labelStudio makes a new label, so every MCP token made so far stops working.",
-    );
-    cleanup();
-    const hidden = await opened({ changes: [revertChange({ ...label, now: null, shown: false, renewed: true })] });
-    expect(within(hidden.dialog).getByRole("listitem").textContent).toEndWith(
-      "One of the two values cannot be used, so neither is shown.Studio makes a new label, so every MCP token made so far stops working.",
-    );
-  });
-
-  test("a label that goes says what it does to the tokens, unless a variable holds it", async () => {
-    const label = { name: "LIBREDB_MCP_TOKEN_LABEL", label: "Token label", now: "team-a", then: null };
-    const ENDS = "Every MCP token made so far stops working.";
-    const gone = await opened({ changes: [revertChange(label)] });
-    expect(within(gone.dialog).getByRole("listitem").textContent).toBe(
-      `Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aVersion 1Default${ENDS}`,
-    );
-    cleanup();
-    const locked = await opened({ changes: [revertChange({ ...label, lockedBy: label.name })] });
-    expect(within(locked.dialog).getByRole("listitem").textContent).toEndWith(
-      "DefaultStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server.",
-    );
-    cleanup();
-    // None is stored now, the version brings one, or the one of now cannot be used, so that no token stands on it.
-    for (const changes of [
-      [revertChange({ ...label, now: null, shown: false })],
-      [revertChange({ name: UPLOAD, now: "7", then: null })],
-      [revertChange({ ...label, now: null, then: "team-a" })],
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- one page after the other.
-      const { dialog } = await opened({ changes });
-      expect(dialog.textContent).not.toContain("MCP token");
-      cleanup();
-    }
-  });
-
-  test("a new label that a variable keeps out of force ends no token, and says so", async () => {
-    const name = "LIBREDB_MCP_TOKEN_LABEL";
-    const change = revertChange({
-      name,
-      label: "Token label",
-      now: "team-a",
-      then: null,
-      renewed: true,
-      lockedBy: name,
+  describe("of the MCP tokens", () => {
+    const ADDRESS = revertChange({
+      name: MCP_ADDRESS,
+      label: "MCP address",
+      now: "https://one.test/api/mcp",
+      then: "https://two.test/api/mcp",
     });
-    const { dialog } = await opened({ changes: [change] });
-    expect(within(dialog).getByRole("listitem").textContent).toBe(
-      "Token labelLIBREDB_MCP_TOKEN_LABELStored nowteam-aAfter going backA new labelStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server, so no MCP token stops working.",
-    );
+    const LABEL = revertChange({ name: MCP_LABEL, label: "Token label", now: "team-a" });
+    const RENEWED = { ...LABEL, renewed: true } as const;
+    const NEW_LABEL = "Studio makes a new MCP token label, so every MCP token made so far stops working.";
+    const END = "Every MCP token made so far stops working.";
+    const saved = { [MCP_ADDRESS]: ADDRESS.now!, [MCP_LABEL]: "team-a" };
+    /** The page of a Studio with MCP set up, `environment` before what is saved. */
+    const over = (environment: Record<string, string> = {}, texts: Record<string, string> = saved) =>
+      settingsAnswer({ history: HISTORY, settings: mcpRows({ saved: texts, environment }) });
+    const behindVariable = over({ [MCP_LABEL]: "team-x" });
+    const said = (dialog: HTMLElement) => within(dialog).queryByText(/MCP token/)?.textContent ?? null;
+
+    test("says that a new label ends them, and names the label as new", async () => {
+      const { dialog } = await opened({ changes: [ADDRESS, RENEWED], mcpLabel: "new" }, over());
+      expect(said(dialog)).toBe(NEW_LABEL);
+      expect(within(dialog).getAllByRole("listitem")[1]!.textContent).toBe(
+        "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aAfter going backA new label",
+      );
+      cleanup();
+      const hidden = await opened({ changes: [{ ...RENEWED, now: null, shown: false }], mcpLabel: "new" }, over());
+      expect(said(hidden.dialog)).toBe(NEW_LABEL);
+      expect(within(hidden.dialog).getByRole("listitem").textContent).toEndWith(
+        "One of the two values cannot be used, so neither is shown.",
+      );
+    });
+
+    test("says that a label that goes ends them", async () => {
+      const { dialog } = await opened({ changes: [LABEL] }, over());
+      expect(said(dialog)).toBe(END);
+      expect(within(dialog).getByRole("listitem").textContent).toBe(
+        "Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aVersion 1Default",
+      );
+    });
+
+    test("says it of another address too, and of none, where a variable holds the label", async () => {
+      const locked = { ...RENEWED, lockedBy: MCP_LABEL };
+      for (const address of [ADDRESS, { ...ADDRESS, then: null }]) {
+        // oxlint-disable-next-line no-await-in-loop -- one page after the other.
+        const { dialog } = await opened({ changes: [address, locked], mcpLabel: "new" }, behindVariable);
+        expect(said(dialog)).toBe(END);
+        expect(within(dialog).getAllByRole("listitem")[1]!.textContent).toBe(
+          "Token labelLIBREDB_MCP_TOKEN_LABELStored nowteam-aAfter going backA new labelStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server.",
+        );
+        cleanup();
+      }
+      const label = await opened({ changes: [locked], mcpLabel: "new" }, behindVariable);
+      expect(said(label.dialog)).toBeNull();
+    });
+
+    test("says nothing where they stay, where none works, and of a version that cannot be gone back to", async () => {
+      const upload = revertChange({ name: UPLOAD, now: "7", then: null });
+      const cases: [Partial<RevertPreview>, SettingsAnswer][] = [
+        [{ changes: [upload], mcpLabel: "same" }, over()],
+        [{ changes: [RENEWED], mcpLabel: "new" }, over({}, { [MCP_LABEL]: "team-a" })],
+        [{ changes: [{ ...LABEL, now: null, then: "team-a" }], mcpLabel: "same" }, over({}, {})],
+        [{ changes: [LABEL], problems: { [UPLOAD]: "Too much." } }, over()],
+      ];
+      for (const [preview, answer] of cases) {
+        // oxlint-disable-next-line no-await-in-loop -- one page after the other.
+        const { dialog } = await opened(preview, answer);
+        expect(said(dialog)).toBeNull();
+        cleanup();
+      }
+    });
   });
 
   test("a long name of a person is cut into lines, and its direction ends with it", async () => {
@@ -1359,6 +1379,17 @@ describe("over a record that is not in force", () => {
     cleanup();
     const closed = await opened({ problems: { [UPLOAD]: "Too much." } }, refused(null));
     expect(within(closed.dialog).queryByText(SENTENCE)).toBeNull();
+  });
+
+  test("a Studio that started on it cannot tell that the MCP tokens stay, and says so", async () => {
+    const settings = mcpRows().map((row) =>
+      row.name === MCP_ADDRESS || row.name === MCP_LABEL ? { ...row, source: "unknown" as const } : row,
+    );
+    const { dialog } = await opened({}, { ...refused(null), settings });
+    expect(within(dialog).getByText("MCP tokens made so far may stop working.")).not.toBeNull();
+    cleanup();
+    const held = await opened({}, { ...refused(2), settings: mcpRows() });
+    expect(held.dialog.textContent).not.toContain("MCP token");
   });
 
   test("a value behind a variable is not called the one of now, unless nothing is held at all", async () => {

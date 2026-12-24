@@ -14,13 +14,19 @@ import { Spinner } from "@/components/ui/spinner";
 import type { AskedVersion, GoingBack } from "@/hooks/use-going-back";
 import type { RevertChange, RevertPreview, SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { goBackId } from "./history-texts";
-import { MCP_LABEL } from "./mcp-change";
+import { goingBackEndsMcpTokens, type McpTokensEnd } from "./mcp-change";
 import { savedTextsMoveTypedKey } from "./model-drafts";
 import { meaning, SWITCH } from "./SettingField";
 import type { SettingTexts } from "./setting-texts";
 import { LoadAgain, SignInElsewhere } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { isFocusLost } from "./use-kept-focus";
+
+const TOKENS_END: Readonly<Record<McpTokensEnd, string>> = {
+  renewed: "Studio makes a new MCP token label, so every MCP token made so far stops working.",
+  ended: "Every MCP token made so far stops working.",
+  uncertain: "MCP tokens made so far may stop working.",
+};
 
 /**
  * What going back to a version would change, and the button that does it. While that runs the dialog stays, so that what
@@ -139,6 +145,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
   // What the preview compares with is then what the store holds.
   const isNoneInForce = isRefused && answer.record.heldVersion === null;
   const ofKey = keyText(preview, answer);
+  const tokensEnd = goingBackEndsMcpTokens(answer.settings, changes);
 
   if (changes.length === 0 && refused.length === 0 && !isRefused) {
     const but = mcpLabel === "kept" ? " but for the MCP token label, which stays as it is" : "";
@@ -166,6 +173,7 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
       {refused.length === 0 && mcpLabel === "kept" && (
         <p>The MCP token label stays as it is now, because an earlier one would let its old tokens work again.</p>
       )}
+      {refused.length === 0 && tokensEnd !== null && <p>{TOKENS_END[tokensEnd]}</p>}
       {!nowKnown && changes.length > 0 && (
         <p>{`Studio cannot read what is stored now, so these are the values of version ${version} alone.`}</p>
       )}
@@ -247,8 +255,6 @@ function Change({
   before: string | null;
 }) {
   const { name, label, now, then, shown, lockedBy, renewed = false } = change;
-  const isLabelGone = name === MCP_LABEL && now !== null && then === null;
-  const endsTokens = lockedBy === null && (renewed || isLabelGone);
   const hidden =
     label === null
       ? "This Studio does not know the setting, so its value is not shown."
@@ -271,11 +277,8 @@ function Change({
       ) : (
         <p className="text-xs">{hidden}</p>
       )}
-      {endsTokens && (
-        <p className="text-xs">{`${renewed ? "Studio makes a new label, so every" : "Every"} MCP token made so far stops working.`}</p>
-      )}
       {lockedBy !== null && (
-        <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server${renewed ? ", so no MCP token stops working" : ""}.`}</p>
+        <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server.`}</p>
       )}
     </li>
   );

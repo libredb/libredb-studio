@@ -94,7 +94,7 @@ A token carries its owner's role at minting time and is valid at most until it e
 Turning MCP off refuses every token, and turning it on again accepts the same ones.
 With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
 Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
-Changing the label or the address, in the environment or on Admin, Settings, ends every token; the MCP card asks before it saves such a change, and the panel for stored settings that are not in force says which way out does it.
+Changing the label or the address, in the environment or on Admin, Settings, ends every token; the MCP card asks before it saves such a change, and the preview of going back to a version and the panel for stored settings that are not in force say so too.
 A label that was used before makes its old, unexpired tokens work again, so choose a new one each time.
 Saving another address on the server replaces a saved label with a new one, unless the same save names a label.
 So does saving an address while none is in force, also the one from before.
