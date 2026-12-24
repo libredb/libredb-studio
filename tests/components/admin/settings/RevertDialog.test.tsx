@@ -381,15 +381,48 @@ describe("the preview", () => {
     });
     fireEvent.submit(view.getByRole("form", { name: "File limits" }));
     await view.findByText("Type a number.");
+    expect(view.getByText("Nothing was saved.")).not.toBeNull();
     fireEvent.click(opener(view));
     await view.findByText("What would change is shown now.");
     expect(view.getByText("Type a number.")).not.toBeNull();
+    expect(view.getByText("Nothing was saved.")).not.toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     await isGone(view);
     now = OVERTAKEN;
     fireEvent.click(opener(view));
     await view.findByText(/^Version 4 was saved by bob/);
     expect(view.queryByText("Type a number.")).toBeNull();
+    expect(view.queryByText("Nothing was saved.")).toBeNull();
+  });
+
+  /** Types a limit for uploads and saves it; `after` are the answers of the save and of the readings that follow. */
+  async function savedLimit(...after: Reply[]) {
+    const view = await page();
+    settings = after;
+    fireEvent.change(view.getByLabelText("Largest upload"), { target: { value: "9" } });
+    fireEvent.submit(view.getByRole("form", { name: "File limits" }));
+    return view;
+  }
+
+  test("over somebody else's newer version takes away what a card says of the last save", async () => {
+    const saved = settingsAnswer({ ...NOW, record: settingsRecord({ version: 4 }) });
+    const record = settingsRecord({ version: 5, by: "bob@example.com" });
+    const view = await savedLimit({ json: saved }, { json: { ...OVERTAKEN, record } });
+    expect(await view.findByText("Saved. Version 4 is in force.")).not.toBeNull();
+    previews = [{ json: revertPreview({ base: 5 }) }];
+    fireEvent.click(opener(view));
+    await view.findByText(/^Version 5 was saved by bob/);
+    expect(view.queryByText("Saved. Version 4 is in force.")).toBeNull();
+  });
+
+  test("over a newer version leaves the word of a save nobody confirmed, which is still to be looked up", async () => {
+    const view = await savedLimit(UNCONFIRMED, new Error("offline"), { json: OVERTAKEN });
+    const notice = `${NOT_CONFIRMED} Your text is still here.`;
+    expect(await view.findByText(notice)).not.toBeNull();
+    previews = [{ json: revertPreview({ base: 4 }) }];
+    fireEvent.click(opener(view));
+    await view.findByText(/^Version 4 was saved by bob/);
+    expect(view.getByText(notice)).not.toBeNull();
   });
 
   test("that is closed when its session is found ended says nothing in the next one", async () => {

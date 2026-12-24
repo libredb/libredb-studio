@@ -339,6 +339,16 @@ export function useAdminSettings() {
     settle(answer, done);
   }
 
+  /**
+   * Shows what another request of the page read. Over the same version, what is wrong with a typed text and the notice
+   * stay true. Over another one only the word of a save that is still to be looked up does.
+   */
+  function showRead(answer: SettingsAnswer) {
+    const isSame = answer.record.version === answered()?.record.version;
+    show(answer, undefined, isSame);
+    if (!isSame && unsettled.current === null) setNotice(null);
+  }
+
   function saved(answer: SettingsAnswer, { change, names, texts }: Sent) {
     const before = answered();
     const gone = before === null ? [] : secretsGone(before, answer, change);
@@ -561,8 +571,7 @@ export function useAdminSettings() {
     takeRefusal,
     // For another request of the page (use-going-back.ts, use-environment-copy.ts).
     alone,
-    // What is wrong with a typed text stays so over the same version.
-    show: (answer: SettingsAnswer) => show(answer, undefined, answer.record.version === answered()?.record.version),
+    show: showRead,
     latest: answered,
   };
 }
