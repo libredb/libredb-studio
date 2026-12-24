@@ -25,7 +25,8 @@
  * `@/lib/provider-host/open-context` hands it to the package's `open` in its open context and, built from it, the
  * socket egress service every call of the session carries. Every open takes the
  * decision first in the one ordered open check (`./open-check`), and the provider factory (`./factory`) takes it before
- * it caches, dials or builds anything. No other module reads it.
+ * it caches, dials or builds anything. Beside the connections, the stored settings
+ * (`@/lib/settings/stored-source`) ask it whether a stored address of the AI model is used. No other module reads it.
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the setting and who imports
  * this module.
  *
@@ -40,6 +41,9 @@ export const INVALID_EGRESS_SETTING = "Invalid DB_HTTP_BLOCK_PRIVATE_HOSTS: expe
 
 /** The kept outcome: the decision, or the value as written when it is none of the accepted spellings. */
 export type EgressSetting = EgressDecision | { readonly invalid: string };
+
+/** The name of the setting, for a sentence that says which one decides. */
+export const EGRESS_VARIABLE = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
 
 const DECISION_KEY = Symbol.for("libredb-studio.egress-decision");
 
@@ -66,7 +70,7 @@ export function egressSetting(): EgressSetting {
   if ("blocksPrivateHosts" in setting) {
     logger.info(`Private database destinations are ${setting.blocksPrivateHosts ? "blocked" : "reachable"}`, {
       route: "egress-decision",
-      variable: "DB_HTTP_BLOCK_PRIVATE_HOSTS",
+      variable: EGRESS_VARIABLE,
       blocksPrivateHosts: setting.blocksPrivateHosts,
       source: setting.source,
     });
