@@ -257,7 +257,10 @@ describe("control 3.52: the key after going back", () => {
         reason: "settings-conflict",
         version: 2,
       });
+      audit.getServerAuditBuffer().clear();
       await goBack(1);
+      expect(newest().changed.toSorted()).toEqual([U, P]);
+      expect(events()).toMatchObject([{ action: "revert", result: "success", settings: `${P}, ${U}` }]);
       expect(newest().secrets).toEqual({ [K]: sealedDigest(sealed[K]) });
       expect(store.sealed).toEqual(sealed);
       expect(readSetting(K)).toEqual({ from: "store", text: key });
