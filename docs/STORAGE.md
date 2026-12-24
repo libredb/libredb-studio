@@ -501,6 +501,7 @@ Studio reads the tables in one check when work begins, such as a request or an a
 So a change reaches another replica with its first request more than 5 seconds after its last check, or with the next request when that check failed.
 A request waits at most 2 seconds for this check; while the store does not answer, requests stop waiting for it and the values read last stay in force.
 Until the store has answered once since the start, Studio does not know what is stored: a download and an upload answer 503, unless both limits are in the environment.
+The agent, and AI on users' own connections, are off in the same way unless their settings are in the environment ([AGENT.md](AGENT.md)).
 
 Servers that share a store need clocks that agree.
 After an administrator has decided about a refused record on one server, another one that still runs can refuse the new version while its own clock is ahead, and the decision has to be made there again.

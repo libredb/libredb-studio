@@ -76,6 +76,19 @@ describe("GET /api/connections/policy", () => {
     }
   });
 
+  test("says that a stored switch is not known, and never that it is off", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    const remove = useStoredSettings("refused");
+    try {
+      expect(await (await GET()).json()).toEqual({
+        customConnections: true,
+        ownConnections: { available: false, unmet: ["SETTINGS_UNKNOWN"] },
+      });
+    } finally {
+      remove();
+    }
+  });
+
   test("allows custom connections by default", async () => {
     const res = await GET();
 

@@ -35,7 +35,7 @@ import { type PlantedRun, packageEngineRun } from "../helpers/planted-sql-overla
 import { rankingSchema } from "../helpers/schema-ranking";
 import { servedResolveOver } from "../helpers/served-resolve";
 import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
-import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, useStoredSettings } from "../helpers/stored-settings";
 
 const world = localWorldAt(ledgerFolder("agent-drive-model-config-"));
 const CONNECTION = { id: "seed:orders", name: "Orders", createdAt: new Date(0) };
@@ -157,38 +157,41 @@ async function driveToFailure() {
 const eventOf = <K extends AgentRunEvent["kind"]>(events: readonly AgentRunEvent[], kind: K) =>
   events.find((event): event is Extract<AgentRunEvent, { kind: K }> => event.kind === kind);
 
-describe("a question whose model settings became unknown before it is driven", () => {
-  test("is recorded as a failure of Studio, and no model server is asked", async () => {
-    const sentence = unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused");
-    const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } });
-    try {
-      const { thrown, log, events } = await driveToFailure();
+describe("a question whose settings became unknown before it is driven", () => {
+  test.each(["LLM_CONTEXT_WINDOW", "LIBREDB_AGENT_ENABLED"] as const)(
+    "is recorded as a failure of Studio, and no model server is asked: %s",
+    async (name) => {
+      const sentence = unknownSettingSentence(name, "refused");
+      const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, [name]: { unknown: "refused" } });
+      try {
+        const { thrown, log, events } = await driveToFailure();
 
-      const ending = eventOf(events, "run-finished");
-      expect(ending).toMatchObject({ status: "failed", reason: "internal" });
-      expect(ending?.modelError).toBeUndefined();
-      expect((thrown as Error).message).toBe(sentence);
-      // The panel sends the reader to the log, also where the caller of the drive writes no line of its own.
-      expect(log.split("\n").filter((line) => line.includes("cannot be driven"))).toEqual([
-        expect.stringContaining(sentence),
-      ]);
-      expect(log).not.toContain("model-unavailable");
-      expect([...first.asked, ...second.asked]).toEqual([]);
-    } finally {
-      remove();
-    }
-  });
+        const ending = eventOf(events, "run-finished");
+        expect(ending).toMatchObject({ status: "failed", reason: "internal" });
+        expect(ending?.modelError).toBeUndefined();
+        expect((thrown as Error).message).toBe(sentence);
+        // The panel sends the reader to the log, also where the caller of the drive writes no line of its own.
+        expect(log.split("\n").filter((line) => line.includes("cannot be driven"))).toEqual([
+          expect.stringContaining(sentence),
+        ]);
+        expect(log).not.toContain("model-unavailable");
+        expect([...first.asked, ...second.asked]).toEqual([]);
+      } finally {
+        remove();
+      }
+    },
+  );
 });
 
 describe("a run that another drive holds, when a second drive finds the model settings unknown", () => {
-  const unknown = { ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } } as const;
+  const unknown = { ...NOTHING_FOR_THE_AGENT, LLM_CONTEXT_WINDOW: { unknown: "refused" } } as const;
   const sentence = unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused");
   const endings = async (runId: string) =>
     (await (await getAgentRunService()).status(runId))?.record.events.filter(({ kind }) => kind === "run-finished");
 
   test("in this process it goes on, and is recorded once, as succeeded", async () => {
     const runId = await openRun();
-    let remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+    let remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
     let refused: Promise<unknown> = Promise.resolve(null);
     try {
       first.play(() => {

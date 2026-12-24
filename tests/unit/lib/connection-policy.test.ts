@@ -148,7 +148,7 @@ describe("readConnectionPolicy", () => {
 
     const ownConnections: OwnConnectionsAvailability = {
       available: false,
-      unmet: ["GOVERNANCE_HOLD", "STORAGE_LOCAL", "SWITCH_OFF"],
+      unmet: ["GOVERNANCE_HOLD", "STORAGE_LOCAL", "SETTINGS_UNKNOWN"],
     };
     mockGlobalFetch({
       "/api/connections/policy": {

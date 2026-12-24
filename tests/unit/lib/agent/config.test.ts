@@ -23,8 +23,9 @@ import * as runtimeSettings from "@/lib/governance/settings";
 import { validateSettings } from "@/lib/governance/settings";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
+import type { SettingSource } from "@/lib/settings/values";
 import { grantedSnapshot } from "../../../helpers/governance/granted-snapshot";
-import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, useStoredSettings } from "../../../helpers/stored-settings";
 
 /**
  * The LLM keys are in this list because availability is DERIVED from them since
@@ -247,7 +248,7 @@ describe("resolveAgentAvailability", () => {
     process.env.WORKFLOW_LOCAL_DATA_DIR = dataDir;
     configureModel();
     for (const name of ["LLM_MODEL", "LLM_CONTEXT_WINDOW"] as const) {
-      const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, [name]: { unknown: "unread" } });
+      const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, [name]: { unknown: "unread" } });
       try {
         const sentence = unknownSettingSentence(name, "unread");
         expect(await resolveAgentAvailability()).toEqual({
@@ -265,13 +266,82 @@ describe("resolveAgentAvailability", () => {
   });
 
   test("a missing key stays a missing model where the stored settings are known", async () => {
-    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+    const remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
     try {
       expect(await resolveAgentAvailability()).toMatchObject({ reason: "NO_MODEL_CONFIGURED" });
       expect(agentSettingsUnknown()).toBeNull();
     } finally {
       remove();
     }
+  });
+
+  test("a stored switch that is not known keeps the agent off with that reason, whatever the model", async () => {
+    const dataDir = path.join(freshLedgerDir(), "workflow");
+    process.env.WORKFLOW_LOCAL_DATA_DIR = dataDir;
+    for (const reason of ["unread", "refused", "invalid"] as const) {
+      const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: { unknown: reason } });
+      try {
+        for (const withModel of [false, true]) {
+          if (withModel) configureModel();
+          else delete process.env.LLM_API_KEY;
+          const sentence = unknownSettingSentence("LIBREDB_AGENT_ENABLED", reason);
+          expect(await resolveAgentAvailability()).toEqual({
+            available: false,
+            reason: "SETTINGS_UNKNOWN",
+            detail: sentence,
+          });
+          expect(isAgentRuntimeEnabled()).toBe(false);
+          expect(agentSettingsUnknown()).toBe(sentence);
+          // A run that began can still be ended.
+          expect(getAgentRuntimeConfig()).toEqual({ enabled: true, backend: "local" });
+        }
+        process.env[AGENT_ENABLED_ENV] = "true";
+        expect(isAgentRuntimeEnabled()).toBe(true);
+        delete process.env[AGENT_ENABLED_ENV];
+      } finally {
+        remove();
+      }
+    }
+    expect(fs.existsSync(dataDir)).toBe(false);
+  });
+
+  test("a stored switch applies after the environment, and cannot stand in for a model", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    let remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: "false" });
+    try {
+      configureModel();
+      expect(await resolveAgentAvailability()).toMatchObject({
+        reason: "OPERATOR_DISABLED",
+        detail:
+          "LIBREDB_AGENT_ENABLED is set to a negative value, so this server runs no agent whatever else is configured",
+      });
+      process.env[AGENT_ENABLED_ENV] = "on";
+      expect(isAgentRuntimeEnabled()).toBe(true);
+      process.env[AGENT_ENABLED_ENV] = " ";
+      expect(isAgentRuntimeEnabled()).toBe(false);
+      delete process.env[AGENT_ENABLED_ENV];
+      remove();
+      remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: "true" });
+      expect(isAgentRuntimeEnabled()).toBe(true);
+      delete process.env.LLM_API_KEY;
+      expect(await resolveAgentAvailability()).toMatchObject({ reason: "NO_MODEL_CONFIGURED" });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      remove();
+      warn.mockRestore();
+    }
+  });
+
+  test("a source of its own is asked for the switch and for the model", () => {
+    const texts: Partial<Record<string, string>> = { LLM_PROVIDER: "ollama", LIBREDB_AGENT_ENABLED: "true" };
+    const draft: SettingSource = (name) => {
+      const text = texts[name];
+      return text === undefined ? { from: "default" } : { from: "store", text };
+    };
+    expect(isAgentRuntimeEnabled()).toBe(false);
+    expect(isAgentRuntimeEnabled(draft)).toBe(true);
+    texts.LIBREDB_AGENT_ENABLED = "false";
+    expect(isAgentRuntimeEnabled(draft)).toBe(false);
   });
 
   test("the switch comes before an unknown setting", async () => {
@@ -1072,6 +1142,29 @@ describe("isThreadContextEnabled", () => {
     process.env[AGENT_THREAD_CONTEXT_ENV] = "   ";
 
     expect(isThreadContextEnabled()).toBe(true);
+  });
+
+  test("a stored value applies after the environment, and an unknown one switches it off", () => {
+    for (const [stored, on] of [
+      ["true", true],
+      ["false", false],
+      [null, true],
+      [{ unknown: "unread" }, false],
+      [{ unknown: "refused" }, false],
+      [{ unknown: "invalid" }, false],
+    ] as const) {
+      const remove = useStoredSettings({ LIBREDB_AGENT_THREAD_CONTEXT: stored });
+      try {
+        delete process.env[AGENT_THREAD_CONTEXT_ENV];
+        expect(isThreadContextEnabled(), JSON.stringify(stored)).toBe(on);
+        process.env[AGENT_THREAD_CONTEXT_ENV] = on ? "off" : "on";
+        expect(isThreadContextEnabled(), JSON.stringify(stored)).toBe(!on);
+      } finally {
+        remove();
+      }
+    }
+    // A source of its own answers for the environment too.
+    expect(isThreadContextEnabled(() => ({ from: "store", text: "false" }))).toBe(false);
   });
 
   test("an unrecognised value is ignored and REPORTED, so a typo cannot silently disable it", () => {

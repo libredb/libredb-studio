@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { LocalWorld } from "@workflow/world-local";
 import { logger } from "@/lib/logger";
 import { agentResumeSweepIntervalMs, agentStaleRunAfterMs } from "@/lib/agent/config";
@@ -16,6 +17,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../../../helpers/stored-settings";
 
 const ACTOR = { sessionId: "sess_1", role: "admin" } as const;
 
@@ -461,6 +463,71 @@ describe("runResumeSweepOnce", () => {
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe("a sweep on a server that nobody asks anything of", () => {
+  const NAMES = Object.keys(NOTHING_FOR_THE_AGENT);
+  const saved = new Map(NAMES.map((name) => [name, process.env[name]]));
+  let remove = () => {};
+
+  beforeEach(() => {
+    for (const name of NAMES) delete process.env[name];
+    process.env.LLM_API_KEY = randomUUID();
+  });
+  afterEach(() => {
+    remove();
+    remove = () => {};
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  /** One pass with the real gate; answers whether it came to look for runs. */
+  async function looked(): Promise<boolean> {
+    let swept = false;
+    await runResumeSweepOnce(
+      async () => ({ driveAgentRun: async () => {}, getAgentRunService: async () => harness().service }),
+      undefined,
+      async () => {
+        swept = true;
+        return { claimed: 0, skipped: 0, unavailable: 0 };
+      },
+    );
+    return swept;
+  }
+
+  test.each(["LIBREDB_AGENT_ENABLED", "LLM_MODEL"] as const)(
+    "has the stored settings checked while %s is not known, and goes on once it is",
+    async (name) => {
+      const stored: Record<string, null | { readonly unknown: "unread" }> = {
+        ...NOTHING_FOR_THE_AGENT,
+        [name]: { unknown: "unread" },
+      };
+      let answers = false;
+      remove = useStoredSettings(stored, () => {
+        if (answers) stored[name] = null;
+      });
+      expect(await looked()).toBe(false);
+      expect(settingsChecks()).toBe(1);
+      answers = true;
+      expect(await looked()).toBe(true);
+      expect(settingsChecks()).toBe(2);
+      // From here on the settings are known, and an idle store is left alone.
+      expect(await looked()).toBe(true);
+      expect(settingsChecks()).toBe(2);
+    },
+  );
+
+  test("leaves the store alone while the agent is off for a reason that is known", async () => {
+    remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: "false" });
+    expect(await looked()).toBe(false);
+    remove();
+    remove = useStoredSettings("unread");
+    process.env.LIBREDB_AGENT_ENABLED = "false";
+    expect(await looked()).toBe(false);
+    expect(settingsChecks()).toBe(0);
   });
 });
 

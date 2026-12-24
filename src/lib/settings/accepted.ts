@@ -26,9 +26,12 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
 
 const TOO_LONG: Accepted = { problem: `A value is at most ${SETTING_TEXT_MAX} characters long.` };
 
-/** What to type for a number: what its 0 does, or the smallest number where 0 is none. */
-function whatToType({ min, zero, unit }: NumberControl): string {
-  return `Type a whole number of ${unit}, ${zero === null ? `${min} or more` : `or 0: ${zero}`}.`;
+const UNITS: Readonly<Record<NumberControl["unit"], string>> = { bytes: "bytes", tokens: "tokens", ms: "milliseconds" };
+
+/** What to type for a number: what its 0 does, or its range where 0 is none. */
+function whatToType({ min, max, zero, unit }: NumberControl): string {
+  const range = max === null ? `, ${min} or more` : ` from ${min} to ${max}`;
+  return `Type a whole number of ${UNITS[unit]}${zero === null ? range : `, or 0: ${zero}`}.`;
 }
 
 /** A whole number in the range of `control`, or its 0, written without leading zeros. */
@@ -103,6 +106,9 @@ export function acceptedText(name: StoredSettingName, text: string): Accepted {
       return acceptedNumber(control, typed);
     case "choice":
       return acceptedChoice(control.values, typed);
+    case "switch":
+      // The two texts every reader of a switch takes, whatever other spellings it knows.
+      return typed === "true" || typed === "false" ? { text: typed } : { problem: "Choose true or false." };
     case "address":
       return acceptedAddress(typed);
     case "secret":

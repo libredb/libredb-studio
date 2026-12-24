@@ -71,18 +71,21 @@ const DEFINITIONS = {
     label: "Agent",
     help: "Whether the database agent is offered once a model is set up.",
     class: "public",
+    control: { kind: "switch" },
   },
   LIBREDB_AGENT_THREAD_CONTEXT: {
     group: "agent",
     label: "Conversation context",
     help: "Whether a question sends the model the earlier questions and answers of its conversation.",
     class: "public",
+    control: { kind: "switch" },
   },
   AGENT_MODEL_TURN_TIMEOUT_MS: {
     group: "agent",
     label: "Model call timeout",
     help: "How long the agent waits for one call to the model, in milliseconds.",
     class: "public",
+    control: { kind: "number", min: 1, max: 179_999, zero: null, unit: "ms" },
   },
   AGENT_MODEL_TUNING_PATH: {
     group: "agent",
@@ -277,6 +280,7 @@ const DEFINITIONS = {
     label: "AI on users' connections",
     help: "Whether the agent and MCP may use connections that people keep on the server.",
     class: "public",
+    control: { kind: "switch" },
   },
   LIBREDB_RUN_CONFIRMATION: {
     group: "policy",

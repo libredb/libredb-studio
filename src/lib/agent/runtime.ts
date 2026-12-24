@@ -53,8 +53,10 @@ import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { OwnConnectionsUnreadableError, SeedConnectionError } from "@/lib/seed/resolve-connection";
-import { settingsUpToDate } from "@/lib/settings/values";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { readSetting, settingsUpToDate } from "@/lib/settings/values";
 import type { QueryResult } from "@/lib/types";
+import { AGENT_ENABLED_ENV } from "./config";
 import { AgentRunDeadline } from "./deadline";
 import { agentEngineDeclarations } from "./engine-view";
 import { deriveDriveCeilings } from "./drive-budget";
@@ -290,6 +292,13 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
       totalElapsedMs: ceilings.executedMs,
     });
     runResources().artifacts.setRunAllowance(runId, ceilings.artifactAllowance);
+
+    // While the agent's switch is not known the ledger opens only so that a run that began can be ended.
+    const switched = readSetting(AGENT_ENABLED_ENV);
+    if (switched.from === "unknown") {
+      const sentence = unknownSettingSentence(AGENT_ENABLED_ENV, switched.reason);
+      throw new LLMConfigError(sentence, undefined, "settings_unknown");
+    }
 
     // Resolved once: the settings may change while the question runs, and its model, its window and the key taken out of
     // its error texts have to stay those of one configuration.

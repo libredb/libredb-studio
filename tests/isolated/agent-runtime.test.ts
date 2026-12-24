@@ -41,7 +41,7 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
-import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
@@ -953,7 +953,7 @@ describe("control 3.43: driveAgentRun, a failure whose text carries the connecti
     await openRun("arun_outcome_checked");
     mockResolveLedger.mockClear();
     let openedBefore = -1;
-    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_AGENT, () => {
       openedBefore = mockResolveLedger.mock.calls.length;
     });
     try {

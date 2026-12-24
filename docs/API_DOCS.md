@@ -62,7 +62,7 @@ An `own:` id is opened only from the caller's own storage row, while `GET /api/c
 { "customConnections": true, "ownConnections": { "available": false, "unmet": ["STORAGE_LOCAL", "SWITCH_OFF"] } }
 ```
 
-`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL` and `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off).
+`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL`, `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off) and `SETTINGS_UNKNOWN` (Studio does not know the stored value of that switch, and keeps it off).
 While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
 An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
 A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
@@ -165,11 +165,12 @@ The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
 
-## While a setting of the model is not known
+## While a setting of the model or the agent is not known
 
 When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.
 The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` and the stop of a run (`DELETE /api/agent/runs/[runId]`) then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
 The agent routes give this answer to every signed-in person before they look anything up, so it does not say whether a run or a conversation exists.
+While the stored value of `LIBREDB_AGENT_ENABLED` is not known, the agent routes answer the same, and the `/api/ai` routes go on.
 `/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
 
 ## What the model's server said

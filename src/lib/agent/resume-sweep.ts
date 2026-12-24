@@ -24,7 +24,9 @@
  */
 
 import { logger } from "@/lib/logger";
+import { settingsUpToDate } from "@/lib/settings/values";
 import {
+  agentSettingsUnknown,
   agentResumeSweepIntervalMs,
   agentStaleRunAfterMs,
   isAgentRuntimeEnabled,
@@ -181,13 +183,20 @@ export interface ResumeSweepRuntime {
  * injectable: `runtime` supplies the drive and the service, `enabled` is the
  * availability gate, and `sweep` is the pass itself. `startAgentResumeSweep` is
  * the timer around the real version.
+ *
+ * It works with the settings read last, so an idle server leaves the store alone; a drive has them checked itself.
+ * Only while the agent is off because a setting is not known does the sweep have them checked: a process whose first
+ * read failed would otherwise resume nothing until somebody sends it a request.
  */
 export async function runResumeSweepOnce(
   runtime: () => Promise<ResumeSweepRuntime> = () => import("./runtime"),
   enabled: () => boolean = isAgentRuntimeEnabled,
   sweep: typeof sweepOnce = sweepOnce,
 ): Promise<ResumeSweepOutcome> {
-  if (!enabled()) return { claimed: 0, skipped: 0, unavailable: 0 };
+  if (!enabled()) {
+    if (agentSettingsUnknown() !== null) await settingsUpToDate();
+    if (!enabled()) return { claimed: 0, skipped: 0, unavailable: 0 };
+  }
   try {
     const { driveAgentRun, getAgentRunService } = await runtime();
     const service = await getAgentRunService();
