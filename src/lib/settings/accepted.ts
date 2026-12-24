@@ -22,12 +22,18 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
 
 const TOO_LONG: Accepted = { problem: `A value is at most ${SETTING_TEXT_MAX} characters long.` };
 
+/** What to type for a number: what its 0 does, or the smallest number where 0 is none. */
+function whatToType({ min, zero, unit }: NumberControl): string {
+  return `Type a whole number of ${unit}, ${zero === null ? `${min} or more` : `or 0: ${zero}`}.`;
+}
+
 /** A whole number in the range of `control`, or its 0, written without leading zeros. */
-function acceptedNumber({ min, max, zero, unit }: NumberControl, typed: string): Accepted {
+function acceptedNumber(control: NumberControl, typed: string): Accepted {
+  const { min, max, zero } = control;
   const number = /^\d+$/.test(typed) ? Number(typed) : Number.NaN;
   const inRange = number >= min && number <= (max ?? Number.MAX_SAFE_INTEGER);
   if (inRange || (number === 0 && zero !== null)) return { text: String(number) };
-  return { problem: `Type a whole number of ${unit}${zero === null ? "" : `, or 0: ${zero}`}.` };
+  return { problem: whatToType(control) };
 }
 
 function acceptedChoice(values: readonly string[], typed: string): Accepted {
@@ -41,7 +47,11 @@ function acceptedChoice(values: readonly string[], typed: string): Accepted {
  */
 function acceptedAddress(typed: string): Accepted {
   const url = httpAddress(typed);
-  if (url === null) return { problem: "Type an address that begins with http:// or https://." };
+  if (url === null) {
+    return /^https?:\/\//i.test(typed)
+      ? { problem: "Studio cannot read this address. Check the host and the port." }
+      : { problem: "Type an address that begins with http:// or https://." };
+  }
   if (url.username !== "" || url.password !== "") {
     return { problem: "An address cannot hold a user name or a password. A key goes into the key field." };
   }
@@ -53,7 +63,10 @@ function acceptedAddress(typed: string): Accepted {
   url.search = "";
   url.hash = "";
   const text = withoutTrailingSlashes(url.href);
-  return text.length > SETTING_TEXT_MAX ? TOO_LONG : { text };
+  if (text.length > SETTING_TEXT_MAX) {
+    return { problem: `This address is longer than ${SETTING_TEXT_MAX} characters once it is written out in full.` };
+  }
+  return { text };
 }
 
 /** `text` as it is stored, the space around it left out, or what is wrong with it. */
@@ -75,7 +88,9 @@ export function acceptedText(name: StoredSettingName, text: string): Accepted {
     case "secret":
       return VISIBLE_ASCII.test(typed)
         ? { text: typed }
-        : { problem: "A key holds only letters, digits and ASCII signs, without a space." };
+        : {
+            problem: "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer.",
+          };
     case "text":
       return { text: typed };
   }
