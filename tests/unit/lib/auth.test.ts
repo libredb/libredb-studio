@@ -49,6 +49,7 @@ const {
   getSession,
   readSession,
   login,
+  renewSession,
   logout,
   resetCookieSecurityWarning,
   readCookieSecureOverride,
@@ -501,13 +502,14 @@ describe("auth", () => {
 
     // Only the OIDC callback passes an identity (docs/GOVERNANCE.md#sign-in), so password, passkey and launch
     // sessions keep signing exactly the claims they signed before.
-    test("login without an identity signs exactly role, username and sessionVersion", async () => {
+    test("login without an identity signs exactly role, username, sessionVersion and the time of sign-in", async () => {
       await login("user", "member@example.com", 4);
       const claims = jose.decodeJwt(mockSetCalls[0].value);
       expect(claims).toEqual({
         role: "user",
         username: "member@example.com",
         sessionVersion: 4,
+        signedInAt: claims.iat,
         iat: expect.any(Number),
         exp: expect.any(Number),
       });
@@ -526,6 +528,7 @@ describe("auth", () => {
         idpSubject: "0b6f5c1e-4d2a-4c55-9e1f-7a3b2c1d0e9f",
         idpIssuer: "https://oauth-openshift.apps.example.com",
         sessionHandle: "h".repeat(43),
+        signedInAt: claims.iat,
         iat: expect.any(Number),
         exp: expect.any(Number),
       });
@@ -542,6 +545,7 @@ describe("auth", () => {
         username: "ada@example.com",
         idpSubject: "4f6a2c1e-8b7d-4e3a-9c5f-1a2b3c4d5e6f",
         idpIssuer: "https://sso.example.com/realms/libredb",
+        signedInAt: claims.iat,
         iat: expect.any(Number),
         exp: expect.any(Number),
       });
@@ -768,6 +772,72 @@ describe("auth", () => {
           }
         });
       });
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // renewSession()
+  // --------------------------------------------------------------------------
+
+  describe("renewSession()", () => {
+    const TWO_HOURS = 7200;
+
+    /** The session a request reads from a cookie signed two hours ago for 24 hours. */
+    async function sessionFromTwoHoursAgo(claims: { signedInAt?: number }) {
+      const issuedAt = Math.floor(Date.now() / 1000) - TWO_HOURS;
+      const token = await signJWT(
+        { role: "admin", username: "ada@example.com", sessionVersion: 3, ...claims },
+        86400,
+        issuedAt,
+      );
+      const session = await verifyJWT(token);
+      if (session === null) throw new Error("the session does not verify");
+      return { session, issuedAt };
+    }
+
+    test("keeps the time of sign-in and the end, and takes the new role and session version", async () => {
+      const signedInAt = Math.floor(Date.now() / 1000) - TWO_HOURS;
+      const { session, issuedAt } = await sessionFromTwoHoursAgo({ signedInAt });
+      await renewSession(session, "user", 4);
+      const claims = jose.decodeJwt(mockSetCalls[0].value);
+      expect(claims).toEqual({
+        role: "user",
+        username: "ada@example.com",
+        sessionVersion: 4,
+        signedInAt,
+        iat: expect.any(Number),
+        exp: issuedAt + 86400,
+      });
+      expect(claims.iat).toBeGreaterThanOrEqual(issuedAt + TWO_HOURS);
+    });
+
+    test("adds no time of sign-in to a session that has none", async () => {
+      const { session } = await sessionFromTwoHoursAgo({});
+      await renewSession(session, "admin", 4);
+      expect(jose.decodeJwt(mockSetCalls[0].value)).not.toHaveProperty("signedInAt");
+    });
+
+    test("the cookie lasts as long as the token, with the attributes a sign-in sets", async () => {
+      const { session } = await sessionFromTwoHoursAgo({});
+      await renewSession(session, "admin", 4);
+      const claims = jose.decodeJwt(mockSetCalls[0].value);
+      expect(mockSetCalls).toHaveLength(1);
+      expect(mockSetCalls[0].name).toBe("auth-token");
+      expect(mockSetCalls[0].opts).toEqual({
+        httpOnly: true,
+        secure: false,
+        sameSite: "lax",
+        maxAge: (claims.exp as number) - (claims.iat as number),
+        path: "/",
+      });
+      expect((mockSetCalls[0].opts as { maxAge: number }).maxAge).toBeLessThanOrEqual(86400 - TWO_HOURS);
+    });
+
+    test("refuses a session that carries no end, and sets no cookie", async () => {
+      await expect(renewSession({ role: "admin", username: "ada@example.com" }, "admin", 4)).rejects.toThrow(
+        "The session carries no end, so it cannot be issued again",
+      );
+      expect(mockSetCalls).toEqual([]);
     });
   });
 

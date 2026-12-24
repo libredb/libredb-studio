@@ -160,6 +160,7 @@ Admins cannot see or add another account's passkeys; they can remove all of them
 The row menu offers **Remove passkeys** when the account has any.
 It asks you to type the account's email, removes every passkey of the account, and ends every session and MCP token the account holds; its password and authenticator stay.
 On your own row, your other sessions and MCP tokens end and the session you act from continues, which the dialog says.
+That session keeps its time of sign-in and its end, as it does when you remove a passkey of your own or change your own role or password.
 The API is `PATCH /api/admin/accounts/<email>` with `{"clearPasskeys": true}`, audited as `account` / `passkey_clear` with you as the actor.
 
 **Set password removes passkeys unless you keep them.**
