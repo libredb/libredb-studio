@@ -47,7 +47,7 @@ export function sealModelKey(
   key: string,
   values: StoredRecord["values"],
 ): { readonly sealed: string; readonly digest: string } {
-  return sealSetting(KEY, key, modelDestination(values));
+  return sealSetting({ name: KEY, value: key, destination: modelDestination(values) });
 }
 
 /** The stored key, opened at each call: Studio keeps the text nowhere. */
