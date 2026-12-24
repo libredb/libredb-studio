@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SettingRow } from "@/lib/settings/answer";
+import { PlaceLink } from "./PlaceLink";
 
 const SOURCE_LABELS: Record<Exclude<SettingRow["source"], "unset" | "unknown">, string> = {
   environment: "Environment",
@@ -73,9 +74,9 @@ export function SettingsTable({
                   {setting.problem !== null && <p className="text-xs break-words text-warning">{setting.problem}</p>}
                   {setting.fixedAtBuild && <p className="text-xs text-fg-tertiary">Fixed when Studio is built.</p>}
                   {setting.control !== null && changedIn !== null && (
-                    <a href={`#${changedIn.id}`} className="inline-block text-xs text-brand hover:underline">
+                    <PlaceLink place={changedIn.id} className="inline-block text-xs text-brand hover:underline">
                       {`Change it under ${changedIn.label}`}
-                    </a>
+                    </PlaceLink>
                   )}
                 </TableCell>
               </TableRow>
