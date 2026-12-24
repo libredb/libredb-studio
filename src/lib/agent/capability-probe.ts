@@ -54,7 +54,7 @@
 
 import { APICallError, streamText, ToolChoiceViolationError, tool } from "ai";
 import { z } from "zod";
-import { type LLMConfigError, type LLMProviderType, LLMError, LLMStreamError } from "@/lib/llm/types";
+import { type LLMConfigError, type LLMProviderType, LLMAuthError, LLMError, LLMStreamError } from "@/lib/llm/types";
 // The labels moved out so the panel can name a missing capability without importing
 // this module — and with it the AI SDK — into the browser (#331 T4).
 import { describeAgentCapability } from "./capability-labels";
@@ -109,6 +109,8 @@ export interface AgentCapabilityRefusal {
    */
   readonly disproved: readonly AgentModelCapability[];
   readonly detail?: string;
+  /** The HTTP status of the refused request, for a reader that shows no server text. Absent when the server answered. */
+  readonly status?: number;
   /** User-facing: what could not be established, and that another model is the way forward. */
   readonly message: string;
 }
@@ -321,7 +323,8 @@ async function observeProbe(agentModel: AgentModel, abortSignal?: AbortSignal): 
 }
 
 type ProbeFailureVerdict =
-  { readonly conclusive: true; readonly detail: string } | { readonly conclusive: false; readonly error: LLMError };
+  | { readonly conclusive: true; readonly status: number; readonly detail: string }
+  | { readonly conclusive: false; readonly error: LLMError };
 
 /**
  * The statuses that mean "this endpoint will not serve THIS request" — what a
@@ -339,13 +342,14 @@ const REQUEST_REFUSED_STATUSES: readonly number[] = [400, 422];
 /** Decides whether a failed probe request says anything about the MODEL. */
 function classifyProbeFailure(failure: unknown, provider: LLMProviderType): ProbeFailureVerdict {
   const mapped = mapAgentModelError(failure, provider);
-  if (!APICallError.isInstance(failure)) return { conclusive: false, error: mapped };
+  // A refused key can come with status 400 too, and it says nothing about the model.
+  if (mapped instanceof LLMAuthError || !APICallError.isInstance(failure)) return { conclusive: false, error: mapped };
 
   const status = failure.statusCode ?? 0;
   if (!REQUEST_REFUSED_STATUSES.includes(status)) return { conclusive: false, error: mapped };
   // The status is part of the detail because the message may be empty — an HTML
   // error page or a bare body leaves the SDK nothing to extract.
-  return { conclusive: true, detail: endpointRefusalDetail(status, failure.message) };
+  return { conclusive: true, status, detail: endpointRefusalDetail(status, failure.message) };
 }
 
 /**
@@ -378,6 +382,8 @@ function disprovedBy(
 interface RefusalContext {
   /** The endpoint returned an answer, rather than refusing the request with a status. */
   readonly answered: boolean;
+  /** The status it refused the request with. */
+  readonly status?: number;
   readonly detail?: string;
 }
 
@@ -387,7 +393,7 @@ function refuse(
   context: RefusalContext,
 ): AgentCapabilityProbeResult {
   const missing = REQUIRED_CAPABILITIES.filter((capability) => !capabilities[capability]);
-  const { answered, detail } = context;
+  const { answered, status, detail } = context;
 
   return {
     supported: false,
@@ -398,6 +404,7 @@ function refuse(
       missing,
       disproved: disprovedBy(capabilities, missing, answered),
       detail,
+      ...(status === undefined ? {} : { status }),
       message: refusalMessage(agentModel.provider, agentModel.modelId, missing, detail),
     },
   };
@@ -442,7 +449,7 @@ export async function probeAgentModel(
     if (!verdict.conclusive) throw verdict.error;
     // `answered: false` — the endpoint declined to serve the request, so nothing it
     // sent is evidence about the model beyond its unwillingness to take this tool.
-    return refuse(agentModel, capabilities, { answered: false, detail: verdict.detail });
+    return refuse(agentModel, capabilities, { answered: false, status: verdict.status, detail: verdict.detail });
   }
 
   if (capabilities.toolCalling && capabilities.structuredOutput && capabilities.streaming) {

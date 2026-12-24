@@ -4,6 +4,8 @@
  *
  * The endpoints agree on no status, field or sentence, so the body's own code is read first and the known sentences
  * after it. Where each sentence was read is said beside its row in `tests/fixtures/llm/context-overflow.ts`.
+ *
+ * From the same bodies it also reads what an endpoint states of its failure, and whether it refused the API key.
  */
 
 /** The two token counts of an overflow, each present only where the endpoint stated it. */
@@ -172,6 +174,21 @@ export function readEndpointStatement({ status, body }: Omit<EndpointRefusal, "m
     ...(code === undefined ? {} : { code }),
     ...(message === undefined ? {} : { message }),
   };
+}
+
+/** The reason Google states beside status 400 for an API key it does not know. */
+const KEY_REFUSED_REASON = "API_KEY_INVALID";
+
+/**
+ * Whether a refusal's body names the API key as its reason, in the `details` of its error.
+ *
+ * Only that field is read and never the sentence, so a body that does not state the reason is not taken for one.
+ */
+export function readKeyRefusal({ body }: Pick<EndpointRefusal, "body">): boolean {
+  return errorsIn(parsedBody(body))
+    .filter(isFields)
+    .flatMap(({ details }) => (Array.isArray(details) ? (details as readonly unknown[]) : []))
+    .some((detail) => isFields(detail) && detail.reason === KEY_REFUSED_REASON);
 }
 
 /**
