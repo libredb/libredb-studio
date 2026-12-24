@@ -167,7 +167,8 @@ describe("a session that ends while something is typed", () => {
     expect(mockRouterPush).not.toHaveBeenCalled();
     account = "admin@example.com";
     fireEvent.click(view.getByRole("link", { name: "Settings" }));
-    await waitFor(() => expect(mockRouterPush.mock.calls).toEqual([["/admin/settings"]]));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledTimes(1));
+    expect(mockRouterPush).toHaveBeenCalledWith("/admin/settings");
   });
 
   test("the tab shown again keeps the page, and after the sign-in the values are fresh and the text can be saved", async () => {
