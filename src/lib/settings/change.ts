@@ -289,8 +289,8 @@ function withTokenLabel(state: SettingsSnapshot, { record: { values }, typedLabe
   const label = values[MCP_TOKEN_LABEL_ENV];
   if (label === undefined || typedLabel) return values;
   const held = state.held?.values ?? {};
-  // Without the space around it, as the page shows the texts of a record and sends them back.
-  const isIn = (texts: Texts | null) => texts?.[MCP_TOKEN_LABEL_ENV]?.trim() === label;
+  // Without the space around either: a save hands on the held text as it stands, and the page sends back what it shows.
+  const isIn = (texts: Texts | null) => texts?.[MCP_TOKEN_LABEL_ENV]?.trim() === label.trim();
   const isHeld = isIn(held);
   const isNewest = state.refused === null || isIn(state.refused.shown);
   if (isHeld && isNewest && mcpAddressWith(held) === mcpAddressWith(values)) return values;
