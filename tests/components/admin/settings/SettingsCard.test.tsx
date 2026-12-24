@@ -157,11 +157,13 @@ describe("saving", () => {
       over(limitRows()),
       settingsAnswer({ record: settingsRecord({ state: "refused", reason: "changed" }) }),
     ];
+    let posts = 0;
     mockGlobalFetch({
-      [SETTINGS_PATH]: (request) =>
-        request.method === "POST"
-          ? { status: 409, json: { error: "Decide first.", reason: "settings-record-refused" } }
-          : { json: answers.shift() },
+      [SETTINGS_PATH]: (request) => {
+        if (request.method !== "POST") return { json: answers.shift() };
+        posts += 1;
+        return { status: 409, json: { error: "Decide first.", reason: "settings-record-refused" } };
+      },
     });
     const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
     fireEvent.change(await view.findByLabelText("Largest upload"), { target: { value: "5" } });
@@ -170,6 +172,10 @@ describe("saving", () => {
     fireEvent.click(save);
     const heading = await view.findByRole("heading", { name: "The stored settings need your decision" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+    // The card is closed until then, also for Enter.
+    fireEvent.submit(view.getByRole("form", { name: "File limits" }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(posts).toBe(1);
   });
 
   test("the live region of a card is known before its first sentence", async () => {
