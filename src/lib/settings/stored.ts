@@ -177,11 +177,11 @@ export function createStoredSettings({
     return { held: { version, at, by, values, secrets }, refused: null };
   }
 
-  function take(newest: StoredSettings | null): void {
+  function take(stored: StoredSettings): void {
+    const { newest } = stored;
     if (lastRow === undefined || !sameRow(newest, lastRow)) {
       const judged = judge(newest);
       const version = newest?.version ?? 0;
-      const row = newest && { version, document: newest.document, signature: newest.signature };
       if (judged.refused !== null) {
         const { reason } = judged.refused;
         logger.warn(`The stored settings are not in force: ${REFUSED_BECAUSE[reason]}`, {
@@ -194,12 +194,12 @@ export function createStoredSettings({
         // A store nobody saved in is not worth a line, unless it ends a refusal.
         if (version > 0 || refused !== null) logger.info("The stored settings are in force", { ...LOG, version });
         held = judged.held;
-        heldRow = row;
+        heldRow = newest;
       }
       refused = judged.refused;
-      lastRow = row;
+      lastRow = newest;
     }
-    sealed = newest?.sealed ?? {};
+    ({ sealed } = stored);
   }
 
   function setFailing(reason: string): void {

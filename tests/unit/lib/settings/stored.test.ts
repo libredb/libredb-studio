@@ -481,6 +481,19 @@ describe("what is in force", () => {
   });
 });
 
+test("the sealed rows are seen where no version is left beside them", async () => {
+  store.rows = [genuine(2)];
+  store.sealed = { A_SECRET: randomUUID() };
+  const running = studio();
+  await running.service.upToDate();
+  store.rows = [];
+  await running.service.readNow();
+  expect(running.service.snapshot()).toMatchObject({ refused: { reason: "deleted" }, sealed: store.sealed });
+  const started = studio();
+  await started.service.upToDate();
+  expect(started.service.snapshot()).toMatchObject({ held: { version: 0 }, refused: null, sealed: store.sealed });
+});
+
 describe("control 3.51: a record Studio did not sign is not applied", () => {
   test("a changed value is refused and the last values stay; putting the row back brings it into force", async () => {
     store.rows = [genuine(2, { values: { [UPLOAD]: "5" } })];

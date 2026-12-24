@@ -48,12 +48,11 @@ export class FakeSettingsStore implements SettingsStore {
     this.lost = when;
   }
 
-  async readNewestSettings(): Promise<StoredSettings | null> {
+  async readNewestSettings(): Promise<StoredSettings> {
     this.reads += 1;
     this.running += 1;
     this.mostReadsAtOnce = Math.max(this.mostReadsAtOnce, this.running);
-    const newest = this.newest();
-    const answer = newest === undefined ? null : { ...newest, sealed: { ...this.sealed } };
+    const answer = { newest: this.newest() ?? null, sealed: { ...this.sealed } };
     const { error } = this;
     try {
       await this.held;
