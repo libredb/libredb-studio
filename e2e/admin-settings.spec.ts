@@ -480,6 +480,7 @@ test.describe("with a model that asks for a key", () => {
 
     await test.step("the agent answers with it", async () => {
       await page.getByRole("button", { name: "Editor" }).click();
+      await page.waitForURL("/");
       await askAboutSample(page, model);
       await expectNoKey();
     });
