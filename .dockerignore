@@ -61,6 +61,7 @@ data-e2e-offline
 data-e2e-base-path
 data-e2e-launch
 data-e2e-passkey
+data-e2e-settings
 .loop
 loop
 .claude
