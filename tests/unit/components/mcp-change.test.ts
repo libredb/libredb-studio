@@ -10,7 +10,15 @@ import {
   recordEndsMcpTokens,
 } from "@/components/admin/settings/mcp-change";
 import type { SettingRow } from "@/lib/settings/answer";
-import { type Mcp, MCP_ADDRESS, MCP_ENABLED, MCP_LABEL, MCP_LIFETIME, mcpRows } from "../../helpers/settings-answer";
+import {
+  type Mcp,
+  MCP_ADDRESS,
+  MCP_ENABLED,
+  MCP_LABEL,
+  MCP_LIFETIME,
+  mcpRows,
+  storedValue,
+} from "../../helpers/settings-answer";
 
 const ONE = "https://one.test/api/mcp";
 const TWO = "https://two.test/api/mcp";
@@ -190,6 +198,14 @@ describe("recordEndsMcpTokens, for a record that is replaced as a whole", () => 
     expect(ends(behind, {})).toBe("ended");
     expect(ends(behind, { [MCP_ADDRESS]: ONE })).toBeNull();
     expect(ends(unknown(mcpRows(), MCP_LABEL), {})).toBeNull();
+    // A label no Studio can use was never in force.
+    const unusable = unknown(mcpRows({ saved: { [MCP_LABEL]: "x" } }), MCP_LABEL);
+    expect(
+      ends(
+        withRow(unusable, MCP_LABEL, () => ({ stored: storedValue({ valueLeftOut: "No." }) })),
+        {},
+      ),
+    ).toBeNull();
   });
 
   test("nothing ends where nothing was set up", () => {
