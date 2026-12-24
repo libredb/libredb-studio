@@ -1,0 +1,51 @@
+/**
+ * A stand-in for the stored settings service, put where src/lib/settings/values.ts looks for the real one.
+ *
+ * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for, and a
+ * name the test did not give is an error, so no reader is served by accident. In place of values a reason makes every
+ * setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and `onCheck` runs in each of them and
+ * is awaited, for a test of what comes before a check and what waits for it.
+ */
+import type { EditableSettingName } from "@/lib/settings/definitions";
+import {
+  type SettingReading,
+  STORED_SETTINGS_KEY,
+  type StoredSettingsReader,
+  type UnknownReason,
+} from "@/lib/settings/values";
+
+type StoredTexts = Readonly<Partial<Record<EditableSettingName, string | null>>>;
+
+const holder = globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader };
+
+let checks = 0;
+
+/** How often `upToDate()` was called since the last `useStoredSettings`. */
+export function settingsChecks(): number {
+  return checks;
+}
+
+/** Installs the stand-in and answers the function that takes it off again; a second one beside it is refused. */
+export function useStoredSettings(
+  stored: StoredTexts | UnknownReason,
+  onCheck: () => void | Promise<void> = () => undefined,
+): () => void {
+  if (holder[STORED_SETTINGS_KEY] !== undefined) throw new Error("Stored settings are installed already.");
+  checks = 0;
+  const standIn: StoredSettingsReader = {
+    read: (name): SettingReading => {
+      if (typeof stored === "string") return { from: "unknown", reason: stored };
+      const text = stored[name];
+      if (text === undefined) throw new Error(`The test gave no stored value for ${name}.`);
+      return text === null ? { from: "default" } : { from: "store", text };
+    },
+    upToDate: async () => {
+      checks += 1;
+      await onCheck();
+    },
+  };
+  holder[STORED_SETTINGS_KEY] = standIn;
+  return () => {
+    if (holder[STORED_SETTINGS_KEY] === standIn) delete holder[STORED_SETTINGS_KEY];
+  };
+}

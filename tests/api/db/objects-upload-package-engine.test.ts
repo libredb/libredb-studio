@@ -26,8 +26,10 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import type { QueryEventInput } from "@/lib/query-events/types";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { useStoredSettings } from "../../helpers/stored-settings";
 
 const realAuth = await import("@/lib/auth");
 let username: string | undefined = "admin";
@@ -391,6 +393,19 @@ describe("a file put under a name", () => {
     expect(trail).toEqual(["call abort", "audit ABORT success", "event cancelled"]);
   });
 
+  test("begun earlier can be given up while the limit is not known", async () => {
+    const connection = connectionOf();
+    const fx = hooksFor(FILES);
+    const token = await begun(connection);
+    const remove = useStoredSettings("refused");
+    try {
+      expect(await answered(post({ connection, action: "abort", token }))).toEqual({ aborted: true });
+    } finally {
+      remove();
+    }
+    expect(fx.requests().at(-1)).toEqual({ action: "abort", path: PATH, kind: "file", upload: "u1" });
+  });
+
   test("given up where the package cannot is a failed request, and its records say so", async () => {
     const error = spyOn(logger, "error").mockImplementation(silent);
     try {
@@ -698,6 +713,32 @@ describe("what is refused before the package is called", () => {
     expect(await answered(post({ connection, action: "look", path: PATH, kind: "file" }))).toMatchObject({
       maxBytes: 2,
     });
+  });
+
+  test("everything but giving up while the limit is not known, 503, before any open", async () => {
+    const connection = connectionOf();
+    const token = await looked(connection);
+    const upload = await begun(connection);
+    const fx = hooksFor(FILES);
+    events.length = 0;
+    audits.length = 0;
+    const remove = useStoredSettings("invalid");
+    try {
+      for (const fields of [
+        { action: "look", path: PATH, kind: "file" },
+        { action: "whole", token, size: 3 },
+        { action: "begin", token, size: FILE_BYTES },
+        { action: "part", token: upload, number: 2 },
+        { action: "finish", token: upload, receipts: ["r1", "r2"] },
+      ]) {
+        const unknown = await post({ connection, ...fields });
+        expect(unknown.status).toBe(503);
+        expect(await unknown.json()).toEqual({ error: unknownSettingSentence(LIMIT, "invalid") });
+      }
+    } finally {
+      remove();
+    }
+    expect([fx.calls, audits, events]).toEqual([[], [], []]);
   });
 
   test("a connection in read-only mode: the look says it, a write is refused, and nothing is opened", async () => {

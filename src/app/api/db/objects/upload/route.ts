@@ -65,10 +65,11 @@ const ROUTE = "api/db/objects/upload";
  * another name than the one the person was shown.
  *
  * WHAT IS REFUSED, AND WHEN. Before the route reads the body: a fifth request of the account that carries bytes, while
- * four run. Before the open: a body the route cannot read, a token that does not verify, uploads turned off, a connection
- * in read-only mode, a file over the operator's limit, bytes that are not the ones announced, a third upload of the
- * account, and a replacement whose connection name was not typed (`confirmation`), which the server compares as the
- * console's typed confirmation is. After it, before the call: a kind that takes no file, or none of that size.
+ * four run. Before the open: a body the route cannot read, a token that does not verify, uploads turned off, an operator's
+ * limit that is not known, a connection in read-only mode, a file over that limit, bytes that are not the ones announced,
+ * a third upload of the account, and a replacement whose connection name was not typed (`confirmation`), which the server
+ * compares as the console's typed confirmation is. After it, before the call: a kind that takes no file, or none of that
+ * size.
  *
  * THE RECORD. A whole, a begin, a finish and an abort are one `object-upload` query event each (docs/GOVERNANCE.md,
  * "Query events"), a part is none; the events of one upload share their correlation id. The audit's decision event comes
@@ -102,13 +103,20 @@ interface UploadRequestScope {
   readonly req: NextRequest;
 }
 
-/** A request's scope with what every action but the look reads of it: who its tokens are for, and the operator's limit. */
+/** A request's scope with who its tokens are for. */
 interface SealedScope extends UploadRequestScope {
   readonly holder: UploadSealHolder;
+}
+
+/** The scope of an action that puts bytes, or says what may be put: the operator's limit is known and above 0. */
+interface LimitedScope extends SealedScope {
   readonly maxBytes: number;
 }
 
-const ACTIONS = Object.freeze({ look, whole, begin, part, finish, abort });
+/** Every action but `abort`, which needs no limit. */
+const LIMITED_ACTIONS = Object.freeze({ look, whole, begin, part, finish });
+
+const ACTIONS: readonly string[] = [...Object.keys(LIMITED_ACTIONS), "abort"];
 
 const READ_ONLY = "This connection is in read-only mode, so Studio puts no file through it.";
 
@@ -128,19 +136,24 @@ const MAY_BE_OPEN =
 async function answer(scope: UploadRequestScope): Promise<unknown> {
   const { body, context } = scope;
   const action = body.action;
-  if (typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) {
-    throw new ObjectRouteError(`"action" must be one of ${Object.keys(ACTIONS).join(", ")}`, 400);
+  if (typeof action !== "string" || !ACTIONS.includes(action)) {
+    throw new ObjectRouteError(`"action" must be one of ${ACTIONS.join(", ")}`, 400);
   }
+  // An upload begun earlier can still be given up once uploads are off, or while the limit is not known.
+  if (action === "abort") return await abort({ ...scope, holder: await holderOf(context) });
   const maxBytes = uploadMaxBytes();
-  // An upload begun before they were turned off can still be given up.
-  if (action !== "abort") requireUploadsOn(maxBytes);
-  const { connection, engine, session } = context;
-  const holder = { fingerprint: await packageFingerprint(connection, engine), session };
-  return await ACTIONS[action as keyof typeof ACTIONS]({ ...scope, holder, maxBytes });
+  requireUploadsOn(maxBytes);
+  const holder = await holderOf(context);
+  return await LIMITED_ACTIONS[action as keyof typeof LIMITED_ACTIONS]({ ...scope, holder, maxBytes });
+}
+
+/** Who the request's tokens are for. */
+async function holderOf({ connection, engine, session }: TreeRequestContext): Promise<UploadSealHolder> {
+  return { fingerprint: await packageFingerprint(connection, engine), session };
 }
 
 /** What a file put under the object's name would replace. */
-async function look({ open, body, context, req, holder, maxBytes }: SealedScope): Promise<UploadLook> {
+async function look({ open, body, context, req, holder, maxBytes }: LimitedScope): Promise<UploadLook> {
   const path = requireObjectPath(body);
   const kind = requireString(body, "kind");
   if (context.connection.readOnly === true) return { refused: READ_ONLY };
@@ -162,7 +175,7 @@ async function look({ open, body, context, req, holder, maxBytes }: SealedScope)
 }
 
 /** Puts a whole file, of one part at most. */
-async function whole(scope: SealedScope): Promise<UploadWritten> {
+async function whole(scope: LimitedScope): Promise<UploadWritten> {
   const { open, body, context, maxBytes } = scope;
   const seal = await sealed("look", scope, "token");
   const size = requireSize(body);
@@ -186,7 +199,7 @@ async function whole(scope: SealedScope): Promise<UploadWritten> {
 }
 
 /** Begins an upload in parts, which keeps its place among the account's until it ends. */
-async function begin(scope: SealedScope): Promise<UploadBeginning> {
+async function begin(scope: LimitedScope): Promise<UploadBeginning> {
   const { open, body, context, req, holder, maxBytes } = scope;
   const seal = await sealed("look", scope, "token");
   const size = requireSize(body);
@@ -264,7 +277,7 @@ async function finish(scope: SealedScope): Promise<UploadWritten> {
   return answered;
 }
 
-/** Gives an upload up, also where uploads have been turned off since it was begun. */
+/** Gives an upload up, also where uploads have been turned off since it was begun or the limit is not known. */
 async function abort(scope: SealedScope): Promise<{ readonly aborted: true }> {
   const seal = await verified("upload", scope, "token");
   try {

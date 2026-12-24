@@ -94,6 +94,9 @@ const FORBIDDEN_MODULES = [
   "src/lib/governance/snapshot.ts",
 ];
 
+/** What holds or answers the settings of this server, and loads more than the environment to do it. */
+const SETTINGS_MODULES = ["src/lib/settings/screen.ts"];
+
 const isPg = (specifier: string): boolean => specifier === "pg" || specifier.startsWith("pg/");
 
 describe("the scanner reads what it claims to read", () => {
@@ -133,6 +136,24 @@ describe("src/proxy.ts", () => {
     expect(FORBIDDEN_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
     expect([...proxy.packages].filter(isPg)).toEqual([]);
   });
+});
+
+describe("the settings", () => {
+  test("src/proxy.ts never reaches the modules that hold or answer them", () => {
+    const route = walkFrom("src/app/api/admin/settings/route.ts");
+    const proxy = walkFrom("src/proxy.ts");
+
+    // The positive control, as above: the route that answers the settings reaches every one of them.
+    expect([...route.files]).toEqual(expect.arrayContaining(SETTINGS_MODULES));
+    expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test.each(["src/lib/settings/values.ts", "src/lib/settings/unknown.ts", "src/lib/settings/document.ts"])(
+    "%s imports nothing at run time, so the proxy and the npm library may reach it",
+    (module) => {
+      expect(valueSpecifiersOf(fs.readFileSync(path.join(ROOT, module), "utf8"))).toEqual([]);
+    },
+  );
 });
 
 describe("the boot checks of the PostgreSQL URLs", () => {

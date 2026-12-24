@@ -38,9 +38,9 @@ export const dynamic = "force-dynamic";
  *   src/lib/api/object-download.ts holds what it may cost and what it promises. An object this route hands over is the
  *   stored one: no display masking is applied to it, as none is to the Source tab (docs/FEATURES.md).
  *
- * WHAT IS REFUSED, AND WHEN. A body this route cannot read and a download where downloads are off, before any open. A
- * kind the session hands over no content for (`requireContentReader`) and a third download of one account, before the
- * package is called. An object larger than the limit, before its first byte.
+ * WHAT IS REFUSED, AND WHEN. A body this route cannot read, a limit that is not known and a download where downloads are
+ * off, before any open. A kind the session hands over no content for (`requireContentReader`) and a third download of one
+ * account, before the package is called. An object larger than the limit, before its first byte.
  *
  * THE RECORD. A download that reaches the engine is one `object-content` query event, written when the file ended, so
  * its status is how it ended and its duration how long it took: `success` once the last byte left the server,

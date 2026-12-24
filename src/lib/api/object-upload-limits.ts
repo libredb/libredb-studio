@@ -4,6 +4,8 @@ import type { NextRequest } from "next/server";
 import { readBoundedBytes } from "@/lib/api/bounded-json";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ObjectRouteError, readObjectRouteBody } from "@/lib/api/object-route";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { readSetting, type SettingSource } from "@/lib/settings/values";
 
 /*
  * WHAT AN UPLOAD MAY COST, AND HOW ITS BYTES ARRIVE.
@@ -46,11 +48,16 @@ const UPLOADS_OFF = "Uploads are turned off on this server: its administrator se
 /**
  * The most bytes one uploaded file holds, `OBJECT_UPLOAD_MAX_BYTES` as a whole number of bytes; 0 where uploads are off.
  *
- * @throws {Error} When the variable is set to anything else, since a bound nobody can read must not be guessed at.
+ * @throws {ObjectRouteError} 503, when a limit is stored and cannot be told (src/lib/settings/values.ts).
+ * @throws {Error} When it is set to anything else, since a bound nobody can read must not be guessed at.
  */
-export function uploadMaxBytes(): number {
-  const raw = process.env.OBJECT_UPLOAD_MAX_BYTES;
-  if (raw === undefined || raw.trim() === "") return OBJECT_UPLOAD_DEFAULT_MAX_BYTES;
+export function uploadMaxBytes(source: SettingSource = readSetting): number {
+  const reading = source("OBJECT_UPLOAD_MAX_BYTES");
+  if (reading.from === "default") return OBJECT_UPLOAD_DEFAULT_MAX_BYTES;
+  if (reading.from === "unknown") {
+    throw new ObjectRouteError(unknownSettingSentence("OBJECT_UPLOAD_MAX_BYTES", reading.reason), 503);
+  }
+  const raw = reading.text;
   const bytes = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
   if (!Number.isSafeInteger(bytes)) {
     throw new Error(
