@@ -116,9 +116,10 @@ function resultOfFailure(error: LLMError, leftOrigin: boolean): RefusalResult {
   return error.stated?.status === 404 ? "not-found" : "unreachable";
 }
 
-const configurationAnswer = ({ message }: LLMConfigError): ModelTestAnswer => ({
+/** A missing part that Admin, Settings can set is only named, because that is where the answer is read. */
+const configurationAnswer = ({ message, missing }: LLMConfigError): ModelTestAnswer => ({
   result: "configuration",
-  sentence: message,
+  sentence: missing ?? message,
 });
 
 /** The configuration and its model, or the sentence of the reader that refuses it. Nothing is sent for it. */

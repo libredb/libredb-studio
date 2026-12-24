@@ -6,6 +6,7 @@ import type { LLMProviderType } from "@/lib/llm/types";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { modelDraftsAfter, modelProvider, removingTakesKey, savingRemovesKey } from "./model-drafts";
 import type { EditedRow, FieldExtras } from "./SettingField";
+import { ModelTest } from "./ModelTest";
 import { SettingsCard } from "./SettingsCard";
 import { SeenAfterReload } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
@@ -187,7 +188,7 @@ export function ModelCard({
   onReadAgain: () => void;
 }) {
   const { edit, isOff } = card;
-  const { signedInRecently, warnings } = answer;
+  const { record, signedInRecently, warnings } = answer;
   // The key, the provider and the address.
   const guarded = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn);
   // The fields are closed only for a sign-in that was too old before anybody typed. One that grows old meanwhile leaves
@@ -256,7 +257,12 @@ export function ModelCard({
           {!wasRecent && signIn}
         </>
       }
-      beforeSave={wasRecent && signIn}
+      beforeSave={
+        <>
+          <ModelTest settings={rows} edit={edit} isOff={isOff} record={record} />
+          {wasRecent && signIn}
+        </>
+      }
       afterSave={<AfterSave {...answer.states} />}
     />
   );

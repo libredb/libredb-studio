@@ -9,7 +9,8 @@ The page can save settings when Studio keeps its data on the server: with `STORA
 
 1. Choose the provider: Google Gemini, OpenAI, Ollama, or any other server with an OpenAI-compatible API.
 2. Type what it needs: a key for Gemini and OpenAI, the address for an OpenAI-compatible server, and the model where the default is not the one you want.
-3. Save, open a connection and ask the agent.
+3. Press **Test connection** and read whether the model works, or what to change.
+4. Save, open a connection and ask the agent.
 
 A saved value needs no restart.
 People who have Studio open see the change to the agent after they load the page again.
@@ -23,6 +24,21 @@ People who have Studio open see the change to the agent after they load the page
 - With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address can only be set in the environment.
 
 The rest of this page names the variables; on the page the same settings are fields.
+
+### Test connection
+
+The test asks the model once, with what the card shows and before anything is saved.
+It sends one fixed sentence and offers one tool, with no question, schema or row, and a paid model bills that request.
+Where the page cannot be changed, it asks the model that is in use.
+
+- A green check: the model answered piece by piece and called the tool, which is what the agent needs.
+- An amber triangle: the model works with a limit. It called no tool, so the agent asks it for each step as text.
+- A red cross: the test failed, and the sentence says what to check, such as the key, the model's name or the address.
+
+The first test of a local model can take a minute, because the server loads the model.
+A result goes when a field of the card changes.
+Once somebody else has saved settings, nothing is tested until **Load again** has read them.
+The test does not measure the [context window](#the-context-window).
 
 ## A local model, through Ollama
 

@@ -65,6 +65,10 @@ The prompt is a fixed server string and carries nothing of the user's.
 A positive answer is kept for the life of the process.
 It is not asked before a question with **Only suggests queries**.
 
+**Test connection** on **Admin, Settings** sends the same probe, to the address on the card, which may not be saved yet.
+An operator who sets `LLM_API_URL` in the environment or sets `LIBREDB_STORED_SETTINGS=false` leaves the page no other address to ask.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the page can still ask the own address of Gemini or OpenAI, and no typed one.
+
 ## What a run sends
 
 A question opens a run, and the [permission](./AGENT.md#the-permission-of-a-question) it was asked with decides what the run may read.
