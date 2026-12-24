@@ -18,7 +18,7 @@ import { useReplacement } from "./ReplaceButton";
 import { ResultCard } from "./ResultCard";
 import type { ResultRows } from "./result-rows";
 import { StepsLine } from "./StepsLine";
-import type { AgentTurnFact, AgentTurnResult } from "./turn";
+import type { AgentTurnFact, AgentTurnResult } from "./turn-types";
 import { sameQuery } from "./turn-queries";
 import { WorkingLine } from "./WorkingLine";
 

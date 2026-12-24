@@ -5,7 +5,7 @@
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
 import type { AgentModelError } from "@/lib/agent/types";
 import { figure, readsUnavailable, REPLY_CUT, WRITES_AND_YOU_RUN } from "./copy";
-import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 
 export const ACTIONS = Object.freeze({
   details: "Details",

@@ -7,7 +7,7 @@ import { Conversation } from "@/components/agent/Conversation";
 import { type ConversationShown, NOTHING_SHOWN, type ShownTurn } from "@/components/agent/conversation-turns";
 import { failureOfCause } from "@/components/agent/conversation-wire";
 import { ResultRows } from "@/components/agent/result-rows";
-import type { AgentTurn } from "@/components/agent/turn";
+import type { AgentTurn } from "@/components/agent/turn-types";
 import type { TurnHost } from "@/components/agent/Turn";
 import { AgentConversationServer, json } from "../../helpers/agent-conversation-server";
 import { plantResizeObserver, sizeOf } from "../../helpers/agent-scroll";

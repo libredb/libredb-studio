@@ -5,7 +5,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { type AgentResultRows, ResultCard } from "@/components/agent/ResultCard";
 import { visibleColumns } from "@/components/agent/result-columns";
-import type { AgentTurnFact, AgentTurnResult } from "@/components/agent/turn";
+import type { AgentTurnFact, AgentTurnResult } from "@/components/agent/turn-types";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import { turnResult } from "../../helpers/agent-turn";
 

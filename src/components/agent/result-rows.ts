@@ -6,7 +6,7 @@ import { hydrateAgentArtifact } from "./hydration";
 import { answered } from "./conversation-wire";
 import { gridBar, ROWS_NOT_HELD, ROWS_UNREADABLE } from "./copy";
 import type { AgentResultRows } from "./ResultCard";
-import type { AgentTurnResult } from "./turn";
+import type { AgentTurnResult } from "./turn-types";
 import type { ReadArtifact } from "./use-agent-artifact";
 
 type ReadResult = Pick<AgentTurnResult, "runId" | "correlationId" | "resultId">;

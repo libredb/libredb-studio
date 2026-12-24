@@ -6,7 +6,7 @@ import { AGENT_HISTORY_MAX_CONVERSATIONS } from "@/lib/agent/execution-policy";
 import { type ConversationPage, listConversations } from "./conversation-wire";
 import { BUTTONS, conversationLine, dayName, HISTORY } from "./copy";
 import { ACTIONS, describeFailure } from "./failure-copy";
-import type { AgentTurnFailure } from "./turn";
+import type { AgentTurnFailure } from "./turn-types";
 import { useNow } from "./use-now";
 
 const MARKS: Partial<Readonly<Record<string, string>>> = { working: HISTORY.working, failed: HISTORY.failed };

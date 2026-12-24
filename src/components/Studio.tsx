@@ -64,7 +64,7 @@ import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
 import { connectionOfId } from "@/components/agent/agent-target";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
-import type { AgentTurnResult } from "@/components/agent/turn";
+import type { AgentTurnResult } from "@/components/agent/turn-types";
 import { useAgentEntries } from "@/components/agent/use-agent-entries";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
 import { signInPath } from "@/lib/api/session-ended";
