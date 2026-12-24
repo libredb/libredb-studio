@@ -2,11 +2,12 @@
  * POST /api/admin/settings: a save on Admin, Settings, over the real service and a store in memory
  * (tests/helpers/fake-settings-store.ts). Each refusal is held to its answer, its audit event and the store's rows.
  *
- * Only getSession is replaced, spread over the real @/lib/auth. `WAIT` stands for the 2 seconds a caller waits at most.
+ * Only getSession is replaced, spread over the real @/lib/auth, and for one case the reader of the upload limit. `WAIT` stands for the 2 seconds a caller waits at most.
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import * as realUploadLimits from "@/lib/api/object-upload-limits";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import type { SettingRow, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
@@ -14,7 +15,7 @@ import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
 import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
-import { readSetting } from "@/lib/settings/values";
+import { readSetting, type SettingSource } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import { HIGHEST_SETTINGS_VERSION, type SealedStorageProvider } from "@/lib/storage/types";
@@ -32,6 +33,15 @@ mock.module("@/lib/auth", () => ({
     const session = await mockGetSession();
     return session ? { kind: "authenticated", session } : { kind: "anonymous" };
   }),
+}));
+
+// Taken once, since the import reads the replacement as soon as there is one.
+const { uploadMaxBytes } = realUploadLimits;
+/** The reader of the upload limit as a save asks it. */
+let uploadReader = uploadMaxBytes;
+mock.module("@/lib/api/object-upload-limits", () => ({
+  ...realUploadLimits,
+  uploadMaxBytes: (source?: SettingSource) => uploadReader(source),
 }));
 
 const { GET, POST } = await import("@/app/api/admin/settings/route");
@@ -76,6 +86,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const spy of spies) spy.mockRestore();
+  uploadReader = uploadMaxBytes;
   installStoredSettings(null);
   process.env = { ...environment };
   resetStorageEncryptionKey();
@@ -493,6 +504,73 @@ describe("control 3.52: a save that is refused writes nothing", () => {
     expect(readSetting(DOWNLOAD)).toEqual({ from: "default" });
   });
 
+  test("a value the page takes and the setting's own reader refuses", async () => {
+    const textOf = (source: SettingSource | undefined, name: typeof UPLOAD | typeof DOWNLOAD) => {
+      const reading = source?.(name);
+      return reading !== undefined && "text" in reading ? reading.text : null;
+    };
+    uploadReader = (source) => {
+      const upload = textOf(source, UPLOAD);
+      if (upload?.startsWith("13")) throw new Error("The upload limit cannot begin with 13");
+      if (upload !== null && upload === textOf(source, DOWNLOAD)) throw new Error("Both limits are the same");
+      return 1;
+    };
+    const problem = (sentence: string): SettingsRefusal => ({
+      error: NOTHING_USABLE,
+      reason: "settings-invalid",
+      problems: { [UPLOAD]: sentence },
+    });
+    const begins = problem("The upload limit cannot begin with 13.");
+    const event = { reason: "settings_invalid", target: "version 0" } as const;
+    await refused({ baseVersion: 0, set: { [UPLOAD]: "13" } }, 400, begins, { ...event, settings: UPLOAD });
+
+    // One it had before stays on its row and holds up no other setting, and no other bad value takes its place.
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "13" } })];
+    const at1 = { ...event, target: "version 1" };
+    await refused({ baseVersion: 1, set: { [UPLOAD]: "131" } }, 400, begins, { ...at1, settings: UPLOAD });
+    const answer = await saved({ baseVersion: 1, set: { [DOWNLOAD]: "5" } });
+    expect(rowOf(answer, UPLOAD).problem).toBe("The upload limit cannot begin with 13.");
+
+    // One that comes to an untouched setting by the change of another does.
+    await saved({ baseVersion: 2, set: { [UPLOAD]: "7" } });
+    await refused({ baseVersion: 3, set: { [DOWNLOAD]: "7" } }, 400, problem("Both limits are the same."), {
+      ...event,
+      target: "version 3",
+      settings: DOWNLOAD,
+    });
+  });
+
+  test("the first step that fails answers", async () => {
+    const outcome = async (body: unknown) => ((await (await post(body)).json()) as SettingsRefusal).reason;
+    const old = async () => admin(seconds() - 610);
+    const bad = { [UPLOAD]: "2 GiB" };
+
+    process.env.LIBREDB_STORED_SETTINGS = "false";
+    expect(await outcome("not JSON")).toBe("settings-switched-off");
+    delete process.env.LIBREDB_STORED_SETTINGS;
+
+    store.failWith(new Error("connection refused"));
+    process.env[UPLOAD] = "7";
+    expect(await outcome({ baseVersion: 9, set: { [UPLOAD]: "5" }, unset: ["LATER"] })).toBe("settings-invalid");
+    expect(await outcome({ baseVersion: 9, set: { [UPLOAD]: "5" } })).toBe("settings-locked");
+    delete process.env[UPLOAD];
+    mockGetSession.mockImplementation(old);
+    expect(await outcome({ baseVersion: 9, startOver: true, unset: ["LATER"] })).toBe("settings-invalid");
+    expect(await outcome({ baseVersion: 9, startOver: true })).toBe("settings-sign-in-again");
+    mockGetSession.mockImplementation(async () => admin(seconds()));
+    expect(await outcome({ baseVersion: 9, set: bad })).toBe("settings-store-unavailable");
+    store.failWith(null);
+
+    const { change } = refusedRecord();
+    expect(await outcome({ baseVersion: 1, startOver: true, set: bad })).toBe("settings-conflict");
+    change();
+    expect(await outcome({ baseVersion: 9, set: bad })).toBe("settings-conflict");
+    expect(await outcome({ baseVersion: 1, set: bad })).toBe("settings-record-refused");
+    store.rows = [settingsRecord(HIGHEST_SETTINGS_VERSION, { v: 2 })];
+    expect(await outcome({ baseVersion: 9, set: bad })).toBe("settings-conflict");
+    expect(store.rows).toHaveLength(1);
+  });
+
   test("two at once on one base: one is saved, the other is told the version", async () => {
     store.rows = [settingsRecord(1)];
     const answers = await Promise.all(["5", "6"].map((text) => post({ baseVersion: 1, set: { [UPLOAD]: text } })));
@@ -649,7 +727,7 @@ describe("control 3.52: deciding about a record that is not in force", () => {
     const held = settings.flatMap(({ name, stored }) => (stored === null ? [] : [[name, stored.held]]));
     expect(held).toEqual([[UPLOAD, "5"]]);
     await saved({ baseVersion: 1, startOver: true, set: Object.fromEntries(held) });
-    expect(newest()).toMatchObject({ values: { [UPLOAD]: "5" }, changed: ["LATER", UPLOAD, "LATER_KEY"] });
+    expect(newest()).toMatchObject({ values: { [UPLOAD]: "5" }, secrets: {}, changed: ["LATER", UPLOAD, "LATER_KEY"] });
   });
 
   test("a value that cannot be used is refused behind a variable too", async () => {

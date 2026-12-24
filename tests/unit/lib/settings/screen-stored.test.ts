@@ -122,6 +122,15 @@ describe("the record", () => {
     release();
   });
 
+  test("a store that failed is not asked again before the answer", async () => {
+    await answer();
+    store.failWith(new Error("connection refused"));
+    await answer();
+    const { reads } = store;
+    expect((await answer()).record.sentence).toStartWith("The settings store did not answer");
+    expect(store.reads).toBe(reads);
+  });
+
   test("a save another replica made a moment ago is shown", async () => {
     await answer();
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];

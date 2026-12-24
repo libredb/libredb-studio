@@ -38,6 +38,11 @@ describe("problemsOf", () => {
     }
   });
 
+  test("a stored text behind a variable has none, because nothing reads it", () => {
+    process.env[DOWNLOAD] = "7";
+    expect(problemsOf({ [DOWNLOAD]: "2 GiB" })).toEqual({});
+  });
+
   test("a stored text is never repeated", () => {
     const text = randomUUID();
     expect(JSON.stringify(problemsOf({ [DOWNLOAD]: text, [UPLOAD]: `${text}\n1` }))).not.toContain(text);
