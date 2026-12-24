@@ -78,6 +78,9 @@ export function readDocument(text: string): ReadDocument {
 /** A name as an environment variable is written, which is how a setting is named. */
 const SHOWN_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
+/** Whether `name` has the form of a setting's name: any other one that nobody signed can be anything. */
+export const isSettingName = (name: string): boolean => SHOWN_NAME.test(name);
+
 /** Several times what any Studio has settings, so that a page never draws whatever somebody wrote into the store. */
 const SHOWN_NAMES_MAX = 1000;
 
@@ -90,7 +93,7 @@ export function shownValues(text: string): Readonly<Record<string, string>> | nu
   if (!isObject(values)) return null;
   const shown = Object.entries(values).filter(
     (entry): entry is [string, string] =>
-      SHOWN_NAME.test(entry[0]) && isText(entry[1]) && entry[1].length <= SETTING_TEXT_MAX,
+      isSettingName(entry[0]) && isText(entry[1]) && entry[1].length <= SETTING_TEXT_MAX,
   );
   return shown.length > SHOWN_NAMES_MAX ? null : Object.fromEntries(shown);
 }

@@ -569,18 +569,65 @@ describe("control 3.52: deciding about a record that is not in force", () => {
       action: "start-over",
       values: { [UPLOAD]: "6", [DOWNLOAD]: "7" },
       secrets: {},
-      changed: ["LATER", DOWNLOAD],
+      changed: [DOWNLOAD, "LATER_KEY"],
     });
     expect(store.sealed).toEqual({});
     expect(events()).toMatchObject([
-      { action: "start-over", target: "version 2", result: "success", settings: `${DOWNLOAD}, 1 unknown name` },
+      { action: "start-over", target: "version 2", result: "success", settings: `${DOWNLOAD}, 2 unknown names` },
     ]);
+  });
+
+  type Rows = ReturnType<typeof settingsRecord>[];
+  const first = () => settingsRecord(1, { values: { [UPLOAD]: "5" } });
+  // An older record and deleted rows are refused only by a Studio that still holds a later one.
+  test.each<[string, "running" | "restarted", () => Rows]>([
+    ["changed", "running", () => [changedOutsideStudio(first(), '"5"', '"6"')]],
+    ["changed", "restarted", () => [changedOutsideStudio(first(), '"5"', '"6"')]],
+    ["deleted", "running", () => []],
+    ["older", "running", () => [settingsRecord(2, { at: settingsRecordTime(0) })]],
+    ["newer", "running", () => [settingsRecord(2, { v: 2 })]],
+    ["newer", "restarted", () => [settingsRecord(2, { v: 2 })]],
+  ])("a sealed row no record names is named before and after it goes: %s, %s", async (reason, studio, rows) => {
+    store.rows = [first()];
+    if (studio === "running") await GET(new Request(URL));
+    store.rows = rows();
+    store.sealed = { LATER_KEY: "sealed", "Your session ended": "sealed" };
+    const { record } = (await (await GET(new Request(URL))).json()) as SettingsAnswer;
+    expect(record).toMatchObject({ reason, unknownNames: ["LATER_KEY"] });
+    await saved({ baseVersion: record.version, startOver: true });
+    expect(store.sealed).toEqual({});
+    expect(newest().changed.filter((name) => name !== UPLOAD)).toEqual(["LATER_KEY"]);
+    expect(events().at(-1)?.settings).toEndWith("1 unknown name");
+  });
+
+  test("the secrets of an earlier genuine record are named, also without a sealed row", async () => {
+    store.rows = [settingsRecord(1)];
+    await GET(new Request(URL));
+    store.rows = [settingsRecord(2, { at: settingsRecordTime(0), values: { LATER: "x" }, secrets: { OLD_KEY: "d" } })];
+    const { record } = (await (await GET(new Request(URL))).json()) as SettingsAnswer;
+    expect(record).toMatchObject({ reason: "older", unknownNames: ["LATER", "OLD_KEY"] });
+    await saved({ baseVersion: 2, startOver: true });
+    expect(newest().changed).toEqual(["LATER", "OLD_KEY"]);
+    expect(events().at(-1)).toMatchObject({ settings: "2 unknown names" });
+  });
+
+  test("a new record says nothing a record Studio did not sign made up, and with nothing known names what it sets", async () => {
+    const { row } = refusedRecord();
+    store.sealed = {};
+    store.rows = [changedOutsideStudio(row, '"LATER":"x"', '"MADE_UP":"x","SIGN_IN_AGAIN":"y"')];
+    await saved({ baseVersion: 1, startOver: true, set: { [UPLOAD]: "5" } });
+    expect(newest().changed).toEqual([]);
+    expect(events().at(-1)).toMatchObject({ settings: "2 unknown names" });
+    store.rows = [settingsRecord(3, { v: 2 })];
+    restart();
+    await saved({ baseVersion: 3, startOver: true, set: { [UPLOAD]: "5" } });
+    expect(newest().changed).toEqual([UPLOAD]);
   });
 
   test("discarding writes an empty version", async () => {
     refusedRecord().change();
     await saved({ baseVersion: 1, startOver: true, set: {}, unset: [] });
-    expect(newest()).toMatchObject({ action: "discard", values: {}, secrets: {}, changed: [UPLOAD, "LATER"] });
+    expect(newest()).toMatchObject({ action: "discard", values: {}, secrets: {}, changed: [UPLOAD, "LATER_KEY"] });
     expect(store.sealed).toEqual({});
     expect(readSetting(UPLOAD)).toEqual({ from: "default" });
     expect(events()).toMatchObject([{ action: "discard", target: "version 2" }]);

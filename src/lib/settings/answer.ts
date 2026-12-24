@@ -103,7 +103,10 @@ export interface SettingsRecord {
   readonly reason: RefusedReason | null;
   /** Why it is not in force, or that the store does not answer; null while there is nothing to say. */
   readonly sentence: string | null;
-  /** The names this version does not edit. A plain save keeps them; a save with `startOver` drops them. */
+  /**
+   * The names this version does not edit, while the record is refused with those of every stored secret. A plain save
+   * keeps them; a save with `startOver` drops them.
+   */
   readonly unknownNames: readonly string[];
 }
 

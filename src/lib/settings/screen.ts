@@ -35,6 +35,7 @@ import {
   type SettingName,
   SETTINGS,
 } from "./definitions";
+import { isSettingName } from "./document";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
@@ -282,11 +283,14 @@ function packageRows(listed: ReadonlySet<string>): SettingRow[] {
   );
 }
 
-/** The names in a record that this version does not edit: those of its values, and of its secrets. */
-function unknownNames(snapshot: SettingsSnapshot): string[] {
-  const { held, refused } = snapshot;
+/**
+ * The names this version does not edit in the values and the secrets of a record, and over a refused one of every sealed
+ * row too, since starting over deletes those that no record names as well.
+ */
+function unknownNames({ held, refused, sealed }: SettingsSnapshot): string[] {
   const records = [held?.values, held?.secrets, refused?.genuine?.values, refused?.genuine?.secrets, refused?.shown];
-  const names = new Set(records.flatMap((record) => Object.keys(record ?? {})));
+  const rows = refused === null ? [] : Object.keys(sealed).filter(isSettingName);
+  const names = new Set([...records.flatMap((record) => Object.keys(record ?? {})), ...rows]);
   return [...names].filter((name) => !isEditableSetting(name)).toSorted();
 }
 

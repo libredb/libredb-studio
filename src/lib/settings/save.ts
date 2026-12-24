@@ -16,6 +16,7 @@ import { HIGHEST_SETTINGS_VERSION } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import type { SettingsRefusal, SettingsSave } from "./answer";
 import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "./definitions";
+import { isSettingName } from "./document";
 import { answerInMemory, storedSettings } from "./screen";
 import { settingsReadOnly } from "./screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
@@ -49,7 +50,7 @@ interface Refusal {
 type Outcome =
   | { readonly refusal: Refusal }
   | { readonly unchanged: true }
-  | { readonly version: number; readonly changed: readonly string[]; readonly inForce: boolean };
+  | { readonly version: number; readonly names: readonly string[]; readonly inForce: boolean };
 
 const BODY_TOO_LARGE = "The request body is larger than this route reads.";
 
@@ -147,15 +148,34 @@ function valuesAfter({ set, unset, startOver }: NamedRequest, held: Texts): { va
   return Object.keys(problems).length === 0 ? { values } : { problems };
 }
 
+/** The names a save is about. */
+interface ChangedNames {
+  /** For the audit event. */
+  readonly all: ReadonlySet<string>;
+  /** For the new version, which Studio signs: without those only a record it did not sign says. */
+  readonly signed: ReadonlySet<string>;
+}
+
 /**
  * The names whose stored text a save changes: against what this Studio holds, and over a refused record against what
- * that says too. Such a save drops every secret.
+ * that says too. Such a save deletes every secret and every sealed row.
  */
-function changedNames({ held, refused }: SettingsSnapshot, after: Texts): string[] {
-  if (refused === null) return differing(held?.values ?? {}, after);
-  const known = [held?.values, refused.shown].filter((values) => values != null);
-  const names = (known.length === 0 ? [{}] : known).flatMap((values) => differing(values, after));
-  return [...new Set([...names, ...Object.keys({ ...held?.secrets, ...refused.genuine?.secrets })])];
+function changedNames({ held, refused, sealed }: SettingsSnapshot, after: Texts): ChangedNames {
+  if (refused === null) {
+    const names = new Set(differing(held?.values ?? {}, after));
+    return { all: names, signed: names };
+  }
+  const { shown, genuine } = refused;
+  // Where neither says anything, the save is about what it sets.
+  const ours = held !== null || shown === null ? differing(held?.values ?? {}, after) : [];
+  const stored = shown === null ? [] : differing(shown, after);
+  const signed = new Set([
+    ...ours,
+    ...(genuine === null ? stored.filter(isEditableSetting) : stored),
+    ...Object.keys({ ...held?.secrets, ...genuine?.secrets }),
+    ...Object.keys(sealed).filter(isSettingName),
+  ]);
+  return { all: new Set([...signed, ...stored]), signed };
 }
 
 function actionOf(request: SaveRequest | null): SettingsAction {
@@ -198,12 +218,12 @@ async function carryOut(read: BoundedJson, request: SaveRequest | null, session:
   const after = valuesAfter(request, held?.values ?? {});
   if ("problems" in after) return invalid(after.problems);
   const changed = changedNames(snapshot, after.values);
-  if (changed.length === 0 && !startOver) return { unchanged: true };
+  if (changed.all.size === 0 && !startOver) return { unchanged: true };
   const outcome = await service.write({
     base,
     by: session.username,
     action: actionOf(request),
-    changed,
+    changed: [...changed.signed],
     values: after.values,
     secrets: startOver ? {} : (held?.secrets ?? {}),
     seal: {},
@@ -215,7 +235,7 @@ async function carryOut(read: BoundedJson, request: SaveRequest | null, session:
       "The settings store did not confirm the save, so Studio does not know whether it was written. Load the settings again to see.",
     );
   }
-  return { version: outcome.version, changed, inForce: outcome.inForce };
+  return { version: outcome.version, names: [...changed.all], inForce: outcome.inForce };
 }
 
 /** The names of an event. One this version does not know is the client's text, or a newer Studio's, and only counted. */
@@ -242,7 +262,7 @@ function record(request: SaveRequest | null, outcome: Exclude<Outcome, { unchang
       });
     } else {
       const target = `version ${outcome.version}`;
-      emitAuditEvent({ ...event, target, result: "success", ...namesFor(outcome.changed) });
+      emitAuditEvent({ ...event, target, result: "success", ...namesFor(outcome.names) });
     }
   } catch (error) {
     logger.error("Failed to record settings audit event", error, { route: "POST /api/admin/settings" });
