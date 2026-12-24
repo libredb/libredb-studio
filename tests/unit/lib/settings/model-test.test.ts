@@ -17,7 +17,7 @@ import type { EditableSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
 import { draftSource, modelTestTransport, testModel } from "@/lib/settings/model-test";
 import type { SettingSource, UnknownReason } from "@/lib/settings/values";
-import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { unknownOnThePage, unknownSettingSentence } from "@/lib/settings/unknown";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { GOOGLE_COMPATIBLE_KEY_REFUSED, GOOGLE_KEY_REFUSED } from "../../../fixtures/llm/refused-key";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
@@ -405,7 +405,7 @@ describe("a configuration is judged before anything is sent", () => {
       [from({ ...openai, LLM_CONTEXT_WINDOW: "big" }), 'LLM_CONTEXT_WINDOW is "big".'],
       ...reasons.map((reason): [SettingSource, string] => [
         unknown(openai, "LLM_API_KEY", reason),
-        unknownSettingSentence("LLM_API_KEY", reason),
+        unknownOnThePage("LLM_API_KEY", reason) ?? unknownSettingSentence("LLM_API_KEY", reason),
       ]),
     ];
     for (const [source, sentence] of cases) {
@@ -413,6 +413,8 @@ describe("a configuration is judged before anything is sent", () => {
       const answer = await testModel(source, { signal: new AbortController().signal });
       expect(answer).toEqual({ result: "configuration", sentence: expect.stringContaining(sentence) });
       for (const text of [marker, key, server.host]) expect(answer?.sentence).not.toContain(text);
+      // The decision about a record that is not in force stands on the page the sentence is read on.
+      if (sentence.includes("not in force")) expect(answer?.sentence).toBe(sentence);
     }
     expect(requests).toBe(0);
   });
