@@ -4,16 +4,30 @@
  * The environment comes before all of this (`settingSource` in ./values.ts), and that module knows its own variables.
  * The private network guard is added here, because the npm library reaches ./values.ts and never this module.
  */
-import { egressDecision } from "@/lib/db/egress-decision";
+import { EGRESS_VARIABLE, egressDecision } from "@/lib/db/egress-decision";
 import { acceptedText } from "./accepted";
 import type { EditableSettingName } from "./definitions";
 import { readModelKey, type StoredRecord } from "./model-key";
 import { unknownSettingSentence } from "./unknown";
-import { environmentText, type SettingReading, type SettingSource } from "./values";
+import { environmentText, lockingVariables, type SettingReading, type SettingSource } from "./values";
 
 /** Whether the private network guard is on, which leaves the address of the model to the environment. */
 export function guardHoldsAddresses(): boolean {
   return egressDecision().blocksPrivateHosts;
+}
+
+/**
+ * The variables that are asked before a stored value of `name`, in their order. What holds a whole feature off is not
+ * asked here, because that means the readers, which stand above this (./locks.ts).
+ */
+export function variablesBefore(name: EditableSettingName): readonly string[] {
+  const variables = lockingVariables(name);
+  return name === "LLM_API_URL" && guardHoldsAddresses() ? [...variables, EGRESS_VARIABLE] : variables;
+}
+
+/** The first of them, or null. */
+export function variableBefore(name: EditableSettingName): string | null {
+  return variablesBefore(name)[0] ?? null;
 }
 
 /** Whether a provider is on the own network (`ollama`) or has no address of its own (`custom`). */

@@ -41,6 +41,8 @@ export type SettingSource = (name: EditableSettingName) => SettingReading;
 export interface StoredSettingsReader {
   /** Answers from memory. */
   read: SettingSource;
+  /** The variable that is asked before a value saved on Admin, Settings, or null. */
+  variableBefore(name: EditableSettingName): string | null;
   /**
    * Resolves once what `read` answers is recent enough to begin work on. It never rejects and waits only for a bounded
    * time, since it stands in front of every request.
@@ -55,6 +57,14 @@ function installed(): StoredSettingsReader | undefined {
   return (globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader })[STORED_SETTINGS_KEY];
 }
 
+/**
+ * What keeps an administrator from setting `name` on Admin, Settings: a variable, or nothing (null). Undefined where
+ * this server has no page that saves settings.
+ */
+export function lockOnThePage(name: EditableSettingName): string | null | undefined {
+  return installed()?.variableBefore(name);
+}
+
 /** The variable's text, unchanged, or undefined where it is not set or blank. */
 export function environmentText(name: string): string | undefined {
   const text = process.env[name];
@@ -62,13 +72,18 @@ export function environmentText(name: string): string | undefined {
 }
 
 /**
- * The variable that keeps a stored value of `name` out of force, or null. Where the model's key is in the environment,
- * the provider and the address it is sent to come from there too, or are the defaults.
+ * Every variable set in the environment that keeps a stored value of `name` out of force, its own first. Where the
+ * model's key is in the environment, the provider and the address it is sent to come from there too, or are the defaults.
  */
+export function lockingVariables(name: EditableSettingName): readonly EditableSettingName[] {
+  const asked: EditableSettingName[] = [name];
+  if (name === "LLM_PROVIDER" || name === "LLM_API_URL") asked.push("LLM_API_KEY");
+  return asked.filter((variable) => environmentText(variable) !== undefined);
+}
+
+/** The first of them, or null. */
 export function lockedBy(name: EditableSettingName): string | null {
-  if (environmentText(name) !== undefined) return name;
-  const decidesWhereTheKeyGoes = name === "LLM_PROVIDER" || name === "LLM_API_URL";
-  return decidesWhereTheKeyGoes && environmentText("LLM_API_KEY") !== undefined ? "LLM_API_KEY" : null;
+  return lockingVariables(name)[0] ?? null;
 }
 
 /**

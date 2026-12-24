@@ -14,6 +14,7 @@ import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../
 import {
   DOWNLOAD,
   limitRows,
+  modelRows,
   SETTINGS_PATH,
   settingRow,
   settingsAnswer,
@@ -173,6 +174,72 @@ describe("what is offered", () => {
     expect(within(region).getByText(/^These settings are dropped/).textContent).toBe(
       "These settings are dropped too: A_NEW_LIMIT, ANOTHER",
     );
+  });
+});
+
+describe("the key of the AI model", () => {
+  const STAYS =
+    "The saved key stays only where Studio can tell that it was typed for the provider and the address that are put in force. Otherwise it is removed: type it again afterwards under AI model.";
+  const GOES =
+    "The saved key is removed with each of these, because Studio cannot tell that it belongs to these settings. Type it again afterwards under AI model.";
+  const DISCARDS = "Removes every saved value and the saved key: only the environment and the defaults apply then.";
+
+  function withKey(isNamed: boolean) {
+    const rows = modelRows({ saved: { LLM_PROVIDER: "openai" }, key: isNamed });
+    return refused({}, {}, { settings: [...rows, ...limitRows()] });
+  }
+
+  test("is named without a text, is no part of what is sent, and what becomes of it is said", async () => {
+    const { view, region } = await panel(withKey(true), {
+      json: settingsAnswer({ settings: modelRows({ saved: { LLM_PROVIDER: "openai" } }) }),
+    });
+    const row = within(region).getByText("LLM_API_KEY").closest("tr");
+    expect(row?.textContent).toBe("API keyLLM_API_KEYNot shownNot shown");
+    expect(within(region).getByText(STAYS)).not.toBeNull();
+    expect(within(region).getByText(DISCARDS)).not.toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: PUT }));
+    expect(await view.findByText("Saved. Version 3 is in force. Removed with it: API key.")).not.toBeNull();
+    expect(sent).toEqual([{ baseVersion: 8, set: { LLM_PROVIDER: "openai" }, startOver: true }]);
+  });
+
+  test("that is all there is can be kept, and Discard names it", async () => {
+    const onlyKey = refused({}, {}, { settings: [...modelRows({ key: true }), ...limitRows()] });
+    for (const [way, unset] of [
+      [KEEP, undefined],
+      [DISCARD, ["LLM_API_KEY"]],
+    ] as const) {
+      const { view, region } = await panel(onlyKey);
+      fireEvent.click(within(region).getByRole("button", { name: way }));
+      await view.findByText(/^Saved\. Version 3/);
+      expect(sent).toEqual([{ baseVersion: 8, set: {}, startOver: true, ...(unset && { unset: [...unset] }) }]);
+      cleanup();
+    }
+  });
+
+  test("is not said to stay where the only way out removes it", async () => {
+    const nothingHeld = modelRows({ key: true });
+    const { region } = await panel(
+      refused({}, { reason: "newer", heldVersion: null }, { settings: [...nothingHeld, ...limitRows()] }),
+    );
+    expect(ways(region)).toEqual([DISCARD]);
+    expect(within(region).queryByText(STAYS)).toBeNull();
+    expect(within(region).queryByText(GOES)).toBeNull();
+    expect(within(region).getByText(DISCARDS)).not.toBeNull();
+  });
+
+  test("is lost with every choice on a Studio that started on the record, which is said before", async () => {
+    const rows = modelRows({ saved: { LLM_PROVIDER: "openai" }, key: true });
+    const settings = rows.map((row) => (row.stored === null ? row : { ...row, stored: { ...row.stored, held: null } }));
+    const { region } = await panel(refused({}, { heldVersion: null }, { settings }));
+    expect(ways(region)).toEqual([PUT, DISCARD]);
+    expect(within(region).getByText(GOES)).not.toBeNull();
+    expect(within(region).queryByText(STAYS)).toBeNull();
+  });
+
+  test("is not spoken of where none is stored", async () => {
+    const rows = modelRows({ saved: { LLM_PROVIDER: "openai" } });
+    const { region } = await panel(refused({}, {}, { settings: rows }));
+    expect(within(region).queryByText(/saved key/)).toBeNull();
   });
 });
 

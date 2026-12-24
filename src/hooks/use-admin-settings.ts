@@ -8,8 +8,11 @@ import {
   unexpected,
   unreachable,
 } from "@/components/admin/providers/screen-answer";
-import { type SettingTexts, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
+import { MODEL_KEY, withoutKeyForAnother } from "@/components/admin/settings/model-drafts";
+import { useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
+import { comparedText, savedText, type SettingTexts, withText } from "@/components/admin/settings/setting-texts";
 import { appFetch } from "@/lib/config/base-path";
+import { httpAddress, withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 
 export type AdminSettingsView =
@@ -25,6 +28,8 @@ export interface SettingsNotice {
   readonly next: "read-again" | "sign-in" | null;
   /** The settings the request was about; none where it was about the whole page. */
   readonly names: readonly string[];
+  /** Whether it is about the values that are marked, and so over with the last mark. */
+  readonly isAboutMarks?: boolean;
 }
 
 type Change = Omit<SettingsSave, "baseVersion">;
@@ -45,16 +50,11 @@ interface Unsettled extends Sent {
   readonly failure: ScreenFailure;
 }
 
-/** The text of a setting's field before anybody types: what Studio holds for it, empty where that is nothing. */
-export function savedText(setting: SettingRow | undefined): string {
-  return setting?.stored?.held ?? "";
-}
-
 /**
  * Whether the store holds the text of the field in another spelling, which is not in force: saving it as it is shown
  * changes that. Nothing else keeps a text that is shown out of force without a variable.
  */
-export function isRespelled({ stored, lockedBy }: SettingRow): boolean {
+function isRespelled({ stored, lockedBy }: SettingRow): boolean {
   return stored !== null && stored.held !== null && !stored.inForce && lockedBy === null;
 }
 
@@ -62,10 +62,49 @@ function rowOf(answer: SettingsAnswer, name: string): SettingRow | undefined {
   return answer.settings.find((setting) => setting.name === name);
 }
 
-/** Whether `held` is what the server stores for `typed`: without the space around it, and a number in its shortest form. */
+/**
+ * Whether `held` is what the server stores for `typed`: without the space around it, and a number, a choice and an
+ * address in one form.
+ */
 function isStoredAs(row: SettingRow | undefined, typed: string, held: string): boolean {
   const text = typed.trim();
-  return text === held || (row?.control?.kind === "number" && /^\d+$/.test(text) && String(Number(text)) === held);
+  if (text === held) return true;
+  switch (row?.control?.kind) {
+    case "number":
+      return /^\d+$/.test(text) && String(Number(text)) === held;
+    case "choice":
+      return text.toLowerCase() === held;
+    case "address": {
+      const url = httpAddress(text);
+      return url !== null && withoutTrailingSlashes(url.href) === held;
+    }
+    default:
+      return false;
+  }
+}
+
+/** What one save changes. */
+interface CardChange {
+  readonly set: SettingTexts;
+  readonly unset: readonly string[];
+}
+
+/**
+ * What a save sends for the settings in `rows`: what was typed, what is shown in place of a stored text in another
+ * spelling, and the name of each emptied field, whose stored value goes. A secret goes by its own button alone, since its
+ * field is always empty, and nothing is sent for a setting behind a variable.
+ */
+export function changesOf(typed: SettingTexts, rows: readonly SettingRow[]): CardChange {
+  const set: Record<string, string> = {};
+  const unset: string[] = [];
+  for (const row of rows) {
+    const { name, lockedBy, stored, secret } = row;
+    const text = typed[name] ?? (isRespelled(row) ? savedText(row) : undefined);
+    if (text === undefined || lockedBy !== null) continue;
+    if (text.trim() !== "") set[name] = text;
+    else if (stored !== null && !secret) unset.push(name);
+  }
+  return { set, unset };
 }
 
 /** What is still to be saved over `answer`: without what it holds, and without `done`, the texts a change carried out. */
@@ -73,23 +112,42 @@ function unsavedDrafts(typed: SettingTexts, answer: SettingsAnswer, done: Settin
   return Object.fromEntries(
     Object.entries(typed).filter(([name, text]) => {
       const row = rowOf(answer, name);
-      return !isStoredAs(row, text, savedText(row)) && done[name] !== text;
+      const saved = comparedText(row);
+      return (saved === null || !isStoredAs(row, text, saved)) && done[name] !== text;
     }),
   );
 }
 
-/** Whether the stored settings in `answer` are in force and as `change` wants them. */
-function holds(answer: SettingsAnswer, { set = {}, unset = [], startOver = false }: Change): boolean {
-  const stored = answer.settings.filter((row) => row.stored !== null).map(({ name }) => name);
-  return (
+/** The secrets among the names of `texts`: no answer shows what is stored for one. */
+function secretsIn(answer: SettingsAnswer, texts: SettingTexts = {}): string[] {
+  return Object.keys(texts).filter((name) => rowOf(answer, name)?.secret === true);
+}
+
+/**
+ * Whether the stored settings in `answer` are in force and as `change` wants them; null where only a secret is left to
+ * tell. Over a record that is replaced as a whole a secret may also be gone or have stayed.
+ */
+function holds(answer: SettingsAnswer, { set = {}, unset = [], startOver = false }: Change): boolean | null {
+  const stored = answer.settings.filter((row) => row.stored !== null);
+  const secrets = secretsIn(answer, set);
+  const isAsSent =
     isInForce(answer) &&
     Object.entries(set).every(([name, text]) => {
+      if (secrets.includes(name)) return true;
       const row = rowOf(answer, name);
       const held = row?.stored?.held ?? null;
       return row !== undefined && held !== null && !isRespelled(row) && isStoredAs(row, text, held);
     }) &&
-    !stored.some((name) => unset.includes(name) || (startOver && !Object.hasOwn(set, name)))
-  );
+    !stored.some(({ name, secret }) => unset.includes(name) || (startOver && !secret && !Object.hasOwn(set, name)));
+  return isAsSent && secrets.length > 0 ? null : isAsSent;
+}
+
+/** The secrets that were stored before and are not any more, by label, without those the change named. */
+function secretsGone(before: SettingsAnswer, after: SettingsAnswer, { unset = [] }: Change): string[] {
+  return before.settings
+    .filter(({ name, secret, stored }) => secret && stored !== null && !unset.includes(name))
+    .filter(({ name }) => rowOf(after, name)?.stored === null)
+    .map(({ label }) => label);
 }
 
 /** Whether `answer` shows a record in force that was read just now, and not one from the memory of the server. */
@@ -102,20 +160,26 @@ function isTyped({ set = {}, startOver }: Change): boolean {
   return startOver !== true && Object.keys(set).length > 0;
 }
 
+/** `parts` one after the other. An answer from before the routes of the settings can lack its full stop, and gets it. */
 function sentences(...parts: (string | false)[]): string {
-  return parts.filter((part) => part !== false).join(" ");
+  return parts
+    .filter((part) => part !== false)
+    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
+    .join(" ");
 }
 
 /** What a refusal over another version than the store's comes to, once that one was read. */
-function conflictSentence({ record }: SettingsAnswer, change: Change, isHeld: boolean): string {
+function conflictSentence({ record }: SettingsAnswer, change: Change, isHeld: boolean, isLeft: boolean): string {
   const typed = isTyped(change);
   const meanwhile = typed ? "while you were typing." : "while this page was open.";
   const what =
     record.by === null
       ? `The stored settings changed ${meanwhile}`
       : `Version ${record.version} was saved by ${record.by} ${meanwhile}`;
-  if (!typed) return `${what} Check the values and try again.`;
-  return isHeld ? `${what} It holds what you typed.` : `${what} Your text is still here: check it and save again.`;
+  if (typed && isHeld) return `${what} It holds what you typed.`;
+  return typed && isLeft
+    ? `${what} Your text is still here: check it and save again.`
+    : `${what} Check the values and try again.`;
 }
 
 async function request(init?: RequestInit): Promise<ScreenRead<SettingsAnswer>> {
@@ -145,11 +209,12 @@ function problemsElsewhere(answer: SettingsAnswer, problems: SettingTexts, names
   });
 }
 
-/** Whether `notice` was about what was typed for `name`, which is taken back now, and nothing it was about is `left`. */
-function isOver({ next, names }: SettingsNotice, name: string, left: SettingTexts): boolean {
-  if (Object.hasOwn(left, name)) return false;
+/** Whether `notice` was about what was typed for one of `changed`, and nothing it was about is `left`. */
+function isOver({ next, names }: SettingsNotice, changed: readonly string[], left: SettingTexts): boolean {
   if (next === "sign-in") return Object.keys(left).length === 0;
-  return next === null && names.includes(name) && !names.some((other) => Object.hasOwn(left, other));
+  return (
+    next === null && names.some((name) => changed.includes(name)) && !names.some((name) => Object.hasOwn(left, name))
+  );
 }
 
 const ENDED = "Your session has ended.";
@@ -161,6 +226,12 @@ function overtakenSentence({ record }: SettingsAnswer, isTypedChange: boolean): 
   return `The save was not confirmed. Version ${record.version}${by} is in force now: check the values, then ${next}.`;
 }
 
+/** The same for a save with a key, which nobody can look up. */
+function unknownKeySentence({ record }: SettingsAnswer, isLeft: boolean): string {
+  const by = record.by === null ? "" : `, saved by ${record.by},`;
+  return `The save was not confirmed. Version ${record.version}${by} is in force now, and Studio cannot tell whether it holds the key you typed. Check who saved it and the values, then ${isLeft ? "save the key again" : "type the key again and save it"} to be sure.`;
+}
+
 /**
  * The settings of the server for Admin, Settings (GET and POST /api/admin/settings), and the texts typed on the page.
  *
@@ -169,7 +240,18 @@ function overtakenSentence({ record }: SettingsAnswer, isTypedChange: boolean): 
  * (components/admin/settings/SettingsDrafts.tsx), and so does a request that runs when the section is left.
  */
 export function useAdminSettings() {
-  const { drafts, latest, change: changeDrafts, hold, held, listen } = useSettingsDrafts();
+  const {
+    drafts,
+    latest,
+    change: changeDrafts,
+    answered,
+    keepAnswer,
+    isKeyTakenOut,
+    tellKeyTakenOut,
+    hold,
+    held,
+    listen,
+  } = useSettingsDrafts();
   const [view, setView] = useState<AdminSettingsView>({ kind: "loading" });
   const [reload, setReload] = useState(0);
   const [problems, setProblems] = useState<SettingTexts>({});
@@ -177,10 +259,26 @@ export function useAdminSettings() {
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
   const unsettled = useRef<Unsettled | null>(null);
-  /** The answer the page shows, for a function that has waited for another one. */
-  const shown = useRef<SettingsAnswer | null>(null);
 
   const hasDrafts = useCallback(() => Object.keys(latest()).length > 0, [latest]);
+
+  /**
+   * Every answer the page shows passes through here. It lets go of the texts that `answer` holds and of `done`, those a
+   * change carried out, and of a typed key that would now go to another provider or address. That is judged by all the
+   * texts, because an address goes in the same step in which `answer` turns out to hold it.
+   */
+  const settle = useCallback(
+    (answer: SettingsAnswer, done?: SettingTexts) => {
+      const before = answered();
+      keepAnswer(answer);
+      const typed = latest();
+      const isKeyDone = done !== undefined && done[MODEL_KEY] === typed[MODEL_KEY];
+      const left = before === null || isKeyDone ? typed : withoutKeyForAnother(typed, before.settings, answer.settings);
+      if (left !== typed) tellKeyTakenOut(true);
+      changeDrafts(() => unsavedDrafts(left, answer, done));
+    },
+    [answered, keepAnswer, latest, tellKeyTakenOut, changeDrafts],
+  );
 
   useEffect(() => {
     let ignore = false;
@@ -191,13 +289,12 @@ export function useAdminSettings() {
       const read = await request();
       if (ignore) return;
       if (read.ok) {
-        shown.current = read.body;
-        changeDrafts((typed) => unsavedDrafts(typed, read.body));
+        settle(read.body);
         setNotice(null);
         return setView({ kind: "ready", answer: read.body });
       }
       if (read.failure.status !== 401 || !hasDrafts()) {
-        return setView({ kind: "failed", sentence: read.failure.sentence, next: null });
+        return setView({ kind: "failed", sentence: sentences(read.failure.sentence), next: null });
       }
       const sentence = `${ENDED} What you typed is still here: sign in again in a new tab, then come back.`;
       setView({ kind: "failed", sentence, next: "sign-in" });
@@ -205,7 +302,7 @@ export function useAdminSettings() {
     return () => {
       ignore = true;
     };
-  }, [reload, changeDrafts, hasDrafts, held]);
+  }, [reload, settle, hasDrafts, held]);
 
   /** Says that no session is left, on the settings in `names`. */
   const sayEnded = useCallback(
@@ -227,15 +324,21 @@ export function useAdminSettings() {
 
   /** Shows `answer`, and lets go of what it holds and of `done`. */
   function show(answer: SettingsAnswer, done?: SettingTexts) {
-    shown.current = answer;
     setView({ kind: "ready", answer });
     setProblems({});
-    changeDrafts((typed) => unsavedDrafts(typed, answer, done));
+    settle(answer, done);
   }
 
-  function saved(answer: SettingsAnswer, { names, texts }: Sent) {
+  function saved(answer: SettingsAnswer, { change, names, texts }: Sent) {
+    const before = answered();
+    const gone = before === null ? [] : secretsGone(before, answer, change);
+    tellKeyTakenOut(false);
     show(answer, texts);
-    setNotice({ kind: "saved", sentence: `Saved. Version ${answer.record.version} is in force.`, next: null, names });
+    const sentence = sentences(
+      `Saved. Version ${answer.record.version} is in force.`,
+      gone.length > 0 && `Removed with it: ${gone.join(", ")}.`,
+    );
+    setNotice({ kind: "saved", sentence, next: null, names });
   }
 
   /** Reads the settings after a save that was refused or not confirmed, and says what became of it. */
@@ -256,21 +359,31 @@ export function useAdminSettings() {
     const isHeld = holds(answer, change);
     const isStoreSilent = failure.reason === "settings-store-unavailable";
     const isRefused = failure.nothingSaved === true || (failure.reason !== null && !isStoreSilent);
-    if (!isRefused && isHeld) return saved(answer, open);
+    // The server named the version it saved, so a key that version holds is the one that was sent.
+    if (!isRefused && (isHeld ?? failure.version === version)) return saved(answer, open);
     show(answer);
+    const isLeft = Object.keys(change.set ?? {}).some((name) => latest()[name] !== undefined);
     if (!isInForce(answer)) {
       if (isRefused && !isStoreSilent) return say("failed", refusal());
       unsettled.current = open;
       return say("failed", refusal(), "read-again");
     }
     if (failure.reason === "settings-conflict" || (isRefused && isStoreSilent && version !== base)) {
-      return say("conflict", conflictSentence(answer, change, isHeld));
+      return say("conflict", conflictSentence(answer, change, isHeld === true, isLeft));
     }
     if (isRefused) {
       const sentence = `Nothing was saved, and the settings store answers again. ${again()}`;
       return say("failed", isStoreSilent ? sentence : refusal());
     }
-    if (version !== base) return say("conflict", overtakenSentence(answer, isTyped(change)));
+    if (version !== base) {
+      const hasKey = secretsIn(answer, change.set).length > 0;
+      return say(
+        "conflict",
+        hasKey
+          ? unknownKeySentence(answer, latest()[MODEL_KEY] !== undefined)
+          : overtakenSentence(answer, isTyped(change)),
+      );
+    }
     const still = version === 0 ? "nothing is saved yet" : `version ${version} is still in force`;
     say("failed", `The save was not confirmed, and ${still}. ${again()}`);
   }
@@ -288,11 +401,10 @@ export function useAdminSettings() {
     if (failure.reason === "settings-invalid") {
       setProblems(failure.problems ?? {});
       const sentence = sentences(failure.sentence, ...problemsElsewhere(answer, failure.problems ?? {}, names));
-      return setNotice({ kind: "failed", sentence, next: null, names });
+      return setNotice({ kind: "failed", sentence, next: null, names, isAboutMarks: true });
     }
     if (failure.reason === "settings-sign-in-again") {
       setView({ kind: "ready", answer: { ...answer, signedInRecently: false } });
-      return setNotice({ kind: "failed", sentence: failure.sentence, next: null, names });
     }
     if (failure.status === 429 || failure.status === 403) {
       const sentence = sentences(failure.sentence, hasDrafts() && "Your text is still here.");
@@ -312,7 +424,7 @@ export function useAdminSettings() {
       running.current = false;
       setSaving(false);
       // A text put back to the saved one while the request ran was kept until its answer.
-      const answer = shown.current;
+      const answer = answered();
       if (answer !== null) changeDrafts((typed) => unsavedDrafts(typed, answer));
     };
     const request = run();
@@ -330,7 +442,7 @@ export function useAdminSettings() {
       const read = await request();
       if (read.ok) return show(read.body);
       if (read.failure.status === 401) return sayEnded(names);
-      const sentence = `The settings could not be read. ${read.failure.sentence}`;
+      const sentence = sentences("The settings could not be read.", read.failure.sentence);
       setNotice({ kind: "failed", sentence, next: "read-again", names: [] });
     });
   }
@@ -347,40 +459,46 @@ export function useAdminSettings() {
     return Object.fromEntries(Object.entries(drafts).filter(([name]) => names.includes(name)));
   }
 
+  /**
+   * Changes what is typed for `names` in one step, for a card whose fields hang together. `next` is told whether a
+   * request runs: a text put back to the saved one stays until its answer then.
+   */
+  function changeTexts(names: readonly string[], next: (typed: SettingTexts, isRunning: boolean) => SettingTexts) {
+    changeDrafts((typed) => next(typed, running.current));
+    const marks = Object.fromEntries(Object.entries(problems).filter(([name]) => !names.includes(name)));
+    setProblems(marks);
+    const left = latest();
+    const isLastMark = Object.keys(marks).length === 0;
+    setNotice((said) => {
+      const isDone = said?.kind === "saved" || (said?.isAboutMarks === true && isLastMark);
+      return said === null || isDone || isOver(said, names, left) ? null : said;
+    });
+  }
+
   /** Keeps what is typed for a setting. Null takes it back, and so does the text it had, unless a request runs. */
   function setDraft(name: string, text: string | null) {
-    const saved = view.kind === "ready" ? savedText(rowOf(view.answer, name)) : "";
-    changeDrafts((typed) => {
-      const { [name]: _before, ...others } = typed;
-      return text === null || (text === saved && !running.current) ? others : { ...others, [name]: text };
-    });
-    setProblems(({ [name]: _solved, ...others }) => others);
-    const left = latest();
-    setNotice((said) => (said === null || said.kind === "saved" || isOver(said, name, left) ? null : said));
+    const saved = view.kind === "ready" ? comparedText(rowOf(view.answer, name)) : "";
+    changeTexts([name], (typed, isRunning) => withText(typed, { name, text, saved, isRunning }));
   }
 
-  /** The texts the page shows for those of `names` whose stored one is another spelling. */
-  function respelledFor(names: readonly string[]): SettingTexts {
-    const rows = view.kind === "ready" ? view.answer.settings : [];
-    const respelled = rows.filter((row) => names.includes(row.name) && isRespelled(row));
-    return Object.fromEntries(respelled.map((row) => [row.name, savedText(row)]));
-  }
-
-  /** Saves what was typed for `names`, and what is shown in place of a stored text in another spelling. */
+  /** Saves what the fields of `names` show and the store does not hold. */
   function save(names: readonly string[]) {
-    const texts = { ...respelledFor(names), ...typedFor(names) };
-    const typed = Object.keys(texts);
-    return typed.length === 0 ? Promise.resolve() : change({ set: texts, unset: [] }, typed, texts);
+    if (view.kind !== "ready") return Promise.resolve();
+    const rows = view.answer.settings.filter(({ name }) => names.includes(name));
+    const what = changesOf(drafts, rows);
+    const changed = [...Object.keys(what.set), ...what.unset];
+    return changed.length === 0 ? Promise.resolve() : change(what, changed, { ...typedFor(changed), ...what.set });
   }
 
-  /** Removes the stored value of `name`, and what was typed over it. */
+  /** Removes the stored value of `name`, and what was typed over it. A new secret beside a stored one is another text. */
   function clear(name: string) {
-    return change({ set: {}, unset: [name] }, [name], typedFor([name]));
+    const isSecret = view.kind === "ready" && rowOf(view.answer, name)?.secret === true;
+    return change({ set: {}, unset: [name] }, [name], isSecret ? {} : typedFor([name]));
   }
 
-  /** Replaces a record that is not in force by `set` alone. */
-  function startOver(set: SettingTexts) {
-    return change({ set, startOver: true }, []);
+  /** Replaces a record that is not in force by `set` alone, and removes the secrets in `unset` with it. */
+  function startOver(set: SettingTexts, unset: readonly string[] = []) {
+    return change({ set, startOver: true, ...(unset.length > 0 && { unset }) }, []);
   }
 
   /** Says, once the page itself has ended the session, that what was typed is still here. */
@@ -389,7 +507,23 @@ export function useAdminSettings() {
     setNotice({ kind: "failed", sentence, next: "sign-in", names: [] });
   }
 
-  return { view, refresh, readAgain, drafts, setDraft, problems, notice, saving, save, clear, startOver, signedOut };
+  return {
+    view,
+    refresh,
+    readAgain,
+    drafts,
+    setDraft,
+    changeTexts,
+    isKeyTakenOut,
+    tellKeyTakenOut,
+    problems,
+    notice,
+    saving,
+    save,
+    clear,
+    startOver,
+    signedOut,
+  };
 }
 
 export type AdminSettings = ReturnType<typeof useAdminSettings>;

@@ -165,9 +165,9 @@ async function setUp(): Promise<string> {
 }
 
 /** Changes the newest record outside Studio, so that it is not in force. */
-function changeOutside(): void {
+function changeOutside(from = PROXY, to = "https://other.test/v1"): void {
   const row = store.rows[store.rows.length - 1];
-  store.rows = [...store.rows.slice(0, -1), changedOutsideStudio(row, PROXY, "https://other.test/v1")];
+  store.rows = [...store.rows.slice(0, -1), changedOutsideStudio(row, from, to)];
 }
 
 test("a saved model answers the next question", async () => {
@@ -388,15 +388,44 @@ describe("control 3.52: the key after a save", () => {
     ["alone, for the default provider", {}, {}],
     ["with the default provider and its own address", { [P]: "gemini", [U]: ownAddress("gemini") as string }, {}],
     ["for a provider and an address of the environment", {}, { [P]: "openai", [U]: PROXY }],
-  ])("discarding removes a key that opens without any stored value: %s", async (_which, values, variables) => {
-    Object.assign(process.env, variables);
-    await save({ set: { ...values, [K]: aKey(), [UPLOAD]: "5" } });
-    store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
+  ])(
+    "discarding removes a key that opens without any stored value, where it names it: %s",
+    async (_which, values, variables) => {
+      Object.assign(process.env, variables);
+      await save({ set: { ...values, [K]: aKey(), [UPLOAD]: "5" } });
+      store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
+      await save({ startOver: true, set: {}, unset: [K] });
+      holdsNoKey();
+      expect(newest()).toMatchObject({ action: "discard", values: {} });
+      expect(newest().changed).toContain(K);
+      expect(audit.getServerAuditBuffer().getRecent(1)[0].settings?.split(", ")).toContain(K);
+    },
+  );
+
+  test("a key that is all there is stays with the values in force, and goes where it is named", async () => {
+    const key = aKey();
+    const onlyKey = async () => {
+      await save({ set: { [K]: key } });
+      changeOutside('"by":"admin"', '"by":"other"');
+    };
+    // The event says what the record says.
+    const told = () =>
+      audit
+        .getServerAuditBuffer()
+        .getAll()
+        .filter(({ type }) => type === "settings")
+        .at(-1)?.action;
+    await onlyKey();
     await save({ startOver: true, set: {} });
+    holdsKey(key);
+    expect(newest().action).toBe("start-over");
+    expect(told()).toBe("start-over");
+
+    await onlyKey();
+    await save({ startOver: true, set: {}, unset: [K] });
     holdsNoKey();
     expect(newest()).toMatchObject({ action: "discard", values: {} });
-    expect(newest().changed).toContain(K);
-    expect(audit.getServerAuditBuffer().getRecent(1)[0].settings?.split(", ")).toContain(K);
+    expect(told()).toBe("discard");
   });
 
   test.each<[string, Change]>([
@@ -658,6 +687,7 @@ describe("a stored text is shown as a save stores it", () => {
       held: null,
       heldLeftOut: null,
       inForce: false,
+      usedOnce: null,
     });
   });
 
@@ -674,6 +704,7 @@ describe("a stored text is shown as a save stores it", () => {
         held: model,
         heldLeftOut: null,
         inForce: true,
+        usedOnce: null,
       });
       const [first] = structuredClone(store.rows);
       await save({ startOver: true, set: { [U]: PROXY, [M]: model } });

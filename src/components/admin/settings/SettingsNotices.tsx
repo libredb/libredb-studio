@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminSettings, SettingsNotice } from "@/hooks/use-admin-settings";
 import { adminSectionPath } from "@/lib/admin-sections";
@@ -65,19 +66,25 @@ export function SignInElsewhere({ onBack }: { onBack: () => void }) {
  * not hidden, which would take it from the screen reader too.
  */
 export function RequestNotice({
+  id,
   edit,
   isHere,
   onReadAgain,
+  afterSave,
 }: {
+  id?: string;
   edit: AdminSettings;
   isHere: (notice: SettingsNotice) => boolean;
   onReadAgain: () => void;
+  /** What a person should know once a change is in force. */
+  afterSave?: ReactNode;
 }) {
   const notice = edit.notice !== null && isHere(edit.notice) ? edit.notice : null;
   return (
-    <div aria-live="polite" className="min-w-0 flex-1 space-y-2 empty:absolute">
+    <div id={id} tabIndex={-1} aria-live="polite" className="min-w-0 flex-1 space-y-2 outline-none empty:absolute">
       {notice !== null && <p className={cn("text-sm break-words", NOTICE_TEXT[notice.kind])}>{notice.sentence}</p>}
       {notice?.next === "read-again" && <LoadAgain isBusy={edit.saving} onClick={onReadAgain} />}
+      {notice?.kind === "saved" && afterSave}
       {notice?.next === "sign-in" && <SignInElsewhere onBack={onReadAgain} />}
     </div>
   );
@@ -95,7 +102,9 @@ export function StoreNotices({
   isBusy: boolean;
   onReadAgain: () => void;
 }) {
-  const { readOnly, record, warnings } = answer;
+  const { readOnly, record } = answer;
+  // The card of the AI model says it beside the key.
+  const warnings = answer.warnings.filter(({ id }) => id !== "key-beside-store");
   // The panel says it of a record that is not in force.
   const silent = record.state === "refused" ? null : record.sentence;
   return (

@@ -20,7 +20,7 @@ import {
 } from "@/lib/llm/types";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { type SettingReading, settingSource, type UnknownReason } from "@/lib/settings/values";
-import { type ModelSettingName, useStoredSettings } from "../../helpers/stored-settings";
+import { type ModelSettingName, NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Environment Variable Helpers
@@ -342,6 +342,41 @@ describe("validateConfig", () => {
         model: "gpt-4o",
       }),
     ).toThrow(LLMConfigError);
+  });
+
+  describe("the sentence about a missing part", () => {
+    const missing = (provider: LLMProviderType) => () => validateConfig({ provider, model: "m" });
+
+    test("names the variable where this server stores no settings", () => {
+      expect(missing("gemini")).toThrow("Gemini API key is required. Set LLM_API_KEY environment variable.");
+      expect(missing("openai")).toThrow("OpenAI API key is required. Set LLM_API_KEY environment variable.");
+      expect(missing("custom")).toThrow("Custom provider requires LLM_API_URL environment variable.");
+    });
+
+    test("names the page first where it does", () => {
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      const how = (name: string) =>
+        `An administrator sets it on Admin, Settings, or as ${name} in the environment of the server.`;
+      try {
+        expect(missing("gemini")).toThrow(`Gemini API key is required. ${how("LLM_API_KEY")}`);
+        expect(missing("openai")).toThrow(`OpenAI API key is required. ${how("LLM_API_KEY")}`);
+        expect(missing("custom")).toThrow(`Custom provider requires an API address. ${how("LLM_API_URL")}`);
+      } finally {
+        uninstall();
+      }
+    });
+
+    test("names the environment alone where a variable keeps the page from setting it", () => {
+      process.env.LLM_API_KEY = randomUUID();
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      try {
+        expect(missing("custom")).toThrow(
+          /^Custom provider requires an API address\. Set LLM_API_URL in the environment of the server\.$/,
+        );
+      } finally {
+        uninstall();
+      }
+    });
   });
 
   test("custom without apiUrl throws LLMConfigError", () => {

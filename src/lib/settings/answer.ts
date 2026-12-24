@@ -56,6 +56,11 @@ export interface StoredValue {
   readonly heldLeftOut: string | null;
   /** Whether what is held is in force: false behind a variable, and for a text or a key this version cannot use. */
   readonly inForce: boolean;
+  /**
+   * What has to be so in the environment before what is held is used, to follow "It is used once", such as "LLM_API_KEY
+   * and LLM_PROVIDER are gone from the environment"; null where no variable keeps it out.
+   */
+  readonly usedOnce: string | null;
 }
 
 /** What copying a setting from the environment into the store would do. */
@@ -152,7 +157,10 @@ export interface SettingsRecord {
 /** Whether a feature works on this server, asked of the code the feature itself asks. */
 export interface FeatureState {
   readonly on: boolean;
-  /** What is missing or keeps it off; null while it is on, and for MCP also while only its switch is off. */
+  /**
+   * What is missing or keeps it off; null while it is on, and for MCP also while only its switch is off. For the AI model
+   * without where to set it.
+   */
   readonly sentence: string | null;
 }
 
@@ -214,7 +222,10 @@ export interface SettingsSave {
   readonly baseVersion: number;
   /** The new text of each setting to change, by name. With `startOver`, every value of the new version. */
   readonly set?: Readonly<Record<string, string>>;
-  /** The names whose stored value goes. Not with `startOver`. */
+  /**
+   * The names whose stored value goes. With `startOver` only the model's key can be named: it stays without that where it
+   * opens for the provider and the address of the new version.
+   */
   readonly unset?: readonly string[];
   /** Replaces a refused record as a whole, by `set` alone. */
   readonly startOver?: boolean;

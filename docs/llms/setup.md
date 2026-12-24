@@ -1,7 +1,28 @@
 # Configuring a model for the agent
 
-The model, the provider and any key are environment variables read at server startup; there is no settings screen for them.
+An administrator sets the model on **Admin, Settings**, under **AI model**, or in the environment of the server.
 The [roster](README.md) lists the models Studio measured.
+
+## On the page
+
+The page can save settings when Studio keeps its data on the server: with `STORAGE_PROVIDER` set to `sqlite` or `postgres` ([STORAGE.md](../STORAGE.md)).
+
+1. Choose the provider: Google Gemini, OpenAI, Ollama, or any other server with an OpenAI-compatible API.
+2. Type what it needs: a key for Gemini and OpenAI, the address for an OpenAI-compatible server, and the model where the default is not the one you want.
+3. Save, open a connection and ask the agent.
+
+A saved value needs no restart.
+People who have Studio open see the change to the agent after they load the page again.
+
+- Changing the key, the provider or the address needs a sign-in from the last 10 minutes; **Sign in again** on the card leads to one.
+- The key is never shown again.
+  It is stored for the provider and the address it was typed for, and a save that changes either without a new key removes it.
+- A variable in the environment wins over a value saved on the page: its field is locked and names the variable.
+  With `LLM_API_KEY` in the environment, a provider and an address saved on the page are not used either.
+  Whoever moves the key into the environment moves `LLM_PROVIDER` and `LLM_API_URL` with it; without them Studio uses the default provider and its address.
+- With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address can only be set in the environment.
+
+The rest of this page names the variables; on the page the same settings are fields.
 
 ## A local model, through Ollama
 
@@ -15,7 +36,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve            # leave running
 ollama pull qwen3:4b
 ```
 
-Then in `.env.local`:
+Then choose **Ollama** on the page and type the model, or write in `.env.local`:
 
 ```bash
 LLM_PROVIDER=ollama
@@ -23,7 +44,7 @@ LLM_MODEL=qwen3:4b
 LLM_API_URL=http://localhost:11434/v1
 ```
 
-`LLM_API_URL` must end in `/v1`: that is Ollama's OpenAI-compatible endpoint, which the agent runtime posts to.
+The address, `LLM_API_URL`, must end in `/v1`: that is Ollama's OpenAI-compatible endpoint, which the agent runtime posts to.
 What a run sends, and where, is in [`../AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md).
 
 ## A hosted model
@@ -82,7 +103,7 @@ LLM_CONTEXT_WINDOW=32768    # optional: a whole number of tokens above zero
 
 The variable does not change how the server loads the model.
 It lowers a window the server serves and never raises one ([AGENT.md](../AGENT.md#the-context-window)).
-Restart Studio after you change it.
+Restart Studio after you change the variable; the field on the page needs no restart.
 
 ### Ollama
 
@@ -246,7 +267,7 @@ Open the line under the answer: it lists each query that ran, names the model, a
 | *This question and its data did not fit the model's context window* | [the window](#the-context-window) the server gives the model |
 | *... cannot read the database by itself. It can write queries.* | the request above: the server refuses the tools, or the call that comes back cannot be read |
 | *An administrator switched the agent off, so this answer stopped.* | `stopReason` is `agent-switched-off`: `LIBREDB_AGENT_ENABLED` was turned off while the question was open |
-| *The model server did not answer.* | the server and `LLM_API_URL`; an administrator finds what the server said under **Details** |
+| *The model server did not answer.* | the server and its address, `LLM_API_URL`; an administrator finds what the server said under **Details** |
 | Questions that work alone and fail in a batch | sustained load slows the machine down: measure on a rested one |
 
 The ledger is the authority on what a run did, and [AGENT.md](../AGENT.md#the-run-ledger) says where it is kept.

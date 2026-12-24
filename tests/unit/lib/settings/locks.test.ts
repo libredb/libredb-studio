@@ -1,7 +1,7 @@
 /** Which variable keeps a value saved on the page out of force, and what is said of it (src/lib/settings/locks.ts). */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { EDITABLE_SETTINGS, SETTINGS } from "@/lib/settings/definitions";
-import { lockFor, lockOf } from "@/lib/settings/locks";
+import { lockFor, lockOf, locksFor } from "@/lib/settings/locks";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 
 const environment = { ...process.env };
@@ -33,7 +33,7 @@ test.each([
   process.env[variable] = value;
   for (const name of EDITABLE_SETTINGS.keys()) {
     const held = SWITCHES.some((held) => held === name);
-    expect(lockFor(name), name).toEqual(held ? { variable, words } : null);
+    expect(locksFor(name), name).toMatchObject(held ? [{ variable, words }] : []);
   }
 });
 
@@ -41,16 +41,34 @@ test.each([...EDITABLE_SETTINGS.keys()])("%s is locked by its own variable befor
   process.env.KUBERNETES_ACCESS_REVIEW = "on";
   setEgressFlag("true");
   process.env[name] = "a value";
-  expect(lockFor(name)).toEqual({ variable: name, words: `${name} is set` });
+  expect(lockFor(name)).toMatchObject({ variable: name, words: `${name} is set` });
   expect(lockOf(name)).toBe(name);
 });
 
 test("the model's key and the private network guard each have their word", () => {
   setEgressFlag("true");
   const guard = { variable: "DB_HTTP_BLOCK_PRIVATE_HOSTS", words: "DB_HTTP_BLOCK_PRIVATE_HOSTS is on" };
-  expect(lockFor("LLM_API_URL")).toEqual(guard);
+  expect(lockFor("LLM_API_URL")).toMatchObject(guard);
   process.env.LLM_API_KEY = "a value";
   for (const name of ["LLM_API_URL", "LLM_PROVIDER"] as const) {
-    expect(lockFor(name)).toEqual({ variable: "LLM_API_KEY", words: "LLM_API_KEY is set" });
+    expect(lockFor(name)).toMatchObject({ variable: "LLM_API_KEY", words: "LLM_API_KEY is set" });
+  }
+});
+
+test("all locks of a setting are told in their order, and the first of them is the one it is locked by", () => {
+  const names = (name: Parameters<typeof locksFor>[0]) => locksFor(name).map(({ variable }) => variable);
+  setEgressFlag("true");
+  process.env.LLM_API_KEY = "a value";
+  process.env.LLM_API_URL = "a value";
+  expect(names("LLM_API_URL")).toEqual(["LLM_API_URL", "LLM_API_KEY", "DB_HTTP_BLOCK_PRIVATE_HOSTS"]);
+  process.env.GOVERNANCE_SOURCE = "postgres";
+  process.env.KUBERNETES_ACCESS_REVIEW = "on";
+  process.env.NEXT_PUBLIC_AUTH_PROVIDER = "openshift";
+  for (const name of SWITCHES) {
+    const holds = ["GOVERNANCE_SOURCE", "KUBERNETES_ACCESS_REVIEW", "NEXT_PUBLIC_AUTH_PROVIDER"];
+    expect(names(name)).toEqual(holds);
+    process.env[name] = "a value";
+    expect(names(name)).toEqual([name, ...holds]);
+    expect(lockOf(name)).toBe(name);
   }
 });

@@ -26,7 +26,7 @@ import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provid
 import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
-import type { LLMConfig } from "@/lib/llm/types";
+import type { LLMConfig, LLMConfigError } from "@/lib/llm/types";
 import { providerInEffect, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpChannelStatus, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
@@ -54,7 +54,7 @@ import {
 } from "./definitions";
 import { isSettingName } from "./document";
 import { environmentCopies } from "./from-environment";
-import { lockOf } from "./locks";
+import { lockOf, usedOnce } from "./locks";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { mayBeShown, shownSentence } from "./shown";
@@ -183,7 +183,7 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
   if (newest === undefined && own === undefined) return null;
   const [value, valueLeftOut] = sideOf(name, newest);
   const [held, heldLeftOut] = sideOf(name, own);
-  return { value, valueLeftOut, held, heldLeftOut, inForce: storedInForce(name) };
+  return { value, valueLeftOut, held, heldLeftOut, inForce: storedInForce(name), usedOnce: usedOnce(name) };
 }
 
 /**
@@ -198,7 +198,8 @@ export function storesSecret(name: EditableSettingName, { held, refused, sealed 
 /** `storedValue` of a secret, whose name alone stands in a record. */
 function storedSecret(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
   if (!storesSecret(name, snapshot)) return null;
-  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: storedInForce(name) };
+  const unseen = { value: null, valueLeftOut: null, held: null, heldLeftOut: null };
+  return { ...unseen, inForce: storedInForce(name), usedOnce: usedOnce(name) };
 }
 
 /** What the rows of one answer share. */
@@ -425,13 +426,16 @@ function stateOf(sentence: string | null): FeatureState {
   return { on: sentence === null, sentence: sentence === null ? null : shownSentence(sentence) };
 }
 
-/** The sentence a question with `config` is refused with before it is sent, or null. */
+/**
+ * The sentence a question with `config` is refused with before it is sent, or null. Of what is
+ * settled on the page itself it says only what is wrong.
+ */
 function refusalOf(config: () => LLMConfig): string | null {
   try {
     validateConfig(config());
     return null;
   } catch (error) {
-    return (error as Error).message;
+    return (error as LLMConfigError).missing ?? (error as Error).message;
   }
 }
 

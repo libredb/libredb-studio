@@ -7,6 +7,9 @@ How the agent is turned on and bounded is in [AGENT.md](./AGENT.md), and the sec
 ## Where a request goes
 
 Every model request goes to the one provider configured through `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_API_URL` and, for `openai` only, `LLM_MODEL_EFFORT`.
+Each of them is a variable in the environment of the server or, with server storage, a value an administrator saved on **Admin, Settings**; the variable wins.
+So an administrator chooses the server that receives the questions, the schema and the rows of every user, unless `LLM_API_URL` or `LLM_API_KEY` is in the environment.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the page chooses only between the providers that have an address of their own on the internet.
 `LLM_CONTEXT_WINDOW` is read by Studio and sent nowhere.
 The agent and the other AI features read that configuration through the same code (`src/lib/llm`, and `src/lib/agent/model-adapter.ts` for the agent).
 
@@ -22,7 +25,7 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 - A keyless Ollama gets a fixed placeholder token, and a keyless custom endpoint gets no `Authorization` header.
 - A model is never named by a bare id, so the AI SDK's hosted gateway is never reached.
 
-`LLM_API_KEY` is the one credential that leaves: it authenticates the request to the provider and is in no prompt.
+The key, `LLM_API_KEY`, is the one credential that leaves: it authenticates the request to the provider and is in no prompt.
 
 A model server may answer with a redirect, and Studio follows up to twenty of them (`src/lib/llm/utils/model-fetch.ts`).
 Inside one origin, which is scheme, host and port, the next address gets the same headers.

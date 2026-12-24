@@ -8,6 +8,7 @@ import { mockRouterPush, resetMockPathname, setMockPathname } from "../../../hel
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { Glob } from "bun";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -22,10 +23,12 @@ import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { appFetch, holdWorkspaceOwner, onSessionEnded } from "@/lib/config/base-path";
 import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
-import type { SettingsAnswer } from "@/lib/settings/answer";
+import type { SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
   limitRows,
+  type Model,
+  modelRows,
   SETTINGS_PATH,
   settingsAnswer,
   settingsRecord,
@@ -63,6 +66,8 @@ let account: string | null;
 let answer: SettingsAnswer;
 let post: () => MockFetchResponse | Promise<MockFetchResponse>;
 let logout: MockFetchResponse;
+/** The saves that were sent. */
+let sent: SettingsSave[];
 /** The answer to who is signed in. */
 let signedIn: () => MockFetchResponse | Promise<MockFetchResponse>;
 
@@ -73,6 +78,7 @@ beforeEach(() => {
   unregister = onSessionEnded(redirect);
   setMockPathname("/admin/settings");
   account = "admin@example.com";
+  sent = [];
   answer = settingsAnswer();
   logout = { json: { success: true } };
   signedIn = () =>
@@ -86,9 +92,11 @@ beforeEach(() => {
     },
     "/api/admin/storage-owners": { json: { keys: null } },
     "/api/other": () => (account === null ? ENDED : { json: {} }),
-    [SETTINGS_PATH]: (request) => {
+    [SETTINGS_PATH]: async (request) => {
       if (account === null) return ENDED;
-      return request.method === "POST" ? post() : { json: answer };
+      if (request.method !== "POST") return { json: answer };
+      sent.push((await request.json()) as SettingsSave);
+      return post();
     },
   });
 });
@@ -142,7 +150,8 @@ async function shown() {
   // What has just been drawn listens only once its effects have run.
   await act(async () => {});
   document.dispatchEvent(new window.Event("visibilitychange"));
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Turns of the event loop and no span of time, which a busy machine can let go by without running any of this.
+  for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
 }
 
 const asks = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
@@ -183,6 +192,229 @@ describe("another section", () => {
     await act(async () => end({ json: answer }));
     expect((await field()).value).toBe("5");
     expect(view.queryByText("Not saved yet.")).toBeNull();
+  });
+});
+
+describe("a typed key belongs to the provider and the address it was typed for", () => {
+  const TAKEN_OUT = "The key you typed was taken out, because the provider or the address changed. Type it again.";
+  const HERE = { LLM_PROVIDER: "custom", LLM_API_URL: "https://a.test/v1", LLM_MODEL: "model-a" };
+  const model = (version: number, saved: Model["saved"], more: Partial<SettingsAnswer> = {}) =>
+    settingsAnswer({
+      record: settingsRecord({ version, by: "ada@example.com" }),
+      settings: [...modelRows({ saved }), ...limitRows()],
+      ...more,
+    });
+  const ELSEWHERE: [what: string, saved: Record<string, string>][] = [
+    ["address", { ...HERE, LLM_API_URL: "https://b.test/v1" }],
+    ["provider", { LLM_PROVIDER: "openai", LLM_MODEL: "model-b" }],
+  ];
+
+  /** Admin, open on Settings over `HERE` with a key typed, and the other `texts` before it. */
+  async function keyTyped(texts: Record<string, string> = {}, over = model(3, HERE)) {
+    answer = over;
+    const view = render(admin("settings"));
+    const card = () => view.findByRole("form", { name: "AI model" });
+    const field = async (label: string) => within(await card()).getByLabelText(label) as HTMLInputElement;
+    const type = async (label: string, text: string) =>
+      void fireEvent.change(await field(label), { target: { value: text } });
+    const key = randomUUID();
+    for (const [label, text] of Object.entries(texts)) await type(label, text);
+    await type("API key", key);
+    const go = (section: "settings" | "accounts") => act(async () => view.rerender(admin(section)));
+    const visit = async (next: SettingsAnswer) => {
+      await go("accounts");
+      answer = next;
+      await go("settings");
+      await card();
+    };
+    const save = async (name = "AI model") => {
+      const before = sent.length;
+      fireEvent.submit(await view.findByRole("form", { name }));
+      await waitFor(() => expect(sent).toHaveLength(before + 1));
+      await waitFor(() => expect(view.container.querySelector(".animate-spin")).toBeNull());
+    };
+    const isKeyThere = async () => (await field("API key")).value === key;
+    return { view, key, field, type, go, visit, save, isKeyThere };
+  }
+
+  /** The key is gone with a word, and the next save has `Model` alone. */
+  async function expectTakenOut({ view, key, field, save }: Awaited<ReturnType<typeof keyTyped>>) {
+    expect((await field("API key")).value).toBe("");
+    expect(view.getByText(TAKEN_OUT)).not.toBeNull();
+    expect((await field("Model")).value).toBe("model-c");
+    const version = answer.record.version;
+    post = () => ({ json: model(version + 1, { ...HERE, LLM_MODEL: "model-c" }) });
+    await save();
+    expect(sent.at(-1)).toEqual({ baseVersion: version, set: { LLM_MODEL: "model-c" }, unset: [] });
+    expect(JSON.stringify(sent.at(-1))).not.toContain(key);
+    expect(view.queryByText(TAKEN_OUT)).toBeNull();
+  }
+
+  test.each(ELSEWHERE)("another %s saved during a visit of another section takes it out", async (_what, saved) => {
+    const page = await keyTyped({ Model: "model-c" });
+    await page.visit(model(4, saved));
+    await expectTakenOut(page);
+  });
+
+  test.each(ELSEWHERE)("another %s found after the sign-in in the new tab takes it out", async (_what, saved) => {
+    const page = await keyTyped({ Model: "model-c" });
+    post = () => {
+      answer = { ...answer, signedInRecently: false };
+      return { status: 403, json: { error: "Sign in again.", reason: "settings-sign-in-again" } };
+    };
+    await page.save();
+    expect(await page.isKeyThere()).toBe(true);
+    fireEvent.click(await page.view.findByRole("button", { name: "Sign in again" }));
+    await page.view.findByRole("link", { name: "Sign in again in a new tab" });
+    expect(await page.isKeyThere()).toBe(true);
+    account = "admin@example.com";
+    answer = model(4, saved);
+    await shown();
+    await expectTakenOut(page);
+  });
+
+  test.each(ELSEWHERE)("another %s in the conflict of a save takes it out", async (_what, saved) => {
+    const page = await keyTyped({ Model: "model-c" });
+    post = () => {
+      answer = model(4, saved);
+      return { status: 409, json: { error: "Another version.", reason: "settings-conflict" } };
+    };
+    await page.save();
+    expect(
+      page.view.getByText(/^Version 4 was saved by ada@example.com while you were typing\./).textContent,
+    ).toEndWith("Your text is still here: check it and save again.");
+    await expectTakenOut(page);
+  });
+
+  test("the save of another card takes it out as well, and says so at the key", async () => {
+    const page = await keyTyped({ Model: "model-c" });
+    fireEvent.change(await page.view.findByLabelText("Largest upload"), { target: { value: "5" } });
+    // The store went on to a later version before the answer was read.
+    post = () => ({ json: (answer = model(5, ELSEWHERE[0]![1])) });
+    await page.save("File limits");
+    await expectTakenOut(page);
+  });
+
+  test("where it was all that was typed, nothing says that the text is still here", async () => {
+    const page = await keyTyped();
+    post = () => {
+      answer = model(4, ELSEWHERE[0]![1]);
+      return { status: 409, json: { error: "Another version.", reason: "settings-conflict" } };
+    };
+    await page.save();
+    expect(
+      page.view.getByText(
+        "Version 4 was saved by ada@example.com while you were typing. Check the values and try again.",
+      ),
+    ).not.toBeNull();
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+    expect(page.view.queryByText(/still here/)).toBeNull();
+    expect(asks()).toBe(false);
+  });
+
+  test("a save with it that nobody confirmed asks to type it again, not to save it again", async () => {
+    const page = await keyTyped();
+    post = () => {
+      answer = model(5, ELSEWHERE[0]![1]);
+      return { status: 502, text: "<html>Bad gateway</html>" };
+    };
+    await page.save();
+    expect(page.view.getByText(/^The save was not confirmed\. Version 5/).textContent).toEndWith(
+      "Check who saved it and the values, then type the key again and save it to be sure.",
+    );
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+  });
+
+  test("the word stays over another visit, and goes with the next key typed", async () => {
+    const page = await keyTyped();
+    const next = model(4, ELSEWHERE[0]![1]);
+    await page.visit(next);
+    await page.visit(next);
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+    await page.type("API key", randomUUID());
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+    await page.visit(next);
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+    expect((await page.field("API key")).value).not.toBe("");
+  });
+
+  test.each<[string, Record<string, string>, Record<string, string>]>([
+    ["the same settings are read again", {}, HERE],
+    ["the same address is saved in another spelling", {}, { ...HERE, LLM_API_URL: "https://A.test:443/v1/" }],
+    ["only the model is another one", {}, { ...HERE, LLM_MODEL: "model-b" }],
+    ["the address is one the person typed", { "API address": "https://c.test/v1" }, ELSEWHERE[0]![1]],
+    [
+      "the address the person typed was saved by somebody else",
+      { "API address": "https://b.test/v1" },
+      ELSEWHERE[0]![1],
+    ],
+  ])("it stays where %s", async (_what, texts, saved) => {
+    const page = await keyTyped(texts);
+    await page.visit(model(4, saved));
+    expect(await page.isKeyThere()).toBe(true);
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("a text that was saved by somebody else is no text of the person any more", async () => {
+    const page = await keyTyped({ "API address": "https://b.test/v1" });
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    await page.visit(model(5, HERE));
+    expect(await page.isKeyThere()).toBe(false);
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+  });
+
+  test("it stays where the person chose the provider that is not saved", async () => {
+    answer = model(3, HERE);
+    const page = await keyTyped();
+    fireEvent.keyDown(await page.field("Model provider"), { key: "ArrowDown" });
+    fireEvent.click(await page.view.findByRole("option", { name: "OpenAI (openai)" }));
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+    await page.type("API key", page.key);
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    expect(await page.isKeyThere()).toBe(true);
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("spaces are no key, so nothing is said of them", async () => {
+    const page = await keyTyped();
+    await page.type("API key", "  ");
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("the word goes with the texts when the page is left", async () => {
+    const page = await keyTyped({ Model: "model-c" });
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+    window.dispatchEvent(new window.Event("pagehide"));
+    expect((await page.field("Model")).value).toBe("model-a");
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("a key that was saved is not said to be taken out, whoever saved after it", async () => {
+    const page = await keyTyped();
+    post = () => ({ json: (answer = model(5, ELSEWHERE[0]![1])) });
+    await page.save();
+    expect(page.view.getByText(/^Saved\. Version 5 is in force\./)).not.toBeNull();
+    expect((await page.field("API key")).value).toBe("");
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("a save with the key and its address carries both out without a word, also when nobody is on the page", async () => {
+    const page = await keyTyped({ "API address": "https://b.test/v1" });
+    let end: (response: MockFetchResponse) => void = () => {};
+    post = () => new Promise((resolve) => (end = resolve));
+    fireEvent.submit(await page.view.findByRole("form", { name: "AI model" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.set).toEqual({ LLM_API_URL: "https://b.test/v1", LLM_API_KEY: page.key });
+    const next = model(4, ELSEWHERE[0]![1]);
+    await page.go("accounts");
+    answer = next;
+    await page.go("settings");
+    await act(async () => end({ json: next }));
+    expect((await page.field("API key")).value).toBe("");
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+    expect(asks()).toBe(false);
   });
 });
 
