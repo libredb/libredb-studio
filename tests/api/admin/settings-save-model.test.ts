@@ -453,6 +453,17 @@ test("the refusal of a save shows no value of a variable that its row hides", as
   });
 });
 
+test("a typed text that cannot be used is told as it is, also where its variable is hidden", async () => {
+  await setUp();
+  changeOutside();
+  process.env[M] = `https://ada:${randomUUID()}@h.test/x`;
+  await refused({ startOver: true, set: { [M]: "https://h.test/x" } }, 400, {
+    error: UNUSABLE,
+    reason: "settings-invalid",
+    problems: { [M]: "Type the name of a model, not an address." },
+  });
+});
+
 describe("control 3.52: who may change where the key goes", () => {
   const again: SettingsRefusal = { error: SIGN_IN_AGAIN, reason: "settings-sign-in-again" };
   // The session of an identity provider's access token never carries the time of a sign-in.

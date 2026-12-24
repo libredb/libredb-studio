@@ -190,6 +190,10 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
   return { record: { values, secrets: kept(held.secrets), sealed: kept(held.sealed) }, typedKey, problems, startOver };
 }
 
+/** `problems` as a person may read them: the sentence of a reader can quote a value that is shown nowhere. */
+const shownProblems = (problems: Problems): Problems =>
+  Object.fromEntries(Object.entries(problems).map(([name, problem]) => [name, shownSentence(problem)]));
+
 /** What a change writes. */
 export interface PlannedChange {
   /** The complete values of the new version, with no secret among them, and the digest of each secret by name. */
@@ -345,11 +349,7 @@ export async function carryOut(order: ChangeOrder, session: UserPayload): Promis
 
   const planned = await order.plan(state);
   if ("answer" in planned) return stop(planned);
-  const problems = Object.entries(planned.problems).map(([name, problem]) => [
-    name,
-    shownSentence(problem, name as EditableSettingName),
-  ]);
-  if (problems.length > 0) return stop(invalid(Object.fromEntries(problems)));
+  if (Object.keys(planned.problems).length > 0) return stop(invalid(shownProblems(planned.problems)));
   const changed = changedNames(state, planned);
   // Over a record that is not in force, writing the same values again is what puts them in force.
   if (changed.all.size === 0 && state.refused === null) {
