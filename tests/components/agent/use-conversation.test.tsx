@@ -650,6 +650,94 @@ describe("while an answer is written", () => {
     expect(store.snapshot()).toMatchObject({ stopping: false, trouble: null });
   });
 
+  test("the end of an earlier question's stream does not end the following of the next one", async () => {
+    let first: ReadableStreamDefaultController<Uint8Array> | undefined;
+    server.instead.set(
+      "GET /api/agent/runs/arun_1/stream",
+      () => new Response(new ReadableStream({ start: (controller) => void (first = controller) })),
+    );
+    const { store } = page();
+    await ask(store, "One");
+    await waitFor(() => expect(first).toBeDefined());
+    const lines = answerOf("1").map((line) => `${JSON.stringify(line)}\n`);
+    first?.enqueue(new TextEncoder().encode(lines.join("")));
+    await settled(store);
+    server.record("arun_1", ...answerOf("1"));
+    await ask(store, "Two");
+    server.record("arun_2", DRIVER);
+    await waitFor(() => expect(turns(store)[1].model).not.toBeNull());
+
+    first?.close();
+    await act(async () => {});
+    server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "x" }, 500));
+    await store.stop();
+    await waitFor(() => expect(server.count("GET", "/api/agent/conversations/arun_1")).toBe(1));
+    await act(async () => {});
+    expect(store.snapshot()).toMatchObject({ stopping: true, trouble: null });
+  });
+
+  test("the reading after Stop that arrives late leaves the next question on the screen", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    const reading = Promise.withResolvers<Response>();
+    server.instead.set("GET /api/agent/conversations/arun_1", () => reading.promise);
+    await store.stop();
+    await waitFor(() => expect(server.count("GET", "/api/agent/conversations/arun_1")).toBe(1));
+    server.record("arun_1", ended({ status: "cancelled", stopReason: "cancelled", goalVerdict: undefined }));
+    await settled(store);
+    // What the server held before the second question.
+    server.instead.clear();
+    const before = await (await fetch("/api/agent/conversations/arun_1")).json();
+    await ask(store, "Two");
+
+    reading.resolve(json(before));
+    await act(async () => {});
+    expect(states(store)).toEqual([
+      ["One", "stopped"],
+      ["Two", "working"],
+    ]);
+  });
+
+  test("a session that ended is said after Stop, also while the entries still arrive", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    const refuse = () => json({ error: "x", code: ApiErrorCode.AUTH_REQUIRED }, 401);
+    server.instead.set("GET /api/agent/conversations/arun_1", refuse);
+    await store.stop();
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("session-ended"));
+  });
+
+  test("a question that is read again after Stop is followed once", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    await waitFor(() => expect(turns(store)[0].model).not.toBeNull());
+    const readers = () => server.conversations.get("arun_1")?.questions[0].readers.size;
+    await store.stop();
+    await waitFor(() => expect(server.count("GET", "/api/agent/runs/arun_1/stream")).toBe(2));
+    await act(async () => {});
+    expect(readers()).toBe(1);
+  });
+
+  test("a stream that was being read again when Stop was pressed is no longer said to reconnect", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    await waitFor(() => expect(turns(store)[0].model).not.toBeNull());
+    server.instead.set("GET /api/agent/conversations/arun_1", () => new Promise<Response>(() => {}));
+    server.cut("arun_1");
+    await waitFor(() => expect(server.count("GET", "/api/agent/conversations/arun_1")).toBe(1));
+    expect(store.snapshot().reconnecting).toBe(true);
+
+    server.instead.clear();
+    // The new stream has not answered yet, so nothing but the reading can take the word away.
+    server.instead.set("GET /api/agent/runs/arun_1/stream", () => new Promise<Response>(() => {}));
+    await store.stop();
+    await waitFor(() => expect(server.count("GET", "/api/agent/runs/arun_1/stream")).toBe(2));
+    expect(store.snapshot()).toMatchObject({ stopping: true, reconnecting: false });
+  });
+
   test("an accepted stop whose answer cannot be read says so, and Check again shows the end", async () => {
     const { store } = page();
     await ask(store, "One");

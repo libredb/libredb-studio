@@ -61,8 +61,8 @@ export class ConversationStore {
   private continues: string | null = null;
   /** Ends the reading and the following of the conversation on the screen. */
   private visit = new AbortController();
-  /** The visit in which a question is being followed, or null once nothing brings its entries any more. */
-  private following: AbortSignal | null = null;
+  /** The latest following of a question, with the visit it belongs to, or null once nothing brings its entries. */
+  private following: { readonly visit: AbortSignal } | null = null;
   private mounted = false;
   private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
@@ -189,9 +189,11 @@ export class ConversationStore {
    * answer that ended meanwhile arrives, and followed again while the question is still being answered.
    */
   private async follow(runId: string, signal: AbortSignal): Promise<void> {
-    this.following = signal;
+    // An object of its own, since the stream of an earlier question of the same visit may end after this one began.
+    const following = { visit: signal };
+    this.following = following;
     await this.followToItsEnd(runId, signal);
-    if (this.following === signal) this.following = null;
+    if (this.following === following) this.following = null;
   }
 
   private async followToItsEnd(runId: string, signal: AbortSignal): Promise<void> {
@@ -342,7 +344,7 @@ export class ConversationStore {
     const answer = await readConversation(this.shown.id ?? runId, signal).catch(() => null);
     if (signal.aborted || answer === null || !this.works(runId)) return;
     if ("refusal" in answer) {
-      const isArriving = this.following === signal;
+      const isArriving = this.following?.visit === signal;
       if (!isArriving || answer.refusal.cause !== "conversation-not-read") this.notRead(answer.refusal);
       return;
     }
