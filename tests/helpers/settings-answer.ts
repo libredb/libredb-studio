@@ -23,6 +23,11 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
   };
 }
 
+/** Both sides of a stored setting; a side can be saved again as it stands unless `stored` says why not. */
+export function storedValue(stored: Partial<StoredValue>): StoredValue {
+  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: true, ...stored };
+}
+
 /** What a server holds of the two file limits, by name: a text saved on the page, or one in the environment. */
 export interface Limits {
   readonly saved?: Readonly<Record<string, string>>;
@@ -32,7 +37,7 @@ export interface Limits {
 function limitRow(name: string, label: string, off: string, { saved, environment }: Limits): SettingRow {
   const held = saved?.[name];
   const variable = environment?.[name];
-  const stored: StoredValue | null = held === undefined ? null : { value: held, held, inForce: variable === undefined };
+  const stored = held === undefined ? null : storedValue({ value: held, held, inForce: variable === undefined });
   const value = variable ?? held ?? "2147483648";
   let source: SettingRow["source"] = "default";
   if (held !== undefined) source = "store";

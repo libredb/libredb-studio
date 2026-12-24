@@ -40,8 +40,15 @@ export interface NumberControl {
 export interface StoredValue {
   /** What the newest record in the store says, in force or not; null where it says nothing that can be shown. */
   readonly value: string | null;
+  /**
+   * Why `value` cannot be saved again as it stands, from "its value ..." to the full stop, or null, also where there is
+   * no value: it is not shown, or this version does not take it.
+   */
+  readonly valueLeftOut: string | null;
   /** What the record this Studio holds says, which is the same one unless the newest is refused. */
   readonly held: string | null;
+  /** The same of `held`. */
+  readonly heldLeftOut: string | null;
   /** Whether `held` is the value in force: false behind a variable, and for a text this version cannot use. */
   readonly inForce: boolean;
 }
@@ -163,4 +170,6 @@ export interface SettingsRefusal {
   readonly names?: readonly string[];
   /** With `settings-conflict`, the version the store is at; with `settings-store-unavailable`, the one that is saved. */
   readonly version?: number;
+  /** With `settings-store-unavailable`: whether it is certain that nothing was saved; else it may have been. */
+  readonly nothingSaved?: true;
 }

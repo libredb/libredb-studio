@@ -127,7 +127,7 @@ describe("Admin, Settings", () => {
 
   test("says of an address the launcher gave that it is the launcher's", async () => {
     const view = await shown([
-      setting({
+      settingRow({
         name: "LIBREDB_MCP_URL",
         group: "mcp",
         label: "MCP address",

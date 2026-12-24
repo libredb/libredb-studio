@@ -86,7 +86,8 @@ const conflict = (version: number, error = `Nothing was saved: the stored settin
 
 const recordRefused = (error: string) => refuse(409, "settings_record_refused", "settings-record-refused", error);
 
-const unavailable = (error: string) => refuse(503, "settings_unavailable", "settings-store-unavailable", error);
+const unavailable = (error: string, more: { readonly nothingSaved?: true } = {}) =>
+  refuse(503, "settings_unavailable", "settings-store-unavailable", error, more);
 
 /** What is wrong with the names of a save, before any value is looked at. */
 function problemsOfNames({ set, unset, startOver }: SaveRequest): Problems {
@@ -199,7 +200,9 @@ async function carryOut(read: BoundedJson, request: SaveRequest | null, session:
   }
 
   const service = storedSettings();
-  if (!(await service.readNow())) return unavailable("Nothing was saved: the settings store did not answer.");
+  if (!(await service.readNow())) {
+    return unavailable("Nothing was saved: the settings store did not answer.", { nothingSaved: true });
+  }
   const snapshot = service.snapshot();
   const { held, storeVersion, refused, sealed } = snapshot;
   if (base !== storeVersion) return conflict(storeVersion);

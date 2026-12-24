@@ -5,14 +5,28 @@ import type { SettingRow, SettingsAnswer, StoredValue } from "@/lib/settings/ans
 import { isAboutPage, RequestNotice } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 
-/** The text each setting has on one side of the stored settings, without those that have none to show. */
-function textsOf(settings: readonly SettingRow[], side: keyof Pick<StoredValue, "value" | "held">) {
-  return Object.fromEntries(
-    settings.flatMap(({ name, stored }) => {
-      const text = stored?.[side] ?? null;
-      return text === null ? [] : [[name, text]];
-    }),
-  );
+/** One side of a stored setting: its text, and why a save cannot take that over. Both are null where there is none. */
+interface Side {
+  readonly text: string | null;
+  readonly leftOut: string | null;
+}
+
+const NOTHING: Side = { text: null, leftOut: null };
+const inStoreOf = (stored: StoredValue | null): Side =>
+  stored === null ? NOTHING : { text: stored.value, leftOut: stored.valueLeftOut };
+const inForceOf = (stored: StoredValue | null): Side =>
+  stored === null ? NOTHING : { text: stored.held, leftOut: stored.heldLeftOut };
+
+/** What a decision for one side saves, and a sentence for each setting it has to leave out. */
+function takeOver(settings: readonly SettingRow[], sideOf: (stored: StoredValue | null) => Side) {
+  const sides = settings.map(({ name, label, stored }) => ({ name, label, ...sideOf(stored) }));
+  return {
+    isThere: sides.some(({ text, leftOut }) => text !== null || leftOut !== null),
+    set: Object.fromEntries(
+      sides.flatMap(({ name, text, leftOut }) => (text === null || leftOut !== null ? [] : [[name, text]])),
+    ),
+    leftOut: sides.flatMap(({ label, leftOut }) => (leftOut === null ? [] : [`Leaves out ${label}: ${leftOut}`])),
+  };
 }
 
 /** What this Studio does until the decision, by the version it holds. */
@@ -22,8 +36,8 @@ function meanwhile(held: number | null): string {
   return `Until you decide or restart it, this Studio goes on ${before}.`;
 }
 
-function Text({ text }: { text: string | null }) {
-  if (text === null) return <span className="text-fg-muted">None to show</span>;
+function Text({ text, leftOut }: Side) {
+  if (text === null) return leftOut === null ? null : <span className="text-fg-tertiary">None to show</span>;
   return <code className="font-mono text-xs break-all text-fg">{text}</code>;
 }
 
@@ -44,28 +58,31 @@ export function SettingsRecordPanel({
 }) {
   const { record, settings, signedInRecently } = answer;
   const rows = settings.filter(({ stored }) => stored !== null);
-  const inStore = textsOf(rows, "value");
-  const held = textsOf(rows, "held");
-  const hasStoreValues = Object.keys(inStore).length > 0;
+  const inStore = takeOver(rows, inStoreOf);
+  const inForce = takeOver(rows, inForceOf);
+  const hasStoreValues = inStore.isThere;
   // Version 0 is an empty store, whose values are none: keeping them is what "Discard them" does.
   const holdsRecord = record.heldVersion !== null && record.heldVersion > 0;
 
   const ways = [
     {
       label: "Keep the values in force",
-      what: `Saves the values of version ${record.heldVersion}, which this Studio still holds, as a new version.`,
-      set: held,
-      isOffered: holdsRecord,
+      what: [
+        `Saves the values of version ${record.heldVersion}, which this Studio still holds, as a new version.`,
+        ...inForce.leftOut,
+      ].join(" "),
+      set: inForce.set,
+      isOffered: holdsRecord && Object.keys(inForce.set).length > 0,
     },
     {
-      label: "Put these values in force",
-      what: "Saves the values in the store, as shown here, as a new version.",
-      set: inStore,
-      isOffered: hasStoreValues,
+      label: "Put the values in the store in force",
+      what: ["Saves the values in the store, as shown here, as a new version.", ...inStore.leftOut].join(" "),
+      set: inStore.set,
+      isOffered: Object.keys(inStore.set).length > 0,
     },
     {
       label: "Discard them",
-      what: "Saves an empty version: only the environment and the defaults apply then.",
+      what: "Removes every saved value: only the environment and the defaults apply then.",
       set: {},
       isOffered: true,
     },
@@ -92,7 +109,7 @@ export function SettingsRecordPanel({
               <TableRow>
                 <TableHead scope="col">Setting</TableHead>
                 {hasStoreValues && <TableHead scope="col">In the store</TableHead>}
-                {holdsRecord && <TableHead scope="col">Held by this Studio</TableHead>}
+                {holdsRecord && <TableHead scope="col">In force now</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -105,12 +122,12 @@ export function SettingsRecordPanel({
                   </TableHead>
                   {hasStoreValues && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text text={stored?.value ?? null} />
+                      <Text {...inStoreOf(stored)} />
                     </TableCell>
                   )}
                   {holdsRecord && (
                     <TableCell className="align-top whitespace-normal">
-                      <Text text={stored?.held ?? null} />
+                      <Text {...inForceOf(stored)} />
                     </TableCell>
                   )}
                 </TableRow>
@@ -121,8 +138,7 @@ export function SettingsRecordPanel({
       )}
       {record.unknownNames.length > 0 && (
         <p className="text-sm break-words text-fg-secondary">
-          These settings are dropped, because this version does not know them:{" "}
-          <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
+          These settings are dropped too: <span className="font-mono text-xs">{record.unknownNames.join(", ")}</span>
         </p>
       )}
       {!signedInRecently && <SignInAgain />}
@@ -136,7 +152,7 @@ export function SettingsRecordPanel({
               disabled={!signedInRecently}
               aria-disabled={edit.saving}
               aria-describedby={`settings-record-way-${index}`}
-              className="self-start border-hairline-strong bg-panel text-fg aria-disabled:opacity-50 dark:border-hairline-strong dark:bg-panel sm:w-52"
+              className="self-start border-hairline-strong bg-panel text-fg aria-disabled:opacity-50 dark:border-hairline-strong dark:bg-panel sm:w-64"
               onClick={() => onDecide(set)}
             >
               {label}

@@ -14,17 +14,19 @@ import {
   DOWNLOAD,
   limitRows,
   SETTINGS_PATH,
+  settingRow,
   settingsAnswer,
   settingsRecord,
+  storedValue,
   UPLOAD,
 } from "../../../helpers/settings-answer";
 
 const KEEP = "Keep the values in force";
-const PUT = "Put these values in force";
+const PUT = "Put the values in the store in force";
 const DISCARD = "Discard them";
 const SENTENCE = "The stored settings were changed outside Studio.";
 
-type Sides = Readonly<Record<string, Pick<StoredValue, "value" | "held">>>;
+type Sides = Readonly<Record<string, Partial<StoredValue>>>;
 
 /** A record that is not in force, over the texts of each limit in the store and in this Studio. */
 function refused(sides: Sides, record: Partial<SettingsRecord> = {}, more: Partial<SettingsAnswer> = {}) {
@@ -39,9 +41,9 @@ function refused(sides: Sides, record: Partial<SettingsRecord> = {}, more: Parti
       sentence: SENTENCE,
       ...record,
     }),
-    settings: limitRows().map((row) => {
+    settings: [...limitRows(), settingRow({ name: "THIRD", group: "file-limits", label: "Third" })].map((row) => {
       const side = sides[row.name];
-      return side === undefined ? row : { ...row, stored: { ...side, inForce: true } };
+      return side === undefined ? row : { ...row, stored: storedValue(side) };
     }),
     ...more,
   });
@@ -92,8 +94,8 @@ describe("what is offered", () => {
       .getAllByRole("row")
       .map((row) => [...row.children].map((cell) => cell.textContent));
     expect(cells).toEqual([
-      ["Setting", "In the store", "Held by this Studio"],
-      [`Largest download${DOWNLOAD}`, "3", "None to show"],
+      ["Setting", "In the store", "In force now"],
+      [`Largest download${DOWNLOAD}`, "3", ""],
       [`Largest upload${UPLOAD}`, "9", "5"],
     ]);
     expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(true);
@@ -103,7 +105,7 @@ describe("what is offered", () => {
   test("a restarted Studio has nothing to keep", async () => {
     const { region } = await panel(refused(RESTARTED, { heldVersion: null }));
     expect(ways(region)).toEqual([PUT, DISCARD]);
-    expect(within(region).queryByText("Held by this Studio")).toBeNull();
+    expect(within(region).queryByText("In force now")).toBeNull();
     expect(within(region).getByText(/a feature whose settings are not in the environment may be off/)).not.toBeNull();
   });
 
@@ -130,10 +132,42 @@ describe("what is offered", () => {
     expect(within(region).queryByRole("table")).toBeNull();
   });
 
-  test("names what a decision drops because this version does not know it", async () => {
+  test("a value that cannot be saved again is left out, and each button says so with the reason", async () => {
+    const hidden = "its value is not shown here.";
+    const unusable = "its value cannot be used. Type a whole number of bytes, or 0: downloads are off.";
+    const { view, region } = await panel(
+      refused({
+        [UPLOAD]: { valueLeftOut: hidden, held: "5" },
+        [DOWNLOAD]: { value: "9 GB", valueLeftOut: unusable, held: "3" },
+        THIRD: { value: "1" },
+      }),
+    );
+    const said = (way: string) => {
+      const button = within(region).getByRole("button", { name: way });
+      return document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent;
+    };
+    expect(said(KEEP)).toBe("Saves the values of version 7, which this Studio still holds, as a new version.");
+    expect(said(PUT)).toBe(
+      `Saves the values in the store, as shown here, as a new version. Leaves out Largest download: ${unusable} Leaves out Largest upload: ${hidden}`,
+    );
+    expect(said(DISCARD)).toBe("Removes every saved value: only the environment and the defaults apply then.");
+    expect(within(region).getAllByText("None to show")).toHaveLength(1);
+    fireEvent.click(within(region).getByRole("button", { name: PUT }));
+    expect(await view.findByText("Saved. Version 3 is in force.")).not.toBeNull();
+    expect(sent).toEqual([{ baseVersion: 8, set: { THIRD: "1" }, startOver: true }]);
+  });
+
+  test("a button with nothing to send is not offered", async () => {
+    const hidden = "its value is not shown here.";
+    const { region } = await panel(refused({ [UPLOAD]: { valueLeftOut: hidden, heldLeftOut: hidden } }));
+    expect(ways(region)).toEqual([DISCARD]);
+    expect(within(region).getAllByText("None to show")).toHaveLength(2);
+  });
+
+  test("names what else a decision drops, without a reason that is not true of all", async () => {
     const { region } = await panel(refused(BOTH, { unknownNames: ["A_NEW_LIMIT", "ANOTHER"] }));
     expect(within(region).getByText(/^These settings are dropped/).textContent).toBe(
-      "These settings are dropped, because this version does not know them: A_NEW_LIMIT, ANOTHER",
+      "These settings are dropped too: A_NEW_LIMIT, ANOTHER",
     );
   });
 });
