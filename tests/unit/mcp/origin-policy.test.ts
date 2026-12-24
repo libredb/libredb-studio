@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configuredOriginHostnames, resetOriginCheckWarnings } from "@/lib/api/origin-check";
-import { MCP_URL_ENV } from "@/lib/mcp/config";
+import { MCP_DEFAULT_URL_ENV, MCP_URL_ENV } from "@/lib/mcp/config";
 import {
   isLoopbackBind,
   mcpHostAllowlist,
@@ -15,7 +15,7 @@ import {
   mcpOriginRefusal,
 } from "@/lib/mcp/origin-policy";
 
-const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV] as const;
+const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV, MCP_DEFAULT_URL_ENV] as const;
 const saved = new Map<string, string | undefined>();
 
 beforeEach(() => {
@@ -23,6 +23,7 @@ beforeEach(() => {
   process.env.HOSTNAME = "127.0.0.1";
   delete process.env.ALLOWED_ORIGINS;
   delete process.env[MCP_URL_ENV];
+  delete process.env[MCP_DEFAULT_URL_ENV];
   resetOriginCheckWarnings();
 });
 
@@ -97,6 +98,12 @@ describe("the allowlists", () => {
     process.env.ALLOWED_ORIGINS = "https://proxy.example:8443";
     expect(mcpOriginAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "proxy.example"]);
     expect(mcpHostAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "studio.example", "proxy.example"]);
+  });
+
+  test("the launcher's address joins the Host list and not the Origin list", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = "http://studio.lan:3000/api/mcp";
+    expect(mcpOriginAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]"]);
+    expect(mcpHostAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "studio.lan"]);
   });
 
   test("ignore an invalid LIBREDB_MCP_URL", () => {

@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  MCP_DEFAULT_URL_ENV,
   MCP_ENABLED_ENV,
   MCP_ENABLED_INVALID_MESSAGE,
   MCP_PATH,
@@ -15,6 +16,7 @@ import {
   MCP_URL_ENV,
   McpConfigError,
   isMcpHeldByGovernance,
+  launcherMcpUrl,
   mcpChannelStatus,
   mcpSetInEnvironment,
   readMcpSwitch,
@@ -26,6 +28,7 @@ import {
 const NAMES = [
   MCP_ENABLED_ENV,
   MCP_URL_ENV,
+  MCP_DEFAULT_URL_ENV,
   MCP_TOKEN_LABEL_ENV,
   MCP_TOKEN_TTL_DAYS_ENV,
   "GOVERNANCE_SOURCE",
@@ -131,6 +134,39 @@ describe("LIBREDB_MCP_URL", () => {
     expect(reading).toEqual({ ok: false, problem: "LIBREDB_MCP_URL must not carry a user name or password" });
     for (const part of ["someone", credentialed.password, "mcp-host.test"])
       expect(JSON.stringify(reading)).not.toContain(part);
+  });
+});
+
+describe("the launcher's address", () => {
+  const LAUNCHER_URL = "http://127.0.0.1:3000/api/mcp";
+
+  test("is none when the launcher gave none, or a blank one", () => {
+    expect(launcherMcpUrl()).toBeNull();
+    process.env[MCP_DEFAULT_URL_ENV] = "   ";
+    expect(launcherMcpUrl()).toBeNull();
+    expect(readMcpUrl()).toEqual({ ok: false, problem: URL_UNSET });
+  });
+
+  test("without LIBREDB_MCP_URL, or with a blank one, the launcher's address is taken", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
+    process.env[MCP_URL_ENV] = "   ";
+    expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
+  });
+
+  test("LIBREDB_MCP_URL wins over the launcher's address", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    process.env[MCP_URL_ENV] = "https://mcp-host.test/api/mcp";
+    expect(readMcpUrl()).toEqual({ ok: true, value: "https://mcp-host.test/api/mcp" });
+  });
+
+  test("an unusable LIBREDB_MCP_URL is refused by name and not replaced", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    process.env[MCP_URL_ENV] = "https://mcp-host.test/api/mcp/";
+    expect(readMcpUrl()).toEqual({
+      ok: false,
+      problem: "LIBREDB_MCP_URL must end in /api/mcp, with no trailing slash",
+    });
   });
 });
 

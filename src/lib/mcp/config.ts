@@ -1,6 +1,7 @@
 /**
  * The MCP server's configuration (#246): four variables, read from process.env on every call, as
- * src/lib/agent/config.ts reads its own, so a changed value is seen by the next request, and the
+ * src/lib/agent/config.ts reads its own, so a changed value is seen by the next request, the
+ * launcher's address, which counts while LIBREDB_MCP_URL is not set, and the
  * governance and Kubernetes access review holds, which keep MCP off in either mode whatever those
  * variables say.
  *
@@ -17,6 +18,11 @@ import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access
 export const MCP_PATH = "/api/mcp";
 export const MCP_ENABLED_ENV = "LIBREDB_MCP_ENABLED";
 export const MCP_URL_ENV = "LIBREDB_MCP_URL";
+/**
+ * The variable the npx launcher states the MCP address of its start in; Studio's own, not an operator setting. The
+ * launcher holds a copy of the name (bin/lib/launcher-utils.mjs), which tests/unit/launcher-utils.test.ts holds equal.
+ */
+export const MCP_DEFAULT_URL_ENV = "LIBREDB_MCP_DEFAULT_URL";
 export const MCP_TOKEN_LABEL_ENV = "LIBREDB_MCP_TOKEN_LABEL";
 export const MCP_TOKEN_TTL_DAYS_ENV = "LIBREDB_MCP_TOKEN_TTL_DAYS";
 export const MCP_TOKEN_TTL_DAYS_DEFAULT = 30;
@@ -105,9 +111,15 @@ function refused(problem: string): { readonly ok: false; readonly problem: strin
   return { ok: false, problem };
 }
 
+/** The address the launcher gave, or null when it gave none or a blank one. */
+export function launcherMcpUrl(): string | null {
+  return process.env[MCP_DEFAULT_URL_ENV]?.trim() || null;
+}
+
 export function readMcpUrl(): McpSetting<string> {
-  const raw = (process.env[MCP_URL_ENV] ?? "").trim();
-  if (raw === "") return refused(`${MCP_URL_ENV} is not set: ${URL_FIX}`);
+  // Only an address that is not set is replaced: an unusable one is refused by name below.
+  const raw = process.env[MCP_URL_ENV]?.trim() || launcherMcpUrl();
+  if (raw === null) return refused(`${MCP_URL_ENV} is not set: ${URL_FIX}`);
   let url: URL;
   try {
     url = new URL(raw);
