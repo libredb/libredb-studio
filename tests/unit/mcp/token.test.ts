@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import { decodeJwt, decodeProtectedHeader, SignJWT, UnsecuredJWT } from "jose";
 import { MCP_TEST_URL } from "../../helpers/mcp-harness";
-import { TEST_CHANNEL_LABEL, mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
+import {
+  TEST_CHANNEL_LABEL,
+  mintTestToken,
+  useMcpChannel,
+  useStoredMcpChannel as setStoredMcpChannel,
+} from "../../helpers/mcp-token";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 mock.module("next/headers", () => ({
@@ -226,6 +231,47 @@ describe("verification", () => {
     credentialed.password = crypto.randomUUID();
     restore = useMcpChannel({ url: credentialed.href });
     await expectRefused(token, "channel_unconfigured");
+  });
+});
+
+describe("with the address and the label only in the store", () => {
+  const store = (...channel: Parameters<typeof setStoredMcpChannel>): void => {
+    restore();
+    restore = setStoredMcpChannel(...channel);
+  };
+
+  test("a minted token carries the stored address and lifetime, and verifies", async () => {
+    store({ LIBREDB_MCP_URL: "https://stored.test/api/mcp", LIBREDB_MCP_TOKEN_TTL_DAYS: "7" });
+    const { token, url } = await mintMcpToken(alice);
+    expect(url).toBe("https://stored.test/api/mcp");
+    const claims = await verifyMcpToken(token);
+    expect(claims).toMatchObject({ sub: "alice", aud: "https://stored.test/api/mcp" });
+    expect(claims.exp - claims.iat).toBe(7 * 86_400);
+  });
+
+  test("another stored label or address refuses the tokens of the one before", async () => {
+    store();
+    const token = await mintTestToken();
+    store({ LIBREDB_MCP_TOKEN_LABEL: "the-next-channel-label" });
+    await expectRefused(token);
+    store({ LIBREDB_MCP_URL: "https://stored.test/api/mcp" });
+    await expectRefused(token);
+  });
+
+  test.each([
+    ["LIBREDB_MCP_TOKEN_LABEL", "channel_unconfigured"],
+    ["LIBREDB_MCP_URL", "channel_unconfigured"],
+    ["LIBREDB_MCP_TOKEN_TTL_DAYS", null],
+  ] as const)("without knowing %s no token is made, and one that was made is judged by %p", async (name, reason) => {
+    store();
+    const token = await mintTestToken();
+    store({ [name]: { unknown: "invalid" } });
+    const error = await mintMcpToken(alice).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(McpConfigError);
+    expect((error as Error).message).toStartWith(`${name} could not be read from the stored settings`);
+    // Checking a token does not ask for the lifetime of the next one.
+    if (reason === null) expect(await verifyMcpToken(token)).toMatchObject({ sub: "alice" });
+    else await expectRefused(token, reason);
   });
 });
 

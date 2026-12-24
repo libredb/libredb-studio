@@ -1,9 +1,11 @@
 /**
- * The MCP server's configuration (#246): four variables, read from process.env on every call, as
- * src/lib/agent/config.ts reads its own, so a changed value is seen by the next request, the
- * launcher's address, which counts while LIBREDB_MCP_URL is not set, and the
- * governance and Kubernetes access review holds, which keep MCP off in either mode whatever those
- * variables say.
+ * The MCP server's configuration (#246): four settings, read on every call from the environment and
+ * then the stored settings (src/lib/settings/values.ts), so a changed value is seen by the next
+ * request, the launcher's address, which counts while neither has one, and the governance and
+ * Kubernetes access review holds, which keep MCP off in either mode whatever those settings say.
+ *
+ * A stored value that is not known is never replaced by a default: without the switch MCP is off,
+ * and without one of the others it is misconfigured.
  *
  * A problem names its variable and the rule it broke and never quotes the configured value: the
  * status endpoint shows problems to every signed-in user, and a URL can carry credentials in its
@@ -14,15 +16,14 @@
 import { governanceEnabled } from "@/lib/governance/config";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
+import type { McpSettingName } from "@/lib/settings/definitions";
+import { readSetting, type SettingReading, type SettingSource } from "@/lib/settings/values";
+
+export { launcherMcpUrl, MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 
 export const MCP_PATH = "/api/mcp";
 export const MCP_ENABLED_ENV = "LIBREDB_MCP_ENABLED";
 export const MCP_URL_ENV = "LIBREDB_MCP_URL";
-/**
- * The variable the npx launcher states the MCP address of its start in; Studio's own, not an operator setting. The
- * launcher holds a copy of the name (bin/lib/launcher-utils.mjs), which tests/unit/launcher-utils.test.ts holds equal.
- */
-export const MCP_DEFAULT_URL_ENV = "LIBREDB_MCP_DEFAULT_URL";
 export const MCP_TOKEN_LABEL_ENV = "LIBREDB_MCP_TOKEN_LABEL";
 export const MCP_TOKEN_TTL_DAYS_ENV = "LIBREDB_MCP_TOKEN_TTL_DAYS";
 export const MCP_TOKEN_TTL_DAYS_DEFAULT = 30;
@@ -44,7 +45,17 @@ const SIGN_IN_MODE_HOLD_PROBLEM = `NEXT_PUBLIC_AUTH_PROVIDER is not local or oid
 const URL_FIX = "set it to the address clients use, such as https://studio.example.com/api/mcp";
 
 export type McpSwitchReading =
-  { readonly state: "on" } | { readonly state: "off" } | { readonly state: "invalid"; readonly raw: string };
+  | { readonly state: "on" }
+  | { readonly state: "off" }
+  | { readonly state: "invalid"; readonly raw: string }
+  /** The stored switch is not known, so MCP stays off. */
+  | { readonly state: "unknown" };
+
+/** What keeps MCP off whatever its settings say. */
+export interface McpHold {
+  readonly variable: "GOVERNANCE_SOURCE" | "KUBERNETES_ACCESS_REVIEW" | "NEXT_PUBLIC_AUTH_PROVIDER";
+  readonly problem: string;
+}
 
 export type McpSetting<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
 
@@ -90,13 +101,38 @@ function heldBySignInMode(): boolean {
   return mode !== "local" && mode !== "oidc";
 }
 
-export function readMcpSwitch(): McpSwitchReading {
-  if (isMcpHeldByGovernance() || isMcpHeldByAccessReview()) return { state: "off" };
-  const raw = process.env[MCP_ENABLED_ENV] ?? "";
-  const value = raw.trim().toLowerCase();
+/** What keeps MCP off whatever its switch says, or null when nothing holds it. */
+export function mcpHold(): McpHold | null {
+  if (isMcpHeldByGovernance()) return { variable: "GOVERNANCE_SOURCE", problem: GOVERNANCE_HOLD_PROBLEM };
+  if (!isMcpHeldByAccessReview()) return null;
+  // The hold names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
+  return accessReviewSwitch() !== "off"
+    ? { variable: "KUBERNETES_ACCESS_REVIEW", problem: ACCESS_REVIEW_HOLD_PROBLEM }
+    : { variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_PROBLEM };
+}
+
+function refused(problem: string): { readonly ok: false; readonly problem: string } {
+  return { ok: false, problem };
+}
+
+function notReadProblem(name: McpSettingName): string {
+  return `${name} could not be read from the stored settings: an administrator sees why on Admin, Settings`;
+}
+
+/** The text of a setting, "" where none is set, or the problem of a stored value that is not known. */
+function settingText(name: McpSettingName, reading: SettingReading): McpSetting<string> {
+  if (reading.from === "unknown") return refused(notReadProblem(name));
+  return { ok: true, value: reading.from === "default" ? "" : reading.text };
+}
+
+export function readMcpSwitch(source: SettingSource = readSetting): McpSwitchReading {
+  if (mcpHold() !== null) return { state: "off" };
+  const text = settingText(MCP_ENABLED_ENV, source(MCP_ENABLED_ENV));
+  if (!text.ok) return { state: "unknown" };
+  const value = text.value.trim().toLowerCase();
   if (OFF_VALUES.has(value)) return { state: "off" };
   if (ON_VALUES.has(value)) return { state: "on" };
-  return { state: "invalid", raw };
+  return { state: "invalid", raw: text.value };
 }
 
 /**
@@ -107,19 +143,11 @@ export function mcpSetInEnvironment(): boolean {
   return [MCP_URL_ENV, MCP_TOKEN_LABEL_ENV].every((name) => (process.env[name] ?? "").trim() !== "");
 }
 
-function refused(problem: string): { readonly ok: false; readonly problem: string } {
-  return { ok: false, problem };
-}
-
-/** The address the launcher gave, or null when it gave none or a blank one. */
-export function launcherMcpUrl(): string | null {
-  return process.env[MCP_DEFAULT_URL_ENV]?.trim() || null;
-}
-
-export function readMcpUrl(): McpSetting<string> {
-  // Only an address that is not set is replaced: an unusable one is refused by name below.
-  const raw = process.env[MCP_URL_ENV]?.trim() || launcherMcpUrl();
-  if (raw === null) return refused(`${MCP_URL_ENV} is not set: ${URL_FIX}`);
+export function readMcpUrl(source: SettingSource = readSetting): McpSetting<string> {
+  const text = settingText(MCP_URL_ENV, source(MCP_URL_ENV));
+  if (!text.ok) return text;
+  const raw = text.value.trim();
+  if (raw === "") return refused(`${MCP_URL_ENV} is not set: ${URL_FIX}`);
   let url: URL;
   try {
     url = new URL(raw);
@@ -136,8 +164,10 @@ export function readMcpUrl(): McpSetting<string> {
   return { ok: true, value: `${url.origin}${url.pathname}` };
 }
 
-export function readMcpTokenLabel(): McpSetting<string> {
-  const label = (process.env[MCP_TOKEN_LABEL_ENV] ?? "").trim();
+export function readMcpTokenLabel(source: SettingSource = readSetting): McpSetting<string> {
+  const text = settingText(MCP_TOKEN_LABEL_ENV, source(MCP_TOKEN_LABEL_ENV));
+  if (!text.ok) return text;
+  const label = text.value.trim();
   if (label === "") {
     return refused(
       `${MCP_TOKEN_LABEL_ENV} is not set: set it to any value, and change it to revoke every MCP token at once`,
@@ -146,8 +176,10 @@ export function readMcpTokenLabel(): McpSetting<string> {
   return { ok: true, value: label };
 }
 
-export function readMcpTokenTtlDays(): McpSetting<number> {
-  const raw = (process.env[MCP_TOKEN_TTL_DAYS_ENV] ?? "").trim();
+export function readMcpTokenTtlDays(source: SettingSource = readSetting): McpSetting<number> {
+  const text = settingText(MCP_TOKEN_TTL_DAYS_ENV, source(MCP_TOKEN_TTL_DAYS_ENV));
+  if (!text.ok) return text;
+  const raw = text.value.trim();
   if (raw === "") return { ok: true, value: MCP_TOKEN_TTL_DAYS_DEFAULT };
   const days = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
   if (!Number.isInteger(days) || days < 1 || days > MCP_TOKEN_TTL_DAYS_MAX) {
@@ -156,30 +188,27 @@ export function readMcpTokenTtlDays(): McpSetting<number> {
   return { ok: true, value: days };
 }
 
-/** Why MCP stays off whatever its switch says, or null when nothing holds it. */
-export function mcpHoldProblem(): string | null {
-  if (isMcpHeldByGovernance()) return GOVERNANCE_HOLD_PROBLEM;
-  if (!isMcpHeldByAccessReview()) return null;
-  // The problem names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
-  return accessReviewSwitch() !== "off" ? ACCESS_REVIEW_HOLD_PROBLEM : SIGN_IN_MODE_HOLD_PROBLEM;
-}
+const SWITCH_PROBLEMS: Readonly<Record<McpSwitchReading["state"], readonly string[]>> = {
+  on: [],
+  off: [SWITCH_OFF_PROBLEM],
+  invalid: [MCP_ENABLED_INVALID_MESSAGE],
+  unknown: [notReadProblem(MCP_ENABLED_ENV)],
+};
 
-export function mcpChannelStatus(): McpChannelStatus {
+export function mcpChannelStatus(source: SettingSource = readSetting): McpChannelStatus {
   // Under the hold no setting enables MCP, so the hold is the one problem named, and no address is offered.
-  const hold = mcpHoldProblem();
-  if (hold !== null) return { state: "off", problems: [hold], url: null, tokenTtlDays: null };
-  const reading = readMcpSwitch();
-  const url = readMcpUrl();
-  const label = readMcpTokenLabel();
-  const ttl = readMcpTokenTtlDays();
-  const switchProblems =
-    reading.state === "off" ? [SWITCH_OFF_PROBLEM] : reading.state === "invalid" ? [MCP_ENABLED_INVALID_MESSAGE] : [];
+  const hold = mcpHold();
+  if (hold !== null) return { state: "off", problems: [hold.problem], url: null, tokenTtlDays: null };
+  const { state } = readMcpSwitch(source);
+  const url = readMcpUrl(source);
+  const label = readMcpTokenLabel(source);
+  const ttl = readMcpTokenTtlDays(source);
   const problems = [
-    ...switchProblems,
+    ...SWITCH_PROBLEMS[state],
     ...[url, label, ttl].flatMap((setting) => (setting.ok ? [] : [setting.problem])),
   ];
   return {
-    state: reading.state === "off" ? "off" : problems.length > 0 ? "misconfigured" : "ready",
+    state: state === "off" || state === "unknown" ? "off" : problems.length > 0 ? "misconfigured" : "ready",
     problems,
     url: url.ok ? url.value : null,
     tokenTtlDays: ttl.ok ? ttl.value : null,

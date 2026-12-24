@@ -20,7 +20,7 @@ import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
 import { providerInEffect } from "@/lib/llm/utils/config";
-import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
+import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
@@ -42,7 +42,7 @@ import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsServ
 import { judgeStoredText } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { type Problems, problemsOf } from "./validate";
-import { environmentText, lockedBy, readSetting } from "./values";
+import { environmentText, launcherMcpUrl, lockedBy, readSetting } from "./values";
 import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
@@ -105,7 +105,7 @@ const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
 /** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_AGENT_ENABLED: agentHoldSentence,
-  LIBREDB_MCP_ENABLED: mcpHoldProblem,
+  LIBREDB_MCP_ENABLED: () => mcpHold()?.problem ?? null,
   STORAGE_PROVIDER: storageProviderProblem,
 };
 

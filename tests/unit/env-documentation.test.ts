@@ -186,6 +186,10 @@ describe("environment variable documentation", () => {
     ]) {
       expect(names).toContain(name);
     }
+    // Those of src/lib/mcp/config.ts, each read as `source(X)`.
+    for (const name of ["ENABLED", "URL", "TOKEN_LABEL", "TOKEN_TTL_DAYS"]) {
+      expect(names).toContain(`LIBREDB_MCP_${name}`);
+    }
   });
 
   test("shape 2 (#609): an object-field literal read as `process.env[spec.field]`", () => {

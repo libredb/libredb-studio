@@ -913,8 +913,12 @@ export type EditableSettingName = {
 export type ModelSettingName =
   "LLM_PROVIDER" | "LLM_API_KEY" | "LLM_MODEL" | "LLM_API_URL" | "LLM_MODEL_EFFORT" | "LLM_CONTEXT_WINDOW";
 
-/** A setting the store may hold: one the page edits, or one of the model's. */
-export type StoredSettingName = EditableSettingName | ModelSettingName;
+/** The settings of MCP, which the store may hold as well. */
+export type McpSettingName =
+  "LIBREDB_MCP_ENABLED" | "LIBREDB_MCP_URL" | "LIBREDB_MCP_TOKEN_LABEL" | "LIBREDB_MCP_TOKEN_TTL_DAYS";
+
+/** A setting the store may hold: one the page edits, or one of the model's or of MCP. */
+export type StoredSettingName = EditableSettingName | ModelSettingName | McpSettingName;
 
 /** The control of each setting the page edits. */
 export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(

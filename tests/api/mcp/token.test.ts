@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
 import type { UserPayload } from "@/lib/auth";
-import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_MCP, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -139,7 +139,7 @@ describe("GET /api/mcp/token", () => {
   });
 
   test("has the stored settings checked after the session, before it reads the channel", async () => {
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_MCP, () => {
       process.env.LIBREDB_MCP_ENABLED = "false";
     });
     try {

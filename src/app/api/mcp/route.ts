@@ -39,10 +39,10 @@ const reportedSwitchValues = new Set<string>();
 
 /**
  * The switch as this request reads it. A valid runtime `mcp.enabled` from the control plane wins over
- * LIBREDB_MCP_ENABLED (docs/GOVERNANCE.md#runtime-settings), and the other MCP variables stay prerequisites. It is
+ * LIBREDB_MCP_ENABLED (docs/GOVERNANCE.md#runtime-settings), and the other MCP settings stay prerequisites. It is
  * applied here rather than in readMcpSwitch() because the proxy imports src/lib/mcp/config.ts and must never load the
- * settings store. Only governance sets a runtime value, and the governance hold answers first, so in this version the
- * value has no effect.
+ * settings of the control plane. Only governance sets a runtime value, and the governance hold answers first, so in this
+ * version the value has no effect.
  */
 function readMcpSwitchForRequest(): McpSwitchReading {
   const runtime = isMcpHeldByGovernance() ? undefined : runtimeSetting("mcp.enabled");
@@ -71,7 +71,10 @@ async function admit(request: Request): Promise<Admission> {
     return { response: mcpRevokedTokenResponse() };
   }
   const reading = readMcpSwitchForRequest();
-  if (reading.state === "off") return { response: NextResponse.json(MCP_DISABLED_BODY, { status: 404 }) };
+  // A client is not told that the stored switch is not known: GET /api/mcp/token names it to a signed-in user.
+  if (reading.state === "off" || reading.state === "unknown") {
+    return { response: NextResponse.json(MCP_DISABLED_BODY, { status: 404 }) };
+  }
   if (reading.state === "invalid") {
     if (!reportedSwitchValues.has(reading.raw)) {
       reportedSwitchValues.add(reading.raw);

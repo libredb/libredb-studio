@@ -12,6 +12,7 @@ import {
 } from "@/lib/mcp/config";
 import { mintMcpToken, type McpTokenOwner } from "@/lib/mcp/token";
 import { MCP_TEST_URL } from "./mcp-harness";
+import { NOTHING_FOR_MCP, type StoredTexts, useStoredSettings } from "./stored-settings";
 
 export const TEST_CHANNEL_LABEL = "test-channel-label";
 
@@ -41,6 +42,33 @@ export function useMcpChannel(overrides: ChannelOverrides = {}): () => void {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+  };
+}
+
+/** An environment that says nothing about MCP. */
+export const NO_MCP_ENVIRONMENT: ChannelOverrides = { url: null, label: null, enabled: null, ttlDays: null };
+
+/** What the page saves to turn MCP on. */
+const STORED_MCP = {
+  ...NOTHING_FOR_MCP,
+  LIBREDB_MCP_ENABLED: "true",
+  LIBREDB_MCP_URL: MCP_TEST_URL,
+  LIBREDB_MCP_TOKEN_LABEL: "stored-channel-label",
+} as const satisfies StoredTexts;
+
+/**
+ * The MCP channel for one test out of the stored settings: `stored` over what the page saves, or the reason no stored
+ * value is known, behind an environment that says nothing about MCP unless the test gives one.
+ */
+export function useStoredMcpChannel(
+  stored: Parameters<typeof useStoredSettings>[0] = {},
+  environment: ChannelOverrides = NO_MCP_ENVIRONMENT,
+): () => void {
+  const removeStore = useStoredSettings(typeof stored === "string" ? stored : { ...STORED_MCP, ...stored });
+  const restoreEnvironment = useMcpChannel(environment);
+  return () => {
+    restoreEnvironment();
+    removeStore();
   };
 }
 

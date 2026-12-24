@@ -1,15 +1,22 @@
 /**
  * Where a setting's value comes from (src/lib/settings/values.ts): the environment, then the stored settings, then the
  * reader's default. Each case runs over every setting the store may hold: those the page edits, so a new one joins by
- * itself, and those of the model.
+ * itself, those of the model and those of MCP.
  */
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { EDITABLE_SETTINGS, type ModelSettingName, type StoredSettingName } from "@/lib/settings/definitions";
+import {
+  EDITABLE_SETTINGS,
+  type McpSettingName,
+  type ModelSettingName,
+  type StoredSettingName,
+} from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {
   environmentText,
+  launcherMcpUrl,
   lockedBy,
+  MCP_DEFAULT_URL_ENV,
   readSetting,
   type SettingReading,
   settingSource,
@@ -41,13 +48,20 @@ const MODEL: readonly ModelSettingName[] = [
   "LLM_MODEL_EFFORT",
   "LLM_CONTEXT_WINDOW",
 ];
-const STORED: readonly StoredSettingName[] = [...EDITABLE_SETTINGS.keys(), ...MODEL];
+const MCP: readonly McpSettingName[] = [
+  "LIBREDB_MCP_ENABLED",
+  "LIBREDB_MCP_URL",
+  "LIBREDB_MCP_TOKEN_LABEL",
+  "LIBREDB_MCP_TOKEN_TTL_DAYS",
+];
+const STORED: readonly StoredSettingName[] = [...new Set([...EDITABLE_SETTINGS.keys(), ...MODEL, ...MCP])];
+const VARIABLES: readonly string[] = [...STORED, MCP_DEFAULT_URL_ENV];
 
-const before = new Map(STORED.map((name) => [name, process.env[name]]));
+const before = new Map(VARIABLES.map((name) => [name, process.env[name]]));
 let remove = () => {};
 // All of them, because the variable of one setting can lock another, and bun loads the `.env` of a checkout.
 beforeEach(() => {
-  for (const name of STORED) delete process.env[name];
+  for (const name of VARIABLES) delete process.env[name];
 });
 afterEach(() => {
   remove();
@@ -175,6 +189,44 @@ describe("the model's key, provider and address", () => {
   test("a blank variable locks nothing", () => {
     process.env[KEY] = "  ";
     for (const name of MODEL) expect(lockedBy(name)).toBeNull();
+  });
+});
+
+describe("the MCP address of the launcher", () => {
+  const ADDRESS = "LIBREDB_MCP_URL";
+  const GIVEN = "http://127.0.0.1:3000/api/mcp";
+  const STORED_ADDRESS = "https://stored.test/api/mcp";
+
+  test("applies where neither the environment nor the store has one, with a service and without", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = ` ${GIVEN} `;
+    expect(launcherMcpUrl()).toBe(GIVEN);
+    expect(readSetting(ADDRESS)).toEqual({ from: "launcher", text: GIVEN });
+    remove = useStoredSettings({ [ADDRESS]: null });
+    expect(readSetting(ADDRESS)).toEqual({ from: "launcher", text: GIVEN });
+  });
+
+  test("comes after the environment and after the store", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = GIVEN;
+    remove = useStoredSettings({ [ADDRESS]: STORED_ADDRESS });
+    expect(readSetting(ADDRESS)).toEqual({ from: "store", text: STORED_ADDRESS });
+    process.env[ADDRESS] = "https://environment.test/api/mcp";
+    expect(readSetting(ADDRESS)).toEqual({ from: "environment", text: "https://environment.test/api/mcp" });
+  });
+
+  test("does not stand in for a stored address that is not known", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = GIVEN;
+    for (const reason of REASONS) {
+      remove = useStoredSettings(reason);
+      expect(readSetting(ADDRESS)).toEqual({ from: "unknown", reason });
+      remove();
+    }
+  });
+
+  test("is no value of any other setting, and a blank one is none", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = GIVEN;
+    for (const name of STORED.filter((other) => other !== ADDRESS)) expect(readSetting(name).from).toBe("default");
+    process.env[MCP_DEFAULT_URL_ENV] = "   ";
+    expect(readSetting(ADDRESS)).toEqual({ from: "default" });
   });
 });
 
