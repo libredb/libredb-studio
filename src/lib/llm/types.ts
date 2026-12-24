@@ -145,6 +145,8 @@ export class LLMConfigError extends LLMError {
     message: string,
     provider?: LLMProviderType,
     public readonly reason?: "missing_credentials" | "effort_refused" | "settings_unknown",
+    /** What is missing, without where to set it: for Admin, Settings, which can set it itself. */
+    public readonly missing?: string,
   ) {
     super(message, provider);
     this.name = "LLMConfigError";

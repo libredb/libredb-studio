@@ -6,8 +6,7 @@ import { agentHold } from "@/lib/agent/config";
 import { EGRESS_VARIABLE } from "@/lib/db/egress-decision";
 import { mcpHold } from "@/lib/mcp/config";
 import type { EditableSettingName } from "./definitions";
-import { guardHoldsAddresses } from "./stored-source";
-import { lockedBy } from "./values";
+import { variableBefore } from "./stored-source";
 
 export interface Lock {
   readonly variable: string;
@@ -31,11 +30,8 @@ const HOLDS: Partial<Record<EditableSettingName, () => { readonly variable: Hold
 
 /** What keeps a stored value of `name` out of force, its own variable before any other, or null. */
 export function lockFor(name: EditableSettingName): Lock | null {
-  const set = lockedBy(name);
-  if (set !== null) return { variable: set, words: `${set} is set` };
-  if (name === "LLM_API_URL" && guardHoldsAddresses()) {
-    return { variable: EGRESS_VARIABLE, words: `${EGRESS_VARIABLE} is on` };
-  }
+  const before = variableBefore(name);
+  if (before !== null) return { variable: before, words: `${before} is ${before === EGRESS_VARIABLE ? "on" : "set"}` };
   const variable = HOLDS[name]?.()?.variable;
   return variable === undefined ? null : { variable, words: `${variable} is ${HOLDING[variable]}` };
 }

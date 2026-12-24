@@ -25,7 +25,7 @@ import {
 } from "@/lib/storage/types";
 import { readDocument, type SettingsDocument, shownValues } from "./document";
 import type { RefusedReason } from "./screen-sentences";
-import { storedSource } from "./stored-source";
+import { storedSource, variableBefore } from "./stored-source";
 import { type SettingReading, STORED_SETTINGS_KEY, type StoredSettingsReader } from "./values";
 import { within } from "./wait";
 
@@ -371,6 +371,7 @@ export function createStoredSettings({
       if (held === null) return { from: "unknown", reason: refused === null ? "unread" : "refused" };
       return storedSource({ values: held.values, secrets: held.secrets, sealed })(name);
     },
+    variableBefore,
     upToDate,
     snapshot: () => ({ held, storeVersion: lastRow?.version ?? 0, refused, sealed, failing }),
     readNow,

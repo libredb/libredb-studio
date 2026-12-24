@@ -41,6 +41,8 @@ export type SettingSource = (name: EditableSettingName) => SettingReading;
 export interface StoredSettingsReader {
   /** Answers from memory. */
   read: SettingSource;
+  /** The variable that is asked before a value saved on Admin, Settings, or null. */
+  variableBefore(name: EditableSettingName): string | null;
   /**
    * Resolves once what `read` answers is recent enough to begin work on. It never rejects and waits only for a bounded
    * time, since it stands in front of every request.
@@ -53,6 +55,14 @@ export const STORED_SETTINGS_KEY: unique symbol = Symbol.for("libredb-studio.sto
 
 function installed(): StoredSettingsReader | undefined {
   return (globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader })[STORED_SETTINGS_KEY];
+}
+
+/**
+ * What keeps an administrator from setting `name` on Admin, Settings: a variable, or nothing (null). Undefined where
+ * this server has no page that saves settings.
+ */
+export function lockOnThePage(name: EditableSettingName): string | null | undefined {
+  return installed()?.variableBefore(name);
 }
 
 /** The variable's text, unchanged, or undefined where it is not set or blank. */

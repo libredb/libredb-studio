@@ -10,6 +10,7 @@
  */
 import type { EditableSettingName, McpSettingName } from "@/lib/settings/definitions";
 import {
+  lockedBy,
   type SettingReading,
   STORED_SETTINGS_KEY,
   type StoredSettingsReader,
@@ -75,6 +76,7 @@ export function useStoredSettings(
       if (text === undefined || text === null) return { from: "default" };
       return typeof text === "string" ? { from: "store", text } : { from: "unknown", reason: text.unknown };
     },
+    variableBefore: lockedBy,
     upToDate: async () => {
       checks += 1;
       await new Promise<void>((resolve) => setImmediate(resolve));

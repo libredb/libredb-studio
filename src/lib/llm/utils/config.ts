@@ -4,8 +4,8 @@
  */
 
 import type { EditableSettingName } from "@/lib/settings/definitions";
-import { unknownSettingSentence } from "@/lib/settings/unknown";
-import { readSetting, type SettingSource } from "@/lib/settings/values";
+import { ADDRESS_BEHIND_GUARD, unknownSettingSentence } from "@/lib/settings/unknown";
+import { lockedBy, lockOnThePage, readSetting, type SettingSource } from "@/lib/settings/values";
 import {
   DEFAULT_API_URLS,
   DEFAULT_MODELS,
@@ -153,6 +153,46 @@ export function validContextWindow(config: LLMConfig): number | undefined {
 const contextWindowMessage = (tokens: string): string =>
   `LLM_CONTEXT_WINDOW is "${tokens}". It must be a whole number of tokens above zero, such as 32768.`;
 
+/** A part the provider cannot do without, and what is said of it on a server without stored settings. */
+interface MissingPart {
+  readonly provider: LLMProviderType;
+  readonly name: EditableSettingName;
+  readonly missing: string;
+  readonly withoutPage: string;
+  readonly reason?: LLMConfigError["reason"];
+}
+
+/** Says where the part can be set on this server: on the page too, unless a variable keeps it off there. */
+function missingPart({ provider, name, missing, withoutPage, reason }: MissingPart): LLMConfigError {
+  const lock = lockOnThePage(name);
+  if (lock === undefined) return new LLMConfigError(withoutPage, provider, reason);
+  if (lock === null) {
+    const how = `An administrator sets it on Admin, Settings, or as ${name} in the environment of the server.`;
+    return new LLMConfigError(`${missing} ${how}`, provider, reason, missing);
+  }
+  // What the page does not take although no variable of the model says so, the private network guard holds.
+  if (lockedBy(name) === null) return new LLMConfigError(ADDRESS_BEHIND_GUARD, provider, reason);
+  return new LLMConfigError(`${missing} Set ${name} in the environment of the server.`, provider, reason);
+}
+
+const missingKey = (provider: LLMProviderType, label: string, config: LLMConfig): LLMConfigError =>
+  missingPart({
+    provider,
+    name: "LLM_API_KEY",
+    missing: `${label} API key is required.`,
+    withoutPage: `${label} API key is required. Set LLM_API_KEY environment variable.`,
+    reason: unconfiguredReason(config),
+  });
+
+/** The refusal of a custom provider without an address, which has none of its own. */
+export const missingAddress = (): LLMConfigError =>
+  missingPart({
+    provider: "custom",
+    name: "LLM_API_URL",
+    missing: "Custom provider requires an API address.",
+    withoutPage: "Custom provider requires LLM_API_URL environment variable.",
+  });
+
 /**
  * Validate LLM configuration
  * @throws LLMConfigError if configuration is invalid
@@ -168,24 +208,16 @@ export function validateConfig(config: LLMConfig): void {
 
   // Validate API key requirements
   if (config.provider === "gemini" && !config.apiKey) {
-    throw new LLMConfigError(
-      "Gemini API key is required. Set LLM_API_KEY environment variable.",
-      "gemini",
-      unconfiguredReason(config),
-    );
+    throw missingKey("gemini", "Gemini", config);
   }
 
   if (config.provider === "openai" && !config.apiKey) {
-    throw new LLMConfigError(
-      "OpenAI API key is required. Set LLM_API_KEY environment variable.",
-      "openai",
-      unconfiguredReason(config),
-    );
+    throw missingKey("openai", "OpenAI", config);
   }
 
   // Validate API URL for custom provider
   if (config.provider === "custom" && !config.apiUrl) {
-    throw new LLMConfigError("Custom provider requires LLM_API_URL environment variable.", "custom");
+    throw missingAddress();
   }
 
   // Validate model

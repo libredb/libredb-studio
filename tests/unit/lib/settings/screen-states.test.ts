@@ -74,13 +74,19 @@ async function states(): Promise<Omit<SettingsAnswer["states"], "mcp">> {
   try {
     modelReaders.validateConfig(modelReaders.resolveConfig());
   } catch (error) {
-    refusal = (error as Error).message;
+    // The page that can set a missing part is told what is missing, and not where that page is.
+    refusal = (error as LLMConfigError).missing ?? (error as Error).message;
   }
   expect(answer.ai).toEqual({ on: refusal === null, sentence: refusal });
   return answer;
 }
 
-const both = (sentence: string) => ({ ai: { on: false, sentence }, agent: { on: false, sentence } });
+const both = (sentence: string, how = "") => ({
+  ai: { on: false, sentence },
+  agent: { on: false, sentence: `${sentence}${how}` },
+});
+const orThere = (name: string) =>
+  ` An administrator sets it on Admin, Settings, or as ${name} in the environment of the server.`;
 
 describe("the states of the AI model and the agent", () => {
   test("ready, from the environment and from the store", async () => {
@@ -92,12 +98,22 @@ describe("the states of the AI model and the agent", () => {
   });
 
   test("no model, and a setup that lacks a part or does not fit together", async () => {
-    expect(await states()).toEqual(both("Gemini API key is required. Set LLM_API_KEY environment variable."));
+    expect(await states()).toEqual(both("Gemini API key is required.", orThere("LLM_API_KEY")));
     process.env.LLM_PROVIDER = "custom";
-    expect(await states()).toEqual(both("Custom provider requires LLM_API_URL environment variable."));
+    expect(await states()).toEqual(both("Custom provider requires an API address.", orThere("LLM_API_URL")));
     process.env.LLM_PROVIDER = "ollama";
     process.env.LLM_MODEL_EFFORT = "low";
     expect((await states()).ai.sentence).toStartWith("LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only");
+  });
+
+  test("an address the private network guard keeps off the page is asked for in the environment", async () => {
+    process.env.LLM_PROVIDER = "custom";
+    setEgressFlag("true");
+    expect(await states()).toEqual(
+      both(
+        "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL.",
+      ),
+    );
   });
 
   test("a wrong context window stops the agent alone", async () => {

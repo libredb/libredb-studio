@@ -139,8 +139,10 @@ function problemsOfNames({ set, unset, startOver }: RequestedChange, purpose: Ch
   const cleared = new Set<string>();
   for (const name of unset) {
     if (problems.has(name)) continue;
-    if (startOver) problems.set(name, "Starting over clears what it does not set, so leave this name out.");
-    else if (Object.hasOwn(set, name)) problems.set(name, "Set this setting or clear it, not both.");
+    // Starting over already clears whatever it does not set, except a key that still opens for the result.
+    if (startOver && name !== MODEL_KEY) {
+      problems.set(name, "Starting over clears what it does not set, so leave this name out.");
+    } else if (Object.hasOwn(set, name)) problems.set(name, "Set this setting or clear it, not both.");
     else if (cleared.has(name)) problems.set(name, "This setting is named twice.");
     cleared.add(name);
   }
@@ -259,9 +261,7 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
     if (given || !Object.hasOwn(before, name)) problems[name] = problem;
   }
 
-  // A discard keeps nothing, though a key can open for the environment and the defaults too.
-  const isDiscard = startOver && Object.keys(set).length === 0;
-  const goes = typedKey !== undefined || unset.includes(MODEL_KEY) || isDiscard;
+  const goes = typedKey !== undefined || unset.includes(MODEL_KEY);
   const key = goes ? "removed" : keyAfter(held, startOver ? null : held.values, values);
   // Starting over keeps nothing nobody asked for, so a sealed row that no record names goes too.
   const keeps = (name: string) => (name === MODEL_KEY ? key === "stays" || (key === "none" && !startOver) : !startOver);
@@ -476,8 +476,10 @@ export async function carryOut(order: ChangeOrder, session: UserPayload): Promis
   if (changed.all.size === 0 && state.refused === null) {
     return { status: 200, body: await answerInMemory(session) };
   }
-  const { action, base, wentBackTo } = order;
+  const { base, wentBackTo } = order;
   const { values, secrets, seal, remove } = planned;
+  // Starting over with no value is discarding, unless the key stays.
+  const action = order.action === "discard" && Object.keys(secrets).length > 0 ? "start-over" : order.action;
   const by = session.username;
   const write = { base, by, action, changed: [...changed.signed], values, secrets, seal, remove, wentBackTo };
   const outcome = await service.write(write);
@@ -490,7 +492,7 @@ export async function carryOut(order: ChangeOrder, session: UserPayload): Promis
     );
   }
   const { version } = outcome;
-  record(order, session, { target: `version ${version}`, names: [...changed.all] });
+  record({ ...order, action }, session, { target: `version ${version}`, names: [...changed.all] });
   if (outcome.inForce) return { status: 200, body: await answerInMemory(session) };
   const error = `Version ${version} is saved, but Studio could not read it back from the settings store, so this server does not use it yet. Load the settings again to see what is stored.`;
   return { status: 503, body: { error, reason: "settings-store-unavailable", version } satisfies SettingsRefusal };

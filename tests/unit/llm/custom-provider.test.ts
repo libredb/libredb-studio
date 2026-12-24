@@ -8,6 +8,7 @@ import {
   type LLMStreamOptions,
 } from "@/lib/llm/types";
 import { NO_BACKOFF } from "../../helpers/llm-no-backoff";
+import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Import module under test (no mock.module needed — Custom uses globalThis.fetch)
@@ -103,6 +104,17 @@ describe("CustomProvider", () => {
 
     test("throws LLMConfigError without apiUrl", () => {
       expect(() => new CustomProvider(makeConfig({ apiUrl: undefined }), NO_BACKOFF)).toThrow(LLMConfigError);
+    });
+
+    test("a missing address is said as the configuration says it", () => {
+      const create = () => new CustomProvider(makeConfig({ apiUrl: " " }), NO_BACKOFF);
+      expect(create).toThrow("Custom provider requires LLM_API_URL environment variable.");
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      try {
+        expect(create).toThrow("Custom provider requires an API address. An administrator sets it on Admin, Settings,");
+      } finally {
+        uninstall();
+      }
     });
 
     test("throws LLMConfigError without model", () => {

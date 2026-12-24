@@ -108,6 +108,65 @@ export function limitRows(limits: Limits = {}): SettingRow[] {
   ];
 }
 
+/** What a server holds of the AI model: texts saved on the page, whether a key is saved, and the environment. */
+export interface Model {
+  readonly saved?: Readonly<Record<string, string>>;
+  readonly key?: boolean;
+  readonly environment?: Readonly<Record<string, string>>;
+}
+
+const MODELS = { gemini: "gemini-2.5-flash", openai: "gpt-4o", ollama: "llama3.2", custom: "gpt-3.5-turbo" };
+const ADDRESSES = {
+  gemini: "https://generativelanguage.googleapis.com/v1beta",
+  openai: "https://api.openai.com/v1",
+  ollama: "http://localhost:11434/v1",
+  custom: null,
+};
+
+/** The six rows of the AI model. A key in the environment locks the provider and the address, as on the server. */
+export function modelRows({ saved = {}, key = false, environment = {} }: Model = {}): SettingRow[] {
+  const provider = (environment.LLM_PROVIDER ?? saved.LLM_PROVIDER ?? "gemini") as keyof typeof MODELS;
+  const row = (name: string, label: string, control: SettingRow["control"], byDefault: string | null) => {
+    const variable = environment[name];
+    const isDestination = name === "LLM_PROVIDER" || name === "LLM_API_URL";
+    const lockedByKey = isDestination && environment.LLM_API_KEY !== undefined;
+    const lockedBy = variable !== undefined ? name : lockedByKey ? "LLM_API_KEY" : null;
+    const secret = control?.kind === "secret";
+    const text = secret ? undefined : saved[name];
+    const isStored = secret ? key : text !== undefined;
+    const inForce = isStored && lockedBy === null;
+    let source: SettingRow["source"] = byDefault === null ? "unset" : "default";
+    if (inForce) source = "store";
+    if (variable !== undefined) source = "environment";
+    return settingRow({
+      name,
+      group: "ai",
+      label,
+      secret,
+      source,
+      value: secret ? null : (variable ?? (inForce ? text : byDefault) ?? null),
+      isSet: inForce || variable !== undefined,
+      default: byDefault,
+      control,
+      lockedBy,
+      stored: isStored ? storedValue({ value: text ?? null, held: text ?? null, inForce }) : null,
+    });
+  };
+  return [
+    row("LLM_PROVIDER", "Model provider", { kind: "choice", values: Object.keys(MODELS) }, "gemini"),
+    row("LLM_API_KEY", "API key", { kind: "secret" }, null),
+    { ...row("LLM_MODEL", "Model", { kind: "text" }, MODELS[provider]), defaultsByProvider: MODELS },
+    { ...row("LLM_API_URL", "API address", { kind: "address" }, ADDRESSES[provider]), defaultsByProvider: ADDRESSES },
+    row("LLM_MODEL_EFFORT", "Reasoning effort", { kind: "choice", values: ["none", "low", "high"] }, null),
+    row(
+      "LLM_CONTEXT_WINDOW",
+      "Context window",
+      { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
+      null,
+    ),
+  ];
+}
+
 export function settingsRecord(record: Partial<SettingsRecord> = {}): SettingsRecord {
   return {
     state: "applied",

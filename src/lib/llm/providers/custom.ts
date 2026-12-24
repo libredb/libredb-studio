@@ -16,7 +16,7 @@ import {
   refusedStream,
 } from "../types";
 import { createStreamFromSSEResponse } from "../utils/streaming";
-import { shownAddress, validModelEffort } from "../utils/config";
+import { missingAddress, shownAddress, validModelEffort } from "../utils/config";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
@@ -37,7 +37,7 @@ export class CustomProvider extends BaseLLMProvider {
    */
   public validate(): void {
     if (!this.config.apiUrl || this.config.apiUrl.trim() === "") {
-      throw new LLMConfigError("Custom provider requires LLM_API_URL environment variable.", "custom");
+      throw missingAddress();
     }
 
     if (!this.config.model || this.config.model.trim() === "") {

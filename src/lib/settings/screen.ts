@@ -26,7 +26,7 @@ import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provid
 import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
-import type { LLMConfig } from "@/lib/llm/types";
+import type { LLMConfig, LLMConfigError } from "@/lib/llm/types";
 import { providerInEffect, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpChannelStatus, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
@@ -425,13 +425,16 @@ function stateOf(sentence: string | null): FeatureState {
   return { on: sentence === null, sentence: sentence === null ? null : shownSentence(sentence) };
 }
 
-/** The sentence a question with `config` is refused with before it is sent, or null. */
+/**
+ * The sentence a question with `config` is refused with before it is sent, or null. A missing part that the page can set
+ * is only named.
+ */
 function refusalOf(config: () => LLMConfig): string | null {
   try {
     validateConfig(config());
     return null;
   } catch (error) {
-    return (error as Error).message;
+    return (error as LLMConfigError).missing ?? (error as Error).message;
   }
 }
 
