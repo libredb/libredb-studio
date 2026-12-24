@@ -1,6 +1,7 @@
 /** What the page takes as a setting's new value (src/lib/settings/accepted.ts), and that each default is among it. */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
@@ -13,6 +14,10 @@ import {
 
 /** The default each editable setting's reader falls back to; a new editable setting does not compile without its own. */
 const READER_DEFAULTS: Record<EditableSettingName, string> = {
+  LIBREDB_AGENT_ENABLED: "true",
+  LIBREDB_AGENT_THREAD_CONTEXT: "true",
+  AGENT_MODEL_TURN_TIMEOUT_MS: String(AGENT_MODEL_TURN_TIMEOUT_MS),
+  LIBREDB_AI_ON_USER_CONNECTIONS: "false",
   OBJECT_DOWNLOAD_MAX_BYTES: String(OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES),
   OBJECT_UPLOAD_MAX_BYTES: String(OBJECT_UPLOAD_DEFAULT_MAX_BYTES),
 };
@@ -55,6 +60,32 @@ describe.each([
     expect(acceptedText(name, `1${" ".repeat(SETTING_TEXT_MAX)}`)).toEqual({ text: "1" });
   });
 });
+
+const TIMEOUT = "Type a whole number of milliseconds from 1 to 179999.";
+
+describe("AGENT_MODEL_TURN_TIMEOUT_MS", () => {
+  test.each(["1", "90000", "179999"])("takes %j", (text) => {
+    expect(acceptedText("AGENT_MODEL_TURN_TIMEOUT_MS", text)).toEqual({ text });
+  });
+
+  test.each(["0", "180000", "-1", "1.5", "90s"])("refuses %j and says the range", (typed) => {
+    expect(acceptedText("AGENT_MODEL_TURN_TIMEOUT_MS", typed)).toEqual({ problem: TIMEOUT });
+  });
+});
+
+describe.each(["LIBREDB_AGENT_ENABLED", "LIBREDB_AGENT_THREAD_CONTEXT", "LIBREDB_AI_ON_USER_CONNECTIONS"] as const)(
+  "the switch %s",
+  (name) => {
+    test("is stored as true or false", () => {
+      expect(acceptedText(name, "true")).toEqual({ text: "true" });
+      expect(acceptedText(name, " false\n")).toEqual({ text: "false" });
+    });
+
+    test.each(["on", "off", "1", "0", "yes", "TRUE", "maybe"])("takes no other spelling, such as %j", (typed) => {
+      expect(acceptedText(name, typed)).toEqual({ problem: "Choose true or false." });
+    });
+  },
+);
 
 test("every editable setting has a control and every control an accepted default", () => {
   expect(Object.keys(READER_DEFAULTS).sort()).toEqual([...EDITABLE_SETTINGS.keys()].sort());

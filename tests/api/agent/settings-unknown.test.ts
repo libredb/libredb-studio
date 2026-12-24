@@ -1,13 +1,14 @@
 /**
- * What the agent's routes answer while a setting of its model is not known: 503 with the sentence, to whoever is signed
- * in and before anything is looked up, so a conversation is not called gone and nobody learns whether one exists. Stop
- * is the exception: it asks no model, and the ledger is there.
+ * What the agent's routes answer while its switch or a setting of its model is not known, and while the agent is off: 503
+ * with the sentence and 404 with a code of its own, to whoever is signed in and before anything is looked up, so a
+ * conversation is not called gone and nobody learns whether one exists. Stop is the exception: it asks no model, and
+ * the ledger is there.
  *
  * Every route handler is the real one. Replaced: the session read, which needs a request scope, and the ledger's world,
  * which no route but Stop may ask for here.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
+import { AGENT_ENABLED_ENV, getAgentRuntimeConfig } from "@/lib/agent/config";
 import * as realRunStore from "@/lib/agent/run-store";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
@@ -15,10 +16,10 @@ import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 import { createMockRequest } from "../../helpers/mock-next";
-import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, useStoredSettings } from "../../helpers/stored-settings";
 
 let session: { username: string; role: "admin" | "user" } | null = null;
-const NO_LEDGER = async (): Promise<realRunStore.AgentLedgerWorld> => {
+const NO_LEDGER = async (_toEndQuestions?: boolean): Promise<realRunStore.AgentLedgerWorld> => {
   throw new Error("the ledger was opened");
 };
 const resolveAgentLedgerWorld = mock(NO_LEDGER);
@@ -82,7 +83,7 @@ beforeEach(() => {
   resolveAgentLedgerWorld.mockReset();
   resolveAgentLedgerWorld.mockImplementation(NO_LEDGER);
   // The provider and the key are in the environment, and only the model's name is not known.
-  remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_MODEL: { unknown: "refused" } });
+  remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LLM_MODEL: { unknown: "refused" } });
   asked = spyOn(globalThis, "fetch");
 });
 afterEach(() => {
@@ -93,7 +94,21 @@ afterEach(() => {
   else process.env[AGENT_ENABLED_ENV] = savedFlag;
 });
 
-describe.each(ROUTES)("%s while a setting of the model is unknown", (_, call) => {
+describe.each(ROUTES)("%s while a setting of the agent is unknown", (_, call) => {
+  test("answers 503 with the sentence of the switch, where that is the unknown one", async () => {
+    remove();
+    remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: { unknown: "unread" } });
+    const response = await call();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: unknownSettingSentence("LIBREDB_AGENT_ENABLED", "unread"),
+      code: "LLM_CONFIG",
+      statusCode: 503,
+    });
+    expect(resolveAgentLedgerWorld).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   test("answers 503 with the sentence to everyone who is signed in, and asks nobody", async () => {
     for (const person of [
       { username: "ada", role: "user" },
@@ -118,13 +133,29 @@ describe.each(ROUTES)("%s while a setting of the model is unknown", (_, call) =>
     expect((await call()).status).toBe(401);
   });
 
-  test("answers 404 where the agent is switched off", async () => {
-    process.env[AGENT_ENABLED_ENV] = "false";
-    expect((await call()).status).toBe(404);
+  test.each([
+    ["the agent is switched off", { LIBREDB_AGENT_ENABLED: "false" }, "AGENT_OFF"],
+    ["no model is set up", { LLM_CONTEXT_WINDOW: "abc" }, "LLM_UNCONFIGURED"],
+  ] as const)("answers 404 and says that it is no missing conversation where %s", async (_, stored, code) => {
+    remove();
+    remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, ...stored });
+    const response = await call();
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: expect.any(String), code, statusCode: 404 });
+    expect(resolveAgentLedgerWorld).not.toHaveBeenCalled();
   });
 });
 
-describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
+describe.each([
+  ["a setting of the model is unknown", { LLM_MODEL: { unknown: "refused" } }],
+  ["the agent is switched off", { LIBREDB_AGENT_ENABLED: "false" }],
+  ["no model is set up", { LLM_CONTEXT_WINDOW: "abc" }],
+] as const)("DELETE runs/[runId] while %s", (_, stored) => {
+  beforeEach(() => {
+    remove();
+    remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, ...stored });
+  });
+
   const stop = (runId: string) => run.DELETE(send(`runs/${runId}`, "DELETE"), params({ runId }));
 
   afterAll(async () => {
@@ -134,8 +165,11 @@ describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
   /** A run of ada's that is being answered. */
   async function runningRun(): Promise<string> {
     const world = localWorldAt(ledgerFolder("agent-stop-settings-unknown-"));
-    resolveAgentLedgerWorld.mockImplementation(async () => world);
-    const service = await getAgentRunService();
+    resolveAgentLedgerWorld.mockImplementation(async (toEndQuestions) => {
+      if (getAgentRuntimeConfig(toEndQuestions).enabled) return world;
+      throw new Error("the ledger is closed");
+    });
+    const service = await getAgentRunService(true);
     const { runId } = await service.start({
       mode: "planning",
       workflowType: "investigation",
@@ -149,11 +183,17 @@ describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
 
   test("stops the answer for the person who asked, and is not found by anyone else", async () => {
     const runId = await runningRun();
-    const signal = await (await getAgentRunService()).claimDrive(runId);
+    const signal = await (await getAgentRunService(true)).claimDrive(runId);
     try {
+      const missing = await stop("arun_missing");
+      expect(missing.status).toBe(404);
+      const answer = await missing.json();
+      expect(answer).toEqual({ error: "No such agent run" });
       for (const role of ["user", "admin"] as const) {
         session = { username: "bob", role };
-        expect((await stop(runId)).status).toBe(404);
+        const foreign = await stop(runId);
+        expect(foreign.status).toBe(404);
+        expect(await foreign.json()).toEqual(answer);
       }
       expect(signal.aborted).toBe(false);
 
@@ -164,7 +204,7 @@ describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
       expect(signal.aborted).toBe(true);
       expect(asked).not.toHaveBeenCalled();
     } finally {
-      await (await getAgentRunService()).releaseDrive(runId);
+      await (await getAgentRunService(true)).releaseDrive(runId);
     }
   });
 
@@ -172,21 +212,22 @@ describe("DELETE runs/[runId] while a setting of the model is unknown", () => {
     session = null;
     expect((await stop("arun_1")).status).toBe(401);
   });
+});
 
-  test("stays closed while the agent is off for another reason", async () => {
-    const runId = await runningRun();
-    process.env[AGENT_ENABLED_ENV] = "false";
-    expect((await stop(runId)).status).toBe(404);
-    delete process.env[AGENT_ENABLED_ENV];
-    remove();
-    remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: "abc" });
-    expect((await stop(runId)).status).toBe(404);
-  });
+test("Stop stays closed while the environment holds the agent off", async () => {
+  process.env.GOVERNANCE_SOURCE = "postgres";
+  try {
+    const response = await run.DELETE(send("runs/arun_1", "DELETE"), params({ runId: "arun_1" }));
+    expect(response.status).toBe(404);
+    expect(resolveAgentLedgerWorld).not.toHaveBeenCalled();
+  } finally {
+    delete process.env.GOVERNANCE_SOURCE;
+  }
 });
 
 test("a request to an agent that is off prints the line about a misspelled provider once", async () => {
   remove();
-  remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+  remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
   process.env.LLM_PROVIDER = "opnai";
   delete process.env.LLM_API_KEY;
   const printed = spyOn(console, "error").mockImplementation(() => {});

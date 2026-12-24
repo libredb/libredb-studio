@@ -316,6 +316,10 @@ describe("rows and queries", () => {
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
   "model-not-set-up": ["No model is set up on this server.", "details"],
+  "agent-off": [
+    "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    "check-again",
+  ],
   "settings-unknown": ["Studio cannot use its stored settings, so the agent asks no model.", "details"],
   "model-unreachable": ["The model server did not answer.", "ask-again"],
   "model-rate-limited": ["The model provider is limiting requests. Wait a minute.", "ask-again"],
@@ -334,6 +338,11 @@ const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailur
   "turn-limit": ["The model used all its steps before it had an answer.", "ask-again"],
   "model-output-limit": ["The answer was cut at the model's limit.", "ask-again"],
   "model-cannot-read": ["m cannot read the database by itself. It can write queries.", "suggest-only"],
+  "agent-switched-off": ["An administrator switched the agent off, so this answer stopped.", "ask-again"],
+  "own-connections-switched-off": [
+    "An administrator no longer lets the agent use connections that people added themselves, so this answer stopped.",
+    "ask-again",
+  ],
   "connection-changed": ["shop_db was changed, so this answer stopped.", "ask-again"],
   "session-ended": ["Your session ended. Sign in again.", "sign-in"],
   internal: ["Something failed in Studio. The server log has the cause.", "ask-again"],

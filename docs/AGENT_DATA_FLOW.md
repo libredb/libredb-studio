@@ -32,7 +32,7 @@ A server that moved to another origin, `https` in place of `http` included, ther
 
 ## When nothing leaves
 
-- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404.
+- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404, except the one that stops it.
   A model is configured when the configuration validates, not when a key is set: `ollama`, and `custom` with an `LLM_API_URL`, need no key.
 - `GET /api/agent/config` makes no model call.
 - Opening the panel calls no model; the first model call happens when the user sends a question.
@@ -77,7 +77,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
    A digest holds the row count and the column names.
    While the rows are held it also holds all of them where they fit 200 tokens with no cell cut, or else the smallest and largest value of each column of numbers or dates, and the first five rows with as many of the first columns as fit 200 tokens, or none where the first one alone does not fit.
    An answer can quote rows too.
-   `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
+   `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off, and so does a stored value of it that Studio does not know.
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.

@@ -15,6 +15,8 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import type { ExecutionActor, ExecutionPolicy, OperationRequest } from "@/lib/db/operations/policy";
 import { createTargetScope, evaluateOperation } from "@/lib/db/operations/policy";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { controlOf } from "@/lib/settings/definitions";
+import { useStoredSettings } from "../../../helpers/stored-settings";
 
 /**
  * The agent programme's own per-workflow `ExecutionPolicy` records (#329 T6, and the
@@ -381,6 +383,40 @@ describe("the per-turn ceiling reads its environment", () => {
       process.env[KEY] = bad;
       expect(agentModelTurnTimeoutMs(), bad).toBe(AGENT_MODEL_TURN_TIMEOUT_MS);
     }
+  });
+
+  test("a stored value applies after the environment, and an unknown one leaves the default", () => {
+    delete process.env[KEY];
+    let remove = useStoredSettings({ AGENT_MODEL_TURN_TIMEOUT_MS: "150000" });
+    try {
+      expect(agentModelTurnTimeoutMs()).toBe(150_000);
+      // A variable nobody can use is a value all the same, so the default applies and not the stored one.
+      for (const [raw, expected] of [
+        [" ", 150_000],
+        ["120000", 120_000],
+        ["90s", AGENT_MODEL_TURN_TIMEOUT_MS],
+      ] as const) {
+        process.env[KEY] = raw;
+        expect(agentModelTurnTimeoutMs(), raw).toBe(expected);
+      }
+      delete process.env[KEY];
+      for (const reason of ["unread", "refused", "invalid"] as const) {
+        remove();
+        remove = useStoredSettings(reason);
+        expect(agentModelTurnTimeoutMs(), reason).toBe(AGENT_MODEL_TURN_TIMEOUT_MS);
+      }
+    } finally {
+      remove();
+    }
+  });
+
+  test("both ends of what the page takes are used as typed", () => {
+    const control = controlOf("AGENT_MODEL_TURN_TIMEOUT_MS");
+    if (control.kind !== "number") throw new Error("the timeout is no number");
+    for (const bound of [control.min, Number(control.max)]) {
+      expect(agentModelTurnTimeoutMs(() => ({ from: "store", text: String(bound) }))).toBe(bound);
+    }
+    expect(agentModelTurnTimeoutMs(() => ({ from: "store", text: "180000" }))).toBe(Number(control.max));
   });
 
   test("it is clamped below half the smallest run deadline, so the budget invariant holds", () => {

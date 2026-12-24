@@ -16,6 +16,7 @@ import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-e
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as realRunStore from "@/lib/agent/run-store";
+import { USER_CONNECTIONS_AI_ENV } from "@/lib/config/user-connections-ai";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
 import * as realLlmConfig from "@/lib/llm/utils/config";
@@ -41,7 +42,7 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
-import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
@@ -953,7 +954,7 @@ describe("control 3.43: driveAgentRun, a failure whose text carries the connecti
     await openRun("arun_outcome_checked");
     mockResolveLedger.mockClear();
     let openedBefore = -1;
-    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_AGENT, () => {
       openedBefore = mockResolveLedger.mock.calls.length;
     });
     try {
@@ -1287,7 +1288,13 @@ describe("driveAgentRun on an own: connection", () => {
     return report?.record.events.find((event) => event.kind === "run-finished") as Record<string, unknown> | undefined;
   }
 
+  const savedSwitch = process.env[USER_CONNECTIONS_AI_ENV];
+  beforeEach(() => {
+    process.env[USER_CONNECTIONS_AI_ENV] = "true";
+  });
   afterEach(() => {
+    if (savedSwitch === undefined) delete process.env[USER_CONNECTIONS_AI_ENV];
+    else process.env[USER_CONNECTIONS_AI_ENV] = savedSwitch;
     mockResolveConnection.mockImplementation(async () => CONNECTION);
     mockAccountAllowsRun.mockImplementation(async () => true);
   });

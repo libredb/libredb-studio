@@ -70,6 +70,7 @@ import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-c
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { runSessions } from "./run-sessions";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
+import { type AgentSwitchedOff, switchedOff, unknownSwitch } from "./switches";
 import type { AgentModelWindow, AgentRunFailureReason } from "./types";
 import { ModelWindowTooSmallError, RequestTooLargeError } from "./window-errors";
 
@@ -167,12 +168,14 @@ export function readAgentArtifact(correlationId: string, nowMs: number): Executi
 /**
  * The run service, over the durable backend T1 selected.
  *
+ * `toEndQuestions` is for what can end a run and works while the agent is switched off too: Stop, and a drive.
+ *
  * @throws AgentRunStoreError with `RUNTIME_DISABLED` while the agent is off for
  *         another reason than an unknown setting. Routes check that first and answer 404,
  *         so reaching this throw means it changed under a live request.
  */
-export async function getAgentRunService(): Promise<AgentRunService> {
-  const world = await resolveAgentLedgerWorld();
+export async function getAgentRunService(toEndQuestions = false): Promise<AgentRunService> {
+  const world = await resolveAgentLedgerWorld(toEndQuestions);
   return new AgentRunService({ store: new AgentRunStore({ world }), resources: runResources() });
 }
 
@@ -229,7 +232,8 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
 export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOutcome> {
   // A process nobody asked anything of can take over a run hours after it last looked at the stored settings.
   await settingsUpToDate();
-  const service = await getAgentRunService();
+  // The agent may have been switched off since the question was accepted, and its run still has to be ended.
+  const service = await getAgentRunService(true);
   const report = await service.status(runId);
   if (report === null) {
     // Deliberately outside the recording below: a run that does not exist has no
@@ -239,9 +243,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   }
 
   const { actor, connectionId } = report.record;
+  const off = switchedOff(connectionId);
+  if (off !== null) return { kind: "finished", result: await endSwitchedOff(service, runId, off) };
+
   let connection: EngineConnection;
   let engine: EngineRecord;
   try {
+    // While a switch is not known nothing begins. The ledger is open only so that the run can be ended.
+    const unknown = unknownSwitch(connectionId);
+    if (unknown !== null) throw new LLMConfigError(unknown, undefined, "settings_unknown");
     const identity = runActorIdentity(actor);
     // A run on a user's own connection (#3632) outlives the session that started it, so each drive asks the account
     // store again whether the account it acts as may still read, before the connection is read from that account's row.
@@ -321,6 +331,26 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub, modelConfig });
     return { kind: "failed", error, scrub, modelConfig };
+  }
+}
+
+/**
+ * Ends a run that a drive finds switched off, as the run loop ends one it is answering. The ending is written under the
+ * claim of the run: a drive that holds it comes to the switch by itself and records its own.
+ */
+async function endSwitchedOff(
+  service: AgentRunService,
+  runId: string,
+  stopReason: AgentSwitchedOff,
+): Promise<AgentInvestigationResult> {
+  await service.claimDrive(runId);
+  try {
+    const { status } = await service.finish(runId, "failed", { stopReason });
+    return status === "cancelled"
+      ? { runId, status, stopReason: "cancelled", turns: 0, text: "" }
+      : { runId, status: "failed", stopReason, turns: 0, text: "" };
+  } finally {
+    await service.releaseDrive(runId);
   }
 }
 

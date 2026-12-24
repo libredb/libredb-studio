@@ -39,20 +39,35 @@ The reasons, one per operator action:
 | --- | --- |
 | `GOVERNANCE_HOLD` | Governance mode is on; the agent does not run under it. |
 | `ACCESS_REVIEW_HOLD` | The Kubernetes access review or a sign-in mode other than `local` or `oidc` is on. |
-| `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, or the runtime setting `agent.enabled` is false. |
+| `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, in the environment or as a stored setting, or the runtime setting `agent.enabled` is false. |
 | `NO_MODEL_CONFIGURED` | No valid `LLM_*` configuration; the detail names the problem. |
-| `SETTINGS_UNKNOWN` | Studio does not know the value of a stored setting of the model; the detail names the setting and what to do. |
+| `SETTINGS_UNKNOWN` | Studio does not know the stored value of `LIBREDB_AGENT_ENABLED` or of a setting of the model; the detail names the setting and what to do. |
 | `LEDGER_UNAVAILABLE` | The ledger directory cannot be created or written; point `WORKFLOW_LOCAL_DATA_DIR` at a writable one. |
 | `LEDGER_INCOMPATIBLE` | The ledger already there was written by a release this one cannot read; move it aside. |
 | `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
 
-While the reason is `SETTINGS_UNKNOWN`, no model server is asked anything.
-The other agent routes answer 503 with that sentence, so an open conversation stays in the panel.
-Only Stop still works, because it asks no model.
+### When the agent is off or a setting is not known
+
+While the reason is `SETTINGS_UNKNOWN`, no question begins, and the agent's routes answer 503 with the sentence of the setting, so an open conversation stays in the panel.
 A question that is being answered goes on with the configuration it began with.
 A question that was accepted and not begun ends as failed with the reason `internal`, and the server log names the setting.
-A run nobody drives any more, because its process died, waits until the settings are known, and the sweep then drives it again.
+
+While the agent is switched off, held off or without a model, its routes answer 404 with the code `AGENT_OFF`, or `LLM_UNCONFIGURED` where no model is set up.
+The panel then says that the agent is switched off, or that no model is set up, and keeps the conversation.
+The conversations are listed again once the agent is on.
+**Stop** works in all of these states; only under a hold is it off too.
+
+Two switches also end a question that is being answered: `LIBREDB_AGENT_ENABLED`, and `LIBREDB_AI_ON_USER_CONNECTIONS` for a question on a connection the user keeps on the server.
+Studio asks them before each request to the model and before each session a run opens on its connection, so a running statement ends first.
+A question that was accepted and not begun ends the same way.
+The run is recorded as failed, with the `stopReason` `agent-switched-off` or `own-connections-switched-off`, and the panel says which one it was.
+Another server on the same store learns of a change at its next look at the settings, which it takes at most every 5 seconds.
+
+A run nobody drives any more, because its process died, is taken over by the resume sweep.
+The sweep has the stored settings checked while a setting is not known, and before it drives a run it has found.
+It leaves the run for a later pass while the agent is off, and a run on a user's own connection also while the switch for those is not known.
+A server that nobody uses and that knows the agent to be off learns only with its next request that the agent was switched on again.
 
 ## The context window
 
@@ -253,6 +268,7 @@ Where an engine's grant requires it, the connection carries a read credential of
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
 It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+Where Studio does not know the stored value of that switch, the agent stays off such connections, and the panel says that instead.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
 Before a question on such a connection is sent, the browser's pending changes are pushed, and the question goes only once the server took them.
@@ -378,8 +394,9 @@ A drive may try to repair 3 statements that failed at the database; a policy ref
 The model turns and the repairs are counted per drive, so a resumed run counts both again; the statement count, the database time and the wall clock cover the whole run.
 An objective is at most 4,000 characters.
 
-One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default.
+One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default and also while its stored value is not known.
 Raise it for a local model; a value that is not a positive whole number is ignored, and the value is capped below half the smallest workflow deadline.
+A model's own `turnTimeoutMs` ([llms/model-tuning.md](./llms/model-tuning.md)) wins over it, and a question under way keeps the value it began with.
 `AGENT_MODEL_TUNING_PATH` points at a JSON file of per-model settings that replaces Studio's measured entry for each model it names; [llms/model-tuning.md](./llms/model-tuning.md) has the format.
 A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
 
@@ -443,6 +460,7 @@ The earlier answers are text whatever tool recorded them, so a run that files a 
 Its report cites only what this question read: a citation of an earlier result is refused, and the refusal says to leave the repeated claims out or to run that query again.
 
 `LIBREDB_AGENT_THREAD_CONTEXT=false` sends no earlier question to the model, and the panel says so.
+It is the same while Studio does not know the stored value of that setting.
 Where the earlier questions cannot be handed over, because of that setting or because the connection was pointed at another database since, the question is asked in the same conversation without them and `thread.declined` says why.
 
 ### One question at a time
@@ -526,6 +544,8 @@ Every route needs a signed-in session.
 
 `DELETE /api/agent/runs/<runId>` writes the wish to stop on the run's ledger, and from then on the run ends as `cancelled`, also when an answer, a report or a failure arrives after it.
 What it had read and said until then stays.
+
+It works also while the agent is off or a setting is not known ([when the agent is off](#when-the-agent-is-off-or-a-setting-is-not-known)).
 
 Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
 A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.
@@ -621,6 +641,7 @@ What a user lost:
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 | `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `LLM_CONTEXT_WINDOW`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read from the environment first, then from the stored settings ([STORAGE.md](STORAGE.md#the-settings-tables)).
+They are read on each use, as `LLM_CONTEXT_WINDOW`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

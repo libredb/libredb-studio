@@ -1066,14 +1066,15 @@ export class AgentRunStore {
  * ledger, the queue and the workflow runtime all share one instance.
  *
  * Refuses while the runtime is unavailable: no model configured, or the operator
- * switched it off. It does not refuse while a setting of the model is unknown, since a
- * run that began still has to be ended (`getAgentRuntimeConfig`). Nothing may build a
- * world for a server that has no agent, and the import is dynamic (mirroring
+ * switched it off. It does not refuse while the switch or a setting of the model is
+ * unknown, since a run that began still has to be ended (`getAgentRuntimeConfig`), nor
+ * for a caller that opens it `toEndQuestions` while the switch is off or no model is set up.
+ * Nothing may build a world for a server that has no agent, and the import is dynamic (mirroring
  * `src/lib/llm/factory.ts` and `model-adapter.ts`) so the runtime stays out of
  * the static module graph of anything that merely imports this file.
  */
-export async function resolveAgentLedgerWorld(): Promise<AgentLedgerWorld> {
-  const config = getAgentRuntimeConfig();
+export async function resolveAgentLedgerWorld(toEndQuestions = false): Promise<AgentLedgerWorld> {
+  const config = getAgentRuntimeConfig(toEndQuestions);
   if (!config.enabled) {
     throw new AgentRunStoreError("RUNTIME_DISABLED", "the agent runtime is disabled, so no durable backend is built");
   }

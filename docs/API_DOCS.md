@@ -62,7 +62,7 @@ An `own:` id is opened only from the caller's own storage row, while `GET /api/c
 { "customConnections": true, "ownConnections": { "available": false, "unmet": ["STORAGE_LOCAL", "SWITCH_OFF"] } }
 ```
 
-`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL` and `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off).
+`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL`, `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off) and `SETTINGS_UNKNOWN` (Studio does not know the stored value of that switch, and keeps it off).
 While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
 An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
 A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
@@ -147,7 +147,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
-| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence. |
+| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence, except the 404 [while the agent is off](#while-the-agent-is-off). |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
@@ -165,12 +165,19 @@ The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
 
-## While a setting of the model is not known
+## While a setting of the model or the agent is not known
 
 When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.
 The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` and the stop of a run (`DELETE /api/agent/runs/[runId]`) then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
 The agent routes give this answer to every signed-in person before they look anything up, so it does not say whether a run or a conversation exists.
+While the stored value of `LIBREDB_AGENT_ENABLED` is not known, the agent routes answer the same, and the `/api/ai` routes go on.
 `/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
+
+## While the agent is off
+
+While the agent is switched off, held off or without a model, every `/api/agent` route except `/api/agent/config` answers 404 to every signed-in person, and `code` tells it from a run or a conversation that does not exist, which has none.
+`AGENT_OFF` says that the agent is switched off or held off on this server, and `LLM_UNCONFIGURED` that no model is set up.
+`DELETE /api/agent/runs/[runId]` still stops a run, unless a mode of the server holds the agent off ([AGENT.md](AGENT.md#turning-it-on)).
 
 ## What the model's server said
 

@@ -34,7 +34,7 @@ import { resetTuning } from "@/lib/agent/model-tuning";
 import * as realAuth from "@/lib/auth";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
   role: "user",
@@ -120,7 +120,7 @@ function asAdmin(): void {
 describe("GET /api/agent/config", () => {
   test("has the stored settings checked after the session, before it reads any", async () => {
     configureModel();
-    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_AGENT, () => {
       process.env[AGENT_ENABLED_ENV] = "false";
     });
     try {
@@ -151,7 +151,7 @@ describe("GET /api/agent/config", () => {
       expect(await asked()).toMatchObject({
         enabled: false,
         reason: "SETTINGS_UNKNOWN",
-        detail: unknownSettingSentence("LLM_PROVIDER", "refused"),
+        detail: unknownSettingSentence(AGENT_ENABLED_ENV, "refused"),
       });
     } finally {
       remove();

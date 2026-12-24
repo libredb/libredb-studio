@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAgentRunService } from "@/lib/agent/runtime";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
-import { agentNotEnabled, agentOff } from "@/lib/api/agent-off";
+import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { guardRoute } from "@/lib/api/require-session";
 import { sessionPrincipal } from "@/lib/session-principal";
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     request: req,
   });
   if ("response" in guard) return guard.response;
-  const off = agentOff(agentNotEnabled);
+  const off = agentOff();
   if (off !== null) return off;
 
   const page = historyPageRequest(req);

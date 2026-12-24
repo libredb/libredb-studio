@@ -24,7 +24,7 @@ export type SettingGroup =
 export type SettingControl =
   | NumberControl
   | { readonly kind: "choice"; readonly values: readonly string[] }
-  | { readonly kind: "text" | "address" | "secret" };
+  | { readonly kind: "switch" | "text" | "address" | "secret" };
 
 export interface NumberControl {
   readonly kind: "number";
@@ -33,7 +33,7 @@ export interface NumberControl {
   readonly max: number | null;
   /** What 0 does where it is accepted beside the range, or null where it is not. */
   readonly zero: string | null;
-  readonly unit: "bytes" | "tokens";
+  readonly unit: "bytes" | "ms" | "tokens";
 }
 
 /** What the server store holds of one setting. */

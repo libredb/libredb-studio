@@ -27,6 +27,14 @@ export const NOTHING_FOR_THE_MODEL: Readonly<Record<ModelSettingName, null>> = {
   LLM_CONTEXT_WINDOW: null,
 };
 
+/** A store that holds nothing for the agent, for code that asks whether it runs. */
+export const NOTHING_FOR_THE_AGENT = {
+  ...NOTHING_FOR_THE_MODEL,
+  LIBREDB_AGENT_ENABLED: null,
+  LIBREDB_AGENT_THREAD_CONTEXT: null,
+  AGENT_MODEL_TURN_TIMEOUT_MS: null,
+} as const;
+
 const holder = globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader };
 
 let checks = 0;

@@ -19,6 +19,10 @@ interface ReaderCheck {
   readonly check: (source: SettingSource) => void;
 }
 
+/**
+ * The readers that throw for a text they cannot use. Those of the agent's settings never do: they fall back, with a line
+ * in the log, and each text the page takes for them is one they use as it stands.
+ */
 const READER_CHECKS: readonly ReaderCheck[] = [
   { names: ["OBJECT_DOWNLOAD_MAX_BYTES"], check: downloadMaxBytes },
   { names: ["OBJECT_UPLOAD_MAX_BYTES"], check: uploadMaxBytes },

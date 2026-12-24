@@ -40,7 +40,7 @@ export type AgentRunAccess =
       readonly report: AgentRunStatusReport;
     };
 
-/** Deliberately identical for "no such run", "not yours" and "runtime is off". */
+/** Deliberately identical for "no such run" and "not yours". */
 function notFound(): NextResponse {
   return NextResponse.json({ error: "No such agent run" }, { status: 404 });
 }
@@ -70,8 +70,8 @@ export async function accessAgentRun(opts: {
   bucket: "ai" | "query";
   request: Request;
   runId: string;
-  /** For Stop, which asks no model: it works also while a setting of the model is not known. */
-  opensWhileUnknown?: true;
+  /** For Stop, which works as long as a question can be under way, so also while the agent is switched off. */
+  toEndQuestions?: true;
 }): Promise<AgentRunAccess> {
   const guard = await guardRoute({
     route: opts.route,
@@ -80,10 +80,10 @@ export async function accessAgentRun(opts: {
     request: opts.request,
   });
   if ("response" in guard) return guard;
-  const off = agentOff(notFound, opts.opensWhileUnknown);
+  const off = agentOff(opts.toEndQuestions);
   if (off !== null) return { response: off };
 
-  const service = await getAgentRunService();
+  const service = await getAgentRunService(opts.toEndQuestions);
 
   /*
     A run id the LEDGER cannot name joins the same bucket. The store refuses one before

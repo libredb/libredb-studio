@@ -30,7 +30,9 @@ const SENTENCES: Readonly<Record<OwnConnectionsUnavailableReason, string>> = {
   STORAGE_LOCAL:
     "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.",
   SWITCH_OFF:
-    "Agent, Plan and MCP are off for your own connections on this server. The operator who runs Studio turns them on by setting LIBREDB_AI_ON_USER_CONNECTIONS to true.",
+    "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.",
+  SETTINGS_UNKNOWN:
+    "Studio cannot use its stored settings, so it does not know whether Agent, Plan and MCP may use your own connections, and keeps them off. An administrator can see why on Admin, Settings.",
   POLICY_UNREAD:
     "Studio could not read this server's connection policy, so it cannot tell whether Agent, Plan and MCP can use your own connections. Reload the page to read it again.",
 };

@@ -75,7 +75,7 @@ describe("the list of the conversations", () => {
     expect(view.getByText("No question here has these words.")).toBeTruthy();
   });
 
-  test("empty, refused and unreachable are three sentences", async () => {
+  test("empty, refused, unreachable, signed out and switched off have a sentence each", async () => {
     await list([]).findByText("No conversations yet.");
     cleanup();
     server.instead.set(LIST, () => json({ error: "Too many requests.", code: ApiErrorCode.RATE_LIMITED }, 429));
@@ -89,6 +89,11 @@ describe("the list of the conversations", () => {
     server.instead.set(LIST, () => json({ error: "x", code: ApiErrorCode.AUTH_REQUIRED }, 401));
     fireEvent.click(refused.getByRole("button", { name: "Check again" }));
     await refused.findByText("Your session ended. Sign in again.");
+    server.instead.set(LIST, () => json({ error: "x", code: ApiErrorCode.AGENT_OFF }, 404));
+    fireEvent.click(refused.getByRole("button", { name: "Check again" }));
+    await refused.findByText(
+      "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    );
   });
 
   test("older conversations are appended once", async () => {

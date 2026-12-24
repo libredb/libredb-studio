@@ -23,7 +23,7 @@ import {
   type AgentThreadHeader,
 } from "@/lib/agent/types";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
-import { agentNotEnabled, agentOff } from "@/lib/api/agent-off";
+import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { noSuchConversation, questionAtWork } from "@/lib/api/conversation-answers";
 import { openWithinBudget } from "@/lib/api/editor-query";
@@ -116,7 +116,7 @@ export async function GET(req: Request) {
   const guard = await guardRoute({ route: "GET /api/agent/runs", bucket: "query", aiAssistance: true, request: req });
   if ("response" in guard) return guard.response;
 
-  const off = agentOff(agentNotEnabled);
+  const off = agentOff();
   if (off !== null) return off;
 
   const wanted = historyPageRequest(req);
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
   // Ahead of the body, behind the session: an operator who has not enabled the
   // runtime has no agent surface, and an unauthenticated caller cannot tell
   // whether one exists.
-  const off = agentOff(agentNotEnabled);
+  const off = agentOff();
   if (off !== null) return off;
 
   // Set once the connection resolves: from then on a session may open (the database the run reads, on the

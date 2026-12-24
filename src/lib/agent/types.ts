@@ -587,6 +587,10 @@ export type AgentRunStopReason =
   | "model-stopped"
   /** A cancellation was requested and observed between turns. */
   | "cancelled"
+  /** The agent's switch was off when the run came to its next request or statement, or when a drive took it up. */
+  | "agent-switched-off"
+  /** The same of the switch for AI on people's own connections, on a run that reads one. */
+  | "own-connections-switched-off"
   /** The wall-clock budget ran out. */
   | "deadline-exceeded"
   /** One model call did not return within its own ceiling. Retrying is reasonable. */
@@ -2113,7 +2117,7 @@ export interface AgentThreadContext {
   /**
    * Why continuing did not happen, in codes a surface can say something specific about.
    *
-   * `"disabled"` is the operator's switch (`LIBREDB_AGENT_THREAD_CONTEXT`), `"error"` an
+   * `"disabled"` is the switch (`LIBREDB_AGENT_THREAD_CONTEXT`), off or not known, `"error"` an
    * unreadable ledger, and `"repointed"` a predecessor established against another
    * database than this connection now addresses.
    *

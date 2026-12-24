@@ -752,6 +752,21 @@ describe("a question that was not answered", () => {
     expect(ended("model-stopped", event({ kind: "closing-statement", text: "I cannot tell." }))).toBeUndefined();
   });
 
+  test.each([
+    "agent-switched-off",
+    "own-connections-switched-off",
+    "deadline-exceeded",
+    "model-timeout",
+    "turn-limit",
+    "model-output-limit",
+  ])("a run that failed is explained by how its loop ended: %s", (stopReason) => {
+    const ended = finished({ status: "failed", stopReason, goalVerdict: { outcome: "unanswered", verifier: "v" } });
+    expect(fold([driver, captured, says(1, "Emma"), ended])).toMatchObject({
+      state: "failed",
+      failure: { cause: stopReason },
+    });
+  });
+
   test("the last words of a model that stopped are the text", () => {
     const stopped = event({ kind: "model-stopped-saying", text: "I could not find it." });
     expect(

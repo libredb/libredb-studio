@@ -19,8 +19,9 @@
  * make up most of the rest, both of which are string literals in the same file
  * as the read:
  *
- *   1. `const X = "NAME"` (exported or not), then `process.env[X]` -- the
- *      per-name aliases in `src/lib/agent/config.ts`;
+ *   1. `const X = "NAME"` (exported or not), then `process.env[X]`, or `source(X)`
+ *      for a setting that is also read from the stored ones -- the per-name aliases
+ *      in `src/lib/agent/config.ts`;
  *   2. an object field whose value is a bare uppercase string literal, then
  *      `process.env[<identifier>.field]` -- exactly one bare identifier before
  *      the `.field`, as in the rate-limit bucket table's `process.env[spec.maxVar]`
@@ -107,9 +108,9 @@ const readNames = (): string[] => {
   const names = new Set<string>();
   // `process.env.NAME` and the optional-chained `process.env?.NAME` logger.ts uses.
   const literalPattern = new RegExp(`process[.]env[?]?[.](${IDENT})`, "g");
-  // Shape 1: `const X = "NAME"` / `export const X = "NAME"`, then `process.env[X]`.
+  // Shape 1: `const X = "NAME"` / `export const X = "NAME"`, then `process.env[X]` or `source(X)`.
   const constDeclPattern = new RegExp(`(?:export\\s+)?const\\s+(${IDENT})\\s*=\\s*"(${ENV_NAME})"`, "g");
-  const constReadPattern = new RegExp(`process[.]env[?]?\\[(${IDENT})\\]`, "g");
+  const constReadPattern = new RegExp(`(?:process[.]env[?]?\\[|\\bsource\\()(${IDENT})[\\])]`, "g");
   // Shape 2: `field: "NAME"`, then `process.env[<identifier>.field]` -- one bare
   // identifier before `.field` (the bucket table); a deeper receiver is not matched.
   const fieldDeclPattern = new RegExp(`(${IDENT})\\s*:\\s*"(${ENV_NAME})"`, "g");
@@ -171,7 +172,7 @@ describe("environment variable documentation", () => {
     expect(names).toContain("JWT_SECRET");
   });
 
-  test('shape 1 (#609): a same-file `const X = "NAME"` alias read as `process.env[X]`', () => {
+  test('shape 1 (#609): a same-file `const X = "NAME"` alias read as `process.env[X]` or `source(X)`', () => {
     // The six aliases in src/lib/agent/config.ts. Pinned by name, not by a count:
     // a count says nothing about which alias regressed.
     const names = readNames();
