@@ -139,6 +139,8 @@ async function typed(text = "5") {
 
 /** The tab is shown again, and what that asks is answered. Outside `act`, which would show only the end of it. */
 async function shown() {
+  // What has just been drawn listens only once its effects have run.
+  await act(async () => {});
   document.dispatchEvent(new window.Event("visibilitychange"));
   await new Promise((resolve) => setTimeout(resolve, 40));
 }
