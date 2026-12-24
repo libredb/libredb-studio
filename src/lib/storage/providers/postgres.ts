@@ -745,12 +745,11 @@ export class PostgresStorageProvider implements SealableStorageProvider {
    * that order (an account deletion locks accounts before user_storage, and a save of the settings
    * takes only settings_versions, so none can deadlock with it): reads go on, every such write and a
    * second re-seal wait until it commits, and the copies of the two settings tables are of one
-   * version. The backup is a copy of every store
-   * table, `CREATE TABLE <table>_<label> AS TABLE <table>` in the store's own schema, inside the
-   * same transaction, so it is durable with the data and needs no file system; the label's dashes
-   * become underscores and its letters lower case. Only the data and factor columns change: an
-   * account write that read its row before the re-seal still applies after it. Any error before
-   * COMMIT, a lost connection included, rolls back the backup tables, the rows and the marker
+   * version. The backup is a copy of every store table, `CREATE TABLE <table>_<label> AS TABLE
+   * <table>` in the store's own schema, inside the same transaction, so it is durable with the data
+   * and needs no file system; the label's dashes become underscores and its letters lower case.
+   * Only the data and factor columns change: an account write that read its row before the re-seal
+   * still applies after it. Any error before COMMIT, a lost connection included, rolls back the backup tables, the rows and the marker
    * alike. A connection lost during COMMIT itself can lose only the answer to a commit that
    * happened, so the caller is never told the store is unchanged; a later run reports its state.
    */

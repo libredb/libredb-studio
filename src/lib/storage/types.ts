@@ -689,7 +689,7 @@ export class SettingsConflict extends Error {
 export interface SettingsStore {
   /**
    * The highest version with every sealed value, in one statement; null when there is none. On PostgreSQL it rejects
-   * when the server has not answered within 2 seconds.
+   * when the statement has no answer after 2 seconds; opening a connection for it comes before that and has no limit.
    */
   readNewestSettings(): Promise<StoredSettings | null>;
   /** The newest `limit` versions, newest first. */

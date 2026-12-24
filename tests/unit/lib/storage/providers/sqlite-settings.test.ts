@@ -13,11 +13,11 @@ import { STORE_2_6_0 } from "../../../../helpers/store-schema-2-6-0";
 // A real database file per case, like sqlite-provider-set.test.ts: transactions, the write lock an IMMEDIATE transaction
 // takes and what a column accepts are properties of the engine that a mocked driver cannot show.
 
-/** Runs `use` on the database file at `file` over a connection of its own, as a tool outside Studio would. */
-function outside<T>(file: string, use: (database: Database.Database) => T): T {
+/** Runs `run` on the database file at `file` over a connection of its own, as a tool outside Studio would. */
+function outside<T>(file: string, run: (database: Database.Database) => T): T {
   const database = new Database(file);
   try {
-    return use(database);
+    return run(database);
   } finally {
     database.close();
   }
@@ -124,7 +124,7 @@ describe("SQLite settings tables", () => {
         outside(file, (database) =>
           database
             .prepare("INSERT INTO settings_versions (version, document, signature) VALUES (?, ?, ?)")
-            .run(9223372036854775807n, "outside", "outside"),
+            .run(BigInt("9223372036854775807"), "outside", "outside"),
         );
         const newest = await provider.readNewestSettings();
         expect(newest?.document).toBe("outside");
