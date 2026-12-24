@@ -152,7 +152,7 @@ export class LLMConfigError extends LLMError {
 }
 
 /**
- * Authentication error - invalid API key (401/403)
+ * Authentication error - invalid API key (401, 403, or a body that names the key)
  */
 export class LLMAuthError extends LLMError {
   constructor(message: string, provider?: LLMProviderType) {

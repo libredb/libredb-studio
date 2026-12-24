@@ -827,6 +827,12 @@ describe("Google's answer to a key it does not know, through the real adapter ov
     expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMAuthError);
   });
 
+  test("with status 429 it stays a rate limit", async () => {
+    const failure = await streamedFailure("gemini", () => jsonResponse(GOOGLE_KEY_REFUSED, 429));
+
+    expect(mapAgentModelError(failure, "gemini")).toBeInstanceOf(LLMRateLimitError);
+  });
+
   test("an error frame inside a stream", async () => {
     const failure = await streamedFailure("gemini", () => eventStream(GOOGLE_KEY_REFUSED));
 

@@ -4,6 +4,8 @@
  *
  * The endpoints agree on no status, field or sentence, so the body's own code is read first and the known sentences
  * after it. Where each sentence was read is said beside its row in `tests/fixtures/llm/context-overflow.ts`.
+ *
+ * From the same bodies it also reads what an endpoint states of its failure, and whether it refused the API key.
  */
 
 /** The two token counts of an overflow, each present only where the endpoint stated it. */
