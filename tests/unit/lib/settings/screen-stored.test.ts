@@ -643,6 +643,22 @@ describe("the warnings", () => {
   });
 });
 
+test("a row says what a copy of its variable would do, and only where it can be copied", async () => {
+  Object.assign(process.env, { [UPLOAD]: "5", LLM_MODEL: "https://h.test/m", RATE_LIMIT_AI_MAX: "9" });
+  store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5", [DOWNLOAD]: "6" } })];
+  const copiesOf = ({ settings }: SettingsAnswer) =>
+    settings.flatMap(({ name, copy }) => (copy === null ? [] : [[name, copy]]));
+  expect(copiesOf(await answer())).toEqual([
+    ["LLM_MODEL", { stored: "none", problem: "Type the name of a model, not an address.", removable: false }],
+    [UPLOAD, { stored: "same", problem: null, removable: true }],
+  ]);
+  store.failWith(new Error("connection refused"));
+  expect(copiesOf(await answer())).toEqual([]);
+  store.failWith(null);
+  process.env.LIBREDB_STORED_SETTINGS = "false";
+  expect(copiesOf(await answer())).toEqual([]);
+});
+
 test("the answer says whether the sign-in is recent", async () => {
   const now = Math.floor(Date.now() / 1000);
   expect((await answer({ ...SESSION, signedInAt: now - 590 })).signedInRecently).toBe(true);

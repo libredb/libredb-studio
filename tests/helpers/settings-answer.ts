@@ -18,6 +18,7 @@ export function settingRow(row: Partial<SettingRow> & Pick<SettingRow, "name" | 
     control: null,
     lockedBy: null,
     stored: null,
+    copy: null,
     problem: null,
     ...row,
   };

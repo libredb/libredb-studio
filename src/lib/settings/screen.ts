@@ -34,7 +34,15 @@ import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
-import type { FeatureState, SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
+import type {
+  EnvironmentCopy,
+  FeatureState,
+  SettingRow,
+  SettingsAnswer,
+  SettingsRecord,
+  SettingsWarning,
+  StoredValue,
+} from "./answer";
 import {
   type EditableSettingName,
   isEditableSetting,
@@ -44,6 +52,7 @@ import {
   SETTINGS,
 } from "./definitions";
 import { isSettingName } from "./document";
+import { environmentCopies } from "./from-environment";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
@@ -226,9 +235,10 @@ interface Facts {
   readonly snapshot: SettingsSnapshot | null;
   /** What is wrong with the values in force. */
   readonly problems: Problems;
+  readonly copies: ReadonlyMap<EditableSettingName, EnvironmentCopy>;
 }
 
-type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "problem">;
+type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "copy" | "problem">;
 
 /** What the row of a setting the page edits says of its value, the default where neither side has one. */
 function editedColumns(
@@ -240,7 +250,7 @@ function editedColumns(
   const refusal = facts.problems[name];
   const problem = refusal === undefined ? limiterSentence(name) : shownSentence(refusal);
   const stored = snapshot && (secret ? storedSecret : storedValue)(name, snapshot);
-  const known = { lockedBy: lockOf(name), stored, problem };
+  const known = { lockedBy: lockOf(name), stored, copy: facts.copies.get(name) ?? null, problem };
   const reading = readSetting(name);
   if (reading.from === "default") {
     return { ...known, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
@@ -283,7 +293,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
   const reading = readingOf(name);
-  const edited = { lockedBy: null, stored: null, problem: limiterSentence(name), ...held };
+  const edited = { lockedBy: null, stored: null, copy: null, problem: limiterSentence(name), ...held };
   if (reading.from === "unknown") {
     const unknown = unknownSettingSentence(name, reading.reason);
     return { ...row, ...edited, source: "unknown", value: null, isSet: false, problem: unknown };
@@ -315,6 +325,7 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
     control: null,
     lockedBy: null,
     stored: null,
+    copy: null,
     problem: null,
   };
 }
@@ -472,8 +483,10 @@ function answerFrom(
   session: UserPayload,
 ): SettingsAnswer {
   const reason = settingsReadOnly();
-  const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
-  const ai = modelProblem(facts.problems);
+  const problems = problemsOf(snapshot?.held?.values ?? {});
+  const copies = snapshot === null ? new Map() : environmentCopies(snapshot, problems);
+  const facts: Facts = { generated: generatedSecrets(), snapshot, problems, copies };
+  const ai = modelProblem(problems);
   const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
   return {
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
