@@ -23,7 +23,7 @@ Any other value is logged as a warning and ignored.
 With server storage, an administrator changes four settings on **Admin, Settings**, under **Agent**, without a restart: the agent's switch, AI on users' connections, the conversation context and the model call timeout, which is how long Studio waits for one answer of the model.
 The first line of the card says whether the agent runs or what is in its way.
 Before a save, the card says what turning the agent off does, and what turning AI on users' connections on or off does.
-A variable in the environment wins and closes its field.
+A variable in the environment wins and locks its field.
 People who have Studio open see the agent come or go after they load the page again.
 
 Three settings hold the agent off whatever else is set, and the switch for users' connections with it, because a run cannot yet carry what each of them needs:

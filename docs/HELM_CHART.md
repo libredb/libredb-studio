@@ -120,7 +120,7 @@ The agent has no on-switch: the app derives whether it can run from a configured
 
 ### 10. MCP Server
 
-The MCP server is off by default ([MCP.md](MCP.md)), and `mcp.enabled: false` writes no `LIBREDB_MCP_*` variable, so the endpoint answers 404.
+The MCP server is off by default ([MCP.md](MCP.md)), and `mcp.enabled: false` writes no `LIBREDB_MCP_*` variable, so the endpoint answers 404 unless an administrator turned MCP on on Admin, Settings.
 `mcp.enabled: true` writes `LIBREDB_MCP_ENABLED`, `LIBREDB_MCP_URL`, `LIBREDB_MCP_TOKEN_LABEL` and `LIBREDB_MCP_TOKEN_TTL_DAYS` as strings, before `extraEnv`.
 Without `mcp.url` or `mcp.tokenLabel` the render fails, because the app accepts no token without them and only the operator knows the public address, its TLS termination and its base path.
 The block is read through `default dict`, so a values set that predates it, as `--reuse-values` carries, keeps rendering; `tests/unit/helm-chart-mcp.test.ts` pins these rules.

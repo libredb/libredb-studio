@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { streamText, tool } from "ai";
@@ -57,6 +58,27 @@ async function turn(prompt: string) {
   }
   return { text, calls, input, failure };
 }
+
+describe("a stand-in with a key", () => {
+  test("answers a request that carries the key, and refuses one with another key or none", async () => {
+    const key = randomUUID();
+    await start({ key, script: [{ text: "There are two tables." }] });
+
+    process.env.LLM_API_KEY = randomUUID();
+    const wrong = await turn("What is in this database?");
+    delete process.env.LLM_API_KEY;
+    const none = await turn("What is in this database?");
+    const models = await fetch(`${server.baseUrl}/models`);
+    process.env.LLM_API_KEY = key;
+    const right = await turn("What is in this database?");
+
+    expect(wrong.failure).toMatchObject({ statusCode: 401 });
+    expect(none.failure).toMatchObject({ statusCode: 401 });
+    expect(models.status).toBe(401);
+    expect(server.requests).toHaveLength(1);
+    expect(right).toMatchObject({ text: "There are two tables.", failure: undefined });
+  });
+});
 
 describe("what the stand-in answers", () => {
   test("the turns of its script in order, with the size of each request", async () => {

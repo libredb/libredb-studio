@@ -165,7 +165,7 @@ The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statem
 | 400 | A malformed request: invalid JSON, a batch, or a missing or invalid MCP protocol header. |
 | 401 | The token is missing, expired, revoked or minted for another address, or the address in the client is not exactly the MCP address of the server. |
 | 403 | The request's `Origin`, or on a loopback bind its `Host`, is not allowed; a browser-based client needs its origin in `ALLOWED_ORIGINS`. |
-| 404 | MCP is off on that server, or the address is not its MCP address. |
+| 404 | MCP is off on that server, Studio does not know its stored switch, or the address is not its MCP address. |
 | 405 | A `GET` or `DELETE`: only `POST` is served. |
 | 413 | The request body is too large. |
 | 415 | The request is not JSON. |

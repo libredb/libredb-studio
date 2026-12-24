@@ -130,8 +130,7 @@ Each is a decision with a reason, not an oversight.
 - **While passkeys are ready, injected script can request assertions for a parent domain,** because WebAuthn lets `studio.example.com` ask for an RP ID such as `example.com`; Studio's own RP ID is always its full hostname.
 - **Over plain HTTP, Studio's cookies carry no `__Host-` prefix** and get none of the guarantees of control 1.13, so serve Studio over HTTPS.
 - **An MCP token of an env or OIDC account is revoked only by changing `LIBREDB_MCP_TOKEN_LABEL`, `LIBREDB_MCP_URL` or `JWT_SECRET`,** in the environment or, for the first two, saved on the server.
-  While a variable holds the label, Studio cannot replace it: an address that was used before accepts the unexpired tokens of its time again.
-  Change the variable to end them.
+  While a variable holds the label, going back to an earlier address accepts its unexpired tokens again, until the variable is changed ([MCP.md](MCP.md#getting-a-token)).
 - **A governance revocation takes effect once a snapshot that holds it is served.**
 - **The Admin Audit tab does not show the proxy's denials;** stdout is the authoritative record.
 - **A declared test is checked to run, not to be true.**
