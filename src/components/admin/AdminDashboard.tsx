@@ -18,6 +18,7 @@ import {
   Users,
   Package,
   FolderKey,
+  Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ const SECTION_NAV: Record<AdminSection, { label: string; icon: typeof LayoutDash
   "storage-owners": { label: "Storage owners", icon: FolderKey },
   audit: { label: "Audit", icon: FileText },
   providers: { label: "Provider packages", icon: Package },
+  settings: { label: "Settings", icon: Settings },
 };
 
 interface AdminDashboardProps {

@@ -77,6 +77,7 @@ describe("AdminDashboard", () => {
     expect(getByText("Accounts").closest("a")?.getAttribute("href")).toBe("/admin/accounts");
     expect(getByText("Audit").closest("a")?.getAttribute("href")).toBe("/admin/audit");
     expect(getByText("Provider packages").closest("a")?.getAttribute("href")).toBe("/admin/providers");
+    expect(getByText("Settings").closest("a")?.getAttribute("href")).toBe("/admin/settings");
     expect(getByRole("navigation", { name: "Admin sections" })).not.toBeNull();
   });
 
