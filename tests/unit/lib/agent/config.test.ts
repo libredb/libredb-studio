@@ -8,11 +8,11 @@ import {
   AGENT_THREAD_CONTEXT_ENV,
   AGENT_WORLD_TARGET_ENV,
   AgentConfigError,
-  agentSettingsUnknown,
   isThreadContextEnabled,
   getAgentRuntimeConfig,
   isAgentHeldByGovernance,
   isAgentRuntimeEnabled,
+  isAgentSwitchedOff,
   LEDGER_PROBE_TTL_MS,
   resolveAgentAvailability,
   resolveAgentDurableBackend,
@@ -257,7 +257,6 @@ describe("resolveAgentAvailability", () => {
           detail: sentence,
         });
         expect(isAgentRuntimeEnabled()).toBe(false);
-        expect(agentSettingsUnknown()).toBe(sentence);
       } finally {
         remove();
       }
@@ -269,7 +268,6 @@ describe("resolveAgentAvailability", () => {
     const remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
     try {
       expect(await resolveAgentAvailability()).toMatchObject({ reason: "NO_MODEL_CONFIGURED" });
-      expect(agentSettingsUnknown()).toBeNull();
     } finally {
       remove();
     }
@@ -291,7 +289,6 @@ describe("resolveAgentAvailability", () => {
             detail: sentence,
           });
           expect(isAgentRuntimeEnabled()).toBe(false);
-          expect(agentSettingsUnknown()).toBe(sentence);
           // A run that began can still be ended.
           expect(getAgentRuntimeConfig()).toEqual({ enabled: true, backend: "local" });
         }
@@ -332,6 +329,42 @@ describe("resolveAgentAvailability", () => {
     }
   });
 
+  test("only a switch that is known to be off switches the agent off, and asking prints no line", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const [stored, off] of [
+        ["false", true],
+        [" OFF ", true],
+        ["true", false],
+        ["fales", false],
+        [null, false],
+        [{ unknown: "refused" }, false],
+      ] as const) {
+        const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: stored });
+        expect(isAgentSwitchedOff()).toBe(off);
+        remove();
+      }
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a caller that only ends questions has the ledger while the agent is off, and not under a hold", () => {
+    expect(getAgentRuntimeConfig()).toEqual({ enabled: false });
+    expect(getAgentRuntimeConfig(true)).toEqual({ enabled: true, backend: "local" });
+    configureModel();
+    process.env[AGENT_ENABLED_ENV] = "false";
+    expect(getAgentRuntimeConfig()).toEqual({ enabled: false });
+    expect(getAgentRuntimeConfig(true)).toEqual({ enabled: true, backend: "local" });
+    process.env.KUBERNETES_ACCESS_REVIEW = "true";
+    try {
+      expect(getAgentRuntimeConfig(true)).toEqual({ enabled: false });
+    } finally {
+      delete process.env.KUBERNETES_ACCESS_REVIEW;
+    }
+  });
+
   test("a source of its own is asked for the switch and for the model", () => {
     const texts: Partial<Record<string, string>> = { LLM_PROVIDER: "ollama", LIBREDB_AGENT_ENABLED: "true" };
     const draft: SettingSource = (name) => {
@@ -349,7 +382,6 @@ describe("resolveAgentAvailability", () => {
     try {
       process.env[AGENT_ENABLED_ENV] = "false";
       expect(await resolveAgentAvailability()).toMatchObject({ reason: "OPERATOR_DISABLED" });
-      expect(agentSettingsUnknown()).toBeNull();
     } finally {
       remove();
     }
@@ -360,7 +392,6 @@ describe("resolveAgentAvailability", () => {
     process.env.KUBERNETES_ACCESS_REVIEW = "true";
     try {
       expect(await resolveAgentAvailability()).toMatchObject({ reason: "ACCESS_REVIEW_HOLD" });
-      expect(agentSettingsUnknown()).toBeNull();
     } finally {
       delete process.env.KUBERNETES_ACCESS_REVIEW;
       remove();

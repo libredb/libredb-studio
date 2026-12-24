@@ -27,6 +27,7 @@ import type {
   AgentTurnModel,
   AgentTurnQuery,
   AgentTurnResult,
+  EndedWithoutAnswer,
 } from "./turn-types";
 import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
 import { plannedQuery, recommendedQuery, sameQuery, suggestedQuery } from "./turn-queries";
@@ -279,28 +280,33 @@ function derivedFacts(found: Gathered, opened: AgentTurnResult | null, answers: 
   return facts;
 }
 
+/** The endings of the loop that say themselves why there is no answer. A new one does not compile until it is here. */
+const SAYS_WHY: Readonly<Record<EndedWithoutAnswer, true>> = {
+  "agent-switched-off": true,
+  "own-connections-switched-off": true,
+  "deadline-exceeded": true,
+  "model-timeout": true,
+  "turn-limit": true,
+  "model-output-limit": true,
+};
+const saysWhy = (stopReason: string): stopReason is EndedWithoutAnswer => Object.hasOwn(SAYS_WHY, stopReason);
+
 /** Why a question that ended has no whole answer, or null where it has one or the person stopped it. */
 function causeOf(
   state: AgentQuestionState,
   { ending, modelId }: Gathered,
   answered: boolean,
 ): AgentFailureCause | null {
+  const stopReason = ending?.stopReason;
+  const why = stopReason !== undefined && saysWhy(stopReason) ? stopReason : null;
   if (state === "failed") {
     const reason = ending?.reason;
     if (reason === "model-unavailable") return modelId === null ? "model-not-set-up" : "model-unreachable";
-    return reason ?? "unexplained";
+    return reason ?? why ?? "unexplained";
   }
   if (state !== "not-answered") return null;
-  switch (ending?.stopReason) {
-    case "deadline-exceeded":
-    case "model-timeout":
-    case "turn-limit":
-      return ending.stopReason;
-    case "model-output-limit":
-      return answered ? null : "model-output-limit";
-    default:
-      return answered ? null : "no-answer";
-  }
+  if (answered && (why === null || why === "model-output-limit")) return null;
+  return why ?? "no-answer";
 }
 
 function failureOf(

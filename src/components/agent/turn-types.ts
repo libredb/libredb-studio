@@ -103,13 +103,14 @@ export type AgentWorkingStep =
   | { readonly kind: "looking-up" | "values"; readonly table: string | null };
 
 /** The endings of a run that are no answer and no failure of the server. */
-type EndedWithoutAnswer = Exclude<
+export type EndedWithoutAnswer = Exclude<
   AgentRunStopReason,
   "report-composed" | "answered-in-text" | "model-stopped" | "cancelled"
 >;
 
 /** What can go wrong between the panel and Studio's server, with no run that could record it. */
 type SendingFailureCause =
+  | "agent-off"
   | "refused"
   | "studio-unreachable"
   | "asked-too-often"

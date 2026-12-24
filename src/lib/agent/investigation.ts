@@ -145,6 +145,7 @@ import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { statementAround } from "./replacement";
 import { suggestedQueryEffect } from "./suggested-query";
+import { AgentSwitchedOffError, refuseSwitchedOff } from "./switches";
 import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
 import { isFromEditor } from "./attachments";
@@ -4128,6 +4129,8 @@ export async function runInvestigation(
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
     const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
+      // Asked here too: reading the schema takes its time, and a request that was too large is sent again.
+      await refuseSwitchedOff(record.connectionId);
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
         ...account,
@@ -4331,6 +4334,7 @@ export async function runInvestigation(
 
     /** One turn: the model's move and everything it asked for. `null` = keep going. */
     const driveTurn = async (remainingMs: number): Promise<AgentInvestigationResult | null> => {
+      await refuseSwitchedOff(record.connectionId);
       // Inside the drive rather than before the loop, so a run that is already
       // cancelled or already out of time ends without reading a catalog first.
       if (!contextEstablished) {
@@ -5050,6 +5054,7 @@ export async function runInvestigation(
             continue;
           }
         }
+        await refuseSwitchedOff(record.connectionId);
         const outcome = await handleCall({
           service,
           context,
@@ -5152,7 +5157,12 @@ export async function runInvestigation(
       } else if (remainingMs <= 0) result = await conclude("failed", "deadline-exceeded");
       else if (turns >= maxTurns) result = await conclude("failed", "turn-limit");
       else {
-        result = await driveTurn(remainingMs);
+        try {
+          result = await driveTurn(remainingMs);
+        } catch (error) {
+          if (!(error instanceof AgentSwitchedOffError)) throw error;
+          result = await conclude("failed", error.stopReason);
+        }
         // The loop goes on, so what the turn said was not the answer.
         if (result === null) await answerText.notTheAnswer();
       }

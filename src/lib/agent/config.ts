@@ -389,6 +389,17 @@ function readAgentEnableFlag(
 }
 
 /**
+ * Whether the agent's switch is known to be off, which also ends a question that is being answered (./switches.ts).
+ * It prints no line for a value nobody can use, since it is asked before every request of a run.
+ */
+export function isAgentSwitchedOff(source: SettingSource = readSetting): boolean {
+  const runtime = runtimeSetting("agent.enabled");
+  if (runtime !== undefined) return !runtime;
+  const reading = source(AGENT_ENABLED_ENV);
+  return "text" in reading && NEGATIVE_VALUES.has(reading.text.trim().toLowerCase());
+}
+
+/**
  * The half of the answer that needs no I/O: the off-switch and whether a model
  * configuration validates. Both `resolveConfig` and `validateConfig` are
  * synchronous and issue no request — the network check is a separate, cached
@@ -532,6 +543,21 @@ export function isAgentRuntimeEnabled(source: SettingSource = readSetting): bool
 export function agentSettingsUnknown(): string | null {
   const availability = availabilityWithoutIO();
   return !availability.available && availability.reason === "SETTINGS_UNKNOWN" ? availability.detail : null;
+}
+
+/**
+ * The reasons a setting can bring about in a running server, so a question can be under way while the agent is off for
+ * one of them. Whatever ends a question works then too. A hold is decided by the environment at the start.
+ */
+const COMES_WHILE_RUNNING: ReadonlySet<AgentUnavailableReason> = new Set([
+  "SETTINGS_UNKNOWN",
+  "OPERATOR_DISABLED",
+  "NO_MODEL_CONFIGURED",
+]);
+
+/** Whether a question that began may still have to be ended: always while the agent runs. */
+export function mayHoldQuestions(availability: AgentAvailability): boolean {
+  return availability.available || COMES_WHILE_RUNNING.has(availability.reason);
 }
 
 /**
@@ -808,9 +834,14 @@ export function resolveAgentDurableBackend(): AgentDurableBackend {
  *
  * An unknown switch or setting of the model keeps the backend: nothing new starts then
  * (`agentOff`), but a drive has to reach the ledger to record how its run ended.
+ * `toEndQuestions` keeps it also while the switch is known to be off or no model is
+ * set up, for a caller that opens the ledger to end a run and starts nothing.
  */
-export function getAgentRuntimeConfig(): AgentRuntimeConfig {
+export function getAgentRuntimeConfig(toEndQuestions = false): AgentRuntimeConfig {
   const availability = availabilityWithoutIO();
-  if (!availability.available && availability.reason !== "SETTINGS_UNKNOWN") return { enabled: false };
+  const isOpen = toEndQuestions
+    ? mayHoldQuestions(availability)
+    : availability.available || availability.reason === "SETTINGS_UNKNOWN";
+  if (!isOpen) return { enabled: false };
   return { enabled: true, backend: resolveAgentDurableBackend() };
 }

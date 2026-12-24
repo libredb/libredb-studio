@@ -1,6 +1,7 @@
 /**
  * A question keeps the model configuration it began with: the window it is fitted to, the server and the model of every
- * request, and the key that is taken out of the text of a failure, also when the settings change while it runs.
+ * request, and the key that is taken out of the text of a failure, also when the settings change while it runs. A switch
+ * that an administrator turns off ends it all the same.
  *
  * The composition root, the run loop, the ledger and the model adapter are the real ones, over two stand-in model
  * servers. Isolated because it replaces the ledger's world, the resolve of the run's connection and its sessions, which
@@ -10,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { randomUUID } from "node:crypto";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
-import { fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
+import { AGENT_ENABLED_ENV, getAgentRuntimeConfig } from "@/lib/agent/config";
+import { connectionIdentity, fingerprintInventory, forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import * as realRunSessions from "@/lib/agent/run-sessions";
 import * as realRunStore from "@/lib/agent/run-store";
@@ -22,7 +23,9 @@ import {
   installServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
+import * as realAccounts from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
+import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
@@ -38,6 +41,7 @@ import { type StandInModelServer, startStandInModelServer } from "../helpers/sta
 import { NOTHING_FOR_THE_AGENT, useStoredSettings } from "../helpers/stored-settings";
 
 const world = localWorldAt(ledgerFolder("agent-drive-model-config-"));
+/** The connection of the run. A case about a person's own one gives it another id. */
 const CONNECTION = { id: "seed:orders", name: "Orders", createdAt: new Date(0) };
 
 let postgres: EngineRecord;
@@ -45,7 +49,14 @@ let planted: PlantedRun;
 /** What happens between the build of the model and the first read of its window, set by a case. */
 let whenSessionsAreMade = (): void => {};
 
-mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
+mock.module("@/lib/agent/run-store", () => ({
+  ...realRunStore,
+  resolveAgentLedgerWorld: async (toEndQuestions?: boolean) => {
+    if (getAgentRuntimeConfig(toEndQuestions).enabled) return world;
+    throw new realRunStore.AgentRunStoreError("RUNTIME_DISABLED", "the ledger is closed");
+  },
+}));
+mock.module("@/lib/local-accounts", () => ({ ...realAccounts, accountAllowsRun: async () => true }));
 mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(async () => planted.context.connection),
@@ -83,23 +94,38 @@ beforeEach(async () => {
   second = await startStandInModelServer({ model: "second-model", window: 65_536 });
   firstKey = `sk-${randomUUID()}`;
   configure(first, firstKey);
-  planted = packageEngineRun(postgres, {
-    mode: "agent",
-    statementLanguage: "sql",
-    connection: CONNECTION,
-    answer: async () => ({
-      results: [rowsSource([{ name: "id", type: "int4" }], [[1]])],
-      warnings: [],
-      executionTimeMs: 1,
-      pageApplied: false,
-    }),
-  });
+  plant();
   whenSessionsAreMade = () => {};
 });
 afterEach(async () => {
   restoreAgentModel();
   await Promise.all([first.stop(), second.stop()]);
 });
+
+/** What a statement of the run does to the settings before it is answered, and how many were sent. */
+let whenRead = (): void => {};
+let reads = 0;
+
+/** Opens the connection of the run on the engine, under its id. */
+function plant(): void {
+  reads = 0;
+  whenRead = () => {};
+  planted = packageEngineRun(postgres, {
+    mode: "agent",
+    statementLanguage: "sql",
+    connection: CONNECTION,
+    answer: async () => {
+      reads += 1;
+      whenRead();
+      return {
+        results: [rowsSource([{ name: "id", type: "int4" }], [[1]])],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      };
+    },
+  });
+}
 
 function configure(server: StandInModelServer, key: string): void {
   process.env.LLM_PROVIDER = "custom";
@@ -108,7 +134,7 @@ function configure(server: StandInModelServer, key: string): void {
   process.env.LLM_API_KEY = key;
 }
 
-async function openRun(): Promise<string> {
+async function openRun({ knowsSchema = true } = {}): Promise<string> {
   const availability = workflowAvailability("agent", "investigation", postgres, servedAvailabilityTables());
   if (!availability.open) throw new Error("the run does not open");
   const { runId } = await (
@@ -119,8 +145,12 @@ async function openRun(): Promise<string> {
     ...persistedRunFacts("agent", postgres.id, availability),
     actor: { sessionId: "ada", role: "user" },
     connectionId: CONNECTION.id,
+    ...(isOwnConnectionId(CONNECTION.id)
+      ? { connectionIdentity: connectionIdentity(planted.context.connection, postgres.connection.agentIdentityFields) }
+      : {}),
     objective: "How many orders are open?",
   });
+  if (!knowsSchema) return runId;
   const { kinds, objects } = rankingSchema("gitlab");
   const inventory = { kinds, objects: objects.slice(0, 5) };
   const fingerprint = fingerprintInventory(inventory);
@@ -348,5 +378,147 @@ describe("a question whose model settings change while it runs", () => {
     const { host } = new URL(first.baseUrl);
     expect(ledger).not.toContain(host);
     expect(log).not.toContain(host);
+  });
+});
+
+describe.each([
+  ["seed:orders", "LIBREDB_AGENT_ENABLED", "agent-switched-off"],
+  ["own:orders", "LIBREDB_AGENT_ENABLED", "agent-switched-off"],
+  ["own:orders", "LIBREDB_AI_ON_USER_CONNECTIONS", "own-connections-switched-off"],
+] as const)("a question on %s when an administrator changes %s", (connectionId, name, stopReason) => {
+  const NAMES = ["STORAGE_PROVIDER", "ALLOW_CUSTOM_CONNECTIONS", "LIBREDB_AI_ON_USER_CONNECTIONS"] as const;
+  const saved = NAMES.map((setting) => [setting, process.env[setting]] as const);
+  let stored: Record<string, string | null | { readonly unknown: "refused" }> = {};
+  let remove = () => {};
+  let switchOff = () => {};
+
+  beforeEach(() => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.ALLOW_CUSTOM_CONNECTIONS = "true";
+    delete process.env.LIBREDB_AI_ON_USER_CONNECTIONS;
+    CONNECTION.id = connectionId;
+    plant();
+    stored = { ...NOTHING_FOR_THE_AGENT, LIBREDB_AI_ON_USER_CONNECTIONS: "true" };
+    remove = useStoredSettings(stored);
+    switchOff = () => {
+      stored[name] = "false";
+    };
+  });
+  afterEach(() => {
+    remove();
+    CONNECTION.id = "seed:orders";
+    for (const [setting, value] of saved) {
+      if (value === undefined) delete process.env[setting];
+      else process.env[setting] = value;
+    }
+  });
+
+  const recordOf = async (runId: string) => (await (await getAgentRunService(true)).status(runId))?.record;
+  const ended = async (runId: string) => {
+    const result = await driveAgentRun(runId);
+    const record = await recordOf(runId);
+    const endings = record?.events.filter(({ kind }) => kind === "run-finished");
+    expect(result).toMatchObject({ status: "failed", stopReason });
+    expect(record?.status).toBe("failed");
+    expect(endings).toEqual([expect.objectContaining({ status: "failed", stopReason })]);
+    expect(endings?.[0]).not.toHaveProperty("reason");
+  };
+
+  test("ends before its next statement", async () => {
+    first.play(() => {
+      switchOff();
+      return READ;
+    });
+    await ended(await openRun());
+    expect(first.turns).toHaveLength(1);
+    expect(reads).toBe(0);
+  });
+
+  test("ends before the next statement of the same turn, and before its next request", async () => {
+    whenRead = switchOff;
+    const other = { ...READ.toolCalls[0], arguments: { sql: "SELECT 2 AS id", rationale: "another look" } };
+    first.play(() => ({ toolCalls: [...READ.toolCalls, other] }));
+    await ended(await openRun());
+    expect(first.turns).toHaveLength(1);
+    expect(reads).toBe(1);
+  });
+
+  test("ends before its first request where the switch goes off while the schema is read", async () => {
+    const opened = mock(async () => {
+      switchOff();
+      throw new Error("not read");
+    });
+    planted = {
+      ...planted,
+      context: { ...planted.context, sessions: { ...planted.context.sessions, readOnlyStatements: opened } },
+    };
+    await ended(await openRun({ knowsSchema: false }));
+    expect(opened).toHaveBeenCalled();
+    expect(first.turns).toEqual([]);
+  });
+
+  test("does not stay queued where its drive finds the switch off", async () => {
+    const runId = await openRun();
+    switchOff();
+    await ended(runId);
+    expect(first.asked).toEqual([]);
+    expect(reads).toBe(0);
+    expect(eventOf((await recordOf(runId))?.events ?? [], "run-finished")).not.toHaveProperty("goalVerdict");
+  });
+
+  test("is left to the drive that holds it", async () => {
+    const runId = await openRun();
+    const store = new realRunStore.AgentRunStore({ world });
+    await store.tryClaimDrive(runId, "elsewhere", Date.now() + 60_000);
+    switchOff();
+    await expect(driveAgentRun(runId)).rejects.toMatchObject({ reasonCode: "RUN_ALREADY_DRIVEN" });
+    expect((await recordOf(runId))?.status).toBe("queued");
+  });
+
+  test("ends as stopped where Stop was asked as well", async () => {
+    const runId = await openRun();
+    const service = await getAgentRunService();
+    let stopped: Promise<unknown> = Promise.resolve();
+    first.play(() => {
+      switchOff();
+      stopped = service.cancel(runId, { sessionId: "ada", role: "user" });
+      return { ...READ, delayMs: 200 };
+    });
+    expect(await driveAgentRun(runId)).toMatchObject({ status: "cancelled", stopReason: "cancelled" });
+    await stopped;
+  });
+
+  test("goes on while the value is not known, and none begins", async () => {
+    const forget = () => {
+      stored[name] = { unknown: "refused" };
+    };
+    first.play(() => {
+      forget();
+      return first.turns.length === 1 ? READ : { text: "One order is open." };
+    });
+    expect(await driveAgentRun(await openRun())).toMatchObject({ status: "succeeded" });
+    expect(reads).toBe(1);
+
+    stored[name] = "true";
+    const next = await openRun();
+    const asked = first.asked.length;
+    forget();
+    await expect(driveAgentRun(next)).rejects.toThrow(unknownSettingSentence(name, "refused"));
+    expect(eventOf((await recordOf(next))?.events ?? [], "run-finished")).toMatchObject({
+      status: "failed",
+      reason: "internal",
+    });
+    expect(first.asked).toHaveLength(asked);
+  });
+});
+
+test("a question does not stay queued where its drive finds no model set up", async () => {
+  const runId = await openRun();
+  for (const name of ["LLM_PROVIDER", "LLM_MODEL", "LLM_API_URL", "LLM_API_KEY"]) delete process.env[name];
+  await expect(driveAgentRun(runId)).rejects.toThrow();
+  const record = (await (await getAgentRunService(true)).status(runId))?.record;
+  expect(eventOf(record?.events ?? [], "run-finished")).toMatchObject({
+    status: "failed",
+    reason: "model-unavailable",
   });
 });

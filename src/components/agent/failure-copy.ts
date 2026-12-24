@@ -48,6 +48,10 @@ const NO_TIME: FailureWords = { says: "The model did not answer in time.", actio
 /** Total over the causes: a new reason of the server's does not compile until it has its words here. */
 const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-not-set-up": { says: "No model is set up on this server.", action: "details" },
+  "agent-off": {
+    says: "An administrator switched the agent off. Your conversations are kept.",
+    action: "check-again",
+  },
   "settings-unknown": {
     says: "Studio cannot use its stored settings, so the agent asks no model.",
     action: "details",
@@ -77,6 +81,14 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-cannot-read": {
     says: ({ model }) => `${model} cannot read the database by itself. It can write queries.`,
     action: "suggest-only",
+  },
+  "agent-switched-off": {
+    says: "An administrator switched the agent off, so this answer stopped.",
+    action: "ask-again",
+  },
+  "own-connections-switched-off": {
+    says: "An administrator no longer lets the agent use connections that people added themselves, so this answer stopped.",
+    action: "ask-again",
   },
   "connection-changed": {
     says: ({ connection }) => `${connection} was changed, so this answer stopped.`,

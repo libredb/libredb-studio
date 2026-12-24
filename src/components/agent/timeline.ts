@@ -636,6 +636,9 @@ const AGENT_STOP_SENTENCES = {
   "answered-in-text": null,
   "model-stopped": "The model stopped without composing a cited report.",
   cancelled: "Stopped because it was cancelled.",
+  "agent-switched-off": "Stopped because an administrator switched the agent off.",
+  "own-connections-switched-off":
+    "Stopped because an administrator no longer lets the agent use connections that people added themselves.",
   "deadline-exceeded": "The run reached its time limit before it finished.",
   "model-timeout": "The model did not answer in time. Starting the run again is reasonable.",
   "turn-limit": "The run reached its step limit before it finished. What it had gathered is above.",

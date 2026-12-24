@@ -587,6 +587,10 @@ export type AgentRunStopReason =
   | "model-stopped"
   /** A cancellation was requested and observed between turns. */
   | "cancelled"
+  /** The agent's switch was off when the run came to its next request or statement, or when a drive took it up. */
+  | "agent-switched-off"
+  /** The same of the switch for AI on people's own connections, on a run that reads one. */
+  | "own-connections-switched-off"
   /** The wall-clock budget ran out. */
   | "deadline-exceeded"
   /** One model call did not return within its own ceiling. Retrying is reasonable. */
