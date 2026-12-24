@@ -13,13 +13,17 @@ import { withBasePathEnv } from "../../../helpers/base-path";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
   DOWNLOAD,
+  historyLine,
   limitRows,
   modelRows,
+  REVERT_PATH,
+  revertPreview,
   SETTINGS_PATH,
   settingRow,
   settingsAnswer,
   settingsRecord,
   storedValue,
+  strangeLine,
   UPLOAD,
 } from "../../../helpers/settings-answer";
 
@@ -101,7 +105,6 @@ describe("what is offered", () => {
       [`Largest upload${UPLOAD}`, "9 bytes", "5 bytes"],
     ]);
     expect((view.getByLabelText("Largest upload") as HTMLInputElement).disabled).toBe(true);
-    expect(view.container.textContent).not.toMatch(/going back|go back/i);
   });
 
   test("the values are said in the words of their fields", async () => {
@@ -257,6 +260,98 @@ describe("the key of the AI model", () => {
     const rows = modelRows({ saved: { LLM_PROVIDER: "openai" } });
     const { region } = await panel(refused({}, {}, { settings: rows }));
     expect(within(region).queryByText(/saved key/)).toBeNull();
+  });
+});
+
+describe("the way back to an earlier version", () => {
+  const GENUINE = [historyLine({ version: 6, by: "ada@example.com" }), historyLine({ version: 5 })];
+  const HELD_NOTHING = { heldVersion: null } as const;
+
+  for (const reason of ["changed", "newer"] as const) {
+    test(`over a ${reason} record it is the newest version that is as Studio saved it, and opens its preview`, async () => {
+      const history = [strangeLine(8, reason), strangeLine(7, "changed"), ...GENUINE];
+      const { view, region } = await panel(refused(RESTARTED, { ...HELD_NOTHING, reason }, { history }));
+      expect(ways(region)).toEqual(["Go back to version 6", PUT, DISCARD]);
+      const button = within(region).getByRole("button", { name: "Go back to version 6" });
+      const what = document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent;
+      expect(what).toMatch(
+        /^Shows first what it would change\. Version 6 is the newest one as Studio saved it, by ada@example\.com on /,
+      );
+      button.focus();
+      fireEvent.click(button);
+      expect(view.getByRole("alertdialog", { name: "Go back to version 6?" })).not.toBeNull();
+      expect(sent).toEqual([]);
+      fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+  }
+
+  test("is open to an old sign-in, since the preview changes nothing", async () => {
+    const { region } = await panel(refused(RESTARTED, HELD_NOTHING, { history: GENUINE, signedInRecently: false }));
+    const isDisabled = (name: string) => (within(region).getByRole("button", { name }) as HTMLButtonElement).disabled;
+    expect(isDisabled("Go back to version 6")).toBe(false);
+    expect(isDisabled(DISCARD)).toBe(true);
+  });
+
+  test("carried out it closes the panel, says so at the top of the page and leaves the keyboard there", async () => {
+    const history = [strangeLine(8, "changed"), ...GENUINE];
+    const { view, region } = await panel(refused(RESTARTED, HELD_NOTHING, { history }));
+    const after = settingsAnswer({
+      record: settingsRecord({ version: 9 }),
+      history: [historyLine({ version: 9, action: "revert", wentBackTo: 6 }), ...history],
+    });
+    mockGlobalFetch({
+      [REVERT_PATH]: ({ method }) =>
+        method === "POST" ? { json: after } : { json: revertPreview({ version: 6, base: 8 }) },
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Go back to version 6" }));
+    const dialog = view.getByRole("alertdialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Go back to version 6" }));
+    const said = await view.findByText("Version 9 is in force, with the values of version 6.");
+    expect(view.queryByRole("region", { name: "The stored settings need your decision" })).toBeNull();
+    expect(view.getByRole("region", { name: "History" }).contains(said)).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(view.getByRole("heading", { level: 2, name: "Settings" })));
+  });
+
+  test("is not offered while this Studio holds a record, which can be kept", async () => {
+    const { region } = await panel(refused(BOTH, {}, { history: [strangeLine(8, "changed"), ...GENUINE] }));
+    expect(ways(region)).toEqual([KEEP, PUT, DISCARD]);
+    expect(region.textContent).not.toMatch(/go back/i);
+  });
+
+  test("says why there is none", async () => {
+    const strange = Array.from({ length: 20 }, (_, index) => strangeLine(20 - index, "changed"));
+    const cut = await panel(refused(RESTARTED, HELD_NOTHING, { history: strange }));
+    expect(ways(cut.region)).toEqual([PUT, DISCARD]);
+    expect(
+      within(cut.region).getByText(
+        "None of the newest 20 versions is as this Studio saved it, so there is none to go back to.",
+      ),
+    ).not.toBeNull();
+    cleanup();
+    const all = await panel(refused(RESTARTED, HELD_NOTHING, { history: strange.slice(0, 2) }));
+    expect(
+      within(all.region).getByText(
+        "None of the versions in the store is as this Studio saved it, so there is none to go back to.",
+      ),
+    ).not.toBeNull();
+    cleanup();
+    const unread = await panel(refused(RESTARTED, HELD_NOTHING, { history: null }));
+    expect(ways(unread.region)).toEqual([PUT, DISCARD]);
+    expect(
+      within(unread.region).getByText(
+        "The history could not be read this time, so no earlier version is offered here.",
+      ),
+    ).not.toBeNull();
+  });
+
+  test("may keep a name the other ways drop", async () => {
+    const { region } = await panel(
+      refused(RESTARTED, { ...HELD_NOTHING, unknownNames: ["A_NEW_LIMIT"] }, { history: GENUINE }),
+    );
+    expect(within(region).getByText(/A_NEW_LIMIT/).parentElement?.textContent).toBe(
+      "These settings are dropped too, and going back keeps only what version 6 holds of them: A_NEW_LIMIT",
+    );
   });
 });
 

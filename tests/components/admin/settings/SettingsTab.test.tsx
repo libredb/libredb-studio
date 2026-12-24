@@ -261,8 +261,9 @@ describe("Admin, Settings", () => {
     expect(view.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
       "File limits",
       "All settings",
+      "History",
     ]);
-    expect(view.getByText(/^Version 3, saved by admin@example\.com on$/)).not.toBeNull();
+    expect(view.getByText(/^Version 3, saved by admin@example\.com on/)).not.toBeNull();
     expect(view.getAllByText(/restart Studio/).map((sentence) => sentence.textContent)).toEqual([
       "Every setting of this server: what it was given, or what applies without it. A change saved in a card needs no restart. To change any other setting, set its variable in the environment of the server and restart Studio.",
     ]);

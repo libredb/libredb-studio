@@ -559,7 +559,7 @@ export function useAdminSettings() {
     startOver,
     signedOut,
     takeRefusal,
-    // For another request of the page (use-environment-copy.ts).
+    // For another request of the page (use-going-back.ts, use-environment-copy.ts).
     alone,
     show: (answer: SettingsAnswer) => show(answer),
     latest: answered,

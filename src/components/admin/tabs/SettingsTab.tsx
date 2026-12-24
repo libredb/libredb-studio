@@ -6,6 +6,9 @@ import { Time } from "@/components/admin/providers/screen-parts";
 import { canBeCopied } from "@/components/admin/settings/copy-choices";
 import { CopyDialog } from "@/components/admin/settings/CopyDialog";
 import { CopyToStudio, ENVIRONMENT_HEADING, EnvironmentLines } from "@/components/admin/settings/EnvironmentLines";
+import { HISTORY_HEADING } from "@/components/admin/settings/history-texts";
+import { GoingBackNotice, HistoryCard } from "@/components/admin/settings/HistoryCard";
+import { RevertDialog } from "@/components/admin/settings/RevertDialog";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
 import { AgentCard } from "@/components/admin/settings/AgentCard";
 import { ModelCard } from "@/components/admin/settings/ModelCard";
@@ -20,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type AdminSettings, useAdminSettings } from "@/hooks/use-admin-settings";
 import { useEnvironmentCopy } from "@/hooks/use-environment-copy";
+import { useGoingBack } from "@/hooks/use-going-back";
 import type { SettingGroup, SettingRow, SettingsRecord } from "@/lib/settings/answer";
 
 const HEADING = "settings-heading";
@@ -78,6 +82,10 @@ function SavedLast({ record }: { record: SettingsRecord }) {
     <p className="text-xs text-fg-tertiary">
       {`Version ${record.version}, saved by ${record.by} on `}
       <Time iso={record.at} />
+      {". "}
+      <a href={`#${HISTORY_HEADING}`} className="text-brand hover:underline">
+        History
+      </a>
     </p>
   );
 }
@@ -85,6 +93,7 @@ function SavedLast({ record }: { record: SettingsRecord }) {
 function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: () => void }) {
   const { view } = page;
   const keepFocus = useKeptFocus(page.saving);
+  const goingBack = useGoingBack(page);
   const copying = useEnvironmentCopy(page, ENVIRONMENT_HEADING, keepFocus);
   // A card that waits for a new sign-in reads the settings when the tab is shown again, and one request runs at a time:
   // while the dialog is open, that is the look of the dialog, whichever of them asks first.
@@ -127,22 +136,29 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
     void edit.startOver(set, unset);
   }
 
-  function readAgain() {
-    keepFocus(RECORD_HEADING, HEADING);
+  function readAgain(heading = HEADING) {
+    keepFocus(RECORD_HEADING, heading);
     void edit.readAgain();
   }
 
   const cards = bySettingGroup(settings.filter((setting): setting is EditedRow => setting.control !== null));
   return (
     <>
-      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={readAgain} />
+      <StoreNotices answer={answer} isBusy={edit.saving} onReadAgain={() => readAgain()} />
       <RequestNotice
         edit={edit}
         isHere={(notice) => record.state !== "refused" && isAboutPage(notice)}
-        onReadAgain={readAgain}
+        onReadAgain={() => readAgain()}
       />
+      <GoingBackNotice answer={answer} goingBack={goingBack} from="panel" />
       {record.state === "refused" && (
-        <SettingsRecordPanel answer={answer} edit={edit} onDecide={decide} onReadAgain={readAgain} />
+        <SettingsRecordPanel
+          answer={answer}
+          edit={edit}
+          onDecide={decide}
+          onGoBack={(version) => goingBack.open(version, "panel")}
+          onReadAgain={() => readAgain()}
+        />
       )}
       {cards.map(({ group, label, settings: rows }) => {
         const id = cardId(group);
@@ -150,7 +166,7 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           <CopyToStudio of={label} id={`${id}-copy`} onClick={() => copying.start(group, `${id}-copy`, id)} />
         );
         const card = { id, label, settings: rows, edit, isOff, action };
-        if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={readAgain} />;
+        if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={() => readAgain()} />;
         if (group === "agent") return <AgentCard key={group} {...card} answer={answer} modelCard={cardId("ai")} />;
         return <SettingsCard key={group} {...card} intro={INTROS[group]} />;
       })}
@@ -170,6 +186,24 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
       )}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
       <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />
+      {readOnly === null && (
+        <HistoryCard
+          answer={answer}
+          goingBack={goingBack}
+          isBusy={edit.saving}
+          onReadAgain={() => readAgain(HISTORY_HEADING)}
+        />
+      )}
+      {goingBack.asked !== null && (
+        <RevertDialog
+          key={goingBack.asked.version}
+          asked={goingBack.asked}
+          answer={answer}
+          goingBack={goingBack}
+          hasDrafts={Object.keys(edit.drafts).length > 0}
+          focusAfter={[RECORD_HEADING, goingBack.asked.from === "history" ? HISTORY_HEADING : HEADING]}
+        />
+      )}
     </>
   );
 }
