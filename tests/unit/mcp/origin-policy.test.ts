@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configuredOriginHostnames, resetOriginCheckWarnings } from "@/lib/api/origin-check";
-import { MCP_DEFAULT_URL_ENV, MCP_URL_ENV } from "@/lib/mcp/config";
+import { MCP_URL_ENV } from "@/lib/mcp/config";
 import {
   isLoopbackBind,
   mcpHostAllowlist,
@@ -14,6 +14,7 @@ import {
   mcpOriginHostRefusal,
   mcpOriginRefusal,
 } from "@/lib/mcp/origin-policy";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 
 const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV, MCP_DEFAULT_URL_ENV] as const;
 const saved = new Map<string, string | undefined>();

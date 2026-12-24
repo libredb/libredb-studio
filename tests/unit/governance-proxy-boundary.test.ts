@@ -117,6 +117,7 @@ const SETTINGS_READERS = [
   "src/lib/api/object-download.ts",
   "src/lib/api/object-upload-limits.ts",
   "src/lib/llm/utils/config.ts",
+  "src/lib/mcp/config.ts",
   "src/lib/settings/screen.ts",
 ];
 
@@ -171,10 +172,12 @@ describe("the settings", () => {
     expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
   });
 
-  test("src/proxy.ts never reaches the stored settings service, which the boot does", () => {
+  test("src/proxy.ts reaches the reader of the settings and never the service, which the boot does", () => {
     const boot = walkFrom("src/instrumentation.ts");
     const proxy = walkFrom("src/proxy.ts");
 
+    // The readers of the MCP settings, which the proxy calls, ask it (src/lib/mcp/config.ts).
+    expect([...proxy.files]).toContain("src/lib/settings/values.ts");
     expect([...boot.files]).toEqual(expect.arrayContaining(SETTINGS_SERVICE));
     expect(SETTINGS_SERVICE.filter((module) => proxy.files.has(module))).toEqual([]);
   });
@@ -188,9 +191,9 @@ describe("the settings", () => {
     expect(SETTINGS_READERS.filter((module) => service.files.has(module))).toEqual([]);
   });
 
-  test("src/proxy.ts reaches the order of precedence through the rate limiter, and no other module of theirs", () => {
+  test("src/proxy.ts reaches the order of precedence and the words for a value not known, and nothing else of theirs", () => {
     const settings = [...walkFrom("src/proxy.ts").files].filter((file) => file.startsWith("src/lib/settings/"));
-    expect(settings).toEqual(["src/lib/settings/values.ts"]);
+    expect(settings.toSorted()).toEqual(["src/lib/settings/unknown.ts", "src/lib/settings/values.ts"]);
   });
 
   test.each(["src/lib/settings/values.ts", "src/lib/settings/unknown.ts", "src/lib/settings/document.ts"])(

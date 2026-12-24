@@ -8,7 +8,7 @@
  * `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of the event loop later, before it resolves:
  * what a test changes there reaches only a caller that waited for the check.
  */
-import type { ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
+import type { McpSettingName, ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
 import {
   type SettingReading,
   STORED_SETTINGS_KEY,
@@ -16,7 +16,9 @@ import {
   type UnknownReason,
 } from "@/lib/settings/values";
 
-type StoredTexts = Readonly<Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>>;
+export type StoredTexts = Readonly<
+  Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>
+>;
 
 /** A store that holds nothing for the AI model, for code that reads the model's settings on its way. */
 export const NOTHING_FOR_THE_MODEL: Readonly<Record<ModelSettingName, null>> = {
@@ -35,6 +37,14 @@ export const NOTHING_FOR_THE_AGENT = {
   LIBREDB_AGENT_THREAD_CONTEXT: null,
   AGENT_MODEL_TURN_TIMEOUT_MS: null,
 } as const;
+
+/** A store that holds nothing for MCP, for code that reads the status of MCP on its way. */
+export const NOTHING_FOR_MCP: Readonly<Record<McpSettingName, null>> = {
+  LIBREDB_MCP_ENABLED: null,
+  LIBREDB_MCP_URL: null,
+  LIBREDB_MCP_TOKEN_LABEL: null,
+  LIBREDB_MCP_TOKEN_TTL_DAYS: null,
+};
 
 const holder = globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader };
 

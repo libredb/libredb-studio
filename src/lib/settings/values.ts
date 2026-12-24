@@ -4,7 +4,8 @@
  * 1. its environment variable, where it is set and not blank, unchanged;
  * 2. the default, where another variable of the environment locks the setting (`lockedBy`);
  * 3. the stored settings, where a service that holds them is installed;
- * 4. the default, which its reader keeps.
+ * 4. for the MCP address, the one the npx launcher gave this start (`launcherMcpUrl`);
+ * 5. the default, which its reader keeps.
  *
  * A stored value the service cannot tell is `unknown` and never the default: the reader decides what that means for its
  * feature. The npm library, the VS Code extension and a server without stored settings install no service, so there the
@@ -30,7 +31,7 @@ export type UnknownReason =
   | "address-held";
 
 export type SettingReading =
-  | { readonly from: "environment" | "store"; readonly text: string }
+  | { readonly from: "environment" | "store" | "launcher"; readonly text: string }
   | { readonly from: "default" }
   | { readonly from: "unknown"; readonly reason: UnknownReason };
 
@@ -70,12 +71,26 @@ export function lockedBy(name: StoredSettingName): string | null {
   return decidesWhereTheKeyGoes && environmentText("LLM_API_KEY") !== undefined ? "LLM_API_KEY" : null;
 }
 
+/**
+ * The variable the npx launcher states the MCP address of its start in; Studio's own, not an operator setting. The
+ * launcher holds a copy of the name (bin/lib/launcher-utils.mjs), which tests/unit/launcher-utils.test.ts holds equal.
+ */
+export const MCP_DEFAULT_URL_ENV = "LIBREDB_MCP_DEFAULT_URL";
+
+/** The address the launcher gave, or null when it gave none or a blank one. */
+export function launcherMcpUrl(): string | null {
+  return process.env[MCP_DEFAULT_URL_ENV]?.trim() || null;
+}
+
 /** The order of precedence, with `stored` in the place of the stored settings. */
 export function settingSource(stored: SettingSource | undefined): SettingSource {
   return (name) => {
     const text = environmentText(name);
     if (text !== undefined) return { from: "environment", text };
-    return stored === undefined || lockedBy(name) !== null ? { from: "default" } : stored(name);
+    const reading: SettingReading =
+      stored === undefined || lockedBy(name) !== null ? { from: "default" } : stored(name);
+    const given = reading.from === "default" && name === "LIBREDB_MCP_URL" ? launcherMcpUrl() : null;
+    return given === null ? reading : { from: "launcher", text: given };
   };
 }
 

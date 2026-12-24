@@ -41,7 +41,7 @@ export function mcpUrlFor(hostname, port) {
 }
 
 /**
- * The variable that states the MCP address of this start (src/lib/mcp/config.ts reads it). It is a copy of
+ * The variable that states the MCP address of this start (src/lib/settings/values.ts reads it). It is a copy of
  * `MCP_DEFAULT_URL_ENV` in that module, which tests/unit/launcher-utils.test.ts holds equal to this one.
  */
 export const MCP_DEFAULT_URL_VARIABLE = "LIBREDB_MCP_DEFAULT_URL";

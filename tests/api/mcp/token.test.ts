@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
 import type { UserPayload } from "@/lib/auth";
-import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { NOTHING_FOR_MCP, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -34,7 +35,7 @@ const { verifyMcpToken } = await import("@/lib/mcp/token");
 const { resetCache } = await import("@/lib/seed");
 const fixtures = await import("../../helpers/mcp-fixtures");
 const harness = await import("../../helpers/mcp-harness");
-const { useMcpChannel } = await import("../../helpers/mcp-token");
+const { useMcpChannel, useStoredMcpChannel } = await import("../../helpers/mcp-token");
 const bearerProvider = await import("../../helpers/oidc-bearer-provider");
 const { resetBearerKeys } = await import("@/lib/oidc-bearer");
 const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
@@ -139,7 +140,7 @@ describe("GET /api/mcp/token", () => {
   });
 
   test("has the stored settings checked after the session, before it reads the channel", async () => {
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_MCP, () => {
       process.env.LIBREDB_MCP_ENABLED = "false";
     });
     try {
@@ -340,6 +341,56 @@ describe("a token signed with JWT_SECRET that is not a session", () => {
     };
     expect((await GET()).status).toBe(401);
     expect((await POST(mintRequest())).status).toBe(401);
+  });
+});
+
+const MCP_NAMES = [
+  "LIBREDB_MCP_ENABLED",
+  "LIBREDB_MCP_URL",
+  "LIBREDB_MCP_TOKEN_LABEL",
+  "LIBREDB_MCP_TOKEN_TTL_DAYS",
+] as const;
+
+describe("with the MCP settings in the store", () => {
+  test("GET answers a ready channel, and POST a token for the stored address", async () => {
+    restoreChannel();
+    restoreChannel = useStoredMcpChannel({ LIBREDB_MCP_TOKEN_TTL_DAYS: "7" });
+    await signIn("bob", "user");
+    const status = await GET();
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({
+      state: "ready",
+      problems: [],
+      url: harness.MCP_TEST_URL,
+      tokenTtlDays: 7,
+    });
+    const mint = await POST(mintRequest());
+    expect(mint.status).toBe(200);
+    const { token, url } = (await mint.json()) as { token: string; url: string };
+    expect(url).toBe(harness.MCP_TEST_URL);
+    expect(await verifyMcpToken(token)).toMatchObject({ sub: "bob", role: "user", aud: harness.MCP_TEST_URL });
+  });
+
+  // The lifetime is asked only here: the address, the label and the switch are in the environment of the second case.
+  test.each([
+    ["everything in a record that is not in force", { url: null, label: null, enabled: null }, [...MCP_NAMES]],
+    ["only the lifetime in a record that is not in force", {}, ["LIBREDB_MCP_TOKEN_TTL_DAYS" as const]],
+  ])("with %s, GET names each setting and POST answers 409 and signs nothing", async (_name, environment, names) => {
+    restoreChannel();
+    restoreChannel = useStoredMcpChannel("refused", environment);
+    await signIn("alice", "admin");
+    const status = (await (await GET()).json()) as { state: string; problems: string[] };
+    expect(status.state).not.toBe("ready");
+    expect(status.problems).toEqual([unknownSettingSentence(names, "refused")]);
+    const signs = spyOn(SignJWT.prototype, "sign");
+    try {
+      const mint = await POST(mintRequest());
+      expect(mint.status).toBe(409);
+      expect(await mint.json()).toEqual({ error: NOT_ISSUED, problems: status.problems });
+      expect(signs).not.toHaveBeenCalled();
+    } finally {
+      signs.mockRestore();
+    }
   });
 });
 

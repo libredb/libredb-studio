@@ -20,7 +20,7 @@ import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
 import { providerInEffect } from "@/lib/llm/utils/config";
-import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
+import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
@@ -31,6 +31,7 @@ import type { SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, Store
 import {
   type EditableSettingName,
   isEditableSetting,
+  isMcpSetting,
   type ListedSetting,
   type SettingName,
   SETTINGS,
@@ -42,7 +43,7 @@ import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsServ
 import { judgeStoredText } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
 import { type Problems, problemsOf } from "./validate";
-import { environmentText, lockedBy, readSetting } from "./values";
+import { environmentText, lockedBy, readSetting, type SettingReading } from "./values";
 import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
@@ -52,11 +53,6 @@ const READERS: Partial<Record<SettingName, () => string | undefined>> = {
   // Both were written into Studio when it was built (next.config.ts), whatever the environment says now.
   BASE_PATH: getBasePath,
   NEXT_PUBLIC_MONACO_VS_PATH: () => process.env.NEXT_PUBLIC_BUILT_MONACO_VS_PATH,
-};
-
-/** The settings the launcher gives a value of its own, which is in force while the environment holds none. */
-const LAUNCHER_VALUES: Partial<Record<SettingName, () => string | null>> = {
-  LIBREDB_MCP_URL: launcherMcpUrl,
 };
 
 /** The settings whose default depends on the model provider, each with its default for every provider. */
@@ -105,7 +101,7 @@ const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
 /** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_AGENT_ENABLED: agentHoldSentence,
-  LIBREDB_MCP_ENABLED: mcpHoldProblem,
+  LIBREDB_MCP_ENABLED: () => mcpHold()?.problem ?? null,
   STORAGE_PROVIDER: storageProviderProblem,
 };
 
@@ -216,6 +212,13 @@ function editedColumns(name: EditableSettingName, byDefault: string | null, fact
   };
 }
 
+/** The value in force of a setting the page does not edit; of these the store holds only those of MCP. */
+function readingOf(name: SettingName): SettingReading {
+  if (isMcpSetting(name)) return readSetting(name);
+  const text = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
+  return text === null ? { from: "default" } : { from: "environment", text };
+}
+
 function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   const { name } = setting;
   const defaultsByProvider = PROVIDER_DEFAULTS[name] ?? null;
@@ -235,18 +238,21 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
     control: setting.control ?? null,
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts), ...held };
-  const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
-  const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
+  const reading = readingOf(name);
   const edited = { lockedBy: null, stored: null, problem: limiterSentence(name), ...held };
-  if (set === null) {
+  if (reading.from === "unknown") {
+    const unknown = unknownSettingSentence(name, reading.reason);
+    return { ...row, ...edited, source: "unknown", value: null, isSet: false, problem: unknown };
+  }
+  if (reading.from === "default") {
     return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
   }
   return {
     ...row,
     ...edited,
-    source: own === null ? "launcher" : facts.generated.has(name) ? "generated" : "environment",
+    source: facts.generated.has(name) ? "generated" : reading.from,
     // The browser's scripts hold what the build wrote, so there is nothing to keep back.
-    value: !secret && (row.fixedAtBuild || mayBeShown(set)) ? set : null,
+    value: !secret && (row.fixedAtBuild || mayBeShown(reading.text)) ? reading.text : null,
     isSet: true,
   };
 }

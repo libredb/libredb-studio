@@ -17,13 +17,14 @@ import { bootstrapAuth, forgetAuthSecretOrigins } from "@/lib/auth-bootstrap";
 import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, resolveConfig } from "@/lib/llm/utils/config";
-import { MCP_DEFAULT_URL_ENV, mcpChannelStatus, readMcpSwitch, readMcpTokenTtlDays } from "@/lib/mcp/config";
+import { mcpChannelStatus, readMcpSwitch, readMcpTokenTtlDays } from "@/lib/mcp/config";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import type { SettingRow } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { settingsAnswer } from "@/lib/settings/screen";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
 
