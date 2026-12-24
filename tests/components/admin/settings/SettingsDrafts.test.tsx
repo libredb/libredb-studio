@@ -142,7 +142,8 @@ async function shown() {
   // What has just been drawn listens only once its effects have run.
   await act(async () => {});
   document.dispatchEvent(new window.Event("visibilitychange"));
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Turns of the event loop and no span of time, which a busy machine can let go by without running any of this.
+  for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
 }
 
 const asks = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
