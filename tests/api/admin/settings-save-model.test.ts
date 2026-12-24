@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
+import { ownAddress } from "@/lib/llm/model-defaults";
 import type { SettingRow, SettingsAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
@@ -375,6 +376,21 @@ describe("control 3.52: the key after a save", () => {
     await save({ startOver: true, set: {} });
     holdsNoKey();
     expect(newest()).toMatchObject({ action: "discard", values: {}, changed: [P, U, K] });
+  });
+
+  test.each<[string, Texts, Texts]>([
+    ["alone, for the default provider", {}, {}],
+    ["with the default provider and its own address", { [P]: "gemini", [U]: ownAddress("gemini") as string }, {}],
+    ["for a provider and an address of the environment", {}, { [P]: "openai", [U]: PROXY }],
+  ])("discarding removes a key that opens without any stored value: %s", async (_which, values, variables) => {
+    Object.assign(process.env, variables);
+    await save({ set: { ...values, [K]: aKey(), [UPLOAD]: "5" } });
+    store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
+    await save({ startOver: true, set: {} });
+    holdsNoKey();
+    expect(newest()).toMatchObject({ action: "discard", values: {} });
+    expect(newest().changed).toContain(K);
+    expect(audit.getServerAuditBuffer().getRecent(1)[0].settings?.split(", ")).toContain(K);
   });
 });
 

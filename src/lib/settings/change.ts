@@ -180,7 +180,9 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
     if (given || !Object.hasOwn(before, name)) problems[name] = problem;
   }
 
-  const goes = typedKey !== undefined || unset.includes(MODEL_KEY);
+  // A discard keeps nothing, though a key can open for the environment and the defaults too.
+  const isDiscard = startOver && Object.keys(set).length === 0;
+  const goes = typedKey !== undefined || unset.includes(MODEL_KEY) || isDiscard;
   const key = goes ? "removed" : keyAfter(held, startOver ? null : held.values, values);
   // Starting over keeps nothing nobody asked for, so a sealed row that no record names goes too.
   const keeps = (name: string) => (name === MODEL_KEY ? key === "stays" || (key === "none" && !startOver) : !startOver);
