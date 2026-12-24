@@ -248,8 +248,7 @@ A save that changes the address in force and names no label replaces the stored 
 A label in `set` is stored as it was typed, and typing one that was used before accepts the unexpired tokens of its time again.
 Starting over keeps a label only where it is the one this Studio holds, the refused record shows the same one and the address in force stays, and replaces any other; a record of a newer Studio shows none.
 A replaced label is part of the version, the audit event and the answer like any changed setting, and where no label is stored none is added.
-While a variable holds the label, Studio cannot replace it: an address that was used before accepts the unexpired tokens of its time again.
-Change the variable to end them.
+While a variable holds the label, Studio cannot replace it ([MCP.md](MCP.md#getting-a-token)).
 The address in force is that of the server that carries out the change: where the servers of one store have different variables, type a new label to end the tokens.
 
 A save answers for the texts it changes: what is wrong with a variable, or was wrong before, stays on its row and holds nothing up.
