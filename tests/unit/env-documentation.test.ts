@@ -243,6 +243,12 @@ describe("environment variable documentation", () => {
     const passed = [...compose.matchAll(/^ +- (LLM_[A-Z_]+)=(.*)$/gm)].map(([, name, value]) => ({ name, value }));
     expect(passed.map(({ name }) => name)).toContain("LLM_API_KEY");
     expect(passed.filter(({ name, value }) => value !== `\${${name}:-}`)).toEqual([]);
+
+    // The lines of the example are comments, and removing the sign must not choose a model either.
+    const example = readFileSync(path.join(ROOT, "docker-compose.example.yml"), "utf8");
+    const offered = [...example.matchAll(/^ +# (LLM_[A-Z_]+): \$\{\1(?::-([^}]*))?\}/gm)];
+    expect(offered.map(([, name]) => name)).toContain("LLM_PROVIDER");
+    expect(offered.filter(([, , byDefault]) => byDefault).map(([line]) => line.trim())).toEqual([]);
   });
 
   test("no allowlisted name is also documented", () => {
