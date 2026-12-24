@@ -158,7 +158,7 @@ describe("GeminiProvider", () => {
     });
 
     test.each([
-      ["text in front of an event", `: ping\n\n${event({ candidates: [textCandidate("lost")] })}`, "Failed to parse"],
+      ["text in front of an event", `:\n\n${event({ candidates: [textCandidate("lost")] })}`, "Failed to parse"],
       ["an event that is null", event(null), "The answer has a shape Gemini does not have"],
     ])("%s ends the answer with an error", async (_, body, sentence) => {
       fetchSpy.mockResolvedValue(answer(body));

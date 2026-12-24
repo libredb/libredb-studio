@@ -11,7 +11,9 @@ beforeAll(async () => {
 });
 afterAll(() => servers.stop());
 
-const CONFIG: LLMConfig = { provider: "custom", model: "m", apiKey: `Key-${randomUUID()}` };
+/** Capital letters in place of the digits, so that no part of the key reads the same in the small letters of a host. */
+const apiKey = randomUUID().replace(/\d/g, "x").toUpperCase();
+const CONFIG: LLMConfig = { provider: "custom", model: "m", apiKey };
 
 let warned: ReturnType<typeof spyOn>;
 beforeEach(() => {
@@ -235,8 +237,7 @@ describe("the log of a redirect", () => {
     ["the key", (key: string) => key],
     ["a part of the key", (key: string) => key.slice(3, 20)],
   ])("does not show %s in a host name, as the next origin or as the one before it", async (_, shown) => {
-    const key = CONFIG.apiKey as string;
-    const named = shown(key);
+    const named = shown(apiKey);
     await follow("https://h.test/a", [redirectTo(`https://x${named}.g.test/b`), redirectTo("https://g.test/c")]);
     expect(warned).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(warned.mock.calls).toLowerCase()).not.toContain(named.toLowerCase());
