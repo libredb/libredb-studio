@@ -205,6 +205,19 @@ describe("appFetch session-ended notice", () => {
     expect(response.bodyUsed).toBe(false);
   });
 
+  test("the handler registered last is called, and the one before it again once that is removed", async () => {
+    const layout = mock(() => {});
+    const page = mock(() => {});
+    unregister = onSessionEnded(layout);
+    const removePage = onSessionEnded(page);
+    await respondWith(json(401, sessionRequiredBody("Session expired. Sign in again.")));
+    expect([layout.mock.calls.length, page.mock.calls.length]).toEqual([0, 1]);
+
+    removePage();
+    await respondWith(json(401, sessionRequiredBody("Session expired. Sign in again.")));
+    expect([layout.mock.calls.length, page.mock.calls.length]).toEqual([1, 1]);
+  });
+
   test("reportSessionEnded calls the registered handler, and does nothing without one", () => {
     reportSessionEnded();
     const handler = mock(() => {});

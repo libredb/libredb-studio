@@ -40,18 +40,20 @@ export function currentAppPath(): string {
  */
 export const SESSION_REQUIRED_CODE = "AUTH_REQUIRED";
 
-let sessionEndedHandler: (() => void) | null = null;
+const sessionEndedHandlers: (() => void)[] = [];
 
 /**
  * Registers what the page does when an API call reports that the session has ended, and returns
- * the function that removes it. Only the standalone app registers one (its root layout). An
- * application that embeds the published components and handles sign-in itself registers nothing,
- * and a 401 then reaches its own code untouched, as before.
+ * the function that removes it. The handler registered last is the one called: the standalone app
+ * registers one for every page (its root layout), and a page that holds typed text puts its own
+ * before it for as long as it does. An application that embeds the published components and
+ * handles sign-in itself registers nothing, and a 401 then reaches its own code untouched, as before.
  */
 export function onSessionEnded(handler: () => void): () => void {
-  sessionEndedHandler = handler;
+  sessionEndedHandlers.push(handler);
   return () => {
-    if (sessionEndedHandler === handler) sessionEndedHandler = null;
+    const at = sessionEndedHandlers.lastIndexOf(handler);
+    if (at !== -1) sessionEndedHandlers.splice(at, 1);
   };
 }
 
@@ -61,7 +63,7 @@ export function onSessionEnded(handler: () => void): () => void {
  * without one.
  */
 export function reportSessionEnded(): void {
-  sessionEndedHandler?.();
+  sessionEndedHandlers.at(-1)?.();
 }
 
 /**
@@ -71,14 +73,14 @@ export function reportSessionEnded(): void {
  * and never throws: a body that is not JSON is simply not that answer.
  */
 async function noticeSessionEnded(response: Response): Promise<void> {
-  if (response.status !== 401 || sessionEndedHandler === null) return;
+  if (response.status !== 401 || sessionEndedHandlers.length === 0) return;
   let body: unknown;
   try {
     body = await response.clone().json();
   } catch {
     return;
   }
-  if ((body as { code?: unknown } | null)?.code === SESSION_REQUIRED_CODE) sessionEndedHandler?.();
+  if ((body as { code?: unknown } | null)?.code === SESSION_REQUIRED_CODE) reportSessionEnded();
 }
 
 /**
