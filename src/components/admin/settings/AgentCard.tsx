@@ -138,6 +138,7 @@ export function AgentCard({
   settings: readonly EditedRow[];
   edit: AdminSettings;
   isOff: boolean;
+  action?: ReactNode;
   answer: SettingsAnswer;
   /** The id of the heading of the AI model's card. */
   modelCard: string;
