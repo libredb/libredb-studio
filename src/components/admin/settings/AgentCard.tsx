@@ -14,11 +14,11 @@ const TURN_TIMEOUT = "AGENT_MODEL_TURN_TIMEOUT_MS";
 const FIELD_ORDER = [AGENT, OWN_CONNECTIONS, "LIBREDB_AGENT_THREAD_CONTEXT", TURN_TIMEOUT];
 
 const AGENT_OFF =
-  "Once saved, a question under way ends before its next request to the model or its next session on the database, what was answered stays, and everybody has the agent back when it is on again.";
+  "Once saved, a question under way ends before its next request to the model or its next session on the database. What was answered stays. Everybody has the agent back when it is on again.";
 const OWN_CONNECTIONS_OFF =
   "Once saved, the agent and MCP leave these connections alone: a question under way on one ends at its next step, and its owner keeps what was answered.";
 const OWN_CONNECTIONS_ON =
-  "Once saved, the agent may use the connections people keep on the server, and MCP those they ticked for it, each for its owner alone. A question on one sends the model what it sends on any other connection, such as names from the schema and, where the question may read them, rows and what the server reports about its activity.";
+  "Once saved, the agent may use the connections people keep on the server. MCP may use those of them that people ticked for it. Both use a connection for its owner alone. A question on such a connection sends the model what it sends on any other connection, such as names from the schema and, where the question may read them, rows and what the server reports about its activity.";
 
 const withFullStop = (sentence: string) => (sentence.endsWith(".") ? sentence : `${sentence}.`);
 
@@ -123,7 +123,7 @@ function AgentState({ answer, modelCard, isOff }: { answer: SettingsAnswer; mode
 
   return agent.on ? (
     <p className="p-4 text-sm break-words text-success">
-      {`Ready. People can ask the agent about the operator's connections${reachOf(answer) === "own" ? " and about their own" : ""}.`}
+      {`On. People can ask the agent about the operator's connections${reachOf(answer) === "own" ? " and about their own" : ""}.`}
     </p>
   ) : (
     <p className="p-4 text-sm break-words text-warning">{reason()}</p>

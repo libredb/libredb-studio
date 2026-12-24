@@ -181,8 +181,8 @@ describe("the card", () => {
 });
 
 describe("the first line", () => {
-  const OPERATORS = "Ready. People can ask the agent about the operator's connections.";
-  const AND_OWN = "Ready. People can ask the agent about the operator's connections and about their own.";
+  const OPERATORS = "On. People can ask the agent about the operator's connections.";
+  const AND_OWN = "On. People can ask the agent about the operator's connections and about their own.";
 
   test.each<[Record<string, string>, Record<string, string>]>([
     [{}, {}],
@@ -392,7 +392,7 @@ describe("a switch before it is saved", () => {
     expect(region?.textContent).toBe("");
     await choose("Agent", "Off");
     expect(region?.textContent).toBe(
-      "Once saved, a question under way ends before its next request to the model or its next session on the database, what was answered stays, and everybody has the agent back when it is on again.",
+      "Once saved, a question under way ends before its next request to the model or its next session on the database. What was answered stays. Everybody has the agent back when it is on again.",
     );
     expect(described(field("Agent"))).toContain("Once saved, a question under way ends");
     reply = { json: over({ saved: { [AGENT]: "false" } }, { ...version(4), ...off(null) }) };
@@ -418,7 +418,9 @@ describe("a switch before it is saved", () => {
     const { choose, field } = await card(over());
     await choose("AI on users' connections", "On");
     const words = described(field("AI on users' connections"));
-    expect(words).toContain("each for its owner alone");
+    expect(words).toContain(
+      "Once saved, the agent may use the connections people keep on the server. MCP may use those of them that people ticked for it. Both use a connection for its owner alone.",
+    );
     expect(words).toContain(
       "such as names from the schema and, where the question may read them, rows and what the server reports about its activity.",
     );

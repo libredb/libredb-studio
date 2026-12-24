@@ -20,9 +20,9 @@ Configuring a model is the opt-in.
 `true`, `on` or `1` are accepted and mean the default, which cannot conjure a model.
 Any other value is logged as a warning and ignored.
 
-With server storage, an administrator changes four settings on **Admin, Settings**, under **Agent**, without a restart: the agent's switch, AI on users' connections, the conversation context and the longest wait for one answer of the model.
+With server storage, an administrator changes four settings on **Admin, Settings**, under **Agent**, without a restart: the agent's switch, AI on users' connections, the conversation context and the model call timeout, which is how long Studio waits for one answer of the model.
 The first line of the card says whether the agent runs or what is in its way.
-Before a switch is saved, the card says what turning it does.
+Before a save, the card says what turning the agent off does, and what turning AI on users' connections on or off does.
 A variable in the environment wins and closes its field.
 People who have Studio open see the agent come or go after they load the page again.
 
@@ -637,7 +637,7 @@ What a user lost:
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
 | `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether the model is sent the earlier questions of a conversation. |
 | `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on; also a field on **Admin, Settings**. |
-| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
+| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | The model call timeout: how long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
 | `WORKFLOW_LOCAL_DATA_DIR` | `.workflow-data` | Where the `local` backend writes. |
