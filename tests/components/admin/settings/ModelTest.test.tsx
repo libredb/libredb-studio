@@ -353,6 +353,22 @@ describe("Load again", () => {
   });
 });
 
+test.each<[string, Model]>([
+  ["address", { saved: { ...OPENAI.saved, LLM_API_URL: "http://models.test/v1" } }],
+  ["provider", { saved: { LLM_PROVIDER: "gemini", LLM_MODEL: "model-g" } }],
+])("a key typed before somebody saved another %s is in no test of it", async (_which, model) => {
+  const key = randomUUID();
+  const { type, press, region, field, inside } = await card();
+  type("API key", key);
+  await press(refusal(409, "settings-conflict", "Nothing was tested: the stored settings are at version 4 now."));
+  page = over(model, version(4));
+  fireEvent.click(inside.getByRole("button", { name: "Load again" }));
+  await waitFor(() => expect(region.textContent).toStartWith("Version 4"));
+  expect(field("API key").value).toBe("");
+  await press(found("ready", "It works."));
+  expect(tests[1].body).toEqual({ ...NOTHING_SENT, baseVersion: 4 });
+});
+
 describe("while a test runs", () => {
   test("a second click sends nothing, and Save stays possible", async () => {
     const { button, region, start, type, inside } = await card();
