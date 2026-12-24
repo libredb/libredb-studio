@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import { getAgentRunService } from "@/lib/agent/runtime";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
+import { agentNotEnabled, agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { guardRoute } from "@/lib/api/require-session";
 import { sessionPrincipal } from "@/lib/session-principal";
@@ -20,9 +20,8 @@ export async function GET(req: Request) {
     request: req,
   });
   if ("response" in guard) return guard.response;
-  if (!isAgentRuntimeEnabled()) {
-    return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
-  }
+  const off = agentOff(agentNotEnabled);
+  if (off !== null) return off;
 
   const page = historyPageRequest(req);
   if ("refusal" in page) return NextResponse.json({ error: page.refusal }, { status: 400 });

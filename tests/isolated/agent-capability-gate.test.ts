@@ -304,6 +304,19 @@ describe("the model gate on the start path", () => {
     expect(probeAgentModel).not.toHaveBeenCalled();
   });
 
+  test.each(["planning", "agent"] as const)(
+    "an unknown setting stops a %s run before a server is asked",
+    async (mode) => {
+      const unknown = new LLMConfigError("The stored settings are not in force.", undefined, "settings_unknown");
+      createAgentModel.mockImplementation(async () => {
+        throw unknown;
+      });
+
+      await expect(admitAgentModel(mode)).rejects.toBe(unknown);
+      expect(probeAgentModel).not.toHaveBeenCalled();
+    },
+  );
+
   test("a planning run whose model cannot be built is admitted the same way", async () => {
     createAgentModel.mockImplementationOnce(async () => {
       throw new LLMConfigError("Gemini API key is required", "gemini");

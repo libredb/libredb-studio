@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { isAgentRuntimeEnabled } from "@/lib/agent/config";
 import type { AgentRunService, AgentRunStatusReport } from "@/lib/agent/run-service";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { getAgentRunService } from "@/lib/agent/runtime";
+import { agentOff } from "@/lib/api/agent-off";
 import type { ApiErrorResponse } from "@/lib/api/error-body";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { guardRoute } from "@/lib/api/require-session";
@@ -78,7 +78,8 @@ export async function accessAgentRun(opts: {
     request: opts.request,
   });
   if ("response" in guard) return guard;
-  if (!isAgentRuntimeEnabled()) return { response: notFound() };
+  const off = agentOff(notFound);
+  if (off !== null) return { response: off };
 
   const service = await getAgentRunService();
 

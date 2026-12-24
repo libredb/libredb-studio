@@ -165,6 +165,13 @@ The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
 
+## While a setting of the model is not known
+
+When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.
+The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
+The agent routes give this answer to every signed-in person before they look anything up, so it does not say whether a run or a conversation exists.
+`/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
+
 ## What the model's server said
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.

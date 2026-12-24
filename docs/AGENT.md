@@ -41,10 +41,15 @@ The reasons, one per operator action:
 | `ACCESS_REVIEW_HOLD` | The Kubernetes access review or a sign-in mode other than `local` or `oidc` is on. |
 | `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, or the runtime setting `agent.enabled` is false. |
 | `NO_MODEL_CONFIGURED` | No valid `LLM_*` configuration; the detail names the problem. |
+| `SETTINGS_UNKNOWN` | Studio does not know the value of a stored setting of the model; the detail names the setting and what to do. |
 | `LEDGER_UNAVAILABLE` | The ledger directory cannot be created or written; point `WORKFLOW_LOCAL_DATA_DIR` at a writable one. |
 | `LEDGER_INCOMPATIBLE` | The ledger already there was written by a release this one cannot read; move it aside. |
 | `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
+
+While the reason is `SETTINGS_UNKNOWN`, no model server is asked anything.
+The other agent routes answer 503 with that sentence, so an open conversation stays in the panel.
+A question that was already accepted when the setting became unknown ends as failed with the reason `internal`, and the server log names the setting.
 
 ## The context window
 

@@ -8,6 +8,7 @@ import {
   AGENT_THREAD_CONTEXT_ENV,
   AGENT_WORLD_TARGET_ENV,
   AgentConfigError,
+  agentSettingsUnknown,
   isThreadContextEnabled,
   getAgentRuntimeConfig,
   isAgentHeldByGovernance,
@@ -21,7 +22,9 @@ import {
 import * as runtimeSettings from "@/lib/governance/settings";
 import { validateSettings } from "@/lib/governance/settings";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { grantedSnapshot } from "../../../helpers/governance/granted-snapshot";
+import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../../helpers/stored-settings";
 
 /**
  * The LLM keys are in this list because availability is DERIVED from them since
@@ -237,6 +240,61 @@ describe("resolveAgentAvailability", () => {
     expect(availability).toMatchObject({ available: false, reason: "NO_MODEL_CONFIGURED" });
     expect(String((availability as { detail: string }).detail)).toContain("LLM_API_KEY");
     expect(fs.existsSync(dataDir)).toBe(false);
+  });
+
+  test("an unknown setting of the model is a reason of its own, and creates no ledger directory", async () => {
+    const dataDir = path.join(freshLedgerDir(), "workflow");
+    process.env.WORKFLOW_LOCAL_DATA_DIR = dataDir;
+    configureModel();
+    for (const name of ["LLM_MODEL", "LLM_CONTEXT_WINDOW"] as const) {
+      const remove = useStoredSettings({ ...NOTHING_FOR_THE_MODEL, [name]: { unknown: "unread" } });
+      try {
+        const sentence = unknownSettingSentence(name, "unread");
+        expect(await resolveAgentAvailability()).toEqual({
+          available: false,
+          reason: "SETTINGS_UNKNOWN",
+          detail: sentence,
+        });
+        expect(isAgentRuntimeEnabled()).toBe(false);
+        expect(agentSettingsUnknown()).toBe(sentence);
+      } finally {
+        remove();
+      }
+    }
+    expect(fs.existsSync(dataDir)).toBe(false);
+  });
+
+  test("a missing key stays a missing model where the stored settings are known", async () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+    try {
+      expect(await resolveAgentAvailability()).toMatchObject({ reason: "NO_MODEL_CONFIGURED" });
+      expect(agentSettingsUnknown()).toBeNull();
+    } finally {
+      remove();
+    }
+  });
+
+  test("the switch comes before an unknown setting", async () => {
+    const remove = useStoredSettings("refused");
+    try {
+      process.env[AGENT_ENABLED_ENV] = "false";
+      expect(await resolveAgentAvailability()).toMatchObject({ reason: "OPERATOR_DISABLED" });
+      expect(agentSettingsUnknown()).toBeNull();
+    } finally {
+      remove();
+    }
+  });
+
+  test("the hold comes before an unknown setting", async () => {
+    const remove = useStoredSettings("refused");
+    process.env.KUBERNETES_ACCESS_REVIEW = "true";
+    try {
+      expect(await resolveAgentAvailability()).toMatchObject({ reason: "ACCESS_REVIEW_HOLD" });
+      expect(agentSettingsUnknown()).toBeNull();
+    } finally {
+      delete process.env.KUBERNETES_ACCESS_REVIEW;
+      remove();
+    }
   });
 
   test.each(["gemini", "openai", "ollama", "custom"])(
@@ -922,6 +980,17 @@ describe("getAgentRuntimeConfig", () => {
 
   test("reports disabled when no model is configured, so nothing builds a world for an AI-less server", () => {
     expect(getAgentRuntimeConfig()).toEqual({ enabled: false });
+  });
+
+  test("keeps the backend while a setting of the model is unknown, so a run that began can be ended", () => {
+    const remove = useStoredSettings("refused");
+    try {
+      expect(getAgentRuntimeConfig()).toEqual({ enabled: true, backend: "local" });
+      process.env[AGENT_ENABLED_ENV] = "false";
+      expect(getAgentRuntimeConfig()).toEqual({ enabled: false });
+    } finally {
+      remove();
+    }
   });
 
   test("reports the local backend when a model is configured and no backend is", () => {

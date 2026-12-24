@@ -16,7 +16,7 @@ import { settingsUpToDate } from "@/lib/settings/values";
  * statically prerendered, and the operator sets these variables on the container.
  *
  * This route owns **the whole answer**, and it is the only place that can. T5 kept
- * `isAgentRuntimeEnabled()` synchronous for its five in-request callers, so that
+ * `isAgentRuntimeEnabled()` synchronous for its in-request callers, so that
  * function answers the flag and the model configuration; the second condition — that
  * the durable ledger has a writable path — is I/O, and this handler is already async
  * and already forbidden from failing on a misconfiguration.
