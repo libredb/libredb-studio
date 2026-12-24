@@ -158,8 +158,8 @@ export interface SettingsRecord {
 export interface FeatureState {
   readonly on: boolean;
   /**
-   * What is missing or keeps it off, for the AI model without where to set it. Null while it is on, and for the agent and
-   * MCP also while only their switch keeps them off.
+   * What is missing or keeps it off, for the AI model without where to set it. Null while it is on, for the agent
+   * also while its switch is off and nothing holds it, whatever else it lacks, and for MCP while only its switch is off.
    */
   readonly sentence: string | null;
 }

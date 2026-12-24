@@ -4,17 +4,29 @@
  */
 import "../../../setup-dom";
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { customConnectionsAllowed } from "@/lib/config/custom-connections";
+import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
   GOVERNANCE_HOLD_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
 import type { SettingRow, SettingsAnswer, SettingsSave } from "@/lib/settings/answer";
+import { SETTINGS } from "@/lib/settings/definitions";
+import { settingsAnswer as answerOfServer } from "@/lib/settings/screen";
+import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import * as factory from "@/lib/storage/factory";
+import type { SealedStorageProvider } from "@/lib/storage/types";
+import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
   agentRows,
@@ -26,6 +38,7 @@ import {
   settingsAnswer,
   settingsRecord,
 } from "../../../helpers/settings-answer";
+import { changedOutsideStudio, settingsRecord as storedRecord } from "../../../helpers/settings-record";
 
 const AGENT = "LIBREDB_AGENT_ENABLED";
 const OWN = "LIBREDB_AI_ON_USER_CONNECTIONS";
@@ -70,7 +83,7 @@ async function card(answer: SettingsAnswer) {
     await waitFor(() => expect(sent).toHaveLength(before + 1));
     await waitFor(() => expect(form.querySelector(".animate-spin")).toBeNull());
   };
-  const state = () => form.querySelector("h3 + p")?.textContent;
+  const state = () => form.querySelector("p")?.textContent;
   return { view, form, inside, field, choose, submit, state };
 }
 
@@ -78,6 +91,31 @@ async function card(answer: SettingsAnswer) {
 function described(field: HTMLElement): string {
   const ids = field.getAttribute("aria-describedby")?.split(" ") ?? [];
   return ids.map((id) => document.getElementById(id)?.textContent ?? `(no element ${id})`).join("\n");
+}
+
+const environment = { ...process.env };
+const ledger = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-agent-card-"));
+const opened = spyOn(factory, "getStorageProvider");
+const MODEL = { LLM_PROVIDER: "ollama" };
+
+/** What the server itself answers with these variables, and with `saved` as its stored settings. */
+async function served(
+  variables: Readonly<Record<string, string>>,
+  saved: Readonly<Record<string, string>> = {},
+  refused = false,
+): Promise<SettingsAnswer> {
+  for (const { name } of SETTINGS) delete process.env[name];
+  Object.assign(process.env, { STORAGE_PROVIDER: "sqlite", WORKFLOW_LOCAL_DATA_DIR: ledger }, variables);
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  resetStorageEncryptionKey();
+  const store = new FakeSettingsStore();
+  const row = storedRecord(1, { values: { ...MODEL, ...saved } });
+  store.rows = [refused ? changedOutsideStudio(row, "ollama", "custom") : row];
+  opened.mockImplementation(async () => store as unknown as SealedStorageProvider);
+  installStoredSettings(
+    process.env.STORAGE_PROVIDER === "local" ? null : createStoredSettings({ open: async () => store }),
+  );
+  return answerOfServer({ role: "admin", username: "admin" });
 }
 
 beforeEach(() => {
@@ -88,6 +126,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   restoreGlobalFetch();
+  installStoredSettings(null);
+  opened.mockReset();
+  process.env = { ...environment };
+  resetStorageEncryptionKey();
 });
 
 describe("the card", () => {
@@ -132,13 +174,30 @@ describe("the card", () => {
     const words = described(field("Model call timeout"));
     expect(words).toContain("150000 milliseconds, 2 minutes 30 seconds");
     expect(words).toContain("Default: 90000 milliseconds, 1 minute 30 seconds");
-    expect(words).toContain("From 1 to 179999 milliseconds.");
+    expect(words).toContain(
+      "From 1 to 179999 milliseconds. A model on a machine of your own can need more than the default.",
+    );
   });
 });
 
 describe("the first line", () => {
-  test("the agent works", async () => {
-    expect((await card(over())).state()).toBe("Ready. Everybody who signs in can ask the agent.");
+  const OPERATORS = "Ready. People can ask the agent about the operator's connections.";
+  const AND_OWN = "Ready. People can ask the agent about the operator's connections and about their own.";
+
+  test.each<[Record<string, string>, Record<string, string>]>([
+    [{}, {}],
+    [{}, { [OWN]: "true" }],
+    [{ [OWN]: " YES " }, {}],
+    [{ [OWN]: "maybe" }, {}],
+    [{ [OWN]: "false" }, { [OWN]: "true" }],
+    [{ ALLOW_CUSTOM_CONNECTIONS: "false" }, { [OWN]: "true" }],
+    [{ STORAGE_PROVIDER: "local", LLM_PROVIDER: "ollama", [OWN]: "true" }, {}],
+  ])("the agent works, and says about whose connections: %j, saved %j", async (variables, saved) => {
+    const answer = await served(variables, saved);
+    const isOwn = ownConnectionsAvailability().available;
+    const { state, form } = await card(answer);
+    expect(state()).toBe(isOwn ? AND_OWN : OPERATORS);
+    expect(form.querySelector("p")?.className).toContain("text-success");
   });
 
   test("a missing model leads to its card, whose sentence is not repeated", async () => {
@@ -166,6 +225,16 @@ describe("the first line", () => {
     expect(closed.state()).toBe("The agent is off.");
   });
 
+  test("a switch that is off does not promise that the switch is enough where the model is not ready", async () => {
+    const needs = "It also needs the AI model, which is not ready. Go to AI model";
+    const saved = await card(await served({}, { [AGENT]: "false", LLM_PROVIDER: "openai" }));
+    expect(saved.state()).toBe(`The agent is off. Choose On and save to turn it on. ${needs}`);
+    expect(saved.inside.getByRole("link", { name: "Go to AI model" })).not.toBeNull();
+    saved.view.unmount();
+    const variable = await card(await served({ [AGENT]: "false" }, { LLM_PROVIDER: "openai" }));
+    expect(variable.state()).toBe(`The agent is off: the environment of the server switches it off. ${needs}`);
+  });
+
   test("a context window that is too small is said with the way to it", async () => {
     const small = "LLM_CONTEXT_WINDOW is set to 16,383 tokens. The agent starts at 16,384.";
     const { state } = await card(over({}, off(small)));
@@ -184,59 +253,128 @@ describe("the first line", () => {
     expect(state()).toBe("The agent does not run: the agent's durable ledger cannot be written at /x.");
   });
 
-  test("a switch whose stored value is not known says it at its field alone", async () => {
-    const problem = `The stored value of ${AGENT} cannot be used. An administrator can change it on Admin, Settings.`;
-    const rows = agentRows({ saved: { [AGENT]: "maybe" } }).map((row): SettingRow =>
-      row.name === AGENT ? { ...row, source: "unknown", value: null, problem } : row,
-    );
-    const { state, field, form, choose, submit } = await card(over(rows, off(problem)));
+  test("a switch whose stored value cannot be used says it at its field alone", async () => {
+    const { state, field, form, choose, submit } = await card(await served({}, { [AGENT]: "maybe" }));
     expect(state()).toBe("The agent does not run. Its switch below says why.");
-    expect(form.textContent?.split(problem)).toHaveLength(2);
-    expect(field("Agent").textContent).toBe("maybe");
+    const problem = "Studio cannot use the stored value, and does not show it. Choose true or false.";
+    expect(described(field("Agent"))).toContain(problem);
+    expect(form.textContent?.match(/stored value/g)).toHaveLength(1);
+    expect(form.textContent).not.toContain("An administrator can change it");
     expect(field("Agent").disabled).toBe(false);
     await choose("Agent", "On");
     await submit();
-    expect(sent).toEqual([{ baseVersion: 3, set: { [AGENT]: "true" }, unset: [] }]);
+    expect(sent).toEqual([{ baseVersion: 1, set: { [AGENT]: "true" }, unset: [] }]);
+  });
+
+  test("a record that is not in force is said at the switch, also while the model is not ready for it", async () => {
+    const answer = await served({}, { [AGENT]: "true" }, true);
+    expect(answer.states.ai.on).toBe(false);
+    expect((await card(answer)).state()).toBe("The agent does not run. Its switch below says why.");
   });
 });
 
 describe("what holds the agent off", () => {
-  /** As the server answers it: the variable of the hold keeps the switch out of force, and what is saved stays shown. */
-  const held = (hold: string, limits: Limits = {}) => {
-    const lockedBy = hold.split(" ")[0]!;
-    const rows = agentRows(limits).map((row) => (row.name === AGENT ? { ...row, lockedBy, problem: `${hold}.` } : row));
-    return over(rows, off(hold));
-  };
+  const REVIEW = { KUBERNETES_ACCESS_REVIEW: "on" };
+  const HELD_BY_REVIEW = "Without effect while KUBERNETES_ACCESS_REVIEW holds the agent off.";
+  const REMOVE_OWN = "Remove it: the saved value of AI on users' connections";
 
-  test.each([[GOVERNANCE_HOLD_SENTENCE], [ACCESS_REVIEW_HOLD_SENTENCE], [SIGN_IN_MODE_HOLD_SENTENCE]])(
-    "closes both switches and is said once: %s",
-    async (hold) => {
-      const { view, state, field, inside } = await card(held(hold));
-      expect(state()).toBe("The agent does not run. Its switch below says why.");
-      expect(described(field("Agent"))).toContain(`${hold}.`);
-      expect(described(field("AI on users' connections"))).toContain("Without effect while the agent is held off.");
-      expect(LABELS.map((label) => field(label).disabled)).toEqual([true, true, false, false]);
-      expect(inside.queryByRole("button", { name: /^Remove it/ })).toBeNull();
-      const words = view.getAllByRole("form")[1]?.textContent;
-      expect(words?.split(hold)).toHaveLength(2);
-      expect(words).not.toContain("Set by");
-      expect(field("Agent").textContent).toBe("Default: On");
-    },
-  );
+  test.each<[string, Record<string, string>, boolean]>([
+    // Governance makes the whole page read-only.
+    [GOVERNANCE_HOLD_SENTENCE, { GOVERNANCE_SOURCE: "postgres" }, true],
+    [ACCESS_REVIEW_HOLD_SENTENCE, REVIEW, false],
+    [SIGN_IN_MODE_HOLD_SENTENCE, { NEXT_PUBLIC_AUTH_PROVIDER: "openshift", KUBERNETES_ACCESS_REVIEW: "off" }, false],
+  ])("closes both switches and is said once: %s", async (hold, variables, isReadOnly) => {
+    const { form, state, field, inside } = await card(await served(variables));
+    const [variable] = Object.keys(variables);
+    expect(state()).toBe("The agent does not run. Its switch below says why.");
+    expect(described(field("Agent"))).toContain(`${hold}.`);
+    expect(described(field("AI on users' connections"))).toContain(
+      `Without effect while ${variable} holds the agent off.`,
+    );
+    expect(LABELS.map((label) => field(label).disabled)).toEqual([true, true, isReadOnly, isReadOnly]);
+    expect(inside.queryByRole("button", { name: /^Remove it/ })).toBeNull();
+    expect(form.textContent?.split(hold)).toHaveLength(2);
+    expect(form.textContent).not.toContain("Set by");
+    expect(field("Agent").textContent).toBe("Default: On");
+    expect(field("AI on users' connections").textContent).toBe("Default: Off");
+  });
 
-  test("a value saved behind it can be removed", async () => {
-    const { inside, field } = await card(held(ACCESS_REVIEW_HOLD_SENTENCE, { saved: { [AGENT]: "false" } }));
-    expect(field("Agent").textContent).toBe("Off");
-    expect(inside.getByText("What is saved here is used once nothing holds the agent off.")).not.toBeNull();
-    expect(inside.queryByText(/Another value is saved here/)).toBeNull();
+  test("closes both switches also beside the variable of either", async () => {
+    const agent = await card(await served({ ...REVIEW, [AGENT]: "false" }));
+    expect(LABELS.map((label) => agent.field(label).disabled)).toEqual([true, true, false, false]);
+    expect(described(agent.field("AI on users' connections"))).toContain(HELD_BY_REVIEW);
+    agent.view.unmount();
+    const { field } = await card(await served({ ...REVIEW, [OWN]: "true" }));
+    const words = described(field("AI on users' connections"));
+    expect(words).toContain(HELD_BY_REVIEW);
+    expect(words).toContain(`Set by ${OWN} in the environment.`);
+  });
+
+  test("leaves the switch for people's connections open where the agent is only off by its variable", async () => {
+    const { field, choose } = await card(await served({ [AGENT]: "false" }));
+    expect(LABELS.map((label) => field(label).disabled)).toEqual([true, false, false, false]);
+    await choose("AI on users' connections", "On");
+    expect(described(field("AI on users' connections"))).toContain("Once saved, the agent may use");
+  });
+
+  test.each([
+    ["Agent", AGENT, "false"],
+    ["AI on users' connections", OWN, "true"],
+  ])("a value saved behind it for %s can be removed, which changes nothing for people", async (label, name, value) => {
+    const { inside, field } = await card(await served(REVIEW, { [name]: value }));
+    expect(field(label).textContent).toBe(value === "true" ? "On" : "Off");
+    expect(
+      inside.getByText("Another value is saved here. It is used once KUBERNETES_ACCESS_REVIEW is off."),
+    ).not.toBeNull();
     expect(inside.getAllByRole("button", { name: /^Remove it/ })).toHaveLength(1);
-    reply = { json: { ...held(ACCESS_REVIEW_HOLD_SENTENCE), ...version(4) } };
-    const button = inside.getByRole("button", { name: "Remove it: the saved value of Agent" });
+    reply = { json: await served(REVIEW) };
+    const button = inside.getByRole("button", { name: `Remove it: the saved value of ${label}` });
     button.focus();
     fireEvent.click(button);
-    await waitFor(() => expect(sent).toEqual([{ baseVersion: 3, set: {}, unset: [AGENT] }]));
+    await waitFor(() => expect(sent).toEqual([{ baseVersion: 1, set: {}, unset: [name] }]));
     // The field is closed, so the heading of the card takes the keyboard.
     await waitFor(() => expect(document.activeElement?.id).toBe("settings-card-agent"));
+    expect(inside.getByText(/^Saved\./)).not.toBeNull();
+    expect(inside.queryByText(SEEN_LATER)).toBeNull();
+  });
+
+  test("a value saved behind it and behind the variable of its own is used once both are gone", async () => {
+    const { inside } = await card(await served({ ...REVIEW, [OWN]: "true" }, { [OWN]: "false" }));
+    expect(
+      inside.getByText(
+        `Another value is saved here. It is used once ${OWN} is gone from the environment and KUBERNETES_ACCESS_REVIEW is off.`,
+      ),
+    ).not.toBeNull();
+  });
+
+  test("a saved value stays where the page cannot be changed", async () => {
+    const readOnly = { reason: "settings-switched-off", sentence: "Settings are read-only here." } as const;
+    const { inside } = await card({ ...(await served(REVIEW, { [OWN]: "true" })), readOnly });
+    expect((inside.getByRole("button", { name: REMOVE_OWN }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("what was chosen before it came is refused, said to be not saved, and not sent again", async () => {
+    const { inside, field, choose, submit } = await card(await served({}));
+    await choose("AI on users' connections", "On");
+    const held = await served(REVIEW);
+    const refusal = { error: "Nothing was saved.", reason: "settings-locked" };
+    mockGlobalFetch({
+      [SETTINGS_PATH]: async (request) => {
+        if (request.method !== "POST") return { json: held };
+        sent.push((await request.json()) as SettingsSave);
+        return { status: 409, json: refusal };
+      },
+    });
+    await submit();
+    expect(inside.getByText('You typed "On". It was not saved.')).not.toBeNull();
+    const own = field("AI on users' connections");
+    expect(own.textContent).toBe("Default: Off");
+    expect(described(own)).not.toContain("Not saved yet.");
+    expect(described(own)).not.toContain("Once saved");
+    expect(inside.getByRole("button", { name: "Save Agent" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(inside.getByRole("button", { name: /^Remove it: what you typed/ }));
+    expect(inside.queryByText(/It was not saved/)).toBeNull();
+    expect(sent).toHaveLength(1);
   });
 });
 
@@ -274,7 +412,9 @@ describe("a switch before it is saved", () => {
     await choose("AI on users' connections", "On");
     const words = described(field("AI on users' connections"));
     expect(words).toContain("each for its owner alone");
-    expect(words).toContain("names from the schema and, with Can read data, rows.");
+    expect(words).toContain(
+      "such as names from the schema and, where the question may read them, rows and what the server reports about its activity.",
+    );
   });
 
   test.each(["Off", "Default: Off"])("AI on people's connections says what it ends: %s", async (option) => {
@@ -284,9 +424,23 @@ describe("a switch before it is saved", () => {
       "Once saved, the agent and MCP leave these connections alone",
     );
   });
+
+  test("AI on people's connections says nothing where the choice changes nothing", async () => {
+    const { choose, field } = await card(over({ saved: { [OWN]: "false" } }));
+    await choose("AI on users' connections", "Default: Off");
+    expect(described(field("AI on users' connections"))).not.toContain("Once saved");
+  });
 });
 
 describe("connections of people's own that this server does not open", () => {
+  test("is said at the switch with storage in the browsers", async () => {
+    const { field } = await card(await served({ STORAGE_PROVIDER: "local", [OWN]: "true" }));
+    expect(ownConnectionsAvailability().unmet).toEqual(["STORAGE_LOCAL"]);
+    expect(described(field("AI on users' connections"))).toContain(
+      "Without effect while STORAGE_PROVIDER is local, because people's connections then stay in their browsers.",
+    );
+  });
+
   const NAME = "ALLOW_CUSTOM_CONNECTIONS";
   const HINT =
     "Without effect while ALLOW_CUSTOM_CONNECTIONS is off, because nobody can use a connection of their own.";
@@ -318,6 +472,30 @@ describe("connections of people's own that this server does not open", () => {
 });
 
 describe("a save", () => {
+  test("of the switch for people's connections says who sees the change later, only where it has an effect", async () => {
+    const first = await card(await served({}));
+    await first.choose("AI on users' connections", "On");
+    reply = { json: await served({}, { [OWN]: "true" }) };
+    await first.submit();
+    expect(first.inside.getByText(SEEN_LATER)).not.toBeNull();
+    first.view.unmount();
+    const off = { ALLOW_CUSTOM_CONNECTIONS: "false" };
+    const { choose, submit, inside } = await card(await served(off));
+    await choose("AI on users' connections", "On");
+    reply = { json: await served(off, { [OWN]: "true" }) };
+    await submit();
+    expect(inside.getByText(/^Saved\./)).not.toBeNull();
+    expect(inside.queryByText(SEEN_LATER)).toBeNull();
+  });
+
+  test("that removes a value behind the switch's own variable says nothing of a change", async () => {
+    const { inside } = await card(await served({ [AGENT]: "true" }, { [AGENT]: "false" }));
+    reply = { json: await served({ [AGENT]: "true" }) };
+    fireEvent.click(inside.getByRole("button", { name: "Remove it: the saved value of Agent" }));
+    await waitFor(() => expect(inside.getByText(/^Saved\./)).not.toBeNull());
+    expect(inside.queryByText(SEEN_LATER)).toBeNull();
+  });
+
   test("of the wait alone says nothing about people who have Studio open", async () => {
     const { field, submit, inside } = await card(over());
     fireEvent.change(field("Model call timeout"), { target: { value: "120000" } });

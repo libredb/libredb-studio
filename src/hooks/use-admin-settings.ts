@@ -30,6 +30,8 @@ export interface SettingsNotice {
   readonly names: readonly string[];
   /** Whether it is about the values that are marked, and so over with the last mark. */
   readonly isAboutMarks?: boolean;
+  /** What the page showed before a save that was carried out. */
+  readonly before?: SettingsAnswer | null;
 }
 
 type Change = Omit<SettingsSave, "baseVersion">;
@@ -338,7 +340,7 @@ export function useAdminSettings() {
       `Saved. Version ${answer.record.version} is in force.`,
       gone.length > 0 && `Removed with it: ${gone.join(", ")}.`,
     );
-    setNotice({ kind: "saved", sentence, next: null, names });
+    setNotice({ kind: "saved", sentence, next: null, names, before });
   }
 
   /** Reads the settings after a save that was refused or not confirmed, and says what became of it. */

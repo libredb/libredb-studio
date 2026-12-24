@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
+import { agentModelTurnTimeoutMs, isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { downloadMaxBytes } from "@/lib/api/object-download";
 import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
@@ -284,6 +284,27 @@ describe("the defaults", () => {
   });
 });
 
+describe("the wait for the model in the environment", () => {
+  test.each([
+    ["600000", 179_999],
+    ["90s", 90_000],
+    ["0", 90_000],
+    ["-5", 90_000],
+  ])("%s: the row says that Studio uses %i", async (text, inUse) => {
+    process.env.AGENT_MODEL_TURN_TIMEOUT_MS = text;
+    expect(agentModelTurnTimeoutMs()).toBe(inUse);
+    expect(await row("AGENT_MODEL_TURN_TIMEOUT_MS")).toMatchObject({
+      value: text,
+      problem: `Studio uses ${inUse} instead of this value.`,
+    });
+  });
+
+  test("that is the number in use has nothing to say", async () => {
+    process.env.AGENT_MODEL_TURN_TIMEOUT_MS = "120000";
+    expect((await row("AGENT_MODEL_TURN_TIMEOUT_MS")).problem).toBeNull();
+  });
+});
+
 describe("a rate limit of the environment", () => {
   test.each([
     ["RATE_LIMIT_QUERY_MAX", "5000000", 1_000_000],
@@ -325,19 +346,26 @@ describe("the features another setting holds off", () => {
     ["GOVERNANCE_SOURCE", "postgres"],
     ["KUBERNETES_ACCESS_REVIEW", "on"],
     ["NEXT_PUBLIC_AUTH_PROVIDER", "openshift"],
-  ])("under %s=%s the agent and MCP show the environment's value and the reason", async (holding, value) => {
-    expect((await row("LIBREDB_AGENT_ENABLED")).problem).toBeNull();
-    expect((await row("LIBREDB_MCP_ENABLED")).problem).toBeNull();
-    process.env[holding] = value;
-    process.env.LIBREDB_MCP_ENABLED = "true";
-    expect((await row("LIBREDB_AGENT_ENABLED")).problem).toStartWith(holding);
-    expect(await row("LIBREDB_MCP_ENABLED")).toMatchObject({
-      source: "environment",
-      value: "true",
-      problem: `${mcpChannelStatus().problems[0]}.`,
-    });
-    expect((await settingsAnswer(SESSION)).settings.filter(({ problem }) => problem !== null)).toHaveLength(2);
-  });
+  ])(
+    "under %s=%s the agent, users' connections and MCP show the environment's value and the reason",
+    async (holding, value) => {
+      expect((await row("LIBREDB_AGENT_ENABLED")).problem).toBeNull();
+      expect((await row("LIBREDB_MCP_ENABLED")).problem).toBeNull();
+      process.env[holding] = value;
+      process.env.LIBREDB_MCP_ENABLED = "true";
+      expect((await row("LIBREDB_AGENT_ENABLED")).problem).toStartWith(holding);
+      expect(await row("LIBREDB_MCP_ENABLED")).toMatchObject({
+        source: "environment",
+        value: "true",
+        problem: `${mcpChannelStatus().problems[0]}.`,
+      });
+      expect(await row("LIBREDB_AI_ON_USER_CONNECTIONS")).toMatchObject({
+        lockedBy: holding,
+        problem: `Without effect while ${holding} holds the agent off.`,
+      });
+      expect((await settingsAnswer(SESSION)).settings.filter(({ problem }) => problem !== null)).toHaveLength(3);
+    },
+  );
 });
 
 describe("the storage", () => {

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { availabilityWithoutIO } from "@/lib/agent/config";
 import { logger } from "@/lib/logger";
 import { readMcpSwitch } from "@/lib/mcp/config";
+import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
 import type { SettingControl } from "@/lib/settings/answer";
 import { EDITABLE_SETTINGS, type EditableSettingName, SETTINGS } from "@/lib/settings/definitions";
 import { usedOnce } from "@/lib/settings/locks";
@@ -84,6 +85,9 @@ function savedText(name: EditableSettingName, control: SettingControl): string {
 function isInForce(name: EditableSettingName): boolean {
   if (readSetting(name).from !== "store") return false;
   if (name === "LIBREDB_MCP_ENABLED") return readMcpSwitch().state === "on";
+  if (name === "LIBREDB_AI_ON_USER_CONNECTIONS") {
+    return !ownConnectionsAvailability().unmet.some((code) => code.endsWith("_HOLD") || code === "SWITCH_OFF");
+  }
   if (name !== "LIBREDB_AGENT_ENABLED") return true;
   const agent = availabilityWithoutIO();
   return !agent.available && agent.reason === "OPERATOR_DISABLED";

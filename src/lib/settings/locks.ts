@@ -34,6 +34,8 @@ const HOLDING: Readonly<Record<HoldingVariable, Words>> = {
 /** The switches a feature does not ask while something holds it off. */
 const HOLDS: Partial<Record<EditableSettingName, () => readonly { readonly variable: HoldingVariable }[]>> = {
   LIBREDB_AGENT_ENABLED: agentHolds,
+  // What holds the agent off keeps MCP off these connections too (src/lib/own-connections/availability.ts).
+  LIBREDB_AI_ON_USER_CONNECTIONS: agentHolds,
   LIBREDB_MCP_ENABLED: mcpHolds,
 };
 

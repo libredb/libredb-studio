@@ -234,7 +234,7 @@ It is stored for the provider and the address it is saved with.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
 A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
 So is a context window smaller than the agent starts with, and `states.agent` says so.
-While its switch keeps the agent off, `states.agent` is off with a null `sentence`.
+While the agent's switch is off, the `sentence` of `states.agent` is null, also where a model is missing or the run ledger cannot be written; where something holds the agent off whatever its switch says, the sentence names that.
 MCP turned on without an address or a label is saved too, and `states.mcp` says what is missing; its `sentence` is null also while MCP is off by its switch alone.
 
 Every MCP token is bound to `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`, so a change of either ends the tokens made before.

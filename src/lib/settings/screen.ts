@@ -13,6 +13,7 @@ import {
   agentHold,
   availabilityWhileLedgerIsSilent,
   resolveAgentAvailability,
+  agentModelTurnTimeoutMs,
 } from "@/lib/agent/config";
 import { windowRange, windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
@@ -111,9 +112,10 @@ const RATE_LIMIT_DEFAULTS: ReadonlyMap<string, string> = new Map(
   ),
 );
 
-/** The number the limiter uses now for each variable of a rate limit, asked of the limiter itself. */
-const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
-  (Object.keys(BUCKETS) as RateLimitBucket[]).flatMap((bucket): [string, () => number][] => {
+/** The number in use now for a variable whose reader limits or replaces what it cannot use, asked of that reader. */
+const NUMBERS_IN_USE: ReadonlyMap<string, () => number> = new Map<string, () => number>([
+  ["AGENT_MODEL_TURN_TIMEOUT_MS", () => agentModelTurnTimeoutMs()],
+  ...(Object.keys(BUCKETS) as RateLimitBucket[]).flatMap((bucket): [string, () => number][] => {
     const spec = BUCKETS[bucket];
     if ("max" in spec) return [];
     return [
@@ -121,22 +123,29 @@ const RATE_LIMITS_IN_USE: ReadonlyMap<string, () => number> = new Map(
       [spec.windowVar, () => limitFor(bucket).windowSeconds],
     ];
   }),
-);
+]);
+
+/** Why the agent and MCP leave users' connections alone whatever their switch says, or null. */
+function ownConnectionsHold(): string | null {
+  const hold = agentHold();
+  return hold && `Without effect while ${hold.variable} holds the agent off`;
+}
 
 /** Why a value has no effect here, asked of the code that holds the feature off or reads the value. */
 const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_AGENT_ENABLED: () => agentHold()?.problem ?? null,
+  LIBREDB_AI_ON_USER_CONNECTIONS: ownConnectionsHold,
   LIBREDB_MCP_ENABLED: () => mcpHold()?.problem ?? null,
   STORAGE_PROVIDER: storageProviderProblem,
 };
 
 /**
- * What the row of a rate limit says where its variable is not the number in use, or null. It is no problem of the stored
+ * What the row of such a number says where its variable is not the one in use, or null. It is no problem of the stored
  * values (./validate.ts), so it holds up no save.
  */
-function limiterSentence(name: SettingName): string | null {
+function otherNumberSentence(name: SettingName): string | null {
   const text = environmentText(name);
-  const inUse = RATE_LIMITS_IN_USE.get(name)?.();
+  const inUse = NUMBERS_IN_USE.get(name)?.();
   if (text === undefined || inUse === undefined || Number(text) === inUse) return null;
   return shownSentence(`Studio uses ${inUse} instead of this value.`, name);
 }
@@ -222,7 +231,7 @@ function editedColumns(
 ): EditedColumns {
   const { snapshot } = facts;
   const refusal = facts.problems[name];
-  const problem = refusal === undefined ? limiterSentence(name) : shownSentence(refusal);
+  const problem = refusal === undefined ? otherNumberSentence(name) : shownSentence(refusal);
   const stored = snapshot && (secret ? storedSecret : storedValue)(name, snapshot);
   const known = { lockedBy: lockOf(name), stored, copy: facts.copies.get(name) ?? null, problem };
   const reading = readSetting(name);
@@ -268,7 +277,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
   const set = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
-  const edited = { lockedBy: null, stored: null, copy: null, problem: limiterSentence(name), ...held };
+  const edited = { lockedBy: null, stored: null, copy: null, problem: otherNumberSentence(name), ...held };
   if (set === null) {
     return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
   }

@@ -11,7 +11,7 @@ The *ledger* is where each run is recorded while it works.
 
 ## Turning it on
 
-There is no switch to turn the agent on.
+Nobody has to switch the agent on.
 Studio derives it from two facts at run time: a model is configured, on **Admin, Settings** or through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
 Configuring a model is the opt-in.
 
@@ -26,7 +26,7 @@ Before a switch is saved, the card says what turning it does.
 A variable in the environment wins and closes its field.
 People who have Studio open see the agent come or go after they load the page again.
 
-Three settings hold the agent off whatever else is set, because a run cannot yet carry what each of them needs:
+Three settings hold the agent off whatever else is set, and the switch for users' connections with it, because a run cannot yet carry what each of them needs:
 
 - `GOVERNANCE_SOURCE` set (governance mode, see [GOVERNANCE.md](./GOVERNANCE.md)).
 - `KUBERNETES_ACCESS_REVIEW` on.
