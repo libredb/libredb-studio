@@ -260,16 +260,19 @@ Both methods answer with `Cache-Control: no-store`.
 { "baseVersion": 7, "names": ["LLM_API_KEY", "OBJECT_UPLOAD_MAX_BYTES"] }
 ```
 
-A variable wins over a stored value, so nothing changes until the variables are deleted from the environment and Studio is restarted.
-Each row of the answer has a `copy`, null where nothing can be copied:
+A variable wins over a stored value, so nothing changes on a server that has these variables; a server beside it on the same store without them uses the copied values at once.
+Once the variables are deleted from the environment and Studio is restarted, the copied values are used.
+Each row of the answer has a `copy`, null where the variable is not set, the page does not edit the setting, or the stored record is not in force or not read:
 
 - `stored` says whether the store holds nothing (`none`), something else (`other`) or already what a copy would leave there (`same`).
 - `problem` says why the setting cannot be copied.
-  A value that would mean something else once it is stored has one, such as an address with a `?` at its end, and is never changed instead.
-- `removable` says that the variable can go: once every variable marked so is deleted, everything in force stays as it is.
+  A value that would mean something else once it is stored has one, such as a model's name with a space before it, and is never changed instead.
+  So has a value the page does not show because it may hold a password or a key; its variable goes on working.
+- `removable` says that the variable can go from the server that answered: once every variable marked so is deleted there, everything in force on it stays as it is.
 
 `LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.
 While `LLM_API_KEY` is in the environment and not copied, neither of the two is `removable`: without its variable the key would go to the default provider.
+Delete `LLM_API_KEY` first or together with `LLM_PROVIDER` and `LLM_API_URL`: while it is there, these two count only from the environment.
 With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address stays in the environment, and so does a provider that needs one and has none there.
 
 The refusals are those of a save without `settings-locked`, and the audit event has the action `copy`.
