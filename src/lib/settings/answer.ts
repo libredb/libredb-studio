@@ -16,7 +16,7 @@ export type SettingGroup =
   | "network"
   | "connections"
   | "providers"
-  | "kubernetes"
+  | "cluster"
   | "governance";
 
 /** One setting of the server as an administrator sees it. */

@@ -13,7 +13,7 @@ const GROUP_LABELS: Record<SettingGroup, string> = {
   network: "Network and server",
   connections: "Operator connections",
   providers: "Provider packages",
-  kubernetes: "Kubernetes and OpenShift",
+  cluster: "Kubernetes and OpenShift",
   governance: "Governance",
 };
 
