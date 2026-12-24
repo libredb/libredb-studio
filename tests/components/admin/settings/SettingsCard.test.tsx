@@ -107,7 +107,9 @@ describe("a field", () => {
 describe("saving", () => {
   test("a save sends the typed text, says so, and leaves the keyboard on its button", async () => {
     const after = over(limitRows({ saved: { [UPLOAD]: "5" } }), 4);
-    const { view, form, field, type, save, sent, notice } = await card(over(limitRows()), { json: after });
+    const { view, form, field, type, save, sent, notice } = await card(over(limitRows()), {
+      json: after,
+    });
     expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.submit(form);
     expect(sent).toEqual([]);
@@ -128,7 +130,10 @@ describe("saving", () => {
     const problem = "Type a whole number of bytes, or 0: uploads are off.";
     const error = "Nothing was saved: some values cannot be used.";
     const json = { error, reason: "settings-invalid", problems: { [UPLOAD]: problem } };
-    const { field, form, type, save, notice } = await card(over(limitRows()), { status: 400, json });
+    const { field, form, type, save, notice } = await card(over(limitRows()), {
+      status: 400,
+      json,
+    });
     type("Largest upload", "2 GiB");
     save.focus();
     fireEvent.submit(form);
@@ -142,8 +147,15 @@ describe("saving", () => {
   });
 
   test("a refusal does not take the keyboard from where the person went meanwhile", async () => {
-    const json = { error: "No.", reason: "settings-invalid", problems: { [UPLOAD]: "Type a number." } };
-    const { field, form, type, save, notice } = await card(over(limitRows()), { status: 400, json });
+    const json = {
+      error: "No.",
+      reason: "settings-invalid",
+      problems: { [UPLOAD]: "Type a number." },
+    };
+    const { field, form, type, save, notice } = await card(over(limitRows()), {
+      status: 400,
+      json,
+    });
     type("Largest upload", "x");
     save.focus();
     fireEvent.submit(form);
@@ -170,7 +182,9 @@ describe("saving", () => {
     const save = view.getByRole("button", { name: "Save File limits" });
     save.focus();
     fireEvent.click(save);
-    const heading = await view.findByRole("heading", { name: "The stored settings need your decision" });
+    const heading = await view.findByRole("heading", {
+      name: "The stored settings need your decision",
+    });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     // The card is closed until then, also for Enter.
     fireEvent.submit(view.getByRole("form", { name: "File limits" }));
@@ -209,7 +223,9 @@ describe("saving", () => {
   });
 
   test("a save with no known outcome offers to load the settings again", async () => {
-    const silent = settingsAnswer({ record: settingsRecord({ sentence: "The settings store did not answer." }) });
+    const silent = settingsAnswer({
+      record: settingsRecord({ sentence: "The settings store did not answer." }),
+    });
     const json = { error: "Nobody knows.", reason: "settings-store-unavailable" };
     const { form, field, type, notice } = await card(silent, { status: 503, json });
     type("Largest upload", "5");
@@ -251,10 +267,35 @@ describe("a field the environment locks", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe("File limits"));
   });
 
+  test("keeps the keyboard on the card also when its button is pressed in the moment it appears", async () => {
+    // Before React has run the effects of that drawing, which it does a little later.
+    const pressed = new Promise<void>((resolve) => {
+      const appears = new MutationObserver(() => {
+        const button = document.querySelector<HTMLButtonElement>('button[aria-label^="Remove it"]');
+        if (button === null) return;
+        appears.disconnect();
+        button.focus();
+        button.click();
+        resolve();
+      });
+      appears.observe(document.body, { childList: true, subtree: true });
+    });
+    const after = over(limitRows({ environment: { [UPLOAD]: "9" } }), 4);
+    const { form, sent } = await card(over(limitRows(both)), { json: after });
+    await pressed;
+    await waitFor(() => expect(within(form).queryByRole("button", { name: /^Remove it/ })).toBeNull());
+    expect(sent).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("File limits"));
+  });
+
   test("keeps what was typed before the lock was known, until it is dropped", async () => {
     const { form, type, save, notice, sent } = await card(over(limitRows()), {
       status: 409,
-      json: { error: "Nothing was saved: it is set in the environment.", reason: "settings-locked", names: [UPLOAD] },
+      json: {
+        error: "Nothing was saved: it is set in the environment.",
+        reason: "settings-locked",
+        names: [UPLOAD],
+      },
     });
     type("Largest upload", "5");
     const locked = over(limitRows({ environment: { [UPLOAD]: "9" } }));
@@ -272,7 +313,10 @@ describe("a field the environment locks", () => {
   });
 
   test("says why a value is not shown", async () => {
-    const rows = limitRows({ environment: { [UPLOAD]: "9" } }).map((row) => ({ ...row, value: null }));
+    const rows = limitRows({ environment: { [UPLOAD]: "9" } }).map((row) => ({
+      ...row,
+      value: null,
+    }));
     const { field } = await card(over(rows));
     expect(described(field("Largest upload"))).toContain("Not shown, because it may hold a password or a key.");
   });

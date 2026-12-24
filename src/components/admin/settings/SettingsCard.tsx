@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { AdminSettings } from "@/hooks/use-admin-settings";
@@ -33,7 +33,8 @@ export function SettingsCard({
 
   /** What had the keyboard when the save that runs was sent. */
   const savedFrom = useRef<Element | null>(null);
-  useEffect(() => {
+  // As part of the drawing, for the reason `useKeptFocus` has.
+  useLayoutEffect(() => {
     if (edit.saving || savedFrom.current === null) return;
     const isStillThere = document.activeElement === savedFrom.current || isFocusLost();
     savedFrom.current = null;
