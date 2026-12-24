@@ -125,7 +125,8 @@ export interface SettingsRecord {
 
 /** Something about the store an administrator should know. It never holds up a save. */
 export interface SettingsWarning {
-  readonly id: "store-role" | "store-role-unchecked" | "seed-role" | "seed-role-unchecked" | "not-persistent";
+  readonly id:
+    "store-role" | "store-role-unchecked" | "seed-role" | "seed-role-unchecked" | "key-beside-store" | "not-persistent";
   readonly sentence: string;
 }
 
