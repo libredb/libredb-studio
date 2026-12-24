@@ -520,6 +520,52 @@ describe("a sweep on a server that nobody asks anything of", () => {
     },
   );
 
+  /** One pass with the real gate over a ledger that holds two runs, begun long ago or just now. */
+  async function drivenOf(begun: "long ago" | "just now"): Promise<{ driven: string[]; runIds: string[] }> {
+    const h = harness(() => (begun === "long ago" ? 1_700_000_000_000 : Date.now()));
+    const runIds: string[] = [];
+    for (const objective of ["one", "two"]) {
+      const { runId } = await h.service.start({ ...START_INPUT, objective });
+      await h.service.markRunning(runId);
+      runIds.push(runId);
+    }
+    const driven: string[] = [];
+    await runResumeSweepOnce(
+      async () => ({
+        driveAgentRun: async (runId) => {
+          driven.push(runId);
+        },
+        getAgentRunService: async () => h.service,
+      }),
+      undefined,
+      (options) => sweepOnce({ ...options, listRunIds: async () => runIds }),
+    );
+    return { driven, runIds };
+  }
+
+  test.each([
+    ["is no longer known", { unknown: "refused" }],
+    ["now switches the agent off", "false"],
+  ] as const)("leaves a stale run as it is when the check before its drive finds that a setting %s", async (_, now) => {
+    const stored: Record<string, null | string | { readonly unknown: "refused" }> = { ...NOTHING_FOR_THE_AGENT };
+    remove = useStoredSettings(stored, () => {
+      stored.LIBREDB_AGENT_ENABLED = now;
+    });
+    expect((await drivenOf("long ago")).driven).toEqual([]);
+    expect(settingsChecks()).toBe(1);
+
+    remove();
+    remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
+    const later = await drivenOf("long ago");
+    expect(later.driven).toEqual(later.runIds);
+  });
+
+  test("leaves the store alone while no run is stale", async () => {
+    remove = useStoredSettings(NOTHING_FOR_THE_AGENT);
+    expect((await drivenOf("just now")).driven).toEqual([]);
+    expect(settingsChecks()).toBe(0);
+  });
+
   test("leaves the store alone while the agent is off for a reason that is known", async () => {
     remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: "false" });
     expect(await looked()).toBe(false);

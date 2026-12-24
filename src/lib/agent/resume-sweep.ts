@@ -107,6 +107,10 @@ function reportUnavailableRun(error: AgentRunUnavailableError): void {
  * it is, with one warn line the first time this process meets it
  * (`REPORTED_UNAVAILABLE_RUNS`). Any other refusal of a status read still ends
  * the pass (B174).
+ *
+ * `mayDrive` is asked before each drive, once a stale run is found. While it says no the
+ * pass ends and the run stays as it is: a drive would end it as failed, and a later pass
+ * can still have it answered.
  */
 export async function sweepStaleRuns(options: {
   readonly service: AgentRunService;
@@ -114,6 +118,7 @@ export async function sweepStaleRuns(options: {
   readonly runIds: readonly string[];
   readonly now?: () => number;
   readonly staleAfterMs: number;
+  readonly mayDrive?: () => Promise<boolean>;
 }): Promise<ResumeSweepOutcome> {
   const now = options.now ?? Date.now;
   const staleAfterMs = options.staleAfterMs;
@@ -132,6 +137,7 @@ export async function sweepStaleRuns(options: {
       continue;
     }
     if (report === null || !isStaleRun(report, now(), staleAfterMs)) continue;
+    if (options.mayDrive !== undefined && !(await options.mayDrive())) break;
 
     try {
       await options.drive(runId);
@@ -157,6 +163,7 @@ export async function sweepOnce(options: {
   readonly drive: (runId: string) => Promise<unknown>;
   readonly now?: () => number;
   readonly staleAfterMs?: number;
+  readonly mayDrive?: () => Promise<boolean>;
   readonly listRunIds?: () => Promise<string[]>;
 }): Promise<ResumeSweepOutcome> {
   const runIds = await (options.listRunIds ?? (() => listLocalAgentRunIds(options.service)))();
@@ -166,6 +173,7 @@ export async function sweepOnce(options: {
     runIds,
     now: options.now,
     staleAfterMs: options.staleAfterMs ?? agentStaleRunAfterMs(),
+    mayDrive: options.mayDrive,
   });
 }
 
@@ -184,9 +192,9 @@ export interface ResumeSweepRuntime {
  * availability gate, and `sweep` is the pass itself. `startAgentResumeSweep` is
  * the timer around the real version.
  *
- * It works with the settings read last, so an idle server leaves the store alone; a drive has them checked itself.
- * Only while the agent is off because a setting is not known does the sweep have them checked: a process whose first
- * read failed would otherwise resume nothing until somebody sends it a request.
+ * It works with the settings read last, so an idle server leaves the store alone. It has them checked in two places
+ * only: while the agent is off because a setting is not known, since a process whose first read failed would otherwise
+ * resume nothing until somebody sends it a request, and before it drives a stale run it has found.
  */
 export async function runResumeSweepOnce(
   runtime: () => Promise<ResumeSweepRuntime> = () => import("./runtime"),
@@ -200,7 +208,14 @@ export async function runResumeSweepOnce(
   try {
     const { driveAgentRun, getAgentRunService } = await runtime();
     const service = await getAgentRunService();
-    const outcome = await sweep({ service, drive: driveAgentRun });
+    const outcome = await sweep({
+      service,
+      drive: driveAgentRun,
+      mayDrive: async () => {
+        await settingsUpToDate();
+        return enabled();
+      },
+    });
     // Only a claim or a skip makes the line: an unavailable run is left as it is on
     // every pass by design and reports itself once (`REPORTED_UNAVAILABLE_RUNS`), so
     // counting it alone would log the same line forever.

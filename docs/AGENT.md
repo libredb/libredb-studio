@@ -48,6 +48,7 @@ The reasons, one per operator action:
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
 
 While the reason is `SETTINGS_UNKNOWN`, no model server is asked anything, and the resume sweep has the stored settings checked at each pass until they are known.
+The sweep also has them checked before it drives a run it has found, and leaves the run for a later pass while the agent is off.
 The other agent routes answer 503 with that sentence, so an open conversation stays in the panel.
 Only Stop still works, because it asks no model.
 A question that is being answered goes on with the configuration it began with.
