@@ -15,7 +15,9 @@ import type { AskedVersion, GoingBack } from "@/hooks/use-going-back";
 import type { RevertChange, RevertPreview, SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { goBackId } from "./history-texts";
 import { MCP_LABEL } from "./mcp-change";
+import { savedTextsMoveTypedKey } from "./model-drafts";
 import { meaning, SWITCH } from "./SettingField";
+import type { SettingTexts } from "./setting-texts";
 import { LoadAgain, SignInElsewhere } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
 import { isFocusLost } from "./use-kept-focus";
@@ -29,7 +31,7 @@ export function RevertDialog({
   answer,
   goingBack,
   isPageBusy,
-  hasDrafts,
+  drafts,
   focusAfter,
 }: {
   asked: AskedVersion;
@@ -37,7 +39,8 @@ export function RevertDialog({
   goingBack: GoingBack;
   /** Whether a request of the page runs, which this one would have to wait for. */
   isPageBusy: boolean;
-  hasDrafts: boolean;
+  /** What is typed on the cards and not saved. */
+  drafts: SettingTexts;
   /** The ids that get the keyboard once Studio went back, and where the button that opened the dialog is gone. */
   focusAfter: readonly string[];
 }) {
@@ -95,9 +98,7 @@ export function RevertDialog({
           </div>
           {next === "look-again" && <LoadAgain isBusy={running !== null} onClick={goingBack.lookAgain} />}
           {isSignedOut && <SignInElsewhere onBack={goingBack.lookAgain} />}
-          {canGoBack && hasDrafts && (
-            <p>What you typed and did not save stays on the cards, as a change to the new version.</p>
-          )}
+          {canGoBack && Object.keys(drafts).length > 0 && <p>{draftsText(preview, answer, drafts)}</p>}
           {needsSignIn && !isSignedOut && (
             <SignInAgain onSignedOut={goingBack.signedOut} onBack={goingBack.lookAgain} />
           )}
@@ -198,7 +199,15 @@ function Preview({ preview, answer }: { preview: RevertPreview; answer: Settings
   );
 }
 
-/** What the value before is called: only one in force is that of now, which one behind a variable is not. */
+/** What becomes of the texts on the cards: a typed key stays only for the provider and the address it was typed for. */
+function draftsText({ changes }: RevertPreview, { settings }: SettingsAnswer, drafts: SettingTexts): string {
+  const saved = Object.fromEntries(changes.map(({ name, then }) => [name, then ?? ""]));
+  if (!savedTextsMoveTypedKey(drafts, settings, saved)) return "What you typed and did not save stays on the cards.";
+  const others = Object.keys(drafts).length > 1 ? " Everything else you typed stays on the cards." : "";
+  return `The key you typed is taken out, because the provider or the address changes.${others}`;
+}
+
+/** What the value before is called one in force is that of now, which one behind a variable is not. */
 function titleBefore({ lockedBy }: RevertChange, isNoneInForce: boolean): string {
   if (isNoneInForce) return "In the store";
   return lockedBy === null ? "Now" : "Stored now";

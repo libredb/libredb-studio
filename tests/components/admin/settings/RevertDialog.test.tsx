@@ -6,11 +6,12 @@
 import "../../../setup-dom";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsDraftsProvider } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
 import { appFetch, onSessionEnded, reportSessionEnded } from "@/lib/config/base-path";
-import type { RevertPreview, SettingsAnswer, SettingsRevert } from "@/lib/settings/answer";
+import type { RevertChange, RevertPreview, SettingsAnswer, SettingsRevert } from "@/lib/settings/answer";
 import { STORE_FAILING } from "@/lib/settings/screen-sentences";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
@@ -301,13 +302,69 @@ describe("the preview", () => {
     expect(hasConfirm(dialog)).toBe(false);
   });
 
+  describe("of what is typed", () => {
+    const STAYS = "What you typed and did not save stays on the cards.";
+    const KEY_GOES = "The key you typed is taken out, because the provider or the address changes.";
+    const OTHERS_STAY = `${KEY_GOES} Everything else you typed stays on the cards.`;
+    const PROXY = "https://proxy.test/v1";
+    const model = (saved = {}, environment = {}): SettingsAnswer => ({
+      ...NOW,
+      settings: [...NOW.settings, ...modelRows({ saved: { LLM_PROVIDER: "openai", ...saved }, environment })],
+    });
+    const provider = (then: string) => revertChange({ name: "LLM_PROVIDER", now: "openai", then });
+    const address = (then: string | null, lockedBy: string | null = null) =>
+      revertChange({ name: "LLM_API_URL", now: PROXY, then, lockedBy });
+
+    /** What the dialog says after the texts of `typed` were typed on the cards; the key is one made here. */
+    async function saidOver(typed: readonly string[], changes: readonly RevertChange[], answer = model()) {
+      settings = [{ json: answer }];
+      previews = [{ json: revertPreview({ changes }) }];
+      const view = await page();
+      const texts: Record<string, string> = {
+        "API key": randomUUID(),
+        "Largest upload": "9",
+        "API address": "https://mine.test/v1",
+      };
+      for (const label of typed) fireEvent.change(view.getByLabelText(label), { target: { value: texts[label] } });
+      fireEvent.click(opener(view));
+      const dialog = await view.findByRole("alertdialog");
+      await waitFor(() => expect(hasConfirm(dialog)).toBe(true));
+      return [...dialog.querySelectorAll("p")].map((p) => p.textContent).filter((text) => text?.includes("you typed"));
+    }
+
+    test.each<[string, string[], RevertChange[], SettingsAnswer, string[]]>([
+      ["a key, and another provider", ["API key"], [provider("gemini")], model(), [KEY_GOES]],
+      ["a key, and another address", ["API key"], [address(null)], model({ LLM_API_URL: PROXY }), [KEY_GOES]],
+      ["a key and a limit", ["API key", "Largest upload"], [provider("gemini")], model(), [OTHERS_STAY]],
+      ["a limit alone", ["Largest upload"], [provider("gemini")], model(), [STAYS]],
+      ["a key, and neither of the two", ["API key"], [revertChange({ name: UPLOAD, then: "5" })], model(), [STAYS]],
+      [
+        "a key, and one address spelled anew",
+        ["API key"],
+        [address(`${PROXY}/`)],
+        model({ LLM_API_URL: PROXY }),
+        [STAYS],
+      ],
+      ["a key for an address typed too", ["API address", "API key"], [address(PROXY)], model(), [STAYS]],
+      [
+        "a key for the address of a variable",
+        ["API key"],
+        [address(null, "LLM_API_URL")],
+        model({}, { LLM_API_URL: PROXY }),
+        [STAYS],
+      ],
+    ])("%s", async (_what, typed, changes, answer, expected) => {
+      expect(await saidOver(typed, changes, answer)).toEqual(expected);
+    });
+  });
+
   test("says that unsaved texts stay, only where there are any", async () => {
     const none = await opened();
     expect(none.dialog.textContent).not.toMatch(/you typed/);
     fireEvent.click(within(none.dialog).getByRole("button", { name: "Cancel" }));
     fireEvent.change(none.view.getByLabelText("Largest upload"), { target: { value: "9" } });
     fireEvent.click(opener(none.view));
-    expect(await none.view.findByText(/^What you typed and did not save stays on the cards/)).not.toBeNull();
+    expect(await none.view.findByText("What you typed and did not save stays on the cards.")).not.toBeNull();
     fireEvent.click(await none.view.findByRole("button", { name: "Go back to version 1" }));
     await isGone(none.view);
     expect((none.view.getByLabelText("Largest upload") as HTMLInputElement).value).toBe("9");

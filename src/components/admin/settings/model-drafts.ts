@@ -103,3 +103,12 @@ export function modelDraftsAfter(
   });
   return { ...left, ...Object.fromEntries(decided) };
 }
+
+/** Whether a typed key would go to another provider or address once `saved` are the saved texts of the settings in it. */
+export function savedTextsMoveTypedKey(
+  drafts: SettingTexts,
+  rows: readonly SettingRow[],
+  saved: SettingTexts,
+): boolean {
+  return isKeyTyped(drafts) && shownDestination(drafts, rows) !== shownDestination({ ...saved, ...drafts }, rows);
+}

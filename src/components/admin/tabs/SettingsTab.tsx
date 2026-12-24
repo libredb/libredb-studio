@@ -205,7 +205,7 @@ function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: (
           answer={answer}
           goingBack={goingBack}
           isPageBusy={edit.saving}
-          hasDrafts={Object.keys(edit.drafts).length > 0}
+          drafts={edit.drafts}
           focusAfter={[RECORD_HEADING, goingBack.asked.from === "history" ? HISTORY_HEADING : HEADING]}
         />
       )}
