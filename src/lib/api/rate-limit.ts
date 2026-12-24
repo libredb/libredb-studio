@@ -311,9 +311,9 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
     maxDefault: 30,
     windowDefault: 60,
   },
-  // GET /api/admin/settings, the one route that passes bucket: "settings" to guardRoute: it reads the settings of this
-  // process and reaches no database. Its budget is fixed, so that no value of a rate limit can keep an administrator
-  // from the page that shows it.
+  // The routes of Admin, Settings (/api/admin/settings and below it), which read and store the settings of this server
+  // and reach no user database. Its budget is fixed, so that no value of a rate limit can keep an administrator from the
+  // page that shows it.
   settings: { max: 120, windowSeconds: 60 },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
   // scanner can fill a container log volume. It stays in the environment: src/proxy.ts and the routes without a session

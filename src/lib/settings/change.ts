@@ -16,7 +16,8 @@ import type { SettingsRefusal } from "./answer";
 import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTINGS } from "./definitions";
 import { isSettingName } from "./document";
 import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
-import { answerInMemory, shownSentence, storedSettings } from "./screen";
+import { answerInMemory, storedSettings } from "./screen";
+import { shownSentence } from "./shown";
 import type { SettingsAction, SettingsSnapshot } from "./stored";
 import { lockOf } from "./stored-source";
 import { type Problems, problemsOf } from "./validate";
@@ -55,6 +56,12 @@ const recordRefused = (error: string) => refuse(409, "settings_record_refused", 
 
 const unavailable = (error: string, more: { readonly nothingSaved?: true } = {}) =>
   refuse(503, "settings_unavailable", "settings-store-unavailable", error, more);
+
+/** The most bytes of a body that changes settings: more than every setting the page edits needs at its longest text. */
+export const SETTINGS_BODY_MAX_BYTES = 256 * 1024;
+
+/** The refusal of a longer body. */
+export const bodyTooLarge = () => invalid({}, "The request body is larger than this route reads.", 413);
 
 /** A change as it was sent, its names and texts not looked at yet. */
 export interface RequestedChange {

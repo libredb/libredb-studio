@@ -34,7 +34,15 @@ import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
-import type { FeatureState, SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
+import type {
+  EnvironmentCopy,
+  FeatureState,
+  SettingRow,
+  SettingsAnswer,
+  SettingsRecord,
+  SettingsWarning,
+  StoredValue,
+} from "./answer";
 import {
   type EditableSettingName,
   isEditableSetting,
@@ -44,8 +52,10 @@ import {
   SETTINGS,
 } from "./definitions";
 import { isSettingName } from "./document";
+import { environmentCopies } from "./from-environment";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
+import { mayBeShown, shownSentence } from "./shown";
 import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
 import { judgeStoredText, lockOf } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
@@ -112,46 +122,6 @@ const HOLDS: Partial<Record<SettingName, () => string | null>> = {
   LIBREDB_MCP_ENABLED: () => mcpHold()?.problem ?? null,
   STORAGE_PROVIDER: storageProviderProblem,
 };
-
-/** How a user name, a password or a key stands in an address, also in one no parser takes. */
-const CREDENTIAL_SHAPES = [
-  // Before an `@`: after a scheme or a colon, after `//`, or alone in front of a host with a port or a path.
-  /:[^]*@/,
-  /\/\/[^]*@/,
-  /@[^/@\s,]+:\d/,
-  /(?:^|[\s,;])[^/@\s,;]+@[^/@\s,;]+\//,
-  // Behind a `?` or a `#`.
-  /:\/\/[^]*[?#]/,
-  /\S[?#]/,
-];
-
-/**
- * Whether the value a variable gives a setting that is no secret may leave the server. It errs towards hiding, and it
- * cannot see a key inside a path, a `key=value` text or a key before a bare host, which look like any other path, text
- * or email address.
- */
-function mayBeShown(value: string): boolean {
-  return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
-}
-
-/**
- * The sentence of a reader as it may leave the server, for a row, a state or whatever else says it: without a value that
- * is not shown. A reader quotes the value it refuses, and can quote that of another setting than the one it names. So its
- * sentence is left out where it names a setting with a hidden value, and where it holds the text of one. `about` is the
- * setting it is about, for a sentence that does not name it.
- */
-export function shownSentence(sentence: string, about?: SettingName): string {
-  // Whole names, since the name of one setting can begin another's.
-  const named = new Set<string | undefined>([about, ...(sentence.match(/\w+/g) ?? [])]);
-  const text = sentence.toLowerCase();
-  const hidden = SETTINGS.find(({ name }) => {
-    const value = process.env[name] ?? "";
-    return !mayBeShown(value) && (named.has(name) || text.includes(value.trim().toLowerCase()));
-  });
-  return hidden === undefined
-    ? sentence
-    : `Studio cannot use the value of ${hidden.name}, and does not show it, because it may hold a password or a key.`;
-}
 
 /**
  * What the row of a rate limit says where its variable is not the number in use, or null. It is no problem of the stored
@@ -226,9 +196,10 @@ interface Facts {
   readonly snapshot: SettingsSnapshot | null;
   /** What is wrong with the values in force. */
   readonly problems: Problems;
+  readonly copies: ReadonlyMap<EditableSettingName, EnvironmentCopy>;
 }
 
-type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "problem">;
+type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "copy" | "problem">;
 
 /** What the row of a setting the page edits says of its value, the default where neither side has one. */
 function editedColumns(
@@ -240,7 +211,7 @@ function editedColumns(
   const refusal = facts.problems[name];
   const problem = refusal === undefined ? limiterSentence(name) : shownSentence(refusal);
   const stored = snapshot && (secret ? storedSecret : storedValue)(name, snapshot);
-  const known = { lockedBy: lockOf(name), stored, problem };
+  const known = { lockedBy: lockOf(name), stored, copy: facts.copies.get(name) ?? null, problem };
   const reading = readSetting(name);
   if (reading.from === "default") {
     return { ...known, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
@@ -283,7 +254,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   };
   if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
   const reading = readingOf(name);
-  const edited = { lockedBy: null, stored: null, problem: limiterSentence(name), ...held };
+  const edited = { lockedBy: null, stored: null, copy: null, problem: limiterSentence(name), ...held };
   if (reading.from === "unknown") {
     const unknown = unknownSettingSentence(name, reading.reason);
     return { ...row, ...edited, source: "unknown", value: null, isSet: false, problem: unknown };
@@ -315,6 +286,7 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
     control: null,
     lockedBy: null,
     stored: null,
+    copy: null,
     problem: null,
   };
 }
@@ -472,8 +444,10 @@ function answerFrom(
   session: UserPayload,
 ): SettingsAnswer {
   const reason = settingsReadOnly();
-  const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
-  const ai = modelProblem(facts.problems);
+  const problems = problemsOf(snapshot?.held?.values ?? {});
+  const copies = snapshot === null ? new Map() : environmentCopies(snapshot, problems);
+  const facts: Facts = { generated: generatedSecrets(), snapshot, problems, copies };
+  const ai = modelProblem(problems);
   const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
   return {
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },

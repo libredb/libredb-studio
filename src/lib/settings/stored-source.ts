@@ -12,21 +12,29 @@ import { readModelKey, type StoredRecord } from "./model-key";
 import { unknownSettingSentence } from "./unknown";
 import { environmentText, lockedBy, type SettingReading, type SettingSource } from "./values";
 
+/** Whether the private network guard is on, which leaves the address of the model to the environment. */
+export function guardHoldsAddresses(): boolean {
+  return egressDecision().blocksPrivateHosts;
+}
+
 /** The variable that keeps a stored value of `name` out of force, or null. */
 export function lockOf(name: EditableSettingName): string | null {
-  return lockedBy(name) ?? (name === "LLM_API_URL" && egressDecision().blocksPrivateHosts ? EGRESS_VARIABLE : null);
+  return lockedBy(name) ?? (name === "LLM_API_URL" && guardHoldsAddresses() ? EGRESS_VARIABLE : null);
+}
+
+/** Whether a provider is on the own network (`ollama`) or has no address of its own (`custom`). */
+export function needsAddress(provider: string | undefined): boolean {
+  return provider === "ollama" || provider === "custom";
 }
 
 /**
- * Whether the guard holds back an address the store decides: a stored one, and that of a stored provider which runs on
- * the own network (`ollama`) or has no address of its own (`custom`). A provider in the environment is asked where it
- * always was.
+ * Whether the guard holds back an address the store decides: a stored one, and that of a stored provider that needs
+ * one. A provider in the environment is asked where it always was.
  */
 function holdsAddress(values: StoredRecord["values"]): boolean {
-  if (!egressDecision().blocksPrivateHosts) return false;
+  if (!guardHoldsAddresses()) return false;
   if (values.LLM_API_URL !== undefined) return true;
-  const provider = environmentText("LLM_PROVIDER") === undefined ? values.LLM_PROVIDER : undefined;
-  return provider === "ollama" || provider === "custom";
+  return environmentText("LLM_PROVIDER") === undefined && needsAddress(values.LLM_PROVIDER);
 }
 
 /** What this version makes of a stored text. */

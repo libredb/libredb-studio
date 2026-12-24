@@ -13,6 +13,7 @@ import type { UserPayload } from "@/lib/auth";
 import type { SettingsSave } from "./answer";
 import {
   answerRefusal,
+  bodyTooLarge,
   carryOut,
   changedSettings,
   invalid,
@@ -28,8 +29,6 @@ import type { SettingsAction, SettingsSnapshot } from "./stored";
 
 /** The body of a save as it was sent, its names not looked at yet. */
 type SaveRequest = Required<SettingsSave>;
-
-const BODY_TOO_LARGE = "The request body is larger than this route reads.";
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
@@ -49,10 +48,10 @@ function actionOf(request: SaveRequest | null): SettingsAction {
 }
 
 /**
- * The record a save is made on: the one this Studio holds, also when the save starts over. A refused record that Studio
+ * The record a change is made on: the one this Studio holds, also when a save starts over. A refused record that Studio
  * did sign is an older one, so the key it names is one that was removed or replaced since.
  */
-function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
+export function startingRecord({ held, sealed }: SettingsSnapshot): StoredRecord {
   return { values: held?.values ?? {}, secrets: held?.secrets ?? {}, sealed };
 }
 
@@ -67,7 +66,7 @@ export async function saveSettings(read: BoundedJson, session: UserPayload): Pro
     const sentence = SETTINGS_READ_ONLY_SENTENCES[readOnly];
     return answerRefusal(refuse(409, "settings_unavailable", readOnly, sentence), asked, session);
   }
-  if (!read.ok && read.status === 413) return answerRefusal(invalid({}, BODY_TOO_LARGE, read.status), asked, session);
+  if (!read.ok && read.status === 413) return answerRefusal(bodyTooLarge(), asked, session);
   if (request === null) return answerRefusal(invalid({}, INVALID_REQUEST_BODY), asked, session);
   const refused = refusedChange(request, session);
   if (refused !== null) return answerRefusal(refused, asked, session);

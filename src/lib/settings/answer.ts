@@ -58,6 +58,19 @@ export interface StoredValue {
   readonly inForce: boolean;
 }
 
+/** What copying a setting from the environment into the store would do. */
+export interface EnvironmentCopy {
+  /** What the store holds of it: nothing, something else, or already what a copy would leave there. */
+  readonly stored: "none" | "other" | "same";
+  /** Why it cannot be copied, or null. It repeats no part of the value. */
+  readonly problem: string | null;
+  /**
+   * Whether the variable can go from the environment of the server that answers: with every variable marked so deleted at
+   * once, everything in force there stays as it is.
+   */
+  readonly removable: boolean;
+}
+
 /** One setting of the server as an administrator sees it. */
 export interface SettingRow {
   /** The name of its environment variable. */
@@ -97,6 +110,11 @@ export interface SettingRow {
    * has one also where only its sealed text is in the store.
    */
   readonly stored: StoredValue | null;
+  /**
+   * Null where the setting has no variable set or no control, on a server that stores no settings, and while the stored
+   * record is not in force or the store does not answer: nobody then knows what would be left without the variable.
+   */
+  readonly copy: EnvironmentCopy | null;
   /** Why the value has no effect on this server, cannot be used or is not known, as a full sentence, or null. */
   readonly problem: string | null;
 }
@@ -173,6 +191,14 @@ export interface SettingsSave {
   readonly unset?: readonly string[];
   /** Replaces a refused record as a whole, by `set` alone. */
   readonly startOver?: boolean;
+}
+
+/** The body of POST /api/admin/settings/copy. */
+export interface SettingsCopy {
+  /** `record.version` of the answer the copy was chosen on. */
+  readonly baseVersion: number;
+  /** The settings to copy from the environment into the store. The key takes its provider and its address with it. */
+  readonly names: readonly string[];
 }
 
 export type SettingsRefusalReason =

@@ -94,6 +94,7 @@ describe("the settings of the server", () => {
       control: null,
       lockedBy: null,
       stored: null,
+      copy: null,
       problem: null,
     });
   });
