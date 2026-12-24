@@ -1,0 +1,667 @@
+/**
+ * The service that holds the stored settings, over a store in memory and clocks the test moves. `WAIT` stands for the
+ * 2 seconds a caller waits at most, so nothing here takes that long; tests/live/settings-store-postgres.ts takes them.
+ */
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { logger } from "@/lib/logger";
+import type { SettingsDocument } from "@/lib/settings/document";
+import {
+  createStoredSettings,
+  installedStoredSettings,
+  installStoredSettings,
+  type SettingsChange,
+  startStoredSettings,
+  type StoredSettingsService,
+} from "@/lib/settings/stored";
+import { readSetting } from "@/lib/settings/values";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import * as factory from "@/lib/storage/factory";
+import { signDocument } from "@/lib/storage/settings-record";
+import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow } from "@/lib/storage/types";
+import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
+
+const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
+const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
+const START = Date.UTC(2026, 11, 24, 12);
+const HOUR = 3_600_000;
+const WAIT = 80;
+
+/** The two clocks of one process: the wall clock, and the one that only runs forward. */
+interface Clocks {
+  wall: number;
+  running: number;
+}
+
+const environment = { ...process.env };
+let store: FakeSettingsStore;
+let lines: string[];
+let spies: { mockRestore(): void }[];
+
+beforeEach(() => {
+  for (const name of [DOWNLOAD, UPLOAD, "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH"]) delete process.env[name];
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  resetStorageEncryptionKey();
+  store = new FakeSettingsStore();
+  lines = [];
+  spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+    spyOn(logger, level).mockImplementation((...said: unknown[]) => {
+      lines.push(
+        `${level} ${said.map((part) => (part instanceof Error ? part.message : JSON.stringify(part))).join(" ")}`,
+      );
+    }),
+  );
+});
+
+afterEach(() => {
+  for (const spy of spies) spy.mockRestore();
+  installStoredSettings(null);
+  process.env = { ...environment };
+  resetStorageEncryptionKey();
+});
+
+function studio(clocks: Clocks = { wall: START, running: 0 }): { service: StoredSettingsService; clocks: Clocks } {
+  const service = createStoredSettings({
+    open: async () => store,
+    now: () => clocks.wall,
+    elapsed: () => clocks.running,
+    waitMs: WAIT,
+  });
+  return { service, clocks };
+}
+
+/** A row Studio wrote. */
+function genuine(version: number, fields: Partial<Omit<SettingsDocument, "v">> & { v?: unknown } = {}) {
+  const document = JSON.stringify({
+    v: 1,
+    version,
+    at: new Date(START - HOUR + version * 1000).toISOString(),
+    by: "ada@example.com",
+    action: "save",
+    changed: [],
+    values: {},
+    secrets: {},
+    ...fields,
+  });
+  return { version, document, signature: signDocument(document) };
+}
+
+function change(base: number, fields: Partial<SettingsChange> = {}): SettingsChange {
+  return {
+    base,
+    by: "ada@example.com",
+    action: "save",
+    changed: [],
+    values: {},
+    secrets: {},
+    seal: {},
+    remove: [],
+    ...fields,
+  };
+}
+
+/** One value of the newest row changed as SQL would change it, its signature left as it was. Answers the row before. */
+function edit(from: string, to: string): SettingsVersionRow {
+  const row = store.rows[store.rows.length - 1];
+  expect(row.document).toContain(from);
+  store.rows[store.rows.length - 1] = { ...row, document: row.document.replace(from, to) };
+  return row;
+}
+
+/** Whether `promise` settles without a wait: within a few turns of the event loop. */
+async function atOnce(promise: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  void promise.then(() => {
+    settled = true;
+  });
+  for (let turn = 0; turn < 5 && !settled; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after the other.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return settled;
+}
+
+const stored = (text: string) => ({ from: "store", text }) as const;
+const linesWith = (text: string) => lines.filter((line) => line.includes(text));
+
+describe("when the store is read", () => {
+  test("a save is in force on this Studio at once and on another after five seconds", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    const here = studio();
+    const there = studio();
+    await Promise.all([here.service.upToDate(), there.service.upToDate()]);
+
+    const outcome = await here.service.write(change(1, { values: { [UPLOAD]: "7" }, changed: [UPLOAD] }));
+    expect(outcome).toEqual({ kind: "saved", version: 2, inForce: true });
+    expect(here.service.read(UPLOAD)).toEqual(stored("7"));
+
+    there.clocks.running = 4999;
+    await there.service.upToDate();
+    expect(there.service.read(UPLOAD)).toEqual(stored("5"));
+    there.clocks.running = 5001;
+    await there.service.upToDate();
+    expect(there.service.read(UPLOAD)).toEqual(stored("7"));
+  });
+
+  test("ten callers at once cause one read, and the next within five seconds none", async () => {
+    const { service } = studio();
+    await Promise.all(Array.from({ length: 10 }, () => service.upToDate()));
+    await service.upToDate();
+    expect(store.reads).toBe(1);
+  });
+
+  test("a wall clock set back does not stop the checks", async () => {
+    const { service, clocks } = studio();
+    await service.upToDate();
+    clocks.wall -= HOUR;
+    clocks.running = 5001;
+    await service.upToDate();
+    expect(store.reads).toBe(2);
+  });
+
+  test("a read afresh is a read however recent the last check is, and two at once never overlap", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    const release = store.hang();
+    const before = service.readNow();
+    const after = Promise.all([service.readNow(), service.readNow()]);
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    release();
+    expect(await before).toBe(true);
+    expect(await after).toEqual([true, true]);
+    // The two that were asked for while one ran did not take its answer, which was from before the row.
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+    expect(store.mostReadsAtOnce).toBe(1);
+  });
+
+  test("a read afresh waits for the check that runs and for its own within one wait", async () => {
+    const { service } = studio();
+    const release = store.hang();
+    void service.upToDate();
+    const started = performance.now();
+    expect(await service.readNow()).toBe(false);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(WAIT - 2);
+    // It gave up, so it starts no read of its own once the store answers.
+    release();
+    await atOnce(Promise.resolve(false));
+    expect(store.reads).toBe(1);
+
+    const hangsAgain = store.hang();
+    expect(await service.readNow()).toBe(false);
+    hangsAgain();
+  });
+});
+
+describe("a store that does not answer", () => {
+  test("holds the first caller for the wait and nobody after it", async () => {
+    const { service } = studio();
+    const release = store.hang();
+    const first = service.upToDate();
+    expect(await atOnce(first)).toBe(false);
+    expect(service.snapshot().failing).toBe(false);
+    await first;
+    expect(service.snapshot().failing).toBe(true);
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "unread" });
+    expect(await atOnce(service.upToDate())).toBe(true);
+    release();
+  });
+
+  test("holds a caller that joins half way for the other half", async () => {
+    const { service } = studio();
+    const release = store.hang();
+    const first = service.upToDate();
+    await Bun.sleep(WAIT / 2);
+    const second = service.upToDate();
+    expect(await atOnce(second)).toBe(false);
+    await first;
+    expect(await atOnce(second)).toBe(true);
+    release();
+  });
+
+  test("is asked again five seconds later, by one check at a time, and nobody waits for it", async () => {
+    const { service, clocks } = studio();
+    store.failWith(new Error("connect ECONNREFUSED"));
+    await service.upToDate();
+    expect(service.snapshot()).toMatchObject({ held: null, failing: true });
+    clocks.running = 4999;
+    await service.upToDate();
+    expect(store.reads).toBe(1);
+
+    clocks.running = 5001;
+    const release = store.hang();
+    expect(await atOnce(service.upToDate())).toBe(true);
+    clocks.running = 60_000;
+    expect(await atOnce(service.upToDate())).toBe(true);
+    expect(store.reads).toBe(2);
+    release();
+  });
+
+  test("restores the values when it comes back, with one line for each change", async () => {
+    const { service, clocks } = studio();
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    store.failWith(new Error("connect ECONNREFUSED"));
+    await service.upToDate();
+    clocks.running = 5001;
+    await service.upToDate();
+    await atOnce(Promise.resolve(false));
+    expect(linesWith("did not answer")).toHaveLength(1);
+    expect(linesWith("connect ECONNREFUSED")).toHaveLength(1);
+
+    store.failWith(null);
+    clocks.running = 10_002;
+    // Nobody waits for a store that failed, so this caller goes on with what is known, and the check ends behind it.
+    const caller = service.upToDate();
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "unread" });
+    await caller;
+    await atOnce(Promise.resolve(false));
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+    expect(service.snapshot().failing).toBe(false);
+    expect(linesWith("answers again")).toHaveLength(1);
+  });
+
+  test("leaves the values read last in force", async () => {
+    const { service, clocks } = studio();
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    await service.upToDate();
+    store.failWith(new Error("connect ECONNREFUSED"));
+    clocks.running = 5001;
+    await service.upToDate();
+    expect(service.snapshot()).toMatchObject({ failing: true, storeVersion: 1, refused: null });
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+  });
+
+  test("that cannot be opened is opened again at the next check", async () => {
+    let opened = 0;
+    const service = createStoredSettings({
+      open: () => {
+        opened += 1;
+        if (opened === 1) throw new Error("SQLITE_CANTOPEN");
+        return Promise.resolve(store);
+      },
+      waitMs: WAIT,
+    });
+    expect(await service.readNow()).toBe(false);
+    expect(await service.readNow()).toBe(true);
+  });
+});
+
+describe("a save", () => {
+  test("writes one document with exactly these members, in this order", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    const seal = { A_SECRET: randomUUID() };
+    await service.write(
+      change(0, { values: { [UPLOAD]: "5" }, changed: [UPLOAD, "A_SECRET"], secrets: { A_SECRET: "digest" }, seal }),
+    );
+    expect(store.rows[0].document).toBe(
+      `{"v":1,"version":1,"at":"2026-12-24T12:00:00.000Z","by":"ada@example.com","action":"save","changed":["${UPLOAD}","A_SECRET"],"values":{"${UPLOAD}":"5"},"secrets":{"A_SECRET":"digest"}}`,
+    );
+    expect(service.snapshot()).toEqual({
+      held: {
+        version: 1,
+        at: "2026-12-24T12:00:00.000Z",
+        by: "ada@example.com",
+        values: { [UPLOAD]: "5" },
+        secrets: { A_SECRET: "digest" },
+      },
+      storeVersion: 1,
+      refused: null,
+      sealed: seal,
+      failing: false,
+    });
+  });
+
+  test("an answer from before a save is not taken for deleted versions", async () => {
+    store.rows = [genuine(7, { values: { [UPLOAD]: "5" } })];
+    const { service, clocks } = studio();
+    await service.upToDate();
+    clocks.running = 5001;
+    const release = store.hang();
+    const check = service.upToDate();
+    const save = service.write(change(7, { values: { [UPLOAD]: "9" } }));
+    await atOnce(save);
+    expect(store.rows).toHaveLength(2);
+    release();
+    await check;
+    expect(await save).toEqual({ kind: "saved", version: 8, inForce: true });
+    expect(service.snapshot()).toMatchObject({ held: { version: 8 }, refused: null });
+    expect(linesWith("not in force")).toEqual([]);
+  });
+
+  test("two saves of one base: one is saved, one is a conflict with its number", async () => {
+    store.rows = [genuine(7)];
+    const [one, two] = [studio(), studio()];
+    const outcomes = await Promise.all([one.service.write(change(7)), two.service.write(change(7))]);
+    expect(outcomes).toEqual([
+      { kind: "saved", version: 8, inForce: true },
+      { kind: "conflict", version: 8 },
+    ]);
+    expect(store.rows).toHaveLength(2);
+  });
+
+  test.each(["before", "after"] as const)(
+    "a commit whose answer is lost %s it was made is unconfirmed, and the next request reads the store",
+    async (when) => {
+      store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+      const { service } = studio();
+      await service.upToDate();
+      store.loseNextCommit(when);
+      expect(await service.write(change(1, { values: { [UPLOAD]: "7" } }))).toEqual({ kind: "unconfirmed" });
+      const { reads } = store;
+      await service.upToDate();
+      expect(store.reads).toBe(reads + 1);
+      expect(service.read(UPLOAD)).toEqual(stored(when === "before" ? "5" : "7"));
+    },
+  );
+
+  test("a save that cannot be read back is saved and not in force here", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    const { service } = studio();
+    await service.upToDate();
+    store.failWith(new Error("connect ECONNREFUSED"));
+    const outcome = await service.write(change(1, { values: { [UPLOAD]: "7" } }));
+    expect(outcome).toEqual({ kind: "saved", version: 2, inForce: false });
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+  });
+
+  test("times rise along the versions whatever the clocks say", async () => {
+    const studios = [0, HOUR, -HOUR].map((off) => studio({ wall: START + off, running: 0 }));
+    for (let round = 0; round < 6; round += 1) {
+      const { service } = studios[round % 3];
+      // oxlint-disable-next-line no-await-in-loop -- they save in turn.
+      expect(await service.readNow()).toBe(true);
+      // oxlint-disable-next-line no-await-in-loop -- they save in turn.
+      expect(await service.write(change(round))).toEqual({ kind: "saved", version: round + 1, inForce: true });
+    }
+    const times = store.rows.map((row) => Date.parse((JSON.parse(row.document) as SettingsDocument).at));
+    expect(times).toEqual([START, ...[0, 1, 2, 3, 4].map((later) => START + HOUR + later)]);
+    await Promise.all(studios.map(({ service }) => service.readNow()));
+    expect(studios.map(({ service }) => service.snapshot().refused)).toEqual([null, null, null]);
+  });
+
+  test("a name a newer Studio saved is kept", async () => {
+    const sealed = randomUUID();
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5", NEWER_VALUE: "x" }, secrets: { NEWER_SECRET: "digest" } })];
+    store.sealed = { NEWER_SECRET: sealed };
+    const { service } = studio();
+    await service.upToDate();
+    const { values, secrets } = service.snapshot().held!;
+    await service.write(change(1, { values: { ...values, [UPLOAD]: "7" }, secrets }));
+    expect(service.snapshot()).toMatchObject({
+      held: { version: 2, values: { [UPLOAD]: "7", NEWER_VALUE: "x" }, secrets: { NEWER_SECRET: "digest" } },
+      sealed: { NEWER_SECRET: sealed },
+    });
+  });
+
+  test("no save follows a row at the highest number", async () => {
+    store.rows = [{ version: HIGHEST_SETTINGS_VERSION, document: "outside", signature: "outside" }];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.snapshot()).toMatchObject({
+      storeVersion: HIGHEST_SETTINGS_VERSION,
+      refused: { reason: "changed", genuine: null, shown: null },
+    });
+    await expect(service.write(change(HIGHEST_SETTINGS_VERSION))).rejects.toThrow(RangeError);
+  });
+});
+
+describe("what is in force", () => {
+  test("nothing is known before the first answer", () => {
+    const { service } = studio();
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "unread" });
+    expect(service.snapshot()).toEqual({ held: null, storeVersion: 0, refused: null, sealed: {}, failing: false });
+  });
+
+  test("an empty store leaves every setting at its default, and says nothing", async () => {
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read(UPLOAD)).toEqual({ from: "default" });
+    expect(service.snapshot().held).toEqual({ version: 0, at: null, by: null, values: {}, secrets: {} });
+    expect(lines).toEqual([]);
+  });
+
+  test("a stored value is in force, and a name the record does not hold has its default", async () => {
+    store.rows = [genuine(3, { values: { [UPLOAD]: "5" } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+    expect(service.read(DOWNLOAD)).toEqual({ from: "default" });
+    expect(linesWith("in force")).toEqual([
+      'info "The stored settings are in force" {"route":"stored-settings","version":3}',
+    ]);
+  });
+
+  test("a value this version cannot use is unknown and the other is used", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "2 GiB", [DOWNLOAD]: "5" } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "invalid" });
+    expect(service.read(DOWNLOAD)).toEqual(stored("5"));
+  });
+
+  test("the sealed rows are those of the last read, also beside a record that did not change", async () => {
+    store.rows = [genuine(1)];
+    const { service, clocks } = studio();
+    await service.upToDate();
+    store.sealed = { A_SECRET: randomUUID() };
+    clocks.running = 5001;
+    await service.upToDate();
+    expect(service.snapshot().sealed).toEqual(store.sealed);
+    expect(linesWith("in force")).toHaveLength(1);
+  });
+});
+
+describe("control 3.51: a record Studio did not sign is not applied", () => {
+  test("a changed value is refused and the last values stay; putting the row back brings it into force", async () => {
+    store.rows = [genuine(2, { values: { [UPLOAD]: "5" } })];
+    const { service } = studio();
+    await service.upToDate();
+    const before = edit('"5"', '"6"');
+    await service.readNow();
+    await service.readNow();
+    expect(service.read(UPLOAD)).toEqual(stored("5"));
+    expect(service.snapshot()).toMatchObject({
+      held: { version: 2 },
+      storeVersion: 2,
+      refused: { reason: "changed", genuine: null, shown: { [UPLOAD]: "6" } },
+    });
+    expect(linesWith("not in force")).toEqual([
+      'warn "The stored settings are not in force: they were changed outside Studio, or its encryption key changed" {"route":"stored-settings","version":2,"reason":"changed","inForce":2}',
+    ]);
+
+    store.rows = [before];
+    await service.readNow();
+    expect(service.snapshot()).toMatchObject({ held: { version: 2 }, refused: null });
+    expect(linesWith("are in force")).toHaveLength(2);
+  });
+
+  test("a Studio that starts on it applies none", async () => {
+    store.rows = [genuine(2, { values: { [UPLOAD]: "5" } })];
+    edit('"5"', '"6"');
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.snapshot().held).toBeNull();
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "refused" });
+    // Also a setting the record does not name, since nobody can say what it held.
+    expect(service.read(DOWNLOAD)).toEqual({ from: "unknown", reason: "refused" });
+  });
+
+  test("a record signed with another key is refused", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "5" } })];
+    process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+    resetStorageEncryptionKey();
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.snapshot().refused?.reason).toBe("changed");
+  });
+
+  test("a genuine record under another number, or one that is no settings record, is refused", async () => {
+    const { service } = studio();
+    store.rows = [{ ...genuine(1), version: 4 }];
+    await service.readNow();
+    expect(service.snapshot()).toMatchObject({ storeVersion: 4, refused: { reason: "changed", genuine: null } });
+
+    store.rows = [genuine(1)];
+    await service.readNow();
+    expect(service.snapshot().refused).toBeNull();
+    store.rows = [{ ...store.rows[0], version: 9 }];
+    await service.readNow();
+    expect(service.snapshot()).toMatchObject({ held: { version: 1 }, refused: { reason: "changed" } });
+
+    store.rows = [{ version: 1, document: "[]", signature: signDocument("[]") }];
+    await service.readNow();
+    expect(service.snapshot().refused).toEqual({ reason: "changed", genuine: null, shown: null });
+  });
+
+  test("a record of a newer Studio is refused by name", async () => {
+    store.rows = [genuine(1, { v: 2, values: { [UPLOAD]: "5" } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.snapshot().refused).toEqual({ reason: "newer", genuine: null, shown: null });
+    expect(service.read(UPLOAD)).toEqual({ from: "unknown", reason: "refused" });
+    expect(linesWith("newer Studio")).toHaveLength(1);
+  });
+});
+
+describe("rows that were deleted or replaced", () => {
+  test("deleting the newest rows, or all of them, is noticed, and the values stay", async () => {
+    const all = [1, 2, 3].map((version) => genuine(version, { values: { [UPLOAD]: String(version) } }));
+    store.rows = all;
+    const { service } = studio();
+    await service.upToDate();
+
+    store.rows = all.slice(0, 2);
+    await service.readNow();
+    expect(service.read(UPLOAD)).toEqual(stored("3"));
+    expect(service.snapshot()).toMatchObject({
+      held: { version: 3 },
+      storeVersion: 2,
+      refused: { reason: "deleted", genuine: { version: 2 }, shown: { [UPLOAD]: "2" } },
+    });
+
+    store.rows = [];
+    await service.readNow();
+    expect(service.read(UPLOAD)).toEqual(stored("3"));
+    expect(service.snapshot()).toMatchObject({
+      storeVersion: 0,
+      sealed: {},
+      refused: { reason: "deleted", genuine: null, shown: null },
+    });
+
+    store.rows = all;
+    await service.readNow();
+    expect(service.snapshot().refused).toBeNull();
+  });
+
+  test("a Studio that starts afterwards uses what is there", async () => {
+    store.rows = [genuine(1, { values: { [UPLOAD]: "1" } })];
+    const { service } = studio();
+    await service.upToDate();
+    expect(service.read(UPLOAD)).toEqual(stored("1"));
+  });
+
+  test("an older record under the same number, or a higher one, is refused as older", async () => {
+    store.rows = [genuine(3)];
+    const { service } = studio();
+    await service.upToDate();
+    const { at } = service.snapshot().held!;
+    for (const version of [3, 9]) {
+      store.rows = [genuine(version, { at: at!, by: "eve@example.com", values: { [UPLOAD]: "9" } })];
+      // oxlint-disable-next-line no-await-in-loop -- one row after the other.
+      await service.readNow();
+      expect(service.snapshot()).toMatchObject({
+        held: { version: 3 },
+        refused: { reason: "older", genuine: { version, by: "eve@example.com" }, shown: { [UPLOAD]: "9" } },
+      });
+    }
+  });
+
+  test("the next save after a deletion is taken by every replica, also from a clock an hour behind", async () => {
+    const all = [1, 2, 3].map((version) => genuine(version, { at: new Date(START + version).toISOString() }));
+    store.rows = all;
+    const behind = studio({ wall: START - HOUR, running: 0 });
+    const other = studio();
+    await Promise.all([behind.service.readNow(), other.service.readNow()]);
+    store.rows = all.slice(0, 1);
+    await Promise.all([behind.service.readNow(), other.service.readNow()]);
+    expect(other.service.snapshot().refused?.reason).toBe("deleted");
+
+    const save = change(1, { action: "start-over", values: { [UPLOAD]: "7" } });
+    expect(await behind.service.write(save)).toEqual({ kind: "saved", version: 2, inForce: true });
+    await other.service.readNow();
+    expect(other.service.snapshot()).toMatchObject({ held: { version: 2 }, refused: null });
+    expect(other.service.read(UPLOAD)).toEqual(stored("7"));
+  });
+
+  test("a save over a genuine record that is refused is later than that record too", async () => {
+    // Its number is lower and its time later than anything this clock says.
+    store.rows = [genuine(5, { at: new Date(START + 2 * HOUR).toISOString() })];
+    const { service } = studio();
+    await service.upToDate();
+    store.rows = [genuine(2, { at: new Date(START + HOUR).toISOString() })];
+    await service.readNow();
+    await service.write(change(2));
+    const [, written] = store.rows;
+    expect((JSON.parse(written.document) as SettingsDocument).at).toBe(new Date(START + 2 * HOUR + 1).toISOString());
+  });
+});
+
+test("no log line holds a value, a sealed text or a digest", async () => {
+  const markers = Array.from({ length: 5 }, () => `marker-${randomUUID()}`);
+  const [value, digest, sealed, changedTo, name] = markers;
+  store.rows = [genuine(1, { values: { [UPLOAD]: value }, secrets: { A_SECRET: digest } })];
+  store.sealed = { A_SECRET: sealed };
+  const { service } = studio();
+  await service.upToDate();
+  service.read(UPLOAD);
+  const row = edit(value, changedTo);
+  await service.readNow();
+  store.rows = [row];
+  await service.readNow();
+  store.loseNextCommit("before");
+  await service.write(change(1, { values: { [UPLOAD]: value, [name]: value }, seal: { A_SECRET: sealed } }));
+  await service.write(change(0, { values: { [UPLOAD]: value } }));
+  await service.write(change(1, { values: { [UPLOAD]: value } }));
+  store.rows = [];
+  await service.readNow();
+  expect(lines.length).toBeGreaterThan(4);
+  expect(markers.filter((marker) => lines.some((line) => line.includes(marker)))).toEqual([]);
+});
+
+describe("the service of this process", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "stored-settings-"));
+  });
+
+  afterEach(async () => {
+    await factory.closeStorageProvider();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  test("starting it reads the server store, and the readers then answer from it", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.STORAGE_SQLITE_PATH = path.join(directory, "store.db");
+    const { document, signature } = genuine(1, { values: { [UPLOAD]: "5" } });
+    await (await factory.getStorageProvider())!.saveSettings({ base: 0, document, signature, seal: {}, remove: [] });
+
+    expect(installedStoredSettings()).toBeNull();
+    await startStoredSettings();
+    expect(installedStoredSettings()?.snapshot().storeVersion).toBe(1);
+    expect(readSetting(UPLOAD)).toEqual(stored("5"));
+    installStoredSettings(null);
+    expect(readSetting(UPLOAD)).toEqual({ from: "default" });
+  });
+
+  test("starting it over a store that fails resolves all the same", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    // The path of a directory opens as no database.
+    process.env.STORAGE_SQLITE_PATH = directory;
+    await startStoredSettings();
+    expect(installedStoredSettings()?.snapshot()).toMatchObject({ held: null, failing: true });
+  });
+});

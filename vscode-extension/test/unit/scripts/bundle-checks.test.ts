@@ -131,6 +131,7 @@ describe("hostViolations", () => {
       "the host never bundles connection-secrets; it splits secrets through src/lib/storage/secret-fields.ts",
     ],
     ["src/lib/config/auth-env.ts", "the host never bundles the server's auth environment"],
+    ["src/lib/settings/values.ts", "the host never bundles the stored settings"],
   ];
   for (const [path, rule] of serverOnly) {
     it(`refuses ${path}, which the child may bundle`, () => {
