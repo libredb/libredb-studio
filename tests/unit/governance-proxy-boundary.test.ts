@@ -97,6 +97,16 @@ const FORBIDDEN_MODULES = [
 /** What holds or answers the settings of this server, and loads more than the environment to do it. */
 const SETTINGS_MODULES = ["src/lib/settings/screen.ts"];
 
+/** The service that holds the stored settings, and what signs their records: the boot starts it. */
+const SETTINGS_SERVICE = ["src/lib/settings/stored.ts", "src/lib/storage/settings-record.ts"];
+
+/** What reads a setting for its feature, or answers the settings: each asks the service, which asks none of them. */
+const SETTINGS_READERS = [
+  "src/lib/api/object-download.ts",
+  "src/lib/api/object-upload-limits.ts",
+  "src/lib/settings/screen.ts",
+];
+
 const isPg = (specifier: string): boolean => specifier === "pg" || specifier.startsWith("pg/");
 
 describe("the scanner reads what it claims to read", () => {
@@ -146,6 +156,23 @@ describe("the settings", () => {
     // The positive control, as above: the route that answers the settings reaches every one of them.
     expect([...route.files]).toEqual(expect.arrayContaining(SETTINGS_MODULES));
     expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test("src/proxy.ts never reaches the stored settings service, which the boot does", () => {
+    const boot = walkFrom("src/instrumentation.ts");
+    const proxy = walkFrom("src/proxy.ts");
+
+    expect([...boot.files]).toEqual(expect.arrayContaining(SETTINGS_SERVICE));
+    expect(SETTINGS_SERVICE.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test("the stored settings service reaches the store and no reader of a setting", () => {
+    const service = walkFrom("src/lib/settings/stored.ts");
+
+    expect([...service.files]).toContain("src/lib/storage/factory.ts");
+    expect(service.unresolved).toEqual([]);
+    expect(SETTINGS_READERS.filter((module) => !fs.existsSync(path.join(ROOT, module)))).toEqual([]);
+    expect(SETTINGS_READERS.filter((module) => service.files.has(module))).toEqual([]);
   });
 
   test.each(["src/lib/settings/values.ts", "src/lib/settings/unknown.ts", "src/lib/settings/document.ts"])(

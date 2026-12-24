@@ -50,7 +50,8 @@ STORAGE_PROVIDER=sqlite
 STORAGE_SQLITE_PATH=/var/lib/libredb/storage.db   # optional, default ./data/libredb-storage.db
 ```
 
-At the first storage request Studio creates the directory and the file, turns on WAL mode, turns foreign keys on and checks that they are on, and creates the tables ([Manual Table Creation](#manual-table-creation)).
+When it opens the store, Studio creates the directory and the file, turns on WAL mode, turns foreign keys on and checks that they are on, and creates the tables ([Manual Table Creation](#manual-table-creation)).
+It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
 The directory must be writable by the Studio process.
 
 In a container, put the file on a volume, or it is lost when the container is replaced:
@@ -81,8 +82,10 @@ STORAGE_POSTGRES_URL=postgresql://libredb:secret@db.example.com:5432/libredb?ssl
 ```
 
 `STORAGE_POSTGRES_URL` has no default: without it the first storage request fails with `STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres`.
-The database must exist; Studio creates the tables in it at the first storage request, with `CREATE TABLE IF NOT EXISTS` on every start.
-Studio keeps a pool of up to five connections, and a pooled connection the server drops while idle costs one log line and is opened again at the next request.
+The database must exist; Studio creates the tables in it when it opens the store, with `CREATE TABLE IF NOT EXISTS` on every start.
+It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+Studio keeps a pool of up to five connections for each of its parts that opens the store, so one server can hold more than five.
+A pooled connection the server drops while idle costs one log line and is opened again at the next request.
 
 Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslrootcert`, `sslcert` and `sslkey`, and removes them before the driver reads the URL:
 
@@ -106,7 +109,8 @@ A URL of only blanks and line breaks, or one the driver cannot parse, stops the 
 So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
 Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one that starts with neither a scheme such as `postgresql://` nor `/`, or one that holds only the four keys.
 A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does a string that starts with `/`, such as `/var/run/postgresql studio`, which the driver reads as a socket directory and a database, with no keys.
-Studio sets the pool's `max` and `idleTimeoutMillis` itself, so a URL that sets either as a query key stops the boot, and every other key reaches the driver as written.
+Studio sets the pool's `max`, `idleTimeoutMillis` and `connectionTimeoutMillis` itself, so a URL that sets one of them as a query key stops the boot, and every other key reaches the driver as written.
+A connection that is not made within 30 seconds is given up, and so is a request that waits that long for a free one.
 
 The driver fills what the URL leaves out from its own variables: the user from `PGUSER`, or else the operating system user (`USER`, or `USERNAME` on Windows), the password from `PGPASSWORD` or from the file `PGPASSFILE` names (`~/.pgpass` without it), the database from `PGDATABASE` or else the user's name, and the port from `PGPORT`.
 It takes the backslash escapes out of that file's fields, unless `PGPASS_NO_DEESCAPE` is set, to any value.
@@ -477,7 +481,8 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-This version neither writes nor reads a row in them yet.
+This version writes no row in them yet.
+A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
   Versions start at 1 and only grow: each save writes the version above the highest and deletes none, and the highest is the one that counts.
@@ -487,7 +492,22 @@ This version neither writes nor reads a row in them yet.
   Nothing else removes a row here, so whoever deletes versions with SQL leaves the sealed values in place.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
-The version that reads the settings will refuse a document that was not signed with its key, so a row edited with SQL will not be used, and neither will a row signed under another key.
+Studio refuses a document that was not signed with its key, so a row edited with SQL is not used, and neither is a row signed under another key.
+A Studio that is running keeps the values it had in force, also when it finds the newest versions deleted.
+A Studio that starts on a refused row uses none of the stored values, and a download and an upload answer 503 until the row is genuine again or a new version is saved, unless `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES` are in the environment.
+Studio reads no document or signature longer than 1 MiB, and no sealed values longer than that together, so a longer document is refused too.
+
+Studio reads the tables in one check when work begins, such as a request or an agent run, at most every 5 seconds, and nothing polls them.
+So a change reaches another replica with its first request more than 5 seconds after its last check, or with the next request when that check failed.
+A request waits at most 2 seconds for this check; while the store does not answer, requests stop waiting for it and the values read last stay in force.
+Until the store has answered once since the start, Studio does not know what is stored: a download and an upload answer 503, unless both limits are in the environment.
+
+Servers that share a store need clocks that agree.
+After an administrator has decided about a refused record on one server, another one that still runs can refuse the new version while its own clock is ahead, and the decision has to be made there again.
+
+`LIBREDB_STORED_SETTINGS=false` is the way back to the environment alone when the settings page or the store cannot help.
+Studio then does not read the tables, and the stored values are used again once the variable is gone.
+Stored settings are also not used under governance ([GOVERNANCE.md](GOVERNANCE.md#what-governance-mode-switches-off)).
 
 The highest version Studio writes is 2147483647, and no save can follow it.
 Studio never gets there by itself, so such a row was written outside Studio.
@@ -758,6 +778,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - The connection survives; only the unreadable fields are left out, so the password box is empty.
 - The server log names each value: `Stored connection secrets could not be decrypted: N field(s) were omitted: <id> <field> (unopenable), ...`.
 - Nothing is deleted by the read.
+- Stored settings are not in force under the new key ([The settings tables](#the-settings-tables)): an administrator has to confirm them, and a stored secret has to be typed again.
 - An account with a second factor cannot sign in with its password until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.
@@ -927,6 +948,16 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 - **`GET /api/storage` returns credentials in plaintext to their signed-in owner**, so the connection dialog can show a saved password for editing.
 - **Readable fields are not authenticated.**
   A change to an identity field outside Studio makes the sealed values unreadable instead of sending them elsewhere, but `host`, `name` and the other readable fields are not tamper-proof.
+- **An older version of the stored settings is genuine too.**
+  Whoever can write to the store can delete the newest versions, or all of them.
+  A running Studio notices and keeps its values; one that starts afterwards, or that had nothing in force when they were deleted, cannot tell, and uses the older version or none.
+- **A record that another Studio with the same key signed counts as genuine.**
+  Give each installation a `STORAGE_ENCRYPTION_KEY` of its own; a test installation with a copied `.env` shares the key.
+- **A record signed while a server's clock was far ahead stays later than all others.**
+  A copy of it can come back into force after every version was deleted.
+  A new key ends that, and makes the stored credentials unreadable ([Rotating a key](#rotating-a-key-invalidates-stored-credentials)).
+- **Whoever can write to the store can make the stored settings unusable**, but cannot store a value of their own that Studio uses.
+  `LIBREDB_STORED_SETTINGS=false` starts Studio without them.
 
 ## Troubleshooting
 

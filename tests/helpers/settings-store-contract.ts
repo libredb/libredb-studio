@@ -10,12 +10,14 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   HIGHEST_SETTINGS_VERSION,
   type ServerStorageProvider,
   SettingsConflict,
   type SettingsWrite,
 } from "@/lib/storage/types";
+import { SETTINGS_TEXT_MAX_BYTES } from "@/lib/storage/settings-row";
 
 export interface SettingsContractStore {
   provider: ServerStorageProvider;
@@ -24,6 +26,8 @@ export interface SettingsContractStore {
   /** Insert one row into `table` as given, past the provider, as a writer outside Studio would. */
   insertRaw(table: string, row: Record<string, string | number>): Promise<void>;
   close(): Promise<void>;
+  /** The object of the one sealed value "" under the name A, as this store writes it. */
+  readonly sealedFrame: string;
 }
 
 export interface SettingsContractCase {
@@ -116,11 +120,63 @@ export const SETTINGS_STORE_CONTRACT: SettingsContractCase[] = [
     run: (open) =>
       withStore(open, async ({ provider }) => {
         const names = ["__proto__", 'a,"{}', "two\nlines", "back\\slash", "zo\u00eb\u4e16", ""];
-        const entries = [...names.map((name) => [name, `{"${name}"}`]), ["LONG", "s".repeat(1024 * 1024)]];
+        const entries = [...names.map((name) => [name, `{"${name}"}`]), ["LONG", "s".repeat(1_000_000)]];
         await provider.saveSettings(write(0, { seal: Object.fromEntries(entries) }));
         const { sealed } = await provider.readNewestSettings();
         assert.deepEqual(new Map(Object.entries(sealed)), new Map(entries as [string, string][]));
       }),
+  },
+  {
+    name: "a document and a signature of the most bytes are read whole, and a longer one as an empty text",
+    run: (open) =>
+      withStore(open, async ({ provider, insertRaw }) => {
+        const whole = "\u00eb".repeat(SETTINGS_TEXT_MAX_BYTES / 2);
+        const texts = [
+          [whole, whole],
+          [`${whole}s`, "short"],
+          ["short", `${whole}s`],
+        ];
+        const read = [
+          [whole, whole],
+          ["", "short"],
+          ["short", ""],
+        ];
+        for (const [index, [document, signature]] of texts.entries()) {
+          const version = index + 1;
+          // oxlint-disable-next-line no-await-in-loop -- one version after the other.
+          await insertRaw("settings_versions", { version, document, signature });
+          const expected = { version, document: read[index][0], signature: read[index][1] };
+          // Compared as a boolean, since a failure would print the texts.
+          // oxlint-disable-next-line no-await-in-loop -- one version after the other.
+          assert.ok(isDeepStrictEqual((await provider.readNewestSettings()).newest, expected), `newest ${version}`);
+          // oxlint-disable-next-line no-await-in-loop -- one version after the other.
+          assert.ok(isDeepStrictEqual(await provider.readSettingsVersion(version), expected), `version ${version}`);
+          // oxlint-disable-next-line no-await-in-loop -- one version after the other.
+          assert.ok(isDeepStrictEqual(await provider.listSettingsVersions(1), [expected]), `list ${version}`);
+        }
+      }),
+  },
+  {
+    name: "sealed rows of the most bytes together are read whole, and longer ones as none",
+    run: async (open) => {
+      for (const over of [0, 1]) {
+        // oxlint-disable-next-line no-await-in-loop -- one store at a time.
+        await withStore(open, async ({ provider, sealedFrame }) => {
+          const bytes = SETTINGS_TEXT_MAX_BYTES - sealedFrame.length + over;
+          const sealed = "\u00eb".repeat(bytes / 2) + "s".repeat(bytes % 2);
+          await provider.saveSettings(write(0, { seal: { A: sealed } }));
+          const read = await provider.readNewestSettings();
+          assert.equal(read.newest?.document, "document 1");
+          assert.ok(isDeepStrictEqual(read.sealed, over === 0 ? { A: sealed } : {}), `${over} over the most bytes`);
+        });
+      }
+      // Each is short, and only together are they too long.
+      await withStore(open, async ({ provider }) => {
+        const seal = Object.fromEntries(["A", "B", "C"].map((name) => [name, "s".repeat(400_000)]));
+        await provider.saveSettings(write(0, { seal }));
+        assert.deepEqual(Object.keys((await provider.readNewestSettings()).sealed), []);
+      });
+    },
   },
   {
     name: "a save replaces, adds and removes sealed rows with its version",

@@ -60,6 +60,7 @@ async function openSqliteStore(wrap: (provider: SQLiteStorageProvider) => Server
   const store: SettingsContractStore = {
     provider,
     peer: open,
+    sealedFrame: '{"A":""}',
     async insertRaw(table, row) {
       const columns = Object.keys(row);
       outside(file, (database) =>

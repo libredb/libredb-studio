@@ -37,7 +37,15 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow, versionNumber } from "../settings-row";
+import {
+  boundedColumn,
+  boundedSealed,
+  settingsFromRow,
+  type StoredSettingsRow,
+  versionAfter,
+  versionFromRow,
+  versionNumber,
+} from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -128,7 +136,7 @@ const STORE_TABLES = [
 ] as const;
 
 /** SQLite keeps a BLOB in a TEXT column as it was given, and the driver hands it over as a Buffer; the cast makes it text. */
-const SETTINGS_COLUMNS = "version, CAST(document AS TEXT) AS document, CAST(signature AS TEXT) AS signature";
+const SETTINGS_COLUMNS = `version, ${boundedColumn("document", "CAST(document AS TEXT)")}, ${boundedColumn("signature", "CAST(signature AS TEXT)")}`;
 
 export class SQLiteStorageProvider implements SealableStorageProvider {
   private db: BetterSqlite3.Database | null = null;
@@ -799,7 +807,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     this.ensureDb();
     const row = this.db!.prepare(
       `SELECT v.version, v.document, v.signature,
-         (SELECT json_group_object(CAST(name AS TEXT), CAST(sealed AS TEXT)) FROM settings_secrets) AS sealed
+         ${boundedSealed("json_group_object(CAST(name AS TEXT), CAST(sealed AS TEXT))", "settings_secrets")} AS sealed
        FROM (SELECT 1) one
        LEFT JOIN (SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1) v ON 1 = 1`,
     ).get() as StoredSettingsRow;

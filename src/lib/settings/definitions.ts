@@ -522,6 +522,12 @@ const DEFINITIONS = {
     help: "Which kind of email proves at sign-in whose work an earlier release saved.",
     class: "public",
   },
+  LIBREDB_STORED_SETTINGS: {
+    group: "storage",
+    label: "Stored settings",
+    help: "Whether Studio uses the settings saved in its store beside those of the environment.",
+    class: "public",
+  },
   LIBREDB_DATA_PERSISTENCE: {
     group: "storage",
     label: "Data directory",

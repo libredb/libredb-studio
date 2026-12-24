@@ -17,7 +17,7 @@ Studio runs in three shapes, and each draws its own chrome around the same edito
 
 ## Boot
 
-On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, the governance snapshot when governance is on, the startup banner, the agent resume sweep, and the copy of the built-in samples, which boot never waits for.
+On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, the first read of the stored settings, which boot never waits for, the governance snapshot when governance is on, the startup banner, the agent resume sweep, and the copy of the built-in samples, which boot never waits for.
 A preflight that refuses the configuration stops the boot with exit 1 and a banner that names the setting.
 The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-extension/src/backend/main.ts), installs the same host core and admits the extension's bundled packages before it answers a request.
 
@@ -74,6 +74,8 @@ Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_
 Each mode ends in the same signed session cookie, carrying the user and a role, `admin` or `user`.
 An administrator also reaches `/admin` and the routes that change the server ([`src/app/admin/`](../src/app/admin/)).
 Admin, Settings shows every setting of the server from one list ([`src/lib/settings/`](../src/lib/settings/)), which decides for each whether its value may leave the server.
+A reader asks [`values.ts`](../src/lib/settings/values.ts) for the environment first and then for what the server store holds.
+[`stored.ts`](../src/lib/settings/stored.ts) is the one service that reads, checks and writes the store's record, installed by the boot; the npm package and the VS Code extension have none ([STORAGE.md](STORAGE.md#the-settings-tables)).
 Under governance a control plane decides who may use which connection ([GOVERNANCE.md](GOVERNANCE.md), [`src/lib/governance/`](../src/lib/governance/)).
 
 ## Operator connections

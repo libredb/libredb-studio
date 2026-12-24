@@ -36,7 +36,15 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
-import { settingsFromRow, type StoredSettingsRow, versionAfter, versionFromRow, versionNumber } from "../settings-row";
+import {
+  boundedColumn,
+  boundedSealed,
+  settingsFromRow,
+  type StoredSettingsRow,
+  versionAfter,
+  versionFromRow,
+  versionNumber,
+} from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -143,7 +151,7 @@ const BACKUP_LABEL = /^[A-Za-z0-9-]+$/;
  */
 const STORAGE_SCHEMA_LOCK = "5506040262901908051";
 
-const SETTINGS_COLUMNS = "version, document, signature";
+const SETTINGS_COLUMNS = `version, ${boundedColumn("document")}, ${boundedColumn("signature")}`;
 /** How long a read that a request waits for may take. */
 const SETTINGS_READ_MS = 2000;
 
@@ -951,7 +959,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
   async readNewestSettings(): Promise<StoredSettings> {
     const rows = await this.readWithinLimit(
       `SELECT v.version, v.document, v.signature,
-         (SELECT COALESCE(json_object_agg(name, sealed)::text, '{}') FROM ${this.tables.settingsSecrets}) AS sealed
+         ${boundedSealed("COALESCE(json_object_agg(name, sealed)::text, '{}')", this.tables.settingsSecrets)} AS sealed
        FROM (SELECT 1) one
        LEFT JOIN (SELECT ${SETTINGS_COLUMNS} FROM ${this.tables.settingsVersions} WHERE version > 0 ORDER BY version DESC LIMIT 1) v ON 1 = 1`,
     );
@@ -987,11 +995,10 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       );
       const highest = Number((rows as { version: number | string }[])[0].version);
       if (highest !== write.base) throw new SettingsConflict(highest);
-      await client.query(`INSERT INTO ${this.tables.settingsVersions} (${SETTINGS_COLUMNS}) VALUES ($1, $2, $3)`, [
-        version,
-        write.document,
-        write.signature,
-      ]);
+      await client.query(
+        `INSERT INTO ${this.tables.settingsVersions} (version, document, signature) VALUES ($1, $2, $3)`,
+        [version, write.document, write.signature],
+      );
       await client.query(
         `INSERT INTO ${this.tables.settingsSecrets} (name, sealed) SELECT * FROM unnest($1::text[], $2::text[])
          ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed`,
