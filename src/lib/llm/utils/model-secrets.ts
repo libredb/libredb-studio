@@ -3,7 +3,7 @@
  * out of the texts of a failed call. Some servers repeat them, and a runtime that refuses an address quotes it.
  *
  * Every function takes the configuration of the call it reads the text of. The chat providers pass theirs
- * (`BaseLLMProvider.streamWithRetry`), the agent the one it resolves (`src/lib/agent/model-error.ts`).
+ * (`BaseLLMProvider.streamWithRetry`), the agent the one its drive began with (`src/lib/agent/model-error.ts`).
  */
 
 import { inspect } from "node:util";

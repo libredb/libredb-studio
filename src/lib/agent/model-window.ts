@@ -47,10 +47,10 @@ function windowOf(reading: WindowReading, setting: number | undefined): ModelWin
  * The window a question starts with. A model that is not in its server's memory is loaded first, for at most
  * `loadTimeoutMs`: the server decides the size only then, and the question's first turn would load it anyway.
  *
+ * @param config - the configuration the question's model was built from
  * @throws LLMConfigError when `LLM_CONTEXT_WINDOW` is no number of tokens
  */
-export async function windowForQuestion(loadTimeoutMs: number): Promise<ModelWindow> {
-  const config = resolveConfig();
+export async function windowForQuestion(config: LLMConfig, loadTimeoutMs: number): Promise<ModelWindow> {
   const setting = validContextWindow(config);
   const reading = await readConfiguredWindow(config, { loadTimeoutMs });
   // The panel's kept answer is older than this reading, and may say "not in memory" of the model it just loaded.

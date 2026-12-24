@@ -298,6 +298,32 @@ describe("createAgentModel reads the existing LLM settings surface", () => {
     expect(request.headers.authorization).toBe("Bearer sk-configured");
   });
 
+  test("a configuration that is resolved already is taken as it is, and no setting is read again", async () => {
+    process.env.LLM_PROVIDER = "openai";
+    process.env.LLM_API_KEY = "sk-from-env";
+    process.env.LLM_MODEL_EFFORT = "low";
+    const recording = recordingFetch(chatCompletion({ role: "assistant", content: "pong" }));
+    // No key: an override would leave the one of the environment in its place.
+    const resolved: LLMConfig = { provider: "custom", model: "mixtral", apiUrl: "https://llm.internal/v1" };
+
+    const read = await recordEnvReads(async () => {
+      const { model } = await createAgentModel({ resolved, fetch: recording.fetch });
+      await generateText({ model, prompt: "ping", maxRetries: 0 });
+    });
+
+    expect([...read].filter((key) => key.startsWith("LLM_"))).toEqual([]);
+    expect(recording.requests[0]?.url).toBe("https://llm.internal/v1/chat/completions");
+    expect(recording.requests[0]?.headers.authorization).toBeUndefined();
+    expect(recording.requests[0]?.body.model).toBe("mixtral");
+  });
+
+  test("the model carries the address it is asked at, and none where the configuration resolves to none", async () => {
+    const resolved: LLMConfig = { provider: "custom", model: "mixtral", apiUrl: "https://llm.internal/v1" };
+    expect((await createAgentModel({ resolved })).apiUrl).toBe("https://llm.internal/v1");
+    const gemini = await createAgentModel({ config: { provider: "gemini", apiKey: randomUUID() } });
+    expect("apiUrl" in gemini).toBe(false);
+  });
+
   test("defaults to Gemini — the repository's default provider — and calls Google's endpoint", async () => {
     process.env.LLM_API_KEY = "gemini-key";
 
