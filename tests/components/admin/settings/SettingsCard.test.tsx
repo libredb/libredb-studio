@@ -539,6 +539,31 @@ describe("a limit and its window", () => {
     ]);
   });
 
+  test("a switch another variable holds off names it once, in the words of the server", async () => {
+    const holding = "KUBERNETES_ACCESS_REVIEW";
+    const problem = `${holding} is on, says the server.`;
+    const held = settingRow({
+      name: "LIBREDB_MCP_ENABLED",
+      group: "mcp",
+      label: "MCP server",
+      control: { kind: "switch" },
+      default: "false",
+      lockedBy: holding,
+      stored: storedValue({ value: "true", held: "true", inForce: false, usedOnce: `${holding} is off` }),
+      problem,
+    });
+    const { form, field } = await card(settingsAnswer({ settings: [held] }), undefined, "MCP");
+    expect(described(field("MCP server"))).toEqual(["What MCP server does.", problem]);
+    expect(within(form).getByText(`Another value is saved here. It is used once ${holding} is off.`)).not.toBeNull();
+  });
+
+  test("the card of MCP says what MCP needs and what ends its tokens", async () => {
+    const { form } = await card(settingsAnswer({ settings: [tokenLifetimeRow()] }), undefined, "MCP");
+    expect(form.textContent).toContain(
+      "MCP runs once it is on and has an address and a label. Changing the address or the label ends every MCP token made before.",
+    );
+  });
+
   test("a variable locks its own field, and the other one is saved alone", async () => {
     const { field, type, save, sent } = await limits(rateLimitRows({ environment: { RATE_LIMIT_AI_MAX: "50" } }));
     expect(field("AI requests").disabled).toBe(true);

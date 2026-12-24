@@ -27,6 +27,7 @@ const IN_ENVIRONMENT = "set its variable in the environment of the server and re
 const INTROS: Partial<Record<SettingGroup, string>> = {
   "rate-limits":
     "A window that is already running keeps its end, also when you shorten it. To let a refused person in now, raise the limit above what they have used, or save 0 until the window has ended.",
+  mcp: "MCP runs once it is on and has an address and a label. Changing the address or the label ends every MCP token made before.",
 };
 
 /**

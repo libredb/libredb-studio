@@ -994,8 +994,8 @@ The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by
 
 The record was changed or deleted outside Studio, a newer Studio wrote it, or the encryption key changed ([The settings tables](#the-settings-tables)).
 The page shows what the store holds and, on a Studio that was running at the time, what that Studio still holds.
-**Keep the values in force** saves the second as a new version, **Put the values in the store in force** saves the first, and **Discard them** removes every saved value.
-A saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
+**Keep the values in force** saves the second as a new version, **Put the values in the store in force** saves the first, and **Discard them** removes every saved value and the saved key.
+With the first two, a saved API key stays only where this Studio held it before and it was typed for the provider and the address that are put in force; otherwise type it again afterwards.
 Each needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
 
 When the page itself cannot help, start Studio with `LIBREDB_STORED_SETTINGS=false`: it then uses the environment and the defaults alone.

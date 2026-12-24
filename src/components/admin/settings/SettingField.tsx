@@ -103,9 +103,9 @@ const OTHER_LOCKS: Readonly<Record<string, string>> = {
 
 function lockText({ name, lockedBy, problem }: SettingRow, byCard: string | undefined): string | null {
   if (lockedBy === null) return null;
-  const other = lockedBy === name ? undefined : (byCard ?? OTHER_LOCKS[lockedBy]);
-  if (other === undefined) return `Set by ${lockedBy} in the environment.`;
-  return problem?.includes(lockedBy) ? null : other;
+  const itsOwn = `Set by ${lockedBy} in the environment.`;
+  if (lockedBy === name) return itsOwn;
+  return problem?.includes(lockedBy) ? null : (byCard ?? OTHER_LOCKS[lockedBy] ?? itsOwn);
 }
 
 function sourceOf(setting: SettingRow): string | null {
