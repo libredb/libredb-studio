@@ -483,6 +483,7 @@ The two tables hold settings of the whole deployment.
 Every server store creates them.
 An administrator writes them on Admin, Settings, or through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)).
 The rows of `GET /api/admin/settings` that have a `control` can be saved.
+On the page, **Use default** empties a field, and saving its card removes the stored value.
 A variable set in the environment always wins over a stored value.
 `POST /api/admin/settings/copy` stores what a variable holds, so that its line can be deleted afterwards ([API_DOCS.md](API_DOCS.md#copying-settings-from-the-environment)).
 
