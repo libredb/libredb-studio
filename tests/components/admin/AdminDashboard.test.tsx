@@ -91,6 +91,15 @@ describe("AdminDashboard", () => {
     for (const link of links) expect(link.getAttribute("aria-label")).toBe(link.textContent);
   });
 
+  test("names the buttons of the header, also where a narrow window hides their words", async () => {
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<AdminDashboard>content</AdminDashboard>);
+    });
+    const buttons = within(view.getByRole("banner")).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Editor", "Logout"]);
+  });
+
   test("links to Storage owners only where the server decides earlier keys", async () => {
     const linked = async (answer: MockFetchResponse | (() => MockFetchResponse)) => {
       cleanup();

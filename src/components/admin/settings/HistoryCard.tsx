@@ -102,7 +102,7 @@ export function HistoryCard({
             {[listedText(history), "A version never holds a key. Refused attempts are under "]
               .filter(Boolean)
               .join(" ")}
-            <AdminLink to="audit" className="text-brand hover:underline">
+            <AdminLink to="audit" className="text-brand underline underline-offset-4 hover:text-brand-bright">
               Audit
             </AdminLink>
             .

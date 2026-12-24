@@ -42,7 +42,12 @@ function McpState({ state, address, isOff }: { state: FeatureState; address: str
     <div className="space-y-1 p-4 text-sm break-words">
       <p className="text-fg-secondary">
         {"Lets people connect an AI client of their own to Studio. Each person makes a token for it on the "}
-        <a href={page} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+        <a
+          href={page}
+          target="_blank"
+          rel="noreferrer"
+          className="text-brand underline underline-offset-4 hover:text-brand-bright"
+        >
           MCP page
         </a>
         {` of their own settings (${page}).`}

@@ -13,7 +13,10 @@ import { RateLimitError } from "@/lib/api/rate-limit";
 import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import {
+  agentRows,
+  historyLine,
   limitRows,
+  mcpRows,
   modelRows,
   SETTINGS_PATH as PATH,
   settingRow,
@@ -276,6 +279,16 @@ describe("Admin, Settings", () => {
     expect(links).toHaveLength(2);
     const target = view.container.querySelector(links[0]?.getAttribute("href") ?? "");
     expect(target?.textContent).toBe("File limits");
+  });
+
+  test("a link inside a sentence is told from its words by more than its color", async () => {
+    const rows = [...modelRows(), ...agentRows(), ...mcpRows()];
+    const isOff = { on: false, sentence: "The model has no name." };
+    const answer = settingsAnswer({ settings: rows, history: [historyLine({ version: 3 })] });
+    const view = await shown(rows, { ...answer, states: { ...answer.states, ai: isOff, agent: isOff } });
+    const links = [...view.container.querySelectorAll("p a")];
+    expect(links.map((link) => link.textContent)).toEqual(["History", "Go to AI model", "MCP page", "Audit"]);
+    for (const link of links) expect([...link.classList]).toContain("underline");
   });
 
   test("a read-only page says why above the cards, and nothing on it can be used or points there", async () => {
