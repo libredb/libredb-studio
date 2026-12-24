@@ -125,7 +125,7 @@ function lines() {
     .filter((line) => line.startsWith('{"schema":'))
     .map((line) => JSON.parse(line) as Record<string, unknown>)
     .filter(({ event }) => event === "settings")
-    .map(({ id: _id, ts: _ts, ...line }) => line);
+    .map((line) => Object.fromEntries(Object.entries(line).filter(([key]) => key !== "id" && key !== "ts")));
 }
 
 /** Posts `body`, and holds that it is refused with this answer and one event, and that the store's rows are untouched. */
