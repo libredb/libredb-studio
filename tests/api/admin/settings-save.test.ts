@@ -363,12 +363,19 @@ describe("control 3.52: a save that is refused writes nothing", () => {
     });
     const twice = invalid({ [UPLOAD]: "This setting is named twice." });
     await refused({ baseVersion: 0, unset: [UPLOAD, UPLOAD] }, 400, twice, { reason, target, settings: UPLOAD });
-    await refused({ baseVersion: 0, startOver: true, unset: [UPLOAD] }, 400, both, {
-      reason,
-      target,
-      action: "discard",
-      settings: UPLOAD,
-    });
+    const startOver = invalid({ [UPLOAD]: "Starting over clears what it does not set, so leave this name out." });
+    for (const [set, action] of [
+      [{}, "discard"],
+      [{ [UPLOAD]: "5" }, "start-over"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each refusal compares the events before and after it.
+      await refused({ baseVersion: 0, startOver: true, set, unset: [UPLOAD] }, 400, startOver, {
+        reason,
+        target,
+        action,
+        settings: UPLOAD,
+      });
+    }
   });
 
   test("a new value behind a variable", async () => {
@@ -527,7 +534,7 @@ describe("a save whose outcome is not a plain yes", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
       error:
-        "Version 1 is saved. The settings store did not answer when Studio read it again, so it is in force here once the store answers.",
+        "Version 1 is saved, but Studio could not read it back from the settings store, so this server does not use it yet. Load the settings again to see what is stored.",
       reason: "settings-store-unavailable",
       version: 1,
     });

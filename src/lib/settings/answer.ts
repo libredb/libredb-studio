@@ -60,8 +60,8 @@ export interface SettingRow {
   readonly source: "environment" | "store" | "generated" | "launcher" | "default" | "unset" | "unknown";
   /**
    * The value the server was given, which its reader may refuse, limit or ignore, or the default. Null for a secret, for
-   * a setting with no value or an unknown one, and for a set value that may hold a password or a key: the last is the
-   * only row that is set, not secret and null.
+   * a setting with no value or an unknown one, and for a set value the page may not show, because it may hold a password
+   * or a key or was stored with characters nobody sees: the last is the only row that is set, not secret and null.
    */
   readonly value: string | null;
   /** Whether the server was given a value, in its environment or on the page; a blank one counts as none. */

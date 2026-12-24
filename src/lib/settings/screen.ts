@@ -27,7 +27,7 @@ import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
-import type { SettingRow, SettingsAnswer, SettingsRecord, StoredValue } from "./answer";
+import type { SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
 import {
   type EditableSettingName,
   isEditableSetting,
@@ -116,6 +116,12 @@ function mayBeShown(value: string): boolean {
   return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
 }
 
+/**
+ * Characters a person does not see, or that turn the direction of the text round them, so that a text reads as another
+ * one. A file name may hold some of them (src/lib/api/object-download.ts), such as the joiner inside an emoji.
+ */
+const UNSEEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
 const HIDDEN_AND_UNUSABLE =
   "Studio cannot use this value, and does not show it, because it may hold a password or a key.";
 
@@ -142,7 +148,8 @@ function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): Sto
   const newest = newestValues(snapshot)[name];
   const held = snapshot.held?.values[name];
   if (newest === undefined && held === undefined) return null;
-  const shown = (text: string | undefined): string | null => (text !== undefined && mayBeShown(text) ? text : null);
+  const shown = (text: string | undefined): string | null =>
+    text !== undefined && mayBeShown(text) && !UNSEEN_CHARACTER.test(text) ? text : null;
   const usable = held !== undefined && !("problem" in acceptedText(name, held));
   return { value: shown(newest), held: shown(held), inForce: usable && lockedBy(name) === null };
 }
@@ -306,7 +313,8 @@ function recordOf(snapshot: SettingsSnapshot): SettingsRecord {
   };
   if (refused !== null) {
     const { reason, genuine } = refused;
-    const sentence = refusedSentence(reason, held?.version ?? 0, version);
+    const refusal = refusedSentence(reason, held?.version ?? 0, version);
+    const sentence = failing ? `${refusal} ${STORE_FAILING}` : refusal;
     return { ...known, state: "refused", at: genuine?.at ?? null, by: genuine?.by ?? null, reason, sentence };
   }
   if (held === null) return { ...known, state: "unread", sentence: STORE_UNREAD };
@@ -337,9 +345,15 @@ const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
   storeRoleIsSuperuser: async () => ((await getStorageProvider()) as SettingsStore).storeRoleIsSuperuser(),
 };
 
-/** The answer from what the service holds in memory; null for a server that stores no settings. */
-async function answerFrom(snapshot: SettingsSnapshot | null, session: UserPayload): Promise<SettingsAnswer> {
-  const warnings = snapshot === null ? [] : await settingsWarnings(snapshot.failing ? null : STORE);
+/**
+ * The answer from one snapshot; null for a server that stores no settings. It waits for nothing, because the rows ask the
+ * readers too and those read what the service holds at that moment.
+ */
+function answerFrom(
+  snapshot: SettingsSnapshot | null,
+  warnings: readonly SettingsWarning[],
+  session: UserPayload,
+): SettingsAnswer {
   const reason = settingsReadOnly();
   const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
   const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
@@ -352,9 +366,16 @@ async function answerFrom(snapshot: SettingsSnapshot | null, session: UserPayloa
   };
 }
 
+/** The answer from what the service holds once the warnings are known, for a store that `answered` or did not. */
+async function answerWithWarnings(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
+  const warnings = await settingsWarnings(answered ? STORE : null);
+  const snapshot = storedSettings().snapshot();
+  return answerFrom({ ...snapshot, failing: snapshot.failing || !answered }, warnings, session);
+}
+
 /** The answer after a save on a server that stores settings: the service has read the store again already. */
 export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
-  return answerFrom(storedSettings().snapshot(), session);
+  return answerWithWarnings(!storedSettings().snapshot().failing, session);
 }
 
 /**
@@ -362,8 +383,8 @@ export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
  * from a store that is not answering it takes what was read last, at once.
  */
 export async function settingsAnswer(session: UserPayload): Promise<SettingsAnswer> {
-  if (settingsReadOnly() !== null) return answerFrom(null, session);
+  if (settingsReadOnly() !== null) return answerFrom(null, [], session);
   const service = storedSettings();
   const answered = !service.snapshot().failing && (await service.readNow());
-  return answerFrom({ ...service.snapshot(), failing: !answered }, session);
+  return answerWithWarnings(answered, session);
 }

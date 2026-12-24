@@ -97,8 +97,8 @@ function problemsOfNames({ set, unset, startOver }: SaveRequest): Problems {
   const cleared = new Set<string>();
   for (const name of unset) {
     if (problems.has(name)) continue;
-    // Starting over already clears whatever it does not set.
-    if (startOver || Object.hasOwn(set, name)) problems.set(name, "Set this setting or clear it, not both.");
+    if (startOver) problems.set(name, "Starting over clears what it does not set, so leave this name out.");
+    else if (Object.hasOwn(set, name)) problems.set(name, "Set this setting or clear it, not both.");
     else if (cleared.has(name)) problems.set(name, "This setting is named twice.");
     cleared.add(name);
   }
@@ -277,7 +277,7 @@ export async function saveSettings(read: BoundedJson, session: UserPayload): Pro
   if ("refusal" in outcome) return { status: outcome.refusal.status, body: outcome.refusal.body };
   if ("version" in outcome && !outcome.inForce) {
     const { version } = outcome;
-    const error = `Version ${version} is saved. The settings store did not answer when Studio read it again, so it is in force here once the store answers.`;
+    const error = `Version ${version} is saved, but Studio could not read it back from the settings store, so this server does not use it yet. Load the settings again to see what is stored.`;
     return { status: 503, body: { error, reason: "settings-store-unavailable", version } satisfies SettingsRefusal };
   }
   return { status: 200, body: await answerInMemory(session) };

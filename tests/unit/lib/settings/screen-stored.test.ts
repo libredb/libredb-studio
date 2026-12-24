@@ -12,7 +12,7 @@ import * as loader from "@/lib/seed/operator-loader";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { settingsAnswer } from "@/lib/settings/screen";
 import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
-import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
@@ -215,6 +215,18 @@ describe("the record", () => {
   });
 });
 
+test("a refused record in a store that no longer answers says both", async () => {
+  store.rows = [changedOutsideStudio(settingsRecord(1, { values: { [UPLOAD]: "5" } }), '"5"', '"6"')];
+  await answer();
+  store.failWith(new Error("connection refused"));
+  expect((await answer()).record).toMatchObject({
+    state: "refused",
+    reason: "changed",
+    sentence:
+      "The stored settings were changed outside Studio, or Studio's encryption key changed since they were saved. The settings store did not answer the last check. These are the last values Studio read.",
+  });
+});
+
 describe("a row", () => {
   const CONTROL = { kind: "number", min: 1, max: null, zero: "uploads are off", unit: "bytes" } as const;
 
@@ -263,6 +275,23 @@ describe("a row", () => {
     const read = await answer();
     expect(rowOf(read, UPLOAD)).toMatchObject({ value: null, isSet: true, stored: { value: null, held: null } });
     expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
+  test.each([
+    ["a control character", "\u0007"],
+    ["a line break", "\n"],
+    ["a line separator", "\u2028"],
+    ["a mark that turns the direction", "\u202e"],
+    ["an isolate", "\u2066"],
+    ["a zero-width space", "\u200b"],
+    ["a word joiner", "\u2060"],
+  ])("a stored text that holds %s is not shown", async (_which, character) => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: `5${character}5` } })];
+    expect(rowOf(await answer(), UPLOAD)).toMatchObject({
+      value: null,
+      isSet: true,
+      stored: { value: null, held: null, inForce: false },
+    });
   });
 
   test("a variable nobody can read has the reader's sentence, which repeats no hidden value", async () => {
@@ -317,6 +346,23 @@ describe("the warnings", () => {
     expect((await answer()).warnings).toEqual([]);
     store.storeRoleIsSuperuser = (async () => true) as unknown as typeof store.storeRoleIsSuperuser;
     expect((await answer()).warnings.map(({ id }) => id)).toEqual(["store-role"]);
+  });
+
+  test("a version that arrives while they are asked is the one the whole answer is about", async () => {
+    store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5" } })];
+    store.storeRoleIsSuperuser = async () => {
+      store.rows = [settingsRecord(2, { values: { [DOWNLOAD]: "7" } })];
+      await installedStoredSettings()?.readNow();
+      return null;
+    };
+    const read = await answer();
+    expect(read.record.version).toBe(2);
+    expect(rowOf(read, UPLOAD)).toMatchObject({ source: "default", stored: null });
+    expect(rowOf(read, DOWNLOAD)).toMatchObject({
+      source: "store",
+      value: "7",
+      stored: { value: "7", held: "7", inForce: true },
+    });
   });
 
   test("ask nothing of a store that does not answer", async () => {
