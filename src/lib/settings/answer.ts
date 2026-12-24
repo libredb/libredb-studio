@@ -216,6 +216,13 @@ export interface SettingsAnswer {
   readonly settings: readonly SettingRow[];
 }
 
+/** Whom a typed key is for, as the page shows it with the texts of the change in it. */
+export interface ShownKeyPlace {
+  readonly provider: string;
+  /** "" where none is set, so that the provider's own applies, and null where the page says that it is not shown. */
+  readonly address: string | null;
+}
+
 /** The body of POST. */
 export interface SettingsSave {
   /** `record.version` of the answer the change was made on. */
@@ -229,6 +236,11 @@ export interface SettingsSave {
   readonly unset?: readonly string[];
   /** Replaces a refused record as a whole, by `set` alone. */
   readonly startOver?: boolean;
+  /**
+   * Needed with a key in `set`, and refused without one. The key goes nowhere else: the environment can change with a
+   * restart, which leaves `baseVersion` as it is.
+   */
+  readonly keyFor?: ShownKeyPlace;
 }
 
 /** The body of POST /api/admin/settings/model-test: a save that is tested and not carried out. */

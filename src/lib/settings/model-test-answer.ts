@@ -4,8 +4,8 @@
  *
  * A change goes through the steps of a save (./change.ts) up to the values and is never written, so what a save refuses
  * is not tested either: no typed address is asked while the key is in the environment, and the saved key goes to the
- * place it was typed for alone. A test names the version it was made on, as a save does, so a typed key goes only to the
- * address the person saw. Every test and every refusal is one `settings` audit event, which names the settings and the
+ * place it was typed for alone. A test names the version it was made on and whom a typed key is for, as a save does, so
+ * the key goes only to the provider and the address the person saw. Every test and every refusal is one `settings` audit event, which names the settings and the
  * result and neither a value nor an address.
  */
 import type { BoundedJson } from "@/lib/api/bounded-json";
@@ -13,7 +13,7 @@ import { isJsonObject } from "@/lib/api/json-object-body";
 import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
-import type { SettingsModelTest, SettingsRefusal } from "./answer";
+import type { SettingsRefusal } from "./answer";
 import {
   changedSettings,
   conflict,
@@ -25,6 +25,7 @@ import {
   refusedBody,
   type RefusedChange,
   refusedChange,
+  refusedKeyPlace,
   refusedServer,
   type RequestedChange,
   type ScreenAnswer,
@@ -48,7 +49,7 @@ const CANCELLED: ScreenAnswer = {
   body: { error: "The test was cancelled.", reason: "settings-test-cancelled" } satisfies SettingsRefusal,
 };
 
-type ModelTestRequest = Required<SettingsModelTest>;
+type ModelTestRequest = RequestedChange & { readonly baseVersion: number };
 
 function readRequest(body: unknown): ModelTestRequest | null {
   if (!isJsonObject(body)) return null;
@@ -86,7 +87,7 @@ async function sourceOf(change: ModelTestRequest, session: UserPayload): Promise
   if (Object.keys(changed.problems).length > 0) {
     return invalid(shownProblems(changed.problems), unusableValues("tested"));
   }
-  return draftSource(changed);
+  return refusedKeyPlace(changed, change, storeVersion, "tested") ?? draftSource(changed);
 }
 
 /** The version whose values are held here, which a change is made on. */

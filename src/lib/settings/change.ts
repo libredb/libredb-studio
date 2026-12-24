@@ -10,12 +10,13 @@ import { INVALID_REQUEST_BODY, isJsonObject } from "@/lib/api/json-object-body";
 import { signedInRecently } from "@/lib/api/recent-sign-in";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
+import { addressIdentity } from "@/lib/llm/model-defaults";
 import { logger } from "@/lib/logger";
 import { MCP_TOKEN_LABEL_ENV, readMcpUrl } from "@/lib/mcp/config";
 import { newMcpTokenLabel } from "@/lib/mcp/token-label";
 import { HIGHEST_SETTINGS_VERSION, type SettingsWrite } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
-import type { SettingsRefusal } from "./answer";
+import type { SettingsRefusal, ShownKeyPlace } from "./answer";
 import {
   decidesAboutASecret,
   EDITABLE_SETTINGS,
@@ -25,8 +26,15 @@ import {
 } from "./definitions";
 import { isSettingName } from "./document";
 import { lockFor, lockOf } from "./locks";
-import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
-import { answerInMemory, storedSettings } from "./screen";
+import {
+  MODEL_KEY,
+  modelDestination,
+  readModelKey,
+  sameDestination,
+  sealModelKey,
+  type StoredRecord,
+} from "./model-key";
+import { answerInMemory, isShownWith, storedSettings } from "./screen";
 import { settingsReadOnly } from "./screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "./screen-sentences";
 import { shownSentence } from "./shown";
@@ -99,6 +107,8 @@ export interface RequestedChange {
   readonly unset: readonly string[];
   /** `set` is the complete new record, in place of the one that is stored. */
   readonly startOver?: boolean;
+  /** Whom the key in `set` is for, there exactly where `set` has one. */
+  readonly keyFor?: ShownKeyPlace;
 }
 
 /** The `baseVersion` of a body, or null where it is no version. */
@@ -109,11 +119,19 @@ export function readBaseVersion({ baseVersion }: Record<string, unknown>): numbe
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
-/** The `set` and `unset` of a body, or null where they are not of their kind. */
-export function readChange({ set = {}, unset = [] }: Record<string, unknown>): RequestedChange | null {
+function isKeyPlace(value: unknown): value is ShownKeyPlace {
+  return isJsonObject(value) && isText(value.provider) && (value.address === null || isText(value.address));
+}
+
+/**
+ * The `set`, `unset` and `keyFor` of a body, or null where one is not of its kind, a key does not say whom it is for, or
+ * `keyFor` comes without a key.
+ */
+export function readChange({ set = {}, unset = [], keyFor }: Record<string, unknown>): RequestedChange | null {
   if (!isJsonObject(set) || !Object.values(set).every(isText)) return null;
   if (!Array.isArray(unset) || !unset.every(isText)) return null;
-  return { set: set as Texts, unset };
+  if (!Object.hasOwn(set, MODEL_KEY)) return keyFor === undefined ? { set: set as Texts, unset } : null;
+  return isKeyPlace(keyFor) ? { set: set as Texts, unset, keyFor } : null;
 }
 
 /** What a change is checked for: a save, or a test of the AI model before one. It is the word of the refusals too. */
@@ -270,6 +288,34 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
   // Starting over sends the whole record, the label of which nobody typed for it.
   const typedLabel = !startOver && Object.hasOwn(set, MCP_TOKEN_LABEL_ENV);
   return { record, typedKey, problems, startOver, typedLabel };
+}
+
+/** `text` as a save would store it, and unchanged where it would refuse it. */
+function asStored(name: EditableSettingName, text: string): string {
+  const accepted = acceptedText(name, text);
+  return "text" in accepted ? accepted.text : text;
+}
+
+/**
+ * The refusal of a typed key that would go to another provider or address than the page showed, or null. The version of
+ * the store does not tell: a restart with another environment leaves it as it is. A change with a problem is refused
+ * for that.
+ */
+export function refusedKeyPlace(
+  { record: { values }, typedKey, problems }: ChangedSettings,
+  { keyFor }: RequestedChange,
+  version: number,
+  purpose: ChangePurpose = "saved",
+): RefusedChange | null {
+  if (typedKey === undefined || keyFor === undefined || Object.keys(problems).length > 0) return null;
+  const { provider, address } = modelDestination(values);
+  const shown = keyFor.address === null ? null : addressIdentity(asStored("LLM_API_URL", keyFor.address), provider);
+  const isSameAddress = shown === (isShownWith("LLM_API_URL", values) ? address : null);
+  if (isSameAddress && asStored("LLM_PROVIDER", keyFor.provider) === provider) return null;
+  return conflict(
+    version,
+    `Nothing was ${purpose}: Studio's environment now gives the AI model another provider or address than the page showed.`,
+  );
 }
 
 /** The address MCP has with `values` in the store, null for none that can be used. */
