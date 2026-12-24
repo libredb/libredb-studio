@@ -23,7 +23,9 @@ import { GEMINI_DEFAULT_BASE_URL } from "@/lib/llm/utils/gemini-endpoint";
 import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
+import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
+import type { SettingsStore } from "@/lib/storage/types";
 import { acceptedText } from "./accepted";
 import type { SettingRow, SettingsAnswer, SettingsRecord, StoredValue } from "./answer";
 import {
@@ -39,6 +41,7 @@ import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsServ
 import { unknownSettingSentence } from "./unknown";
 import { type Problems, problemsOf } from "./validate";
 import { lockedBy, readSetting } from "./values";
+import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
 const READERS: Partial<Record<SettingName, () => string | undefined>> = {
@@ -319,14 +322,20 @@ const NO_RECORD: SettingsRecord = {
 };
 
 /** The service of a server that stores settings. The boot installs it wherever the page can save (./screen-guard.ts). */
-function storedSettings(): StoredSettingsService {
+export function storedSettings(): StoredSettingsService {
   const service = installedStoredSettings();
   if (service === null) throw new Error("The stored settings service is not installed.");
   return service;
 }
 
+/** The store as the warnings ask it. */
+const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
+  storeRoleIsSuperuser: async () => ((await getStorageProvider()) as SettingsStore).storeRoleIsSuperuser(),
+};
+
 /** The answer from what the service holds in memory; null for a server that stores no settings. */
 async function answerFrom(snapshot: SettingsSnapshot | null, session: UserPayload): Promise<SettingsAnswer> {
+  const warnings = snapshot === null ? [] : await settingsWarnings(snapshot.failing ? null : STORE);
   const reason = settingsReadOnly();
   const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
   const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
@@ -334,9 +343,14 @@ async function answerFrom(snapshot: SettingsSnapshot | null, session: UserPayloa
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
     record: snapshot === null ? NO_RECORD : recordOf(snapshot),
     signedInRecently: signedInRecently(session),
-    warnings: [],
+    warnings,
     settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],
   };
+}
+
+/** The answer after a save on a server that stores settings: the service has read the store again already. */
+export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
+  return answerFrom(storedSettings().snapshot(), session);
 }
 
 /**

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
+import * as loader from "@/lib/seed/operator-loader";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { settingsAnswer } from "@/lib/settings/screen";
 import { SETTINGS_READ_ONLY_SENTENCES, type SettingsReadOnlyReason } from "@/lib/settings/screen-sentences";
@@ -298,6 +299,35 @@ describe("a server that stores no settings", () => {
   test("a server that stores them without the service is a defect of the boot", async () => {
     installStoredSettings(null);
     await expect(answer()).rejects.toThrow("The stored settings service is not installed.");
+  });
+});
+
+describe("the warnings", () => {
+  beforeEach(() => {
+    process.env.STORAGE_PROVIDER = "postgres";
+    process.env.STORAGE_POSTGRES_URL = "postgresql://studio@db.example.com/studio";
+    spies.push(
+      spyOn(loader, "loadOperatorSources").mockImplementation(
+        async () => ({ entries: [] }) as unknown as loader.OperatorLoad,
+      ),
+    );
+  });
+
+  test("are asked of the store the settings are in", async () => {
+    expect((await answer()).warnings).toEqual([]);
+    store.storeRoleIsSuperuser = (async () => true) as unknown as typeof store.storeRoleIsSuperuser;
+    expect((await answer()).warnings.map(({ id }) => id)).toEqual(["store-role"]);
+  });
+
+  test("ask nothing of a store that does not answer", async () => {
+    let asked = 0;
+    store.storeRoleIsSuperuser = async () => {
+      asked += 1;
+      return null;
+    };
+    store.failWith(new Error("connection refused"));
+    expect((await answer()).warnings.map(({ id }) => id)).toEqual(["store-role-unchecked"]);
+    expect(asked).toBe(0);
   });
 });
 
