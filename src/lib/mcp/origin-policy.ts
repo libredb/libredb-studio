@@ -60,9 +60,15 @@ export function mcpHostAllowlist(): string[] {
   return [...localhostAllowedHostnames(), ...canonicalHostnames(), ...configuredOriginHostnames()];
 }
 
-export function mcpOriginHostRefusal(request: Request): McpOriginHostRefusal | null {
+/** The Origin half; mcpOriginHostRefusal calls it, so the two cannot differ. */
+export function mcpOriginRefusal(request: Request): McpOriginHostRefusal | null {
   const origin = originValidationResponse(request, mcpOriginAllowlist());
-  if (origin !== undefined) return { response: origin, reason: "origin_mismatch" };
+  return origin === undefined ? null : { response: origin, reason: "origin_mismatch" };
+}
+
+export function mcpOriginHostRefusal(request: Request): McpOriginHostRefusal | null {
+  const origin = mcpOriginRefusal(request);
+  if (origin !== null) return origin;
   if (!isLoopbackBind()) return null;
   const host = hostHeaderValidationResponse(request, mcpHostAllowlist());
   return host === undefined ? null : { response: host, reason: "mcp_host_not_allowed" };

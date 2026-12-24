@@ -14,6 +14,7 @@ import { proxy } from "@/proxy";
 import { pinMcpTestEnvironment } from "../helpers/mcp-fixtures";
 import { routeServe } from "../helpers/mcp-harness";
 import { useMcpChannel } from "../helpers/mcp-token";
+import { mcpAnswer } from "./helpers/mcp-gate";
 import { originHostRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 
 pinMcpTestEnvironment();
@@ -107,7 +108,9 @@ describe("control 1.3: through proxy(), Origin on every method", () => {
 
   test("the control: an ALLOWED_ORIGINS host passes the Origin check with and without LIBREDB_MCP_URL", async () => {
     process.env.ALLOWED_ORIGINS = "https://studio.example";
-    const probe = () => proxy(originHostRequest("GET", { origin: "https://studio.example", host: "studio.example" }));
+    const probe = async () =>
+      (await mcpAnswer(originHostRequest("GET", { origin: "https://studio.example", host: "studio.example" })))
+        .response;
     restoreChannel();
     restoreChannel = useMcpChannel({ url: null });
     const unset = await probe();
@@ -121,10 +124,12 @@ describe("control 1.3: through proxy(), Origin on every method", () => {
     restoreChannel();
     restoreChannel = useMcpChannel({ url: null });
     expect(
-      (await proxy(originHostRequest("GET", { origin: "http://localhost:5173", host: "localhost:3000" }))).status,
+      (await mcpAnswer(originHostRequest("GET", { origin: "http://localhost:5173", host: "localhost:3000" }))).response
+        .status,
     ).toBe(401);
     expect(
-      (await proxy(originHostRequest("GET", { origin: "https://studio.example", host: "localhost:3000" }))).status,
+      (await mcpAnswer(originHostRequest("GET", { origin: "https://studio.example", host: "localhost:3000" }))).response
+        .status,
     ).toBe(403);
   });
 });

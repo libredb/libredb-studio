@@ -7,7 +7,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configuredOriginHostnames, resetOriginCheckWarnings } from "@/lib/api/origin-check";
 import { MCP_URL_ENV } from "@/lib/mcp/config";
-import { isLoopbackBind, mcpHostAllowlist, mcpOriginAllowlist, mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
+import {
+  isLoopbackBind,
+  mcpHostAllowlist,
+  mcpOriginAllowlist,
+  mcpOriginHostRefusal,
+  mcpOriginRefusal,
+} from "@/lib/mcp/origin-policy";
 
 const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV] as const;
 const saved = new Map<string, string | undefined>();
@@ -185,5 +191,19 @@ describe("mcpOriginHostRefusal", () => {
   test("the control: on a non-loopback bind a foreign Host is not this gate's to refuse", () => {
     process.env.HOSTNAME = "::";
     expect(mcpOriginHostRefusal(request({ host: "evil.example" }, "POST"))).toBeNull();
+  });
+});
+
+describe("mcpOriginRefusal", () => {
+  test("refuses a foreign Origin as the whole gate does", async () => {
+    const headers = { origin: "http://evil.example", host: "localhost:3000" };
+    const refusal = mcpOriginRefusal(request(headers));
+    expect(refusal?.reason).toBe("origin_mismatch");
+    expect(await refusalBody(refusal)).toEqual(await refusalBody(mcpOriginHostRefusal(request(headers))));
+  });
+
+  test("leaves a foreign Host on a loopback bind to the whole gate", () => {
+    expect(mcpOriginRefusal(request({ host: "evil.example" }))).toBeNull();
+    expect(mcpOriginHostRefusal(request({ host: "evil.example" }))?.reason).toBe("mcp_host_not_allowed");
   });
 });

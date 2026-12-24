@@ -11,8 +11,8 @@ import { emitAuditEvent, MAX_AUDIT_FIELD_LENGTH } from "@/lib/audit";
 import { readLaunchConfig } from "@/lib/launch/config";
 import { logger } from "@/lib/logger";
 import { auditMcpDenial, authenticateMcpRequest } from "@/lib/mcp/bearer";
-import { MCP_PATH } from "@/lib/mcp/config";
-import { mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
+import { MCP_PATH, MCP_ROUTE_METHODS, mcpSetInEnvironment } from "@/lib/mcp/config";
+import { mcpOriginHostRefusal, mcpOriginRefusal } from "@/lib/mcp/origin-policy";
 import { authenticateBearer, type BearerAuthentication } from "@/lib/oidc-bearer";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import { readOidcAutoRedirect } from "@/lib/config/oidc-auto-redirect";
@@ -417,11 +417,13 @@ function signInRequired(request: NextRequest, pathname: string, error: string): 
  * helper the route uses too. A request that passes continues to the route.
  */
 async function mcpGate(request: NextRequest): Promise<NextResponse> {
-  const refusal = mcpOriginHostRefusal(request);
+  const decides = mcpSetInEnvironment() || !MCP_ROUTE_METHODS.has(request.method);
+  const refusal = decides ? mcpOriginHostRefusal(request) : mcpOriginRefusal(request);
   if (refusal !== null) {
     auditMcpDenial(request, refusal.reason);
     return asNextResponse(refusal.response);
   }
+  if (!decides) return NextResponse.next();
   const authentication = await authenticateMcpRequest(request);
   if (authentication.kind === "denied") auditMcpDenial(request, authentication.reason);
   if (authentication.kind !== "authenticated") return asNextResponse(authentication.response);
