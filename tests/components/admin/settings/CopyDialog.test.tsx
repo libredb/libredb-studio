@@ -174,6 +174,27 @@ describe("what is chosen", () => {
     expect(line(dialog, "API key")).toContain("Replaces the saved key.");
   });
 
+  test("shows a switch and a provider in the words of their fields", async () => {
+    const replaces = { stored: "other" } as const;
+    const agent = { group: "agent", name: "LIBREDB_AGENT_ENABLED", label: "Agent" } as const;
+    const { dialog } = await opened(
+      over([
+        environmentRow({
+          ...agent,
+          value: "true",
+          control: { kind: "switch" },
+          copy: replaces,
+          stored: storedValue({ held: "false" }),
+        }),
+        environmentRow({ ...PROVIDER, value: "custom", copy: replaces, stored: storedValue({ held: "ollama" }) }),
+      ]),
+    );
+    expect(line(dialog, "Agent")).toEndWith("OnReplaces the saved value: Off.");
+    expect(line(dialog, "Model provider")).toEndWith(
+      "OpenAI-compatible server (custom)Replaces the saved value: Ollama (ollama).",
+    );
+  });
+
   test("what is taken out is not sent, and nothing chosen sends nothing", async () => {
     const { dialog } = await opened(LIMITS);
     fireEvent.click(box(dialog, "Largest upload"));
@@ -538,6 +559,19 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
     await isGone(view);
     const region = view.getByRole("region", { name: HEADING });
     await waitFor(() => expect(region.querySelector("pre")?.textContent).toBe(`${DOWNLOAD}\n${UPLOAD}`));
+    // It was carried out: the page says so as after an answer, and the button that opened the dialog is gone.
+    expect(await view.findByText(DONE)).not.toBeNull();
+    expect(document.activeElement).toBe(within(region).getByRole("heading", { name: HEADING }));
+  });
+
+  test("closed over a copy that was not carried out, the keyboard stays on the button and nothing is said", async () => {
+    const { view, dialog } = await refused(HTML, new Error("offline"));
+    gets = [{ json: { ...LIMITS, record: settingsRecord({ version: 4 }) } }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await isGone(view);
+    await waitFor(() => expect(view.getByText(/^Version 4, saved by/)).not.toBeNull());
+    expect(view.queryByText(/holds what you copied/)).toBeNull();
+    expect(document.activeElement).toBe(view.getByRole("button", { name: "Copy all to Studio" }));
   });
 
   test("the first return after a new sign-in is enough, also where the model's card asks for one itself", async () => {
@@ -554,16 +588,90 @@ describe("a copy that is not carried out keeps the dialog and its choices", () =
         // oxlint-disable-next-line no-await-in-loop -- as above.
         await send(dialog);
       } else {
+        within(dialog).getByRole("button", { name: "Sign in again" }).focus();
         fireEvent.click(within(dialog).getByRole("button", { name: "Sign in again" }));
         // oxlint-disable-next-line no-await-in-loop -- as above.
         await waitFor(() => expect(said(dialog)).toContain("You are signed out."));
       }
+      within(dialog).getByRole("link", { name: "Sign in again in a new tab" }).focus();
       // oxlint-disable-next-line no-await-in-loop -- as above.
       await shownAgain();
       expect(said(dialog)).toBe("");
       expect(submit(dialog).getAttribute("aria-disabled")).toBe("false");
+      // The link is gone, and the page behind the dialog does not take the keyboard for it.
+      expect(dialog.contains(document.activeElement)).toBe(true);
       cleanup();
     }
+  });
+
+  /** Opens the dialog while a save of the largest download runs, which `answered` then ends with its reply. */
+  async function overASave(answer: SettingsAnswer, after: Reply) {
+    let answered = (_: MockFetchResponse) => {};
+    gets = [{ json: answer }, new Promise((resolve) => (answered = resolve)), after];
+    const view = render(<SettingsTab />, { wrapper: SettingsDraftsProvider });
+    fireEvent.change(await view.findByLabelText("Largest download"), { target: { value: "9" } });
+    fireEvent.click(view.getByRole("button", { name: "Save File limits" }));
+    fireEvent.click(view.getByRole("button", { name: "Copy all to Studio" }));
+    const dialog = await view.findByRole("dialog");
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    const reply = (response: MockFetchResponse) =>
+      act(async () => {
+        answered(response);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    return { view, dialog, reply };
+  }
+  const beside = limitRows({ saved: { [DOWNLOAD]: "3" } }).slice(0, 1);
+
+  test("no field of a card takes the keyboard from the dialog, neither a refused one nor after a new sign-in", async () => {
+    const answer = over([...beside, environmentRow(UP)]);
+    const invalid = refusal(400, "settings-invalid", "Nothing was saved.", { problems: { [DOWNLOAD]: "Type less." } });
+    const first = await overASave(answer, { json: answer });
+    const focused = document.activeElement as HTMLElement;
+    focused.blur();
+    await first.reply(invalid);
+    expect(first.view.getByText("Type less.")).not.toBeNull();
+    expect(document.activeElement?.id).not.toBe(`setting-${DOWNLOAD}`);
+    cleanup();
+
+    const { dialog, reply } = await overASave(answer, { json: answer });
+    await reply(ENDED);
+    within(dialog).getByRole("link", { name: "Sign in again in a new tab" }).focus();
+    await shownAgain();
+    expect(within(dialog).queryByRole("link")).toBeNull();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  /** A Studio in which somebody saved a model after the list of `answer` was made. */
+  const model = { group: "ai", name: "LLM_MODEL", label: "Model", value: "env-model" } as const;
+  const theirs = (record: Parameters<typeof settingsRecord>[0]) =>
+    over(
+      [...beside, environmentRow({ ...model, copy: { stored: "other" }, stored: storedValue({ held: "bobs-model" }) })],
+      { record: settingsRecord({ by: "bob@example.com", ...record }) },
+    );
+
+  test("a copy names the version its list was made on, after a save of a card that met another one", async () => {
+    const { dialog, reply } = await overASave(over([...beside, environmentRow(model)]), {
+      json: theirs({ version: 4 }),
+    });
+    await reply(refusal(409, "settings-conflict", "Old.", { version: 4 }));
+    expect(line(dialog, "Model")).not.toContain("Replaces");
+    posts = [refusal(409, "settings-conflict", "Old.", { version: 4 })];
+    await send(dialog);
+    expect(sent).toEqual([{ baseVersion: 3, names: ["LLM_MODEL"] }]);
+    expect(line(dialog, "Model")).toContain("Replaces the saved value: bobs-model.");
+    await send(dialog);
+    expect(sent.at(-1)?.baseVersion).toBe(4);
+  });
+
+  test("a copy names the version its list was made on, after a store that was silent", async () => {
+    const silent = theirs({ version: 4, sentence: "The settings store did not answer." });
+    posts = [refusal(503, "settings-store-unavailable", SILENT, { nothingSaved: true })];
+    const { dialog } = await opened(over([...beside, environmentRow(model)]), { json: silent });
+    await send(dialog);
+    expect(line(dialog, "Model")).not.toContain("Replaces");
+    await send(dialog);
+    expect(sent.map(({ baseVersion }) => baseVersion)).toEqual([3, 3]);
   });
 
   test("while a save of a card runs, nothing can be sent", async () => {

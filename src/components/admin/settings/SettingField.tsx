@@ -87,7 +87,7 @@ export const meaning = (control: SettingControl, text: string): string | null =>
   control.kind === "number" ? numberInWords(control, text) : null;
 
 /** The texts a switch is stored as, and what they say. */
-const SWITCH: Readonly<Record<string, string>> = { true: "On", false: "Off" };
+export const SWITCH: Readonly<Record<string, string>> = { true: "On", false: "Off" };
 
 /** The values a field offers to choose from, or null for one that is typed into. */
 function choicesOf(control: SettingControl): readonly string[] | null {

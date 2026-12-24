@@ -13,16 +13,14 @@ import { Spinner } from "@/components/ui/spinner";
 import type { EnvironmentCopying, OpenCopy } from "@/hooks/use-environment-copy";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { type CopyLine, type CopyRow, copyLines, isPlace, KEY, placesBehindTheKey } from "./copy-choices";
-import { meaning } from "./SettingField";
 import { LoadAgain, SignInElsewhere } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
-import { isFocusLost } from "./use-kept-focus";
-
-const inWords = ({ control }: CopyRow, text: string) => (control === null ? null : meaning(control, text)) ?? text;
+import { giveFocus, isFocusLost } from "./use-kept-focus";
+import { inFieldWords } from "./value-words";
 
 function valueText(row: CopyRow): string {
   if (row.secret) return "Set";
-  return row.value === null ? "Not shown, because it may hold a password or a key." : inWords(row, row.value);
+  return row.value === null ? "Not shown, because it may hold a password or a key." : inFieldWords(row, row.value);
 }
 
 /** What the copy replaces, or null where it replaces nothing. */
@@ -30,7 +28,7 @@ function replacedText(row: CopyRow): string | null {
   if (row.copy.stored !== "other") return null;
   if (row.secret) return "Replaces the saved key.";
   const held = row.stored?.held ?? null;
-  return held === null ? "Replaces another saved value." : `Replaces the saved value: ${inWords(row, held)}.`;
+  return held === null ? "Replaces another saved value." : `Replaces the saved value: ${inFieldWords(row, held)}.`;
 }
 
 /** What a line says beside its value; a warning where it stays or something is lost. */
@@ -95,7 +93,7 @@ export function CopyDialog({
     event.preventDefault();
     for (const id of copying.focusAfter()) {
       if (!isFocusLost()) return;
-      document.getElementById(id)?.focus();
+      giveFocus(document.getElementById(id));
     }
   }
 

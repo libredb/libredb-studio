@@ -6,7 +6,7 @@ import { type EditedRow, type FieldExtras, SettingField, settingFieldId } from "
 import { RequestNotice } from "./SettingsNotices";
 import { RECORD_HEADING } from "./SettingsRecordPanel";
 import { cardLines } from "./setting-groups";
-import { isFocusLost, useKeptFocus } from "./use-kept-focus";
+import { giveFocus, isFocusLost, useKeptFocus } from "./use-kept-focus";
 
 /**
  * The settings of one group that the page edits, saved together: only those whose text was changed, or is shown in
@@ -62,9 +62,9 @@ export function SettingsCard({
     if (refused.length === 0 || !isStillThere) return;
     const fields = refused.map(({ name }) => document.getElementById(settingFieldId(name)));
     // The notice, where every refused field is closed.
-    (
-      fields.find((field) => field !== null && !field.matches(":disabled")) ?? document.getElementById(noticeId)
-    )?.focus();
+    giveFocus(
+      fields.find((field) => field !== null && !field.matches(":disabled")) ?? document.getElementById(noticeId),
+    );
   });
 
   function save(event: React.FormEvent) {

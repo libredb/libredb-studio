@@ -10,10 +10,10 @@ import { ModelTest } from "./ModelTest";
 import { SettingsCard } from "./SettingsCard";
 import { SeenAfterReload } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
+import { PROVIDER_LABELS } from "./value-words";
 
 /** What a person needs to know to fill the card in for a provider. */
 interface ProviderText {
-  readonly label: string;
   /** Its name in a sentence. */
   readonly name: string;
   readonly key: string;
@@ -27,36 +27,30 @@ const IN_A_CONTAINER =
 
 const PROVIDER_TEXTS: Readonly<Record<LLMProviderType, ProviderText>> = {
   gemini: {
-    label: "Google Gemini (gemini)",
     name: "Google Gemini",
     key: "Needed. You make one in Google AI Studio.",
     address: [OWN_ADDRESS],
     model: null,
   },
   openai: {
-    label: "OpenAI (openai)",
     name: "OpenAI",
     key: "Needed. You make one on the OpenAI platform, under API keys.",
     address: [OWN_ADDRESS],
     model: null,
   },
   ollama: {
-    label: "Ollama (ollama)",
     name: "Ollama",
     key: "Ollama needs none. Type one only where a proxy in front of it asks for it.",
     address: [`It ends in /v1. ${IN_A_CONTAINER}`],
     model: "The name as the command ollama list shows it.",
   },
   custom: {
-    label: "OpenAI-compatible server (custom)",
     name: "an OpenAI-compatible server",
     key: "Type one if the server asks for it.",
     address: [`Needed. It usually ends in /v1, such as http://localhost:8000/v1. ${IN_A_CONTAINER}`],
     model: "The name the server lists under /v1/models.",
   },
 };
-
-const PROVIDER_LABELS = Object.fromEntries(Object.entries(PROVIDER_TEXTS).map(([name, { label }]) => [name, label]));
 
 /** In the order a person fills them in. */
 const FIELD_ORDER = [

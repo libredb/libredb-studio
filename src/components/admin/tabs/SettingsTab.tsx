@@ -85,7 +85,7 @@ function SavedLast({ record }: { record: SettingsRecord }) {
 function SettingsBody({ edit: page, onRetry }: { edit: AdminSettings; onRetry: () => void }) {
   const { view } = page;
   const keepFocus = useKeptFocus(page.saving);
-  const copying = useEnvironmentCopy(page, ENVIRONMENT_HEADING);
+  const copying = useEnvironmentCopy(page, ENVIRONMENT_HEADING, keepFocus);
   // A card that waits for a new sign-in reads the settings when the tab is shown again, and one request runs at a time:
   // while the dialog is open, that is the look of the dialog, whichever of them asks first.
   const edit = copying.open === null ? page : { ...page, readAgain: copying.lookAgain };

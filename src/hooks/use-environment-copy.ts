@@ -21,6 +21,8 @@ export interface OpenCopy {
   readonly group: SettingGroup | null;
   /** What there is to copy, as last known: it stays while the store does not say what it holds. */
   readonly rows: readonly CopyRow[];
+  /** The version `rows` were made on. A copy names it, so that the store refuses one whose list is no longer true. */
+  readonly base: number;
   readonly takenOut: ReadonlySet<string>;
   /** The saved provider and address behind the key's variable, as last known. */
   readonly behindTheKey: readonly string[];
@@ -52,7 +54,7 @@ function renewed(now: OpenCopy, answer: SettingsAnswer): OpenCopy {
   // The key would remove what is saved for later, so only a person who sees that puts it in.
   const isNew = behind.some((name) => !now.behindTheKey.includes(name));
   const takenOut = isNew ? new Set([...now.takenOut, KEY]) : now.takenOut;
-  return { ...now, rows: rowsFor(now.group, answer), takenOut, behindTheKey: behind };
+  return { ...now, rows: rowsFor(now.group, answer), base: answer.record.version, takenOut, behindTheKey: behind };
 }
 
 /** Whether Studio holds what `sent` was to copy. */
@@ -86,9 +88,14 @@ function sentences(...parts: readonly (string | false)[]): string {
  * the request that carries it out. It is the one request of the page while it runs.
  *
  * The choice stays open with everything in it until an answer shows that Studio holds what was chosen, and a copy nobody
- * confirmed is looked up. `linesId` is the heading that gets the keyboard once a copy is carried out.
+ * confirmed is looked up. `linesId` is the heading that gets the keyboard once a copy is carried out, and `keepFocus`
+ * the one of the page (`useKeptFocus`).
  */
-export function useEnvironmentCopy(edit: AdminSettings, linesId: string) {
+export function useEnvironmentCopy(
+  edit: AdminSettings,
+  linesId: string,
+  keepFocus: (...ids: readonly string[]) => void,
+) {
   const [open, setOpen] = useState<OpenCopy | null>(null);
   /** The version the last copy made, which is said until another one is the newest. */
   const [copied, setCopied] = useState<number | null>(null);
@@ -144,6 +151,15 @@ export function useEnvironmentCopy(edit: AdminSettings, linesId: string) {
     say({ said: isOutcome ? outcome(answer, sent) : sent.failure.sentence, unsettled: null });
   }
 
+  /** Reads the settings once the choice is closed over `sent`, and says it where they show that it was carried out. */
+  async function settle(sent: SentCopy) {
+    // The button that opened the choice goes away where nothing is left to copy.
+    keepFocus(...focusAfter.current.slice(0, 1), linesId);
+    await edit.readAgain();
+    const answer = edit.latest();
+    if (answer !== null && isCarriedOut(answer, sent)) setCopied(answer.record.version);
+  }
+
   /** Decides what a refusal, or no answer, means for the choice. */
   function refused(sent: SentCopy) {
     const { status, reason, sentence, problems = {} } = sent.failure;
@@ -168,13 +184,12 @@ export function useEnvironmentCopy(edit: AdminSettings, linesId: string) {
       if (answer === null) return;
       focusAfter.current = [opener, heading];
       setCopied(null);
-      const nothing = { rows: [], takenOut: new Set<string>(), behindTheKey: [] };
+      const nothing = { rows: [], base: 0, takenOut: new Set<string>(), behindTheKey: [] };
       setOpen(renewed({ group, ...nothing, running: null, said: null, next: null, unsettled: null }, answer));
     },
     close() {
       setOpen(null);
-      // What nobody confirmed shows in the lists of the page.
-      if (open?.unsettled) void edit.readAgain();
+      if (open?.unsettled) void settle(open.unsettled);
     },
     /** The ids that get the keyboard once the choice is closed, the first one that is there. */
     focusAfter: () => focusAfter.current,
@@ -196,9 +211,10 @@ export function useEnvironmentCopy(edit: AdminSettings, linesId: string) {
       });
     },
     copy(names: readonly string[]) {
-      void edit.alone(async ({ answer }) => {
+      if (open === null) return;
+      const { base } = open;
+      void edit.alone(async () => {
         say({ running: "send", unsettled: null });
-        const base = answer.record.version;
         const body = JSON.stringify({ baseVersion: base, names } satisfies SettingsCopy);
         const init = { method: "POST", headers: { "Content-Type": "application/json" }, body };
         const read = await requestSettings(init, PATH);
