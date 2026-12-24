@@ -8,6 +8,10 @@ import { mockRouterPush, resetMockPathname, setMockPathname } from "../../../hel
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import { useRouter } from "next/navigation";
+import type { NextRouter } from "next/router";
+import type { ReactNode } from "react";
 import AdminDashboard from "@/components/admin/AdminDashboard";
 import { useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
 import { SettingsTab } from "@/components/admin/tabs/SettingsTab";
@@ -79,10 +83,17 @@ afterEach(() => {
   Object.defineProperty(window.location, "reload", { value: originalReload, configurable: true });
 });
 
+/** A link follows a click only below a router; outside the bundler `next/link` looks for this one. */
+function Router({ children }: { children: ReactNode }) {
+  return <RouterContext.Provider value={useRouter() as unknown as NextRouter}>{children}</RouterContext.Provider>;
+}
+
 const admin = (section: "settings" | "accounts") => (
-  <WorkspaceOwnerGate>
-    <AdminDashboard>{section === "settings" ? <SettingsTab /> : <p>accounts</p>}</AdminDashboard>
-  </WorkspaceOwnerGate>
+  <Router>
+    <WorkspaceOwnerGate>
+      <AdminDashboard>{section === "settings" ? <SettingsTab /> : <p>accounts</p>}</AdminDashboard>
+    </WorkspaceOwnerGate>
+  </Router>
 );
 
 /** Admin, open on Settings with `text` typed for uploads. */
@@ -142,6 +153,23 @@ describe("another section", () => {
 });
 
 describe("a session that ends while something is typed", () => {
+  test("the way to another section stays shut, says so, and opens again after the sign-in", async () => {
+    const { view, field, go } = await typed();
+    account = null;
+    fireEvent.click(view.getByRole("link", { name: "Accounts" }));
+    await waitFor(() => expect(view.getByText(/^Your session has ended\. Your text is still here/)).not.toBeNull());
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect((await field()).value).toBe("5");
+    await go("accounts");
+    fireEvent.click(view.getByRole("link", { name: "Settings" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    account = "admin@example.com";
+    fireEvent.click(view.getByRole("link", { name: "Settings" }));
+    await waitFor(() => expect(mockRouterPush.mock.calls).toEqual([["/admin/settings"]]));
+  });
+
   test("the tab shown again keeps the page, and after the sign-in the values are fresh and the text can be saved", async () => {
     const { view, field } = await typed();
     account = null;

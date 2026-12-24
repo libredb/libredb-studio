@@ -23,6 +23,8 @@ import {
   Settings,
 } from "lucide-react";
 import { toast } from "sonner";
+import { reportSessionEnded } from "@/lib/config/base-path";
+import { readSignedInOwner, SessionEndedError } from "@/lib/storage/workspace-owner";
 import { cn } from "@/lib/utils";
 import { ADMIN_SECTIONS, adminSectionFromPathname, adminSectionPath, type AdminSection } from "@/lib/admin-sections";
 
@@ -93,6 +95,20 @@ function AdminFrame({ children }: AdminDashboardProps) {
     else void handleLogout();
   }
 
+  /**
+   * Opens another section while something typed on Settings is not saved. Without a session the server answers with the
+   * sign-in page in place of Admin, so that is asked first, and an ended one is said where the person is.
+   */
+  async function openSection(path: string) {
+    try {
+      await readSignedInOwner();
+    } catch (error) {
+      if (error instanceof SessionEndedError) return void reportSessionEnded();
+      // Not knowing the account says nothing about the session: the section says itself what it cannot read.
+    }
+    router.push(path);
+  }
+
   /** Leaves Admin, which asks first while something typed on Settings is not saved. */
   function askToLeave(way: "editor" | "logout") {
     if (Object.keys(drafts).length > 0) setAsked(way);
@@ -150,6 +166,11 @@ function AdminFrame({ children }: AdminDashboardProps) {
                 <Link
                   key={section}
                   href={adminSectionPath(section)}
+                  onNavigate={(event) => {
+                    if (Object.keys(drafts).length === 0) return;
+                    event.preventDefault();
+                    void openSection(adminSectionPath(section));
+                  }}
                   // Below 640 pixels the label is not drawn, and the link would have no name.
                   aria-label={label}
                   aria-current={isActive ? "page" : undefined}
