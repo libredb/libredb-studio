@@ -1,9 +1,12 @@
 /** What is wrong with a set of stored values as this server would read them (src/lib/settings/validate.ts). */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { EDITABLE_SETTINGS } from "@/lib/settings/definitions";
+import { agentModelTurnTimeoutMs, isAgentSwitchedOff, isThreadContextEnabled } from "@/lib/agent/config";
+import { aiOnUserConnectionsEnabled } from "@/lib/config/user-connections-ai";
+import { EDITABLE_SETTINGS, type EditableSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { problemsOf } from "@/lib/settings/validate";
+import type { SettingSource } from "@/lib/settings/values";
 
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
@@ -54,4 +57,22 @@ describe("problemsOf", () => {
     const text = randomUUID();
     expect(JSON.stringify(problemsOf({ [DOWNLOAD]: text, [UPLOAD]: `${text}\n1` }))).not.toContain(text);
   });
+});
+
+/** The readers that refuse no text and fall back instead, so `problemsOf` asks none of them. */
+describe("a reader that refuses nothing takes each accepted text for what it says", () => {
+  test.each([
+    ["LIBREDB_AGENT_ENABLED", isAgentSwitchedOff, { true: false, false: true }],
+    ["LIBREDB_AGENT_THREAD_CONTEXT", isThreadContextEnabled, { true: true, false: false }],
+    ["LIBREDB_AI_ON_USER_CONNECTIONS", aiOnUserConnectionsEnabled, { true: true, false: false }],
+    ["AGENT_MODEL_TURN_TIMEOUT_MS", agentModelTurnTimeoutMs, { 1: 1, 90001: 90001, 179999: 179999 }],
+  ] as [EditableSettingName, (source: SettingSource) => unknown, Record<string, unknown>][])(
+    "%s",
+    (name, read, texts) => {
+      for (const [text, value] of Object.entries(texts)) {
+        expect(problemsOf({ [name]: text })).toEqual({});
+        expect(read((asked) => (asked === name ? { from: "store", text } : { from: "default" }))).toBe(value);
+      }
+    },
+  );
 });
