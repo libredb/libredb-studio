@@ -61,6 +61,8 @@ export class ConversationStore {
   private continues: string | null = null;
   /** Ends the reading and the following of the conversation on the screen. */
   private visit = new AbortController();
+  /** The visit in which a question is being followed, or null once nothing brings its entries any more. */
+  private following: AbortSignal | null = null;
   private mounted = false;
   private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
@@ -187,6 +189,12 @@ export class ConversationStore {
    * answer that ended meanwhile arrives, and followed again while the question is still being answered.
    */
   private async follow(runId: string, signal: AbortSignal): Promise<void> {
+    this.following = signal;
+    await this.followToItsEnd(runId, signal);
+    if (this.following === signal) this.following = null;
+  }
+
+  private async followToItsEnd(runId: string, signal: AbortSignal): Promise<void> {
     let fruitless = 0;
     while (fruitless < FRUITLESS_READINGS_MAX) {
       if (await this.readEntries(runId, signal)) fruitless = 0;
@@ -313,7 +321,7 @@ export class ConversationStore {
 
   /**
    * Asks the question that works to stop, once. Then the conversation is read again: the entries may have stopped
-   * arriving before, and nothing else would show how the answer ended.
+   * arriving before, and nothing else would show how the answer ended (`readStopped`).
    */
   async stop(): Promise<void> {
     const last = this.shown.turns.at(-1)?.turn;
@@ -323,7 +331,25 @@ export class ConversationStore {
     const trouble = await askToStop(last.runId);
     if (signal.aborted) return;
     if (trouble !== null) this.change({ stopping: false, trouble });
-    else if (this.works(last.runId)) this.readAgain();
+    else if (this.works(last.runId)) void this.readStopped(last.runId, signal);
+  }
+
+  /**
+   * Reads the conversation of a question that was asked to stop. The entries go on arriving meanwhile, so the end is
+   * shown also where the server tells no conversation now: it does not while a setting of the model is not known.
+   */
+  private async readStopped(runId: string, signal: AbortSignal): Promise<void> {
+    const answer = await readConversation(this.shown.id ?? runId, signal).catch(() => null);
+    if (signal.aborted || answer === null || !this.works(runId)) return;
+    if ("refusal" in answer) {
+      const isArriving = this.following === signal;
+      if (!isArriving || answer.refusal.cause !== "conversation-not-read") this.notRead(answer.refusal);
+      return;
+    }
+    this.visit.abort();
+    this.visit = new AbortController();
+    this.change({ reconnecting: false });
+    this.take(answer.value);
   }
 
   /** An empty conversation on the open database. The one that was open stays in History. */

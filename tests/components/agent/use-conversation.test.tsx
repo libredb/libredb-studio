@@ -632,10 +632,31 @@ describe("while an answer is written", () => {
     },
   );
 
+  test("Stop shows the end while the server tells no conversation, from the entries that still arrive", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", DRIVER);
+    // What the server answers while a setting of the model is not known.
+    const unknown = () => json({ error: "The stored settings are not in force.", code: ApiErrorCode.LLM_CONFIG }, 503);
+    server.instead.set("GET /api/agent/conversations/arun_1", unknown);
+    server.instead.set("GET /api/agent/runs/arun_1/stream", unknown);
+    await store.stop();
+    await waitFor(() => expect(server.count("GET", "/api/agent/conversations/arun_1")).toBe(1));
+    await act(async () => {});
+    expect(store.snapshot()).toMatchObject({ stopping: true, trouble: null });
+    server.record("arun_1", ended({ status: "cancelled", stopReason: "cancelled", goalVerdict: undefined }));
+    await settled(store);
+    expect(turns(store)[0].state).toBe("stopped");
+    expect(store.snapshot()).toMatchObject({ stopping: false, trouble: null });
+  });
+
   test("an accepted stop whose answer cannot be read says so, and Check again shows the end", async () => {
     const { store } = page();
     await ask(store, "One");
+    server.instead.set("GET /api/agent/runs/arun_1/stream", () => json({ error: "x" }, 500));
     server.instead.set("GET /api/agent/conversations/arun_1", () => json({ error: "x" }, 500));
+    server.cut("arun_1");
+    await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("answer-lost"));
     await store.stop();
     await waitFor(() => expect(store.snapshot().trouble?.cause).toBe("conversation-not-read"));
     server.instead.clear();

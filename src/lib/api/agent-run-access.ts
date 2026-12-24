@@ -70,6 +70,8 @@ export async function accessAgentRun(opts: {
   bucket: "ai" | "query";
   request: Request;
   runId: string;
+  /** For Stop, which asks no model: it works also while a setting of the model is not known. */
+  opensWhileUnknown?: true;
 }): Promise<AgentRunAccess> {
   const guard = await guardRoute({
     route: opts.route,
@@ -78,7 +80,7 @@ export async function accessAgentRun(opts: {
     request: opts.request,
   });
   if ("response" in guard) return guard;
-  const off = agentOff(notFound);
+  const off = agentOff(notFound, opts.opensWhileUnknown);
   if (off !== null) return { response: off };
 
   const service = await getAgentRunService();

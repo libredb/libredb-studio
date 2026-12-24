@@ -168,7 +168,7 @@ The outcome event in the audit log is a failure with the reason `schema_migratio
 ## While a setting of the model is not known
 
 When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.
-The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
+The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` and the stop of a run (`DELETE /api/agent/runs/[runId]`) then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
 The agent routes give this answer to every signed-in person before they look anything up, so it does not say whether a run or a conversation exists.
 `/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
 

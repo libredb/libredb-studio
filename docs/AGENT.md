@@ -49,7 +49,10 @@ The reasons, one per operator action:
 
 While the reason is `SETTINGS_UNKNOWN`, no model server is asked anything.
 The other agent routes answer 503 with that sentence, so an open conversation stays in the panel.
-A question that was already accepted when the setting became unknown ends as failed with the reason `internal`, and the server log names the setting.
+Only Stop still works, because it asks no model.
+A question that is being answered goes on with the configuration it began with.
+A question that was accepted and not begun ends as failed with the reason `internal`, and the server log names the setting.
+A run nobody drives any more, because its process died, waits until the settings are known, and the sweep then drives it again.
 
 ## The context window
 

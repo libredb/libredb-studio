@@ -453,7 +453,11 @@ export function agentStaleRunAfterMs(): number {
   return asked;
 }
 
-function availabilityWithoutIO(): AgentAvailability {
+/**
+ * The part of the agent's availability that needs no I/O, with its reason. A caller with more than one question asks
+ * once: every call resolves the model's configuration, which prints a line for a provider Studio does not know.
+ */
+export function availabilityWithoutIO(): AgentAvailability {
   const flag = readAgentEnableFlag();
   if (flag === "held") {
     return { available: false, reason: "GOVERNANCE_HOLD", detail: governanceHoldMessage() };
@@ -490,7 +494,7 @@ function availabilityWithoutIO(): AgentAvailability {
  * Whether the agent runtime is available on this server.
  *
  * **Deliberately synchronous**, and it therefore answers only the part that needs
- * no I/O. Every agent route reads it inside request handling (`agentOff`), and a
+ * no I/O. Every agent route asks for that part inside request handling (`agentOff`), and a
  * writable-path probe is inherently async, so making this async would have turned a
  * visibility question into a signature change across all of them. The ledger half is answered by
  * `resolveAgentAvailability`, which the config probe route awaits.
@@ -787,6 +791,7 @@ export function resolveAgentDurableBackend(): AgentDurableBackend {
  * (`agentOff`), but a drive has to reach the ledger to record how its run ended.
  */
 export function getAgentRuntimeConfig(): AgentRuntimeConfig {
-  if (!isAgentRuntimeEnabled() && agentSettingsUnknown() === null) return { enabled: false };
+  const availability = availabilityWithoutIO();
+  if (!availability.available && availability.reason !== "SETTINGS_UNKNOWN") return { enabled: false };
   return { enabled: true, backend: resolveAgentDurableBackend() };
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agentSettingsUnknown, isAgentRuntimeEnabled } from "@/lib/agent/config";
+import { availabilityWithoutIO } from "@/lib/agent/config";
 import type { ApiErrorResponse } from "@/lib/api/error-body";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 
@@ -10,12 +10,15 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
  * is signed in. The caller asks after the session check and before it looks anything up, so the answer says nothing of
  * whether a run or a conversation exists, and the panel does not take a conversation for gone. For every other reason
  * the route gives the answer it has for an agent that is off.
+ *
+ * `opensWhileUnknown` is for a route that asks no model and has to work in that state too, which is Stop.
  */
-export function agentOff(otherwise: () => NextResponse): NextResponse | null {
-  if (isAgentRuntimeEnabled()) return null;
-  const sentence = agentSettingsUnknown();
-  if (sentence === null) return otherwise();
-  const body: ApiErrorResponse = { error: sentence, code: ApiErrorCode.LLM_CONFIG, statusCode: 503 };
+export function agentOff(otherwise: () => NextResponse, opensWhileUnknown = false): NextResponse | null {
+  const availability = availabilityWithoutIO();
+  if (availability.available) return null;
+  if (availability.reason !== "SETTINGS_UNKNOWN") return otherwise();
+  if (opensWhileUnknown) return null;
+  const body: ApiErrorResponse = { error: availability.detail, code: ApiErrorCode.LLM_CONFIG, statusCode: 503 };
   return NextResponse.json(body, { status: 503 });
 }
 
