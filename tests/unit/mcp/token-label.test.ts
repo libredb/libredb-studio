@@ -19,7 +19,7 @@ test("it is a label the page takes as it stands", () => {
 });
 
 test("the module imports nothing", () => {
-  expect(readFileSync(new URL("../../../src/lib/mcp/token-label.ts", import.meta.url), "utf8")).not.toMatch(
-    /^import |import\(|require\(/m,
-  );
+  const text = readFileSync(new URL("../../../src/lib/mcp/token-label.ts", import.meta.url), "utf8");
+  expect(text).not.toMatch(/^import /m);
+  expect(text).not.toMatch(/(import|require)\(/);
 });
