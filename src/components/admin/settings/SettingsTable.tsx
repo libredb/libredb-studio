@@ -50,11 +50,11 @@ export function SettingsTable({ labelledBy, settings }: { labelledBy: string; se
                       </Badge>
                     )}
                   </div>
-                  {setting.isSet && setting.default !== null && (
-                    <p className="text-xs break-all text-fg-muted">{`Default: ${setting.default}`}</p>
-                  )}
                   {setting.isSet && !setting.secret && setting.value === null && (
                     <p className="text-xs text-fg-muted">Not shown, because it may hold a user name or password.</p>
+                  )}
+                  {setting.isSet && setting.default !== null && (
+                    <p className="text-xs break-all text-fg-muted">{`Default: ${setting.default}`}</p>
                   )}
                   {setting.problem !== null && (
                     <p className="text-xs break-words text-warning">{`${setting.problem}.`}</p>
