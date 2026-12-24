@@ -644,7 +644,7 @@ describe("the warnings", () => {
 });
 
 test("a row says what a copy of its variable would do, and only where it can be copied", async () => {
-  Object.assign(process.env, { [UPLOAD]: "5", LLM_MODEL: "https://h.test/m", RATE_LIMIT_AI_MAX: "9" });
+  Object.assign(process.env, { [UPLOAD]: "5", LLM_MODEL: "https://h.test/m", RATE_LIMIT_ANON_MAX: "9" });
   store.rows = [settingsRecord(1, { values: { [UPLOAD]: "5", [DOWNLOAD]: "6" } })];
   const copiesOf = ({ settings }: SettingsAnswer) =>
     settings.flatMap(({ name, copy }) => (copy === null ? [] : [[name, copy]]));
