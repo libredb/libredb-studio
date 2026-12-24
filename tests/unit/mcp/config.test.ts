@@ -377,4 +377,11 @@ describe("whether the environment holds the address and the token label", () => 
     if (label !== undefined) process.env[MCP_TOKEN_LABEL_ENV] = label;
     expect(mcpSetInEnvironment()).toBe(expected);
   });
+
+  test("the launcher's address is not one the environment holds", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = URL;
+    process.env[MCP_TOKEN_LABEL_ENV] = LABEL;
+    expect(readMcpUrl()).toMatchObject({ ok: true });
+    expect(mcpSetInEnvironment()).toBe(false);
+  });
 });
