@@ -345,6 +345,13 @@ describe("the way back to an earlier version", () => {
     ).not.toBeNull();
   });
 
+  test("removes the saved key as Discard does, and the panel says so of both", async () => {
+    const settings = [...modelRows({ key: true }), ...limitRows()];
+    const { region } = await panel(refused({}, { ...HELD_NOTHING, reason: "newer" }, { settings, history: GENUINE }));
+    expect(ways(region)).toEqual(["Go back to version 6", DISCARD]);
+    expect(within(region).getByText(/^The saved key is removed with each of these/)).not.toBeNull();
+  });
+
   test("may keep a name the other ways drop", async () => {
     const { region } = await panel(
       refused(RESTARTED, { ...HELD_NOTHING, unknownNames: ["A_NEW_LIMIT"] }, { history: GENUINE }),

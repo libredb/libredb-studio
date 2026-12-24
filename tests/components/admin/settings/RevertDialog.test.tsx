@@ -159,6 +159,15 @@ describe("the preview", () => {
     );
   });
 
+  test("shows a switch as its field does", async () => {
+    const agent = { name: "AGENT_SAMPLE", group: "agent", label: "Sample", control: { kind: "switch" } } as const;
+    const { dialog } = await opened(
+      { changes: [revertChange({ name: "AGENT_SAMPLE", label: "Sample", now: "false", then: null })] },
+      { ...NOW, settings: [...NOW.settings, settingRow({ ...agent, default: "true" })] },
+    );
+    expect(within(dialog).getByRole("listitem").textContent).toBe("SampleAGENT_SAMPLENowOffVersion 1Default: On");
+  });
+
   test("names no default that depends on the provider", async () => {
     const model = settingRow({
       name: "LLM_MODEL",
