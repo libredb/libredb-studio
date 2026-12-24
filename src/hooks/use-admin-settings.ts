@@ -455,19 +455,27 @@ export function useAdminSettings() {
     return request;
   }
 
-  /** Reads the settings again behind the page. */
-  function readAgain() {
-    const names = notice?.names ?? [];
-    return alone(async () => {
+  /**
+   * Reads the settings again behind the page, and answers whether it shows them. `from` are the settings of the card it
+   * was asked on, beside which a failure is told then.
+   */
+  async function readAgain(from?: readonly string[]): Promise<boolean> {
+    const names = from ?? notice?.names ?? [];
+    let isShown = false;
+    await alone(async () => {
       const open = unsettled.current;
       unsettled.current = null;
       if (open !== null) return lookUp(open);
       const read = await request();
-      if (read.ok) return show(read.body);
+      if (read.ok) {
+        isShown = true;
+        return show(read.body);
+      }
       if (read.failure.status === 401) return sayEnded(names);
       const sentence = sentences("The settings could not be read.", read.failure.sentence);
-      setNotice({ kind: "failed", sentence, next: "read-again", names: [] });
+      setNotice({ kind: "failed", sentence, next: "read-again", names: from ?? [] });
     });
+    return isShown;
   }
 
   function change(what: Change, names: readonly string[], texts: SettingTexts = {}) {

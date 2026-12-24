@@ -18,7 +18,9 @@ export type ModelTestView =
   | { readonly kind: "cancelled"; readonly because: "asked" | "changed" }
   | { readonly kind: "answered"; readonly answer: ModelTestAnswer }
   /** `isOutdated`: Studio refused because its settings are not what the page shows. */
-  | { readonly kind: "failed"; readonly sentence: string; readonly isOutdated: boolean };
+  | { readonly kind: "failed"; readonly sentence: string; readonly isOutdated: boolean }
+  /** No test: the settings were read again after a refusal. */
+  | { readonly kind: "read-again" };
 
 /** What a test is of: the change, made on this version of the stored settings, over what the card shows of each. */
 export interface ModelTestSubject {
@@ -29,7 +31,8 @@ export interface ModelTestSubject {
 }
 
 interface ModelTest {
-  readonly of: ModelTestSubject;
+  /** Null until the next drawing, which then holds the settings that were read. */
+  readonly of: ModelTestSubject | null;
   readonly view: ModelTestView;
   readonly request: AbortController | null;
 }
@@ -65,7 +68,9 @@ async function ask({ change, version }: ModelTestSubject, signal: AbortSignal): 
  */
 export function useModelTest(subject: ModelTestSubject, onRefused: (failure: ScreenFailure) => string | null) {
   const [test, setTest] = useState<ModelTest | null>(null);
-  if (test !== null && !isSame(test.of, subject)) {
+  if (test?.of === null) {
+    setTest({ ...test, of: subject });
+  } else if (test && !isSame(test.of, subject)) {
     const isRunning = test.view.kind === "running";
     setTest(isRunning ? { of: subject, view: { kind: "cancelled", because: "changed" }, request: null } : null);
   }
@@ -93,5 +98,9 @@ export function useModelTest(subject: ModelTestSubject, onRefused: (failure: Scr
     setTest({ of: subject, view: { kind: "cancelled", because: "asked" }, request: null });
   }
 
-  return { view: test?.view ?? IDLE, run, cancel, forget: () => setTest(null) };
+  function sayReadAgain() {
+    setTest({ of: null, view: { kind: "read-again" }, request: null });
+  }
+
+  return { view: test?.view ?? IDLE, run, cancel, forget: () => setTest(null), sayReadAgain };
 }

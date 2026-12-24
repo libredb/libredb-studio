@@ -188,7 +188,7 @@ export function ModelCard({
   onReadAgain: () => void;
 }) {
   const { edit, isOff } = card;
-  const { signedInRecently, warnings } = answer;
+  const { record, signedInRecently, warnings } = answer;
   // The key, the provider and the address.
   const guarded = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn);
   // The fields are closed only for a sign-in that was too old before anybody typed. One that grows old meanwhile leaves
@@ -259,7 +259,7 @@ export function ModelCard({
       }
       beforeSave={
         <>
-          <ModelTest settings={rows} edit={edit} isOff={isOff} version={record.version} onReadAgain={onReadAgain} />
+          <ModelTest settings={rows} edit={edit} isOff={isOff} record={record} />
           {wasRecent && signIn}
         </>
       }

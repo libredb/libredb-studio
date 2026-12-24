@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { type AdminSettings, changesOf } from "@/hooks/use-admin-settings";
 import { type ModelTestView, useModelTest } from "@/hooks/use-model-test";
-import type { ModelTestResult } from "@/lib/settings/answer";
+import type { ModelTestResult, SettingsRecord } from "@/lib/settings/answer";
 import { cn } from "@/lib/utils";
 import type { EditedRow } from "./SettingField";
 import { LoadAgain } from "./SettingsNotices";
@@ -40,8 +40,15 @@ function VerdictLine({ verdict, sentence }: { verdict: Verdict; sentence: string
   );
 }
 
+/** What the page shows once the settings were read again. */
+function readSentence({ state, version, by, sentence }: SettingsRecord): string {
+  if (sentence !== null) return sentence;
+  if (state !== "applied") return "The settings were read again.";
+  return by === null ? `Version ${version} is shown now.` : `Version ${version}, saved by ${by}, is shown now.`;
+}
+
 /** What became of the test. `beside` says how the tested values stand to the page, where the model works with them. */
-function Outcome({ view, beside }: { view: ModelTestView; beside: string }) {
+function Outcome({ view, beside, record }: { view: ModelTestView; beside: string; record: SettingsRecord }) {
   switch (view.kind) {
     case "idle":
       return null;
@@ -58,6 +65,8 @@ function Outcome({ view, beside }: { view: ModelTestView; beside: string }) {
     }
     case "failed":
       return <VerdictLine verdict={FAILED} sentence={view.sentence} />;
+    case "read-again":
+      return <p className="text-sm break-words text-fg-secondary">{readSentence(record)}</p>;
   }
 }
 
@@ -89,21 +98,20 @@ export function ModelTest({
   settings,
   edit,
   isOff,
-  version,
-  onReadAgain,
+  record,
 }: {
   settings: readonly EditedRow[];
   edit: AdminSettings;
   isOff: boolean;
-  version: number;
-  onReadAgain: () => void;
+  record: SettingsRecord;
 }) {
   const typed = changesOf(edit.drafts, settings);
   const hasTyped = Object.keys(typed.set).length + typed.unset.length > 0;
   const names = settings.map(({ name }) => name);
   const shown = settings.map(({ value, lockedBy }) => ({ value, lockedBy }));
-  const test = useModelTest({ change: isOff ? { set: {}, unset: [] } : typed, version, shown }, (failure) =>
-    edit.takeRefusal(failure, names),
+  const test = useModelTest(
+    { change: isOff ? { set: {}, unset: [] } : typed, version: record.version, shown },
+    (failure) => edit.takeRefusal(failure, names),
   );
   const isRunning = test.view.kind === "running";
   const id = useId();
@@ -120,10 +128,12 @@ export function ModelTest({
     void test.run();
   }
 
-  function readAgain() {
+  async function readAgain() {
     if (edit.saving) return;
+    // Load again goes away with the refusal.
+    document.getElementById(id)?.focus({ preventScroll: true });
     test.forget();
-    onReadAgain();
+    if (await edit.readAgain(names)) test.sayReadAgain();
   }
 
   return (
@@ -145,9 +155,11 @@ export function ModelTest({
       </div>
       {/* There before its first sentence, because a screen reader reads out only what appears in a region it knows. */}
       <div aria-live="polite" className="min-w-0 flex-1 empty:absolute">
-        <Outcome view={test.view} beside={beside} />
+        <Outcome view={test.view} beside={beside} record={record} />
       </div>
-      {test.view.kind === "failed" && test.view.isOutdated && <LoadAgain isBusy={edit.saving} onClick={readAgain} />}
+      {test.view.kind === "failed" && test.view.isOutdated && (
+        <LoadAgain isBusy={edit.saving} onClick={() => void readAgain()} />
+      )}
     </div>
   );
 }

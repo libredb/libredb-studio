@@ -38,7 +38,8 @@ const refusal = (status: number, reason: string, error: string, more: object = {
 });
 
 type Reply = MockFetchResponse | Error | Promise<MockFetchResponse>;
-let page: SettingsAnswer;
+/** What reading the settings answers: the page's settings, or that they could not be read. */
+let page: SettingsAnswer | MockFetchResponse;
 let saveReply: MockFetchResponse;
 let saves: SettingsSave[];
 let replies: Reply[];
@@ -57,7 +58,7 @@ beforeEach(() => {
       return reply;
     },
     [SETTINGS_PATH]: async (request) => {
-      if (request.method !== "POST") return { json: page };
+      if (request.method !== "POST") return "record" in page ? { json: page } : page;
       saves.push((await request.json()) as SettingsSave);
       return saveReply;
     },
@@ -138,7 +139,7 @@ describe("what is tested", () => {
     await press(refusal(409, "settings-conflict", "Nothing was tested: the stored settings are at version 4 now."));
     page = over(OPENAI, version(4));
     fireEvent.click(inside.getByRole("button", { name: "Load again" }));
-    await waitFor(() => expect(region.textContent).toBe(""));
+    await waitFor(() => expect(region.textContent).toStartWith("Version 4"));
     expect(field("Model").value).toBe("model-b");
     await press(found("ready", "It works."));
     const change = { set: { LLM_MODEL: "model-b" }, unset: [] };
@@ -170,7 +171,7 @@ describe("what is tested", () => {
     page = over(OPENAI, { record: settingsRecord({ state: "refused", reason: "changed", sentence: "Not in force." }) });
     await press(refusal(409, "settings-record-refused", "Nothing was tested: the stored settings are not in force."));
     fireEvent.click(inside.getByRole("button", { name: "Load again" }));
-    await waitFor(() => expect(region.textContent).toBe(""));
+    await waitFor(() => expect(region.textContent).toBe("Not in force."));
     await press(found("ready", "It works."));
     expect(tests[1].body).toEqual(NOTHING_SENT);
     expect(region.textContent).toBe(
@@ -269,7 +270,6 @@ describe("what a person reads", () => {
     page = over({ ...OPENAI, environment: { LLM_MODEL: "model-e" } });
     fireEvent.click(inside.getByRole("button", { name: "Load again" }));
     await waitFor(() => expect(field("Model").value).toBe("model-e"));
-    expect(region.textContent).toBe("");
   });
 
   test.each<[string, Reply, string]>([
@@ -283,6 +283,73 @@ describe("what a person reads", () => {
     await press(reply);
     expect(region.textContent).toStartWith(`Failed: ${sentence}`);
     expect(inside.queryByRole("button", { name: "Load again" })).toBeNull();
+  });
+});
+
+describe("Load again", () => {
+  const CONFLICT = refusal(409, "settings-conflict", "Nothing was tested: the stored settings are at version 7 now.");
+
+  /** Has a test refused and reads the settings again with the keyboard; `answer` is what they are then. */
+  async function loadAgain(answer: typeof page) {
+    const shown = await card();
+    await shown.press(CONFLICT);
+    page = answer;
+    const load = shown.inside.getByRole("button", { name: "Load again" });
+    load.focus();
+    fireEvent.click(load);
+    await waitFor(() => expect(shown.button.getAttribute("aria-disabled")).toBe("false"));
+    return shown;
+  }
+
+  test.each<[string, Partial<SettingsAnswer>, string]>([
+    ["who saved it", version(7), "Version 7, saved by admin@example.com, is shown now."],
+    ["no name where there is none", { record: settingsRecord({ version: 7, by: null }) }, "Version 7 is shown now."],
+    [
+      "that nothing is saved",
+      { record: settingsRecord({ state: "empty", version: 0, by: null, at: null }) },
+      "The settings were read again.",
+    ],
+    [
+      "what is wrong with the store",
+      { record: settingsRecord({ version: 7, sentence: "These are the last values Studio read." }) },
+      "These are the last values Studio read.",
+    ],
+  ])("says what was read: %s", async (_which, more, sentence) => {
+    const { region } = await loadAgain(over(OPENAI, more));
+    await waitFor(() => expect(region.textContent).toBe(sentence));
+  });
+
+  test("keeps the keyboard in the card, on Test connection", async () => {
+    const { button, region } = await loadAgain(over(OPENAI, version(7)));
+    await waitFor(() => expect(region.textContent).toStartWith("Version 7"));
+    expect(document.activeElement).toBe(button);
+  });
+
+  test("its sentence goes with a changed field, and with the next test", async () => {
+    const { region, type, start } = await loadAgain(over(OPENAI, version(7)));
+    await waitFor(() => expect(region.textContent).toStartWith("Version 7"));
+    const answer = await start();
+    expect(region.textContent).toBe(TESTING);
+    await answer(CONFLICT);
+    fireEvent.click(within(region.parentElement!).getByRole("button", { name: "Load again" }));
+    await waitFor(() => expect(region.textContent).toStartWith("Version 7"));
+    type("Model", "model-b");
+    expect(region.textContent).toBe("");
+  });
+
+  test("says in the card that the settings could not be read, and offers it there again", async () => {
+    const { region, inside } = await loadAgain({ status: 500, json: { error: "Down." } });
+    expect(await inside.findByText("The settings could not be read. Down.")).not.toBeNull();
+    expect(region.textContent).toBe("");
+    page = over(OPENAI, version(7));
+    fireEvent.click(inside.getByRole("button", { name: "Load again" }));
+    await waitFor(() => expect(inside.queryByText(/could not be read/)).toBeNull());
+  });
+
+  test("says in the card that the session has ended", async () => {
+    const { region, inside } = await loadAgain({ status: 401, json: { error: "Authentication required" } });
+    expect(await inside.findByText(/^Your session has ended\./)).not.toBeNull();
+    expect(region.textContent).toBe("");
   });
 });
 
@@ -448,7 +515,7 @@ test("a result goes with a new version of the settings, whoever saved what, and 
 
   await press(refusal(503, "settings-store-unavailable", "Nothing was tested: the settings store did not answer."));
   fireEvent.click(inside.getByRole("button", { name: "Load again" }));
-  await waitFor(() => expect(region.textContent).toBe(""));
+  await waitFor(() => expect(region.textContent).toBe("Version 4, saved by admin@example.com, is shown now."));
 });
 
 test("while a save runs, Load again reads nothing and leaves the sentence", async () => {
