@@ -25,6 +25,7 @@ import {
   refusedServer,
   type RequestedChange,
   type ScreenAnswer,
+  shownProblems,
   startingRecord,
   unavailable,
   unusableValues,
@@ -58,7 +59,9 @@ function sourceOf(change: RequestedChange, session: UserPayload): SettingSource 
   if (state.refused !== null) return recordRefused(NOT_IN_FORCE);
   if (state.held === null) return unavailable(NOT_READ);
   const changed = changedSettings(startingRecord(state), change);
-  if (Object.keys(changed.problems).length > 0) return invalid(changed.problems, unusableValues("tested"));
+  if (Object.keys(changed.problems).length > 0) {
+    return invalid(shownProblems(changed.problems), unusableValues("tested"));
+  }
   return draftSource(changed);
 }
 

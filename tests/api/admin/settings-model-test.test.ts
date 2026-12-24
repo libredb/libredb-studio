@@ -14,6 +14,8 @@ import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { validateSettings } from "@/lib/governance/settings";
+import { LLMConfigError } from "@/lib/llm/types";
+import * as modelReaders from "@/lib/llm/utils/config";
 import { sessionPrincipal } from "@/lib/session-principal";
 import type { ModelTestAnswer, SettingsRefusal } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
@@ -316,6 +318,30 @@ describe("what a draft may be", () => {
       { error, reason: "settings-invalid", problems: { LLM_MODEL_EFFORT: effort } },
       { reason: "settings_invalid", settings: "LLM_MODEL_EFFORT" },
     );
+  });
+
+  test("a value whose reader quotes a hidden one, which the answer does not show", async () => {
+    process.env[M] = `https://ada:${randomUUID()}@h.test/x`;
+    // As src/lib/agent/model-adapter.ts words it.
+    const reader = spyOn(modelReaders, "validModelEffort").mockImplementation(({ modelEffort, model }) => {
+      if (modelEffort === undefined) return undefined;
+      throw new LLMConfigError(`LLM_MODEL_EFFORT "${modelEffort}" was refused for the model "${model}" (openai).`);
+    });
+    try {
+      const hidden = `Studio cannot use the value of ${M}, and does not show it, because it may hold a password or a key.`;
+      await refused(
+        { set: { [P]: "openai", LLM_MODEL_EFFORT: "low" } },
+        400,
+        {
+          error: "Nothing was tested: some values cannot be used.",
+          reason: "settings-invalid",
+          problems: { LLM_MODEL_EFFORT: hidden },
+        },
+        { reason: "settings_invalid", settings: `${P}, LLM_MODEL_EFFORT` },
+      );
+    } finally {
+      reader.mockRestore();
+    }
   });
 
   test("over a record that is not in force, and over a store that never answered", async () => {
