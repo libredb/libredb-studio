@@ -493,6 +493,32 @@ describe("the preview", () => {
     );
   });
 
+  test("a label that goes says what it does to the tokens, unless a variable holds it", async () => {
+    const label = { name: "LIBREDB_MCP_TOKEN_LABEL", label: "Token label", now: "team-a", then: null };
+    const ENDS = "Every MCP token made so far stops working.";
+    const gone = await opened({ changes: [revertChange(label)] });
+    expect(within(gone.dialog).getByRole("listitem").textContent).toBe(
+      `Token labelLIBREDB_MCP_TOKEN_LABELNowteam-aVersion 1Default${ENDS}`,
+    );
+    cleanup();
+    const locked = await opened({ changes: [revertChange({ ...label, lockedBy: label.name })] });
+    expect(within(locked.dialog).getByRole("listitem").textContent).toEndWith(
+      "DefaultStays out of force while LIBREDB_MCP_TOKEN_LABEL is in the environment of the server.",
+    );
+    cleanup();
+    // None is stored now, the version brings one, or the one of now cannot be used, so that no token stands on it.
+    for (const changes of [
+      [revertChange({ ...label, now: null, shown: false })],
+      [revertChange({ name: UPLOAD, now: "7", then: null })],
+      [revertChange({ ...label, now: null, then: "team-a" })],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after the other.
+      const { dialog } = await opened({ changes });
+      expect(dialog.textContent).not.toContain("MCP token");
+      cleanup();
+    }
+  });
+
   test("a new label that a variable keeps out of force ends no token, and says so", async () => {
     const name = "LIBREDB_MCP_TOKEN_LABEL";
     const change = revertChange({

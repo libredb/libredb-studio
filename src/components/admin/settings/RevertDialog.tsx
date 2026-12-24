@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { AskedVersion, GoingBack } from "@/hooks/use-going-back";
 import type { RevertChange, RevertPreview, SettingRow, SettingsAnswer } from "@/lib/settings/answer";
 import { goBackId } from "./history-texts";
+import { MCP_LABEL } from "./mcp-change";
 import { meaning, SWITCH } from "./SettingField";
 import { LoadAgain, SignInElsewhere } from "./SettingsNotices";
 import { SignInAgain } from "./SignInAgain";
@@ -237,6 +238,8 @@ function Change({
   before: string | null;
 }) {
   const { name, label, now, then, shown, lockedBy, renewed = false } = change;
+  const isLabelGone = name === MCP_LABEL && now !== null && then === null;
+  const endsTokens = lockedBy === null && (renewed || isLabelGone);
   const hidden =
     label === null
       ? "This Studio does not know the setting, so its value is not shown."
@@ -259,8 +262,8 @@ function Change({
       ) : (
         <p className="text-xs">{hidden}</p>
       )}
-      {renewed && lockedBy === null && (
-        <p className="text-xs">Studio makes a new label, so every MCP token made so far stops working.</p>
+      {endsTokens && (
+        <p className="text-xs">{`${renewed ? "Studio makes a new label, so every" : "Every"} MCP token made so far stops working.`}</p>
       )}
       {lockedBy !== null && (
         <p className="text-xs">{`Stays out of force while ${lockedBy} is in the environment of the server${renewed ? ", so no MCP token stops working" : ""}.`}</p>
