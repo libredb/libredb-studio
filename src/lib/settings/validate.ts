@@ -5,8 +5,8 @@
  */
 import { downloadMaxBytes } from "@/lib/api/object-download";
 import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
-import { acceptedText } from "./accepted";
 import { EDITABLE_SETTINGS, type EditableSettingName } from "./definitions";
+import { judgeStoredText } from "./stored-source";
 import { lockedBy, settingSource, type SettingSource } from "./values";
 
 /** The names with a problem, each with its sentence. */
@@ -33,8 +33,8 @@ export function problemsOf(stored: Readonly<Record<string, string>>): Problems {
   const problems = new Map<string, string>();
   for (const name of EDITABLE_SETTINGS.keys()) {
     if (stored[name] === undefined || lockedBy(name) !== null) continue;
-    const accepted = acceptedText(name, stored[name]);
-    if ("problem" in accepted) problems.set(name, accepted.problem);
+    const { problem } = judgeStoredText(name, stored[name]);
+    if (problem !== null) problems.set(name, problem);
   }
   const source = settingSource((name) =>
     stored[name] === undefined ? { from: "default" } : { from: "store", text: stored[name] },

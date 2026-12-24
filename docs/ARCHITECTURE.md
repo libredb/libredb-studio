@@ -77,6 +77,7 @@ Admin, Settings shows every setting of the server from one list ([`src/lib/setti
 [`save.ts`](../src/lib/settings/save.ts) carries out a save, which has the setting's own reader check the new values before anything is written.
 A reader asks [`values.ts`](../src/lib/settings/values.ts) for the environment first and then for what the server store holds.
 [`stored.ts`](../src/lib/settings/stored.ts) is the one service that reads, checks and writes the store's record, installed by the boot; the npm package and the VS Code extension have none ([STORAGE.md](STORAGE.md#the-settings-tables)).
+It answers through [`stored-source.ts`](../src/lib/settings/stored-source.ts), which checks each stored value, and [`model-key.ts`](../src/lib/settings/model-key.ts), which alone seals and opens the key of the AI model.
 Under governance a control plane decides who may use which connection ([GOVERNANCE.md](GOVERNANCE.md), [`src/lib/governance/`](../src/lib/governance/)).
 
 ## Operator connections

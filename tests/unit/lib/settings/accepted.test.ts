@@ -1,9 +1,15 @@
 /** What the page takes as a setting's new value (src/lib/settings/accepted.ts), and that each default is among it. */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
-import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "@/lib/settings/definitions";
+import {
+  EDITABLE_SETTINGS,
+  type EditableSettingName,
+  isEditableSetting,
+  type ModelSettingName,
+} from "@/lib/settings/definitions";
 
 /** The default each editable setting's reader falls back to; a new editable setting does not compile without its own. */
 const READER_DEFAULTS: Record<EditableSettingName, string> = {
@@ -13,7 +19,7 @@ const READER_DEFAULTS: Record<EditableSettingName, string> = {
 
 const EMPTY = "Type a value, or use the default.";
 const TOO_LONG = "A value is at most 4096 characters long.";
-const CONTROL = "A value cannot hold a line break or another control character.";
+const UNSEEN = "This text holds a character that cannot be seen. Type it instead of pasting it.";
 
 describe.each([
   ["OBJECT_DOWNLOAD_MAX_BYTES", "Type a whole number of bytes, or 0: downloads are off."],
@@ -37,9 +43,9 @@ describe.each([
     ["2 GiB", notANumber],
     ["9007199254740992", notANumber],
     ["9007199254740993", notANumber],
-    ["1\n2", CONTROL],
-    ["1\u00002", CONTROL],
-    ["1\u20282", CONTROL],
+    ["1\n2", UNSEEN],
+    ["1\u00002", UNSEEN],
+    ["1\u20282", UNSEEN],
   ])("refuses %j", (typed, problem) => {
     expect(acceptedText(name, typed)).toEqual({ problem });
   });
@@ -61,4 +67,143 @@ test("a name is editable only where it has a control of its own", () => {
   expect(["OBJECT_UPLOAD_MAX_BYTES", "JWT_SECRET", "toString", ""].filter(isEditableSetting)).toEqual([
     "OBJECT_UPLOAD_MAX_BYTES",
   ]);
+});
+
+const CHOOSE_PROVIDER = "Choose one of: gemini, openai, ollama, custom.";
+const CHOOSE_EFFORT = "Choose one of: none, minimal, low, medium, high, xhigh, max.";
+const NO_KEY = "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer.";
+const NO_TOKENS = "Type a whole number of tokens, 1 or more.";
+const NO_ADDRESS = "Type an address that begins with http:// or https://.";
+const UNREADABLE = "Studio cannot read this address. Check the host and the port.";
+const ADDRESS_TOO_LONG = "This address is longer than 4096 characters once it is written out in full.";
+const DOTS = "A model's name has no part that is only dots.";
+const WITH_USER = "An address cannot hold a user name or a password. A key goes into the key field.";
+const WITH_QUERY = "An address cannot hold a query or a fragment.";
+const LINK_LOCAL = "Studio does not send questions to a link-local address.";
+
+/** What is typed for a setting of the model, and the text it is stored as. */
+const TAKEN: readonly (readonly [ModelSettingName, string, string])[] = [
+  ["LLM_PROVIDER", "gemini", "gemini"],
+  ["LLM_PROVIDER", " OpenAI ", "openai"],
+  ["LLM_PROVIDER", "ollama", "ollama"],
+  ["LLM_PROVIDER", "CUSTOM", "custom"],
+  ["LLM_MODEL_EFFORT", "none", "none"],
+  ["LLM_MODEL_EFFORT", " XHigh", "xhigh"],
+  ["LLM_API_KEY", " !~aB9 ", "!~aB9"],
+  ["LLM_MODEL", " Org/Model 7:latest ", "Org/Model 7:latest"],
+  ["LLM_MODEL", "models/gemini-2.5-flash", "models/gemini-2.5-flash"],
+  ["LLM_MODEL", "meta-llama/Llama-3.1-8B-Instruct", "meta-llama/Llama-3.1-8B-Instruct"],
+  ["LLM_MODEL", "hf.co/x/y-GGUF:Q4_K_M", "hf.co/x/y-GGUF:Q4_K_M"],
+  ["LLM_MODEL", "@cf/meta/llama-3-8b", "@cf/meta/llama-3-8b"],
+  ["LLM_CONTEXT_WINDOW", "1", "1"],
+  ["LLM_CONTEXT_WINDOW", " 0032768 ", "32768"],
+  ["LLM_API_URL", "https://proxy.test/v1", "https://proxy.test/v1"],
+  ["LLM_API_URL", "HTTP://Host.test:80/v1/", "http://host.test/v1"],
+  ["LLM_API_URL", "http:\\\\host.test\\v1", "http://host.test/v1"],
+  ["LLM_API_URL", "http://host.test/", "http://host.test"],
+  ["LLM_API_URL", "http://host.test/v1/?", "http://host.test/v1"],
+  ["LLM_API_URL", "http://host.test/v1/#", "http://host.test/v1"],
+  ["LLM_API_URL", "http://0x7f000001:11434/v1", "http://127.0.0.1:11434/v1"],
+  ["LLM_API_URL", "http://b\u00fccher.test/v1", "http://xn--bcher-kva.test/v1"],
+  // Names are not looked up.
+  ["LLM_API_URL", "http://metadata.test/v1", "http://metadata.test/v1"],
+];
+
+const REFUSED: readonly (readonly [ModelSettingName, string, string])[] = [
+  ["LLM_PROVIDER", "opnai", CHOOSE_PROVIDER],
+  ["LLM_PROVIDER", "constructor", CHOOSE_PROVIDER],
+  ["LLM_MODEL_EFFORT", "extreme", CHOOSE_EFFORT],
+  ["LLM_API_KEY", "two words", NO_KEY],
+  ["LLM_API_KEY", "caf\u00e9", NO_KEY],
+  ["LLM_API_KEY", "Bearer abc", NO_KEY],
+  ["LLM_API_KEY", "abc\ndef", NO_KEY],
+  ["LLM_API_KEY", "abc\u200b", NO_KEY],
+  ["LLM_MODEL", "../../../other/models/x", DOTS],
+  ["LLM_MODEL", "%2e%2E/x", DOTS],
+  ["LLM_MODEL", "models\\..\\x", DOTS],
+  ["LLM_MODEL", "models/.%2e", DOTS],
+  ["LLM_MODEL", "models/./x", DOTS],
+  ["LLM_MODEL", "models/..?x", DOTS],
+  ["LLM_MODEL", "models/..#x", DOTS],
+  ["LLM_CONTEXT_WINDOW", "0", NO_TOKENS],
+  ["LLM_CONTEXT_WINDOW", "00", NO_TOKENS],
+  ["LLM_CONTEXT_WINDOW", "32k", NO_TOKENS],
+  ["LLM_CONTEXT_WINDOW", "9007199254740992", NO_TOKENS],
+  ["LLM_API_URL", "localhost:11434/v1", NO_ADDRESS],
+  ["LLM_API_URL", "ftp://x", NO_ADDRESS],
+  ["LLM_API_URL", "proxy.test/v1", NO_ADDRESS],
+  ["LLM_API_URL", "http://", UNREADABLE],
+  ["LLM_API_URL", "HTTPS://h:99999/v1", UNREADABLE],
+  ["LLM_API_URL", "http://h:abc/v1", UNREADABLE],
+  ["LLM_API_URL", "http://ho st/v1", UNREADABLE],
+  ["LLM_API_URL", "http://::1/v1", UNREADABLE],
+  ["LLM_API_URL", "http://u:p@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://u@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://:p@h/v1", WITH_USER],
+  ["LLM_API_URL", "http://h/v1?a=1", WITH_QUERY],
+  ["LLM_API_URL", "http://h/v1#a", WITH_QUERY],
+  ["LLM_API_URL", "http://169.254.169.254/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://169.254.169.254./v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://0xA9FEA9FE/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://[fe80::1]/v1", LINK_LOCAL],
+  ["LLM_API_URL", "http://[::ffff:169.254.169.254]/v1", LINK_LOCAL],
+];
+
+describe("the settings of the model", () => {
+  test.each(TAKEN)("%s takes %j as %j", (name, typed, text) => {
+    expect(acceptedText(name, typed)).toEqual({ text });
+    // What is stored is read by the same rule, so an accepted text is accepted unchanged.
+    expect(acceptedText(name, text)).toEqual({ text });
+  });
+
+  test.each(REFUSED)("%s refuses %j", (name, typed, problem) => {
+    expect(acceptedText(name, typed)).toEqual({ problem });
+  });
+
+  test.each([
+    ["a control character", "\u0007"],
+    ["a line separator", "\u2028"],
+    ["a mark that turns the direction", "\u202e"],
+    ["a zero-width space", "\u200b"],
+    ["a filler that looks like a space", "\u3164"],
+    ["an annotation mark", "\ufff9"],
+    ["half a character", "\ud800"],
+  ])("a name and an address that hold %s are refused", (_which, character) => {
+    expect(acceptedText("LLM_MODEL", `gpt${character}-4o`)).toEqual({ problem: UNSEEN });
+    expect(acceptedText("LLM_API_URL", `https://proxy${character}.test/v1`)).toEqual({ problem: UNSEEN });
+  });
+
+  test("the longest texts are taken, and one character more is not", () => {
+    const model = "m".repeat(256);
+    const address = "http://h/".padEnd(SETTING_TEXT_MAX, "a");
+    expect(acceptedText("LLM_MODEL", model)).toEqual({ text: model });
+    expect(acceptedText("LLM_API_URL", address)).toEqual({ text: address });
+    expect(acceptedText("LLM_MODEL", `${model}m`)).toEqual({ problem: "This name is longer than 256 characters." });
+    expect(acceptedText("LLM_API_URL", `${address}a`)).toEqual({ problem: TOO_LONG });
+  });
+
+  test("an address that is too long once it is written out is refused", () => {
+    const typed = `http://h/${"\u00e9".repeat(SETTING_TEXT_MAX - 100)}`;
+    expect(acceptedText("LLM_API_URL", typed)).toEqual({ problem: ADDRESS_TOO_LONG });
+  });
+
+  test("no sentence repeats what was typed", () => {
+    const marker = randomUUID();
+    for (const [name, typed] of [
+      ["LLM_PROVIDER", marker],
+      ["LLM_MODEL_EFFORT", marker],
+      ["LLM_CONTEXT_WINDOW", marker],
+      ["LLM_API_KEY", `${marker} ${marker}`],
+      ["LLM_MODEL", `${marker}\n${marker}`],
+      ["LLM_API_URL", marker],
+      ["LLM_API_URL", `http://${marker}:${marker}/v1`],
+      ["LLM_API_URL", `http://${marker}:${marker}@h/v1`],
+      ["LLM_API_URL", `http://h/v1?key=${marker}`],
+      ["LLM_API_URL", `http://169.254.1.1/${marker}`],
+    ] as const) {
+      const answer = acceptedText(name, typed);
+      expect(answer, name).toEqual({ problem: expect.any(String) });
+      expect(JSON.stringify(answer), name).not.toContain(marker);
+    }
+  });
 });

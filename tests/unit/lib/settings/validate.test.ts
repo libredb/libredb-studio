@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { EDITABLE_SETTINGS } from "@/lib/settings/definitions";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { problemsOf } from "@/lib/settings/validate";
 
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
@@ -24,6 +25,12 @@ describe("problemsOf", () => {
   test("a text the page would not take has the sentence of the page, and the other setting none", () => {
     expect(problemsOf({ [DOWNLOAD]: "2 GiB", [UPLOAD]: "5" })).toEqual({
       [DOWNLOAD]: "Type a whole number of bytes, or 0: downloads are off.",
+    });
+  });
+
+  test("a spelling a save would not have stored is a problem, and no reader is given it", () => {
+    expect(problemsOf({ [DOWNLOAD]: "05", [UPLOAD]: "5" })).toEqual({
+      [DOWNLOAD]: unknownSettingSentence(DOWNLOAD, "invalid"),
     });
   });
 

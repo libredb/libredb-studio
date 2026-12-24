@@ -21,10 +21,11 @@
  * Point it at a DISPOSABLE server, as a superuser: it creates and drops a database and a role.
  */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { spyOn } from "bun:test";
 import { Client, Pool } from "pg";
+import { sealModelKey } from "../../src/lib/settings/model-key";
 import { createStoredSettings, type SettingsChange } from "../../src/lib/settings/stored";
 import type { EditableSettingName } from "../../src/lib/settings/definitions";
 import { closeStorageProvider, getStorageProvider } from "../../src/lib/storage/factory";
@@ -240,6 +241,27 @@ function serviceCases(url: string): LiveCase[] {
       }),
     },
     {
+      name: "a key saved by one replica opens in the other, and its row replaced with UPDATE is gone in both",
+      run: replicas(async (here, there) => {
+        const key = randomUUID();
+        const values = { LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o" };
+        const [{ sealed, digest }, older] = [sealModelKey(key, values), sealModelKey(randomUUID(), values)];
+        const secrets = { LLM_API_KEY: digest };
+        await here.write({ ...limitOf(0, "5"), values, secrets, seal: { LLM_API_KEY: sealed } });
+        await there.readNow();
+        for (const replica of [here, there]) {
+          assert.deepEqual(replica.read("LLM_API_KEY"), { from: "store", text: key });
+          assert.deepEqual(replica.read("LLM_MODEL"), { from: "store", text: "gpt-4o" });
+        }
+        await sql(`UPDATE settings_secrets SET sealed = '${older.sealed}' WHERE name = 'LLM_API_KEY'`);
+        await Promise.all([here.readNow(), there.readNow()]);
+        for (const replica of [here, there]) {
+          assert.deepEqual(replica.read("LLM_API_KEY"), { from: "unknown", reason: "key-gone" });
+          assert.equal(replica.snapshot().refused, null);
+        }
+      }),
+    },
+    {
       name: "the newest version deleted with DELETE is noticed by the replica that runs, and both take the next save",
       run: replicas(async (here, there) => {
         await here.write(limitOf(0, "5"));
@@ -394,8 +416,8 @@ async function saveAndPrint(): Promise<void> {
 
 async function main(): Promise<void> {
   // The store's schema is the database's default one here: STORAGE_POSTGRES_SCHEMA is cleared, and a checkout's .env,
-  // which bun loads in script runs, may set it.
-  delete process.env.STORAGE_POSTGRES_SCHEMA;
+  // which bun loads in script runs, may set it. The two that decide where the model's key goes are cleared as well.
+  for (const name of ["STORAGE_POSTGRES_SCHEMA", "LLM_PROVIDER", "LLM_API_URL"]) delete process.env[name];
   process.env.STORAGE_ENCRYPTION_KEY = randomBytes(24).toString("hex");
   const admin = superuserUrl();
   const database = `settings_store_${randomBytes(4).toString("hex")}`;

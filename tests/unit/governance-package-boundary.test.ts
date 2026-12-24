@@ -111,8 +111,11 @@ function isGovernanceRuntime(file: string): boolean {
   );
 }
 
-/** The stored settings: the service the server's boot starts, what signs their records and what answers them. */
+/** The stored settings: the service the server's boot starts, what it reads and signs with, and what answers them. */
 const SETTINGS_RUNTIME = [
+  "src/lib/settings/accepted.ts",
+  "src/lib/settings/model-key.ts",
+  "src/lib/settings/stored-source.ts",
   "src/lib/settings/stored.ts",
   "src/lib/settings/screen.ts",
   "src/lib/settings/save.ts",
