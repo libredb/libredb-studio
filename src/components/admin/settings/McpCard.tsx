@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from "react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -29,6 +29,11 @@ const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg
  * opposite one, which nobody pressed. The keyboard counts no clicks.
  */
 const isSecondClick = (event: MouseEvent) => event.detail > 1;
+
+/** Enter that is held down presses the button again and again, also once it is the opposite one. */
+const ignoreHeldEnter = (event: KeyboardEvent) => {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+};
 
 /** Whether MCP works, and where a person gets a token for it. */
 function McpState({ state, address, isOff }: { state: FeatureState; address: string | null; isOff: boolean }) {
@@ -162,6 +167,7 @@ export function McpCard({
                 aria-label="Turn off MCP"
                 aria-disabled={edit.saving}
                 className={`${QUIET_BUTTON} aria-disabled:opacity-50`}
+                onKeyDown={ignoreHeldEnter}
                 onClick={(event) => !isSecondClick(event) && save({ [MCP_ENABLED]: "false" }, [MCP_ENABLED])}
               >
                 Turn off
@@ -175,6 +181,7 @@ export function McpCard({
                 aria-label="Turn on MCP"
                 aria-disabled={edit.saving || isTurnOnClosed}
                 className="bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:opacity-50"
+                onKeyDown={ignoreHeldEnter}
                 onClick={(event) => !isSecondClick(event) && !isTurnOnClosed && save(turnOn)}
               >
                 Turn on

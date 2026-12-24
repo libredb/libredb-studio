@@ -326,6 +326,15 @@ describe("the switch", () => {
     },
   );
 
+  test("Enter held down on the switch presses it once", async () => {
+    const { button } = await card(over({ saved: SET_UP }));
+    const turnOff = button("Turn off MCP");
+    expect(fireEvent.keyDown(turnOff, { key: "Enter" })).toBe(true);
+    // The browser presses the button for each repeated keydown that nothing prevents.
+    expect(fireEvent.keyDown(turnOff, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(turnOff, { key: "Tab", repeat: true })).toBe(true);
+  });
+
   test("refused while somebody else turned it over leaves the keyboard on the notice, so Enter again sends nothing", async () => {
     posts = [{ status: 409, json: { reason: "settings-conflict", error: "Another version is in force." } }];
     const { press, button, inside } = await card(over({ saved: TURNED_OFF }, OFF));
