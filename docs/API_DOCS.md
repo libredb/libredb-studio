@@ -205,7 +205,7 @@ When the server fails after the answer began, the answer ends there without an e
 
 ## Saving settings
 
-`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`) and whether this session signed in within the last 10 minutes (`signedInRecently`).
+`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), whether the AI model and the agent work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
 The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
 While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`.
 
@@ -220,6 +220,15 @@ While the store does not answer, GET still answers 200, with the values read las
   Together they name at most as many settings as have a `control`.
 - `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards everything.
 
+A key is taken and never answered: its row says only whether one is set and whether the stored one is in force.
+It is stored for the provider and the address it is saved with.
+A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
+A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
+So is a context window smaller than the agent starts with, and `states.agent` says so.
+A save answers for the texts it changes: what is wrong with a variable, or was wrong before, stays on its row and holds nothing up.
+A stored text is answered as a save would store it, and as null where a save would refuse it.
+One that is stored in another spelling is not in force until it is saved as it is answered.
+
 A saved value is in force at once on the replica that saved it, and [STORAGE.md](STORAGE.md#the-settings-tables) says when the others follow.
 A save that changes nothing writes no version and no audit event.
 
@@ -229,9 +238,9 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 |---|---|---|---|
 | 400 | `settings-invalid` | The body, a name or a value cannot be used | `problems`, a sentence for each name |
 | 413 | `settings-invalid` | The body is over 256 KiB | |
-| 403 | `settings-sign-in-again` | `startOver` without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
+| 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER` or `LLM_API_URL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
 | 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
-| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds; removing the stored one is allowed | `names` |
+| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, and `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address; removing the stored one is allowed | `names` |
 | 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
 | 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |

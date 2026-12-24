@@ -118,6 +118,7 @@ export function settingsAnswer(answer: Partial<SettingsAnswer> = {}): SettingsAn
     readOnly: null,
     record: settingsRecord(),
     signedInRecently: true,
+    states: { ai: { on: true, sentence: null }, agent: { on: true, sentence: null } },
     warnings: [],
     settings: limitRows(),
     ...answer,

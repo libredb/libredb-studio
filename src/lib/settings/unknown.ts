@@ -15,7 +15,7 @@ const SENTENCES: Readonly<Record<UnknownReason, (names: string, several: boolean
   "key-gone": () =>
     "The saved key is not the one that was saved with these settings, so Studio does not send it. An administrator can type it again or remove it on Admin, Settings.",
   "address-held": () =>
-    "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL.",
+    "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL. With gemini or openai, an administrator can clear the stored address on Admin, Settings instead.",
 };
 
 /** The sentence for one setting, or for several that are not known for the same reason. */

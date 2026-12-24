@@ -1,0 +1,367 @@
+/**
+ * The steps that every change of the stored settings shares: whether the caller may ask for it, what the store holds
+ * after it, and carrying it out. A change is taken as a whole or not at all, and the first step that fails answers.
+ *
+ * A key is taken apart from the other values at once. It is in no value, answer, audit event or log line of these steps:
+ * `ChangedSettings.typedKey` holds it until `plannedChange` has it sealed (./model-key.ts).
+ */
+import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
+import { signedInRecently } from "@/lib/api/recent-sign-in";
+import { type AuditReason, emitAuditEvent } from "@/lib/audit";
+import type { UserPayload } from "@/lib/auth";
+import { logger } from "@/lib/logger";
+import { HIGHEST_SETTINGS_VERSION, type SettingsWrite } from "@/lib/storage/types";
+import { acceptedText } from "./accepted";
+import type { SettingsRefusal } from "./answer";
+import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting, SETTINGS } from "./definitions";
+import { isSettingName } from "./document";
+import { MODEL_KEY, readModelKey, sameDestination, sealModelKey, type StoredRecord } from "./model-key";
+import { answerInMemory, storedSettings } from "./screen";
+import type { SettingsAction, SettingsSnapshot } from "./stored";
+import { lockOf } from "./stored-source";
+import { type Problems, problemsOf } from "./validate";
+
+type Texts = Readonly<Record<string, string>>;
+
+/** The route's answer: its HTTP status and JSON body. */
+export interface ScreenAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** Why a change is not carried out: the answer, and the reason in its audit event. */
+export interface RefusedChange {
+  readonly answer: { readonly status: number; readonly body: SettingsRefusal };
+  readonly audit: AuditReason;
+}
+
+export function refuse(
+  status: number,
+  audit: AuditReason,
+  reason: SettingsRefusal["reason"],
+  error: string,
+  more: Omit<SettingsRefusal, "error" | "reason"> = {},
+): RefusedChange {
+  return { answer: { status, body: { error, reason, ...more } }, audit };
+}
+
+export const invalid = (problems: Problems, error = "Nothing was saved: some values cannot be used.", status = 400) =>
+  refuse(status, "settings_invalid", "settings-invalid", error, { problems });
+
+const conflict = (version: number, error = `Nothing was saved: the stored settings are at version ${version} now.`) =>
+  refuse(409, "settings_conflict", "settings-conflict", error, { version });
+
+const recordRefused = (error: string) => refuse(409, "settings_record_refused", "settings-record-refused", error);
+
+const unavailable = (error: string, more: { readonly nothingSaved?: true } = {}) =>
+  refuse(503, "settings_unavailable", "settings-store-unavailable", error, more);
+
+/** A change as it was sent, its names and texts not looked at yet. */
+export interface RequestedChange {
+  readonly set: Texts;
+  readonly unset: readonly string[];
+  /** `set` is the complete new record, in place of the one that is stored. */
+  readonly startOver?: boolean;
+}
+
+/** What is wrong with the names of a change, before any value is looked at. */
+function problemsOfNames({ set, unset, startOver }: RequestedChange): Problems {
+  const problems = new Map<string, string>();
+  for (const name of [...Object.keys(set), ...unset]) {
+    if (!isEditableSetting(name)) problems.set(name, "This page does not edit this setting.");
+  }
+  const cleared = new Set<string>();
+  for (const name of unset) {
+    if (problems.has(name)) continue;
+    if (startOver) problems.set(name, "Starting over clears what it does not set, so leave this name out.");
+    else if (Object.hasOwn(set, name)) problems.set(name, "Set this setting or clear it, not both.");
+    else if (cleared.has(name)) problems.set(name, "This setting is named twice.");
+    cleared.add(name);
+  }
+  return Object.fromEntries(problems);
+}
+
+const listed = new Intl.ListFormat("en-GB");
+
+/** The refusal of new values behind variables, or null. */
+function locked(names: readonly EditableSettingName[]): RefusedChange | null {
+  const own: string[] = [];
+  const byAnother = new Map<string, string[]>();
+  for (const name of names) {
+    const variable = lockOf(name);
+    if (variable === name) own.push(name);
+    else if (variable !== null) byAnother.set(variable, [...(byAnother.get(variable) ?? []), name]);
+  }
+  const sentences = [...byAnother].map(([variable, held]) => {
+    // The other variables are the model's key, which locks by being there, and the private network guard, which is a switch.
+    const state = isEditableSetting(variable) ? "set" : "on";
+    return `${listed.format(held)} cannot be changed here while ${variable} is ${state} in the environment of the server.`;
+  });
+  if (own.length > 0) {
+    const are = own.length === 1 ? "is" : "are";
+    sentences.unshift(
+      `${listed.format(own)} ${are} set in the environment of the server, which wins over a value saved here.`,
+    );
+  }
+  if (sentences.length === 0) return null;
+  return refuse(409, "settings_locked", "settings-locked", `Nothing was saved: ${sentences.join(" ")}`, {
+    names: names.filter((name) => lockOf(name) !== null),
+  });
+}
+
+/** The settings that are a secret or decide where one is sent. */
+const DECIDES_ABOUT_A_SECRET: ReadonlySet<string> = new Set(
+  SETTINGS.filter((setting) => setting.class !== "public").map(({ name }) => name),
+);
+
+/**
+ * The refusal of a change nobody may make or that names what it cannot, or null: its names, then the locks, then the
+ * sign-in. Nothing here looks at a text, so an old session learns nothing about one.
+ */
+export function refusedChange(change: RequestedChange, session: UserPayload): RefusedChange | null {
+  const names = [...Object.keys(change.set), ...change.unset];
+  // No change of the page is that long, and each name would get a sentence of its own.
+  if (names.length > EDITABLE_SETTINGS.size) return invalid({}, INVALID_REQUEST_BODY);
+  const misnamed = problemsOfNames(change);
+  if (Object.keys(misnamed).length > 0) return invalid(misnamed);
+  const behindVariables = change.startOver ? null : locked(Object.keys(change.set) as EditableSettingName[]);
+  if (behindVariables !== null) return behindVariables;
+  const needsSignIn = change.startOver || names.some((name) => DECIDES_ABOUT_A_SECRET.has(name));
+  if (!needsSignIn || signedInRecently(session)) return null;
+  const error = "Nothing was saved: this needs a sign-in from the last 10 minutes.";
+  return refuse(403, "settings_sign_in_again", "settings-sign-in-again", error);
+}
+
+/**
+ * What becomes of the model key of `record` when `to` are the values: it stays where it opens for them, and where the
+ * change leaves its provider and address alone, whether it opens now or not. `from` are the values before, null when no
+ * values are in force that the change could leave alone.
+ */
+export function keyAfter(
+  record: StoredRecord,
+  from: StoredRecord["values"] | null,
+  to: StoredRecord["values"],
+): "none" | "stays" | "removed" {
+  if (record.secrets[MODEL_KEY] === undefined) return "none";
+  if (from !== null && sameDestination(from, to)) return "stays";
+  return readModelKey({ ...record, values: to }).from === "store" ? "stays" : "removed";
+}
+
+export interface ChangedSettings {
+  /** What is stored after the change, without a key that came with it. */
+  readonly record: StoredRecord;
+  /** The key that came with the change, in the text it is stored as. */
+  readonly typedKey: string | undefined;
+  /** The problems the change causes, which stop it. */
+  readonly problems: Problems;
+  /** Whether the result takes the place of the whole store, with the rows nobody here can see. */
+  readonly startOver: boolean;
+}
+
+/** The outcome of a change that `refusedChange` let pass, made on `held`. */
+export function changedSettings(held: StoredRecord, change: RequestedChange): ChangedSettings {
+  const { set, unset, startOver = false } = change;
+  const values: Record<string, string> = startOver ? {} : { ...held.values };
+  for (const name of unset) delete values[name];
+  const problems: Record<string, string> = {};
+  let typedKey: string | undefined;
+  for (const [name, text] of Object.entries(set)) {
+    const accepted = acceptedText(name as EditableSettingName, text);
+    if ("problem" in accepted) problems[name] = accepted.problem;
+    else if (name === MODEL_KEY) typedKey = accepted.text;
+    else values[name] = accepted.text;
+  }
+  // What was wrong before stays on its row and holds nothing up, unless this change gives another text a reader refuses.
+  const before = problemsOf(held.values);
+  for (const [name, problem] of Object.entries(problemsOf(values, Object.keys(problems)))) {
+    // A problem of a variable is not this change's to solve, and its sentence quotes the variable.
+    if (lockOf(name as EditableSettingName) !== null) continue;
+    const given = Object.hasOwn(set, name) && values[name] !== held.values[name];
+    if (given || !Object.hasOwn(before, name)) problems[name] = problem;
+  }
+
+  const goes = typedKey !== undefined || unset.includes(MODEL_KEY);
+  const key = goes ? "removed" : keyAfter(held, startOver ? null : held.values, values);
+  // Starting over keeps nothing nobody asked for, so a sealed row that no record names goes too.
+  const keeps = (name: string) => (name === MODEL_KEY ? key === "stays" || (key === "none" && !startOver) : !startOver);
+  const kept = (texts: Texts): Texts => Object.fromEntries(Object.entries(texts).filter(([name]) => keeps(name)));
+  return { record: { values, secrets: kept(held.secrets), sealed: kept(held.sealed) }, typedKey, problems, startOver };
+}
+
+/** What a change writes. */
+export interface PlannedChange {
+  /** The complete values of the new version, with no secret among them, and the digest of each secret by name. */
+  readonly values: Texts;
+  readonly secrets: Texts;
+  /** The sealed texts to insert or replace, and what goes of those that are stored. */
+  readonly seal: Texts;
+  readonly remove: SettingsWrite["remove"];
+  /** Everything that stops the change, what the readers refuse included. */
+  readonly problems: Problems;
+}
+
+/**
+ * What a change of any kind writes over the store as `state` has it: a key that came with it is sealed for the values of
+ * the result, and every sealed row the result neither keeps nor writes goes. Starting over leaves it to the store to
+ * find those, because the store hands over no row at all once they are too long together. Any other change names them,
+ * so it removes none that Studio did not see.
+ */
+export function plannedChange(state: SettingsSnapshot, changed: ChangedSettings): PlannedChange {
+  const { record, typedKey, problems, startOver } = changed;
+  const key = typedKey === undefined ? null : sealModelKey(typedKey, record.values);
+  const seal: Texts = key === null ? {} : { [MODEL_KEY]: key.sealed };
+  const stays = new Set(Object.keys({ ...record.sealed, ...seal }));
+  return {
+    values: record.values,
+    secrets: key === null ? record.secrets : { ...record.secrets, [MODEL_KEY]: key.digest },
+    seal,
+    remove: startOver ? { allBut: [...stays] } : Object.keys(state.sealed).filter((name) => !stays.has(name)),
+    problems,
+  };
+}
+
+/** What the audit event of a change names. */
+interface AskedChange {
+  readonly action: SettingsAction;
+  /** The version the change was made on; null for a body that names none. */
+  readonly base: number | null;
+  /** The names the caller gave, for the event of a refusal. */
+  readonly names: readonly string[];
+}
+
+export interface ChangeOrder extends AskedChange {
+  readonly base: number;
+  /** Over a record that is not in force: `stop` refuses, `go-on` is carried out, and `only` is refused over any other. */
+  readonly whenRefused: "stop" | "go-on" | "only";
+  /** Called on the state read afresh, once the base was compared. A refusal of its own ends the change. */
+  plan(state: SettingsSnapshot): Promise<PlannedChange | RefusedChange>;
+}
+
+/** The names of an event. One this version does not know is the client's text, or a newer Studio's, and only counted. */
+function namesFor(names: readonly string[]): { readonly settings?: string } {
+  const known = [...new Set(names)].filter(isEditableSetting);
+  const unknown = new Set(names).size - known.length;
+  const told: string[] = [...known];
+  if (unknown > 0) told.push(`${unknown} unknown ${unknown === 1 ? "name" : "names"}`);
+  return told.length === 0 ? {} : { settings: told.join(", ") };
+}
+
+/** One `settings` event. The change is decided already, and an audit sink that fails must not turn its answer around. */
+function record(
+  { action }: AskedChange,
+  session: UserPayload,
+  event: { readonly target: string; readonly names: readonly string[]; readonly reason?: AuditReason },
+): void {
+  const { target, names, reason } = event;
+  const result = reason === undefined ? { result: "success" as const } : { result: "failure" as const, reason };
+  try {
+    emitAuditEvent({ type: "settings", action, user: session.username, target, ...result, ...namesFor(names) });
+  } catch (error) {
+    logger.error("Failed to record settings audit event", error, { route: "stored-settings" });
+  }
+}
+
+/** Records the refusal of a change, and gives its answer. */
+export function answerRefusal(refused: RefusedChange, asked: AskedChange, session: UserPayload): ScreenAnswer {
+  const target = `version ${asked.base ?? "unknown"}`;
+  record(asked, session, { target, names: asked.names, reason: refused.audit });
+  return refused.answer;
+}
+
+/** The names whose text is not the same in both. */
+function differing(before: Texts, after: Texts): string[] {
+  return Object.keys({ ...before, ...after }).filter((name) => before[name] !== after[name]);
+}
+
+/** The names a change is about. */
+interface ChangedNames {
+  /** For the audit event. */
+  readonly all: ReadonlySet<string>;
+  /** For the new version, which Studio signs: without those only a record it did not sign says. */
+  readonly signed: ReadonlySet<string>;
+}
+
+/** The names of the sealed rows in the store that `remove` takes away. */
+function removedOf(sealed: Texts, remove: SettingsWrite["remove"]): readonly string[] {
+  return "allBut" in remove ? Object.keys(sealed).filter((name) => !remove.allBut.includes(name)) : remove;
+}
+
+/**
+ * The names whose stored text a change changes: against what this Studio holds, and over a refused record against what
+ * that says too, with every sealed row that goes, whether a record names it or not. Each sealing of a key has a text of
+ * its own, so a key that was typed is always among them.
+ */
+function changedNames({ held, refused, sealed }: SettingsSnapshot, after: PlannedChange): ChangedNames {
+  const { shown = null, genuine = null } = refused ?? {};
+  const stored = shown === null ? [] : differing(shown, after.values);
+  const signed = new Set([
+    // Where neither side says anything, the change is about what it sets.
+    ...(held !== null || shown === null ? differing(held?.values ?? {}, after.values) : []),
+    ...(genuine === null ? stored.filter(isEditableSetting) : stored),
+    ...differing(held?.secrets ?? {}, after.secrets),
+    ...(genuine === null ? [] : differing(genuine.secrets, after.secrets)),
+    ...removedOf(sealed, after.remove).filter(isSettingName),
+  ]);
+  return { all: new Set([...signed, ...stored]), signed };
+}
+
+/** Why the store as it was just read takes no change of this order, or null. */
+function refusedByState({ base, whenRefused }: ChangeOrder, state: SettingsSnapshot): RefusedChange | null {
+  const { storeVersion, refused } = state;
+  if (base !== storeVersion) return conflict(storeVersion);
+  if (base >= HIGHEST_SETTINGS_VERSION) {
+    return recordRefused(
+      `Nothing was saved: the newest row of settings_versions has the highest number there is. Delete it first: DELETE FROM settings_versions WHERE version >= ${HIGHEST_SETTINGS_VERSION}`,
+    );
+  }
+  if (refused !== null && whenRefused === "stop") {
+    return recordRefused("Nothing was saved: the stored settings are not in force. Decide about them first.");
+  }
+  if (refused === null && whenRefused === "only") {
+    return conflict(storeVersion, "Nothing was saved: the stored settings are in force again.");
+  }
+  return null;
+}
+
+/**
+ * Reads the store afresh, has the change planned on it, writes it and answers as GET does. Whoever calls it has asked
+ * `refusedChange`, or what stands for it, first. Every change and every refusal is one audit event; a change that
+ * alters nothing writes neither a version nor an event.
+ */
+export async function carryOut(order: ChangeOrder, session: UserPayload): Promise<ScreenAnswer> {
+  const stop = (refused: RefusedChange) => answerRefusal(refused, order, session);
+  const service = storedSettings();
+  if (!(await service.readNow())) {
+    return stop(unavailable("Nothing was saved: the settings store did not answer.", { nothingSaved: true }));
+  }
+  const state = service.snapshot();
+  const refused = refusedByState(order, state);
+  if (refused !== null) return stop(refused);
+
+  const planned = await order.plan(state);
+  if ("answer" in planned) return stop(planned);
+  if (Object.keys(planned.problems).length > 0) return stop(invalid(planned.problems));
+  const changed = changedNames(state, planned);
+  // Over a record that is not in force, writing the same values again is what puts them in force.
+  if (changed.all.size === 0 && state.refused === null) {
+    return { status: 200, body: await answerInMemory(session) };
+  }
+  const { action, base } = order;
+  const { values, secrets, seal, remove } = planned;
+  const by = session.username;
+  const write = { base, by, action, changed: [...changed.signed], values, secrets, seal, remove };
+  const outcome = await service.write(write);
+  if (outcome.kind === "conflict") return stop(conflict(outcome.version));
+  if (outcome.kind === "unconfirmed") {
+    return stop(
+      unavailable(
+        "The settings store did not confirm the save, so Studio does not know whether it was written. Load the settings again to see.",
+      ),
+    );
+  }
+  const { version } = outcome;
+  record(order, session, { target: `version ${version}`, names: [...changed.all] });
+  if (outcome.inForce) return { status: 200, body: await answerInMemory(session) };
+  const error = `Version ${version} is saved, but Studio could not read it back from the settings store, so this server does not use it yet. Load the settings again to see what is stored.`;
+  return { status: 503, body: { error, reason: "settings-store-unavailable", version } satisfies SettingsRefusal };
+}

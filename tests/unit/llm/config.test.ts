@@ -18,10 +18,9 @@ import {
   type LLMModelEffort,
   type LLMProviderType,
 } from "@/lib/llm/types";
-import type { ModelSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { type SettingReading, settingSource, type UnknownReason } from "@/lib/settings/values";
-import { useStoredSettings } from "../../helpers/stored-settings";
+import { type ModelSettingName, useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Environment Variable Helpers
@@ -279,14 +278,16 @@ describe("the model settings from the environment and from the store", () => {
     }
   });
 
-  test("a provider Studio does not know is gemini, and one error line says so", () => {
+  test("a provider Studio does not know is gemini, and one error line says so without the text", () => {
     const errors = spyOn(console, "error").mockImplementation(() => {});
     try {
       for (const text of [" openai ", "opnai"]) {
         errors.mockClear();
         process.env.LLM_PROVIDER = text;
         expect(resolveConfig()).toMatchObject({ provider: "gemini", providerExplicit: true });
-        expect(errors.mock.calls).toEqual([[`[LLM] Invalid provider "${text}", falling back to "gemini"`]]);
+        expect(errors.mock.calls).toEqual([
+          ['[LLM] LLM_PROVIDER names no provider Studio knows, falling back to "gemini"'],
+        ]);
       }
     } finally {
       errors.mockRestore();

@@ -9,7 +9,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createLLMProvider } from "@/lib/llm/factory";
 import { logger } from "@/lib/logger";
-import type { ModelSettingName } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
 import { sealModelKey } from "@/lib/settings/model-key";
 import {
@@ -28,7 +27,7 @@ import { signDocument } from "@/lib/storage/settings-record";
 import { HIGHEST_SETTINGS_VERSION, type SettingsVersionRow } from "@/lib/storage/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
-import { NOTHING_FOR_THE_MODEL } from "../../../helpers/stored-settings";
+import { type ModelSettingName, NOTHING_FOR_THE_MODEL } from "../../../helpers/stored-settings";
 
 const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";

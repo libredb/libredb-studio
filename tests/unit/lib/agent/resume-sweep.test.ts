@@ -605,7 +605,7 @@ describe("a sweep on a server that nobody asks anything of", () => {
     try {
       expect(await looked()).toBe(false);
       const lines = printed.flatMap(({ mock }) => mock.calls.map(([line]) => String(line)));
-      expect(lines.filter((line) => line.includes("maybe"))).toHaveLength(1);
+      expect(lines.filter((line) => line.includes(name))).toHaveLength(1);
     } finally {
       for (const spy of printed) spy.mockRestore();
     }

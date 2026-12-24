@@ -1,0 +1,223 @@
+/**
+ * Whether the AI model and the agent work, as Admin, Settings says it (`states` in src/lib/settings/screen.ts): held to
+ * what GET /api/agent/config tells an administrator and to what a call to the model is refused with.
+ */
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import * as agentConfiguration from "@/lib/agent/config";
+import * as realAuth from "@/lib/auth";
+import { resolveConfig, validateConfig } from "@/lib/llm/utils/config";
+import type { SettingsAnswer } from "@/lib/settings/answer";
+import { SETTINGS } from "@/lib/settings/definitions";
+import { settingsAnswer } from "@/lib/settings/screen";
+import { createStoredSettings, installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import * as factory from "@/lib/storage/factory";
+import type { SealedStorageProvider } from "@/lib/storage/types";
+import { captureConsole } from "../../../helpers/console-lines";
+import { setEgressFlag } from "../../../helpers/egress-flag";
+import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
+import { changedOutsideStudio, settingsRecord } from "../../../helpers/settings-record";
+
+const SESSION: realAuth.UserPayload = { role: "admin", username: "admin" };
+mock.module("@/lib/auth", () => ({ ...realAuth, getSession: async () => SESSION }));
+const { GET: agentConfig } = await import("@/app/api/agent/config/route");
+
+const environment = { ...process.env };
+const READY = { on: true, sentence: null };
+const HIDDEN = (name: string) =>
+  `Studio cannot use the value of ${name}, and does not show it, because it may hold a password or a key.`;
+let store: FakeSettingsStore;
+let ledger: string;
+let log: ReturnType<typeof captureConsole>;
+let provider: { mockRestore(): void };
+
+beforeEach(() => {
+  for (const { name } of SETTINGS) delete process.env[name];
+  setEgressFlag(undefined);
+  ledger = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-states-"));
+  process.env.WORKFLOW_LOCAL_DATA_DIR = ledger;
+  process.env.STORAGE_PROVIDER = "sqlite";
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  resetStorageEncryptionKey();
+  log = captureConsole();
+  store = new FakeSettingsStore();
+  provider = spyOn(factory, "getStorageProvider").mockImplementation(
+    async () => store as unknown as SealedStorageProvider,
+  );
+  installStoredSettings(createStoredSettings({ open: async () => store }));
+});
+
+afterEach(() => {
+  provider.mockRestore();
+  log.restore();
+  installStoredSettings(null);
+  fs.rmSync(ledger, { recursive: true, force: true });
+  process.env = { ...environment };
+  setEgressFlag(process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS);
+  resetStorageEncryptionKey();
+});
+
+/** The states, held to the agent's own answer and to the refusal of a call. */
+async function states(): Promise<SettingsAnswer["states"]> {
+  const answer = (await settingsAnswer(SESSION)).states;
+  const agent = (await (await agentConfig()).json()) as { enabled: boolean; detail?: string };
+  expect(answer.agent).toEqual({ on: agent.enabled, sentence: agent.detail ?? null });
+  let refusal: string | null = null;
+  try {
+    validateConfig(resolveConfig());
+  } catch (error) {
+    refusal = (error as Error).message;
+  }
+  expect(answer.ai).toEqual({ on: refusal === null, sentence: refusal });
+  return answer;
+}
+
+const both = (sentence: string) => ({ ai: { on: false, sentence }, agent: { on: false, sentence } });
+
+describe("the states of the AI model and the agent", () => {
+  test("ready, from the environment and from the store", async () => {
+    process.env.LLM_API_KEY = randomUUID();
+    expect(await states()).toEqual({ ai: READY, agent: READY });
+    delete process.env.LLM_API_KEY;
+    store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "ollama" } })];
+    expect(await states()).toEqual({ ai: READY, agent: READY });
+  });
+
+  test("no model, and a setup that lacks a part or does not fit together", async () => {
+    expect(await states()).toEqual(both("Gemini API key is required. Set LLM_API_KEY environment variable."));
+    process.env.LLM_PROVIDER = "custom";
+    expect(await states()).toEqual(both("Custom provider requires LLM_API_URL environment variable."));
+    process.env.LLM_PROVIDER = "ollama";
+    process.env.LLM_MODEL_EFFORT = "low";
+    expect((await states()).ai.sentence).toStartWith("LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only");
+  });
+
+  test("a wrong context window stops the agent alone", async () => {
+    process.env.LLM_PROVIDER = "ollama";
+    process.env.LLM_CONTEXT_WINDOW = "32k";
+    const { ai, agent } = await states();
+    expect(ai).toEqual(READY);
+    expect(agent.sentence).toStartWith('LLM_CONTEXT_WINDOW is "32k".');
+  });
+
+  test("stored settings that are not in force", async () => {
+    store.rows = [changedOutsideStudio(settingsRecord(1, { values: { LLM_PROVIDER: "openai" } }), "openai", "custom")];
+    const unknown = (name: "LLM_PROVIDER" | "LIBREDB_AGENT_ENABLED") => ({
+      on: false,
+      sentence: unknownSettingSentence(name, "refused"),
+    });
+    expect(await states()).toEqual({ ai: unknown("LLM_PROVIDER"), agent: unknown("LIBREDB_AGENT_ENABLED") });
+    process.env.LIBREDB_AGENT_ENABLED = "true";
+    expect(await states()).toEqual({ ai: unknown("LLM_PROVIDER"), agent: unknown("LLM_PROVIDER") });
+  });
+
+  test("the agent's switch stored as off", async () => {
+    store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "ollama", LIBREDB_AGENT_ENABLED: "false" } })];
+    const { ai, agent } = await states();
+    expect(ai).toEqual(READY);
+    expect(agent.sentence).toStartWith("LIBREDB_AGENT_ENABLED is set to a negative value");
+  });
+
+  test("a switch or a hold turns the agent off and not the model", async () => {
+    process.env.LLM_PROVIDER = "ollama";
+    process.env.LIBREDB_AGENT_ENABLED = "false";
+    expect(await states()).toMatchObject({ ai: READY, agent: { on: false } });
+  });
+
+  test("a read-only page says it too", async () => {
+    process.env.STORAGE_PROVIDER = "local";
+    installStoredSettings(null);
+    expect((await states()).ai.on).toBe(false);
+    process.env.LLM_PROVIDER = "ollama";
+    expect(await states()).toEqual({ ai: READY, agent: READY });
+  });
+
+  test.each([
+    ["the model is taken away", { LLM_PROVIDER: "ollama" }, { LLM_PROVIDER: "custom" }, false],
+    ["the model is set up", { LLM_PROVIDER: "custom" }, { LLM_PROVIDER: "ollama" }, true],
+  ])(
+    "one answer is about one version, also where another replica saves meanwhile: %s",
+    async (_case, before, after, on) => {
+      store.rows = [settingsRecord(1, { values: before })];
+      const { resolveAgentAvailability } = agentConfiguration;
+      const asked = spyOn(agentConfiguration, "resolveAgentAvailability").mockImplementationOnce(async () => {
+        const availability = await resolveAgentAvailability();
+        store.rows.push(settingsRecord(2, { values: after }));
+        await installedStoredSettings()?.readNow();
+        return availability;
+      });
+      const answer = await settingsAnswer(SESSION);
+      asked.mockRestore();
+      expect(answer.record.version).toBe(2);
+      expect(answer.settings.find(({ name }) => name === "LLM_PROVIDER")?.value).toBe(after.LLM_PROVIDER);
+      expect([answer.states.ai.on, answer.states.agent.on]).toEqual([on, on]);
+    },
+  );
+
+  test("a value that is not shown on its row is not shown here", async () => {
+    const secret = randomUUID();
+    process.env.LLM_PROVIDER = "ollama";
+    process.env.LLM_CONTEXT_WINDOW = `https://ada:${secret}@h.test/v1`;
+    const hidden = await settingsAnswer(SESSION);
+    expect(hidden.states).toEqual({ ai: READY, agent: { on: false, sentence: HIDDEN("LLM_CONTEXT_WINDOW") } });
+    process.env.LLM_MODEL_EFFORT = `https://ada:${secret}@h.test/v1`;
+    const effort = await settingsAnswer(SESSION);
+    expect(effort.states).toEqual(both(HIDDEN("LLM_MODEL_EFFORT")));
+    expect(JSON.stringify([hidden, effort])).not.toContain(secret);
+  });
+
+  test("a hidden value is not blamed for a setting whose name begins like its own", async () => {
+    Object.assign(process.env, { LLM_PROVIDER: "ollama", LLM_MODEL: "qwen@sha256:4abc", LLM_MODEL_EFFORT: "low" });
+    expect((await states()).ai.sentence).toStartWith("LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only");
+  });
+
+  test("an address in the environment that no call can use stops both", async () => {
+    process.env.LLM_PROVIDER = "custom";
+    for (const address of ["localhost:11434/v1", "ftp://x/v1"]) {
+      process.env.LLM_API_URL = address;
+      // oxlint-disable-next-line no-await-in-loop -- one environment after the other.
+      expect((await settingsAnswer(SESSION)).states).toEqual(
+        both(
+          "LLM_API_URL has to be an address that begins with http:// or https:// and holds no user name and no password.",
+        ),
+      );
+    }
+    const secret = randomUUID();
+    process.env.LLM_API_URL = `https://ada:${secret}@h.test/v1`;
+    const hidden = await settingsAnswer(SESSION);
+    expect(hidden.states).toEqual(both(HIDDEN("LLM_API_URL")));
+    expect(JSON.stringify(hidden)).not.toContain(secret);
+  });
+
+  test("the example text is no key where the provider needs one", async () => {
+    process.env.LLM_API_KEY = "your_api_key_here";
+    const { states: missing, settings } = await settingsAnswer(SESSION);
+    const row = settings.find(({ name }) => name === "LLM_API_KEY");
+    expect(missing).toEqual(both(row?.problem as string));
+    process.env.LLM_PROVIDER = "ollama";
+    expect(await states()).toEqual({ ai: READY, agent: READY });
+  });
+
+  test("a context window the agent does not start with is saved, and stops the agent alone", async () => {
+    store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "ollama", LLM_CONTEXT_WINDOW: "16383" } })];
+    const { states: small, settings } = await settingsAnswer(SESSION);
+    expect(small.ai).toEqual(READY);
+    expect(small.agent.on).toBe(false);
+    expect(small.agent.sentence).toStartWith("LLM_CONTEXT_WINDOW is set to 16,383 tokens. The agent starts at 16,384");
+    expect(settings.find(({ name }) => name === "LLM_CONTEXT_WINDOW")?.problem).toBeNull();
+    store.rows = [settingsRecord(2, { values: { LLM_PROVIDER: "ollama", LLM_CONTEXT_WINDOW: "16384" } })];
+    expect(await states()).toEqual({ ai: READY, agent: READY });
+  });
+
+  test("an answer adds no line of its own about a provider nobody knows to the one of the agent", async () => {
+    process.env.LLM_PROVIDER = "opnai";
+    process.env.LLM_API_KEY = randomUUID();
+    await settingsAnswer(SESSION);
+    expect(log.text().split("LLM_PROVIDER names no provider")).toHaveLength(2);
+  });
+});

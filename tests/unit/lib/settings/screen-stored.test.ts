@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import type { SettingRow, SettingsAnswer } from "@/lib/settings/answer";
+import { type StoredRecord, sealModelKey } from "@/lib/settings/model-key";
 import * as loader from "@/lib/seed/operator-loader";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { settingsAnswer } from "@/lib/settings/screen";
@@ -18,6 +19,7 @@ import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as factory from "@/lib/storage/factory";
 import type { SealedStorageProvider } from "@/lib/storage/types";
+import { setEgressFlag } from "../../../helpers/egress-flag";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
 import { changedOutsideStudio, settingsRecord, settingsRecordTime } from "../../../helpers/settings-record";
 
@@ -25,6 +27,7 @@ const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
 const UPLOAD = "OBJECT_UPLOAD_MAX_BYTES";
 const DEFAULT = "2147483648";
 const WAIT = 40;
+const NOT_SHOWN = "Studio cannot use the stored value, and does not show it.";
 const SESSION: UserPayload = { role: "admin", username: "admin" };
 
 const environment = { ...process.env };
@@ -33,6 +36,7 @@ let spies: { mockRestore(): void }[];
 
 beforeEach(() => {
   for (const { name } of SETTINGS) delete process.env[name];
+  setEgressFlag(undefined);
   process.env.STORAGE_PROVIDER = "sqlite";
   process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
   resetStorageEncryptionKey();
@@ -49,6 +53,7 @@ afterEach(() => {
   for (const spy of spies) spy.mockRestore();
   installStoredSettings(null);
   process.env = { ...environment };
+  setEgressFlag(process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS);
   resetStorageEncryptionKey();
 });
 
@@ -243,7 +248,8 @@ describe("a row", () => {
   test("a setting the page edits has its control, and one it does not has none", async () => {
     const read = await answer();
     expect(rowOf(read, UPLOAD)).toMatchObject({ control: CONTROL, lockedBy: null, stored: null, source: "default" });
-    expect(rowOf(read, "LLM_MODEL").control).toBeNull();
+    expect(rowOf(read, "LLM_API_KEY").control).toEqual({ kind: "secret" });
+    expect(rowOf(read, "JWT_SECRET").control).toBeNull();
   });
 
   test("a stored value, and one behind a variable", async () => {
@@ -272,35 +278,36 @@ describe("a row", () => {
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: "2 GiB" } })];
     expect(rowOf(await answer(), UPLOAD)).toMatchObject({
       source: "store",
-      value: "2 GiB",
+      value: null,
       isSet: true,
-      stored: { value: "2 GiB", held: "2 GiB", inForce: false },
-      problem: "Type a whole number of bytes, or 0: uploads are off.",
+      stored: { value: null, held: null, inForce: false },
+      problem: `${NOT_SHOWN} Type a whole number of bytes, or 0: uploads are off.`,
     });
   });
 
-  test("a spelling a save would not have stored is not in force, and its row says so", async () => {
-    const again = "its value cannot be used. Type it as 5.";
+  test("a spelling a save would not have stored is shown as a save stores it and is not in force", async () => {
     store.rows = [settingsRecord(1, { values: { [UPLOAD]: "05" } })];
     expect(rowOf(await answer(), UPLOAD)).toMatchObject({
       source: "store",
-      stored: { inForce: false, value: "05", valueLeftOut: again, heldLeftOut: again },
+      value: "5",
+      stored: { inForce: false, value: "5", valueLeftOut: null, held: "5", heldLeftOut: null },
       problem: `The stored value of ${UPLOAD} cannot be used. An administrator can change it on Admin, Settings.`,
     });
   });
 
-  test("each side says why it cannot be saved again as it stands, also behind a variable", async () => {
-    const unusable = "its value cannot be used. Type a whole number of bytes, or 0: uploads are off.";
+  test("each side says why a save cannot take it over, also behind a variable", async () => {
+    const unusable =
+      "its value cannot be used, and is not shown here. Type a whole number of bytes, or 0: uploads are off.";
     const sides = async () => rowOf(await answer(), UPLOAD).stored;
     const row = settingsRecord(1, { values: { [UPLOAD]: "5" } });
     store.rows = [row];
     expect(await sides()).toMatchObject({ valueLeftOut: null, heldLeftOut: null });
     store.rows = [changedOutsideStudio(row, '"5"', '"9 GB"')];
-    expect(await sides()).toMatchObject({ value: "9 GB", valueLeftOut: unusable, held: "5", heldLeftOut: null });
+    expect(await sides()).toMatchObject({ value: null, valueLeftOut: unusable, held: "5", heldLeftOut: null });
     process.env[UPLOAD] = "7";
     expect(await sides()).toMatchObject({ valueLeftOut: unusable, heldLeftOut: null });
     store.rows = [changedOutsideStudio(row, '"5"', '"https://ada:pw@example.com"')];
-    expect(await sides()).toMatchObject({ value: null, valueLeftOut: "its value is not shown here.", held: "5" });
+    expect(await sides()).toMatchObject({ value: null, valueLeftOut: unusable, held: "5" });
     restart();
     expect(await sides()).toMatchObject({ held: null, heldLeftOut: null });
   });
@@ -400,6 +407,170 @@ describe("a row of MCP, which the page does not edit", () => {
     });
     holding(`https://ada:${randomUUID()}@stored.test/api/mcp`);
     expect(rowOf(await answer(), ADDRESS)).toMatchObject({ source: "store", value: null, isSet: true });
+  });
+});
+
+describe("the rows of the model", () => {
+  const K = "LLM_API_KEY";
+  const PROXY = "https://proxy.test/v1";
+  const VALUES = { LLM_PROVIDER: "openai", LLM_API_URL: PROXY } as const;
+
+  /** Puts a record with a key typed for `VALUES` into the store, and answers the key. */
+  function storeKey(values: StoredRecord["values"] = VALUES, key = randomUUID() as string): string {
+    const { sealed, digest } = sealModelKey(key, VALUES);
+    store.rows = [settingsRecord(1, { values, secrets: { [K]: digest } })];
+    store.sealed = { [K]: sealed };
+    return key;
+  }
+
+  test("a stored key that opens is set, and no part of the answer holds it", async () => {
+    const key = storeKey();
+    const read = await answer();
+    expect(rowOf(read, K)).toMatchObject({
+      source: "store",
+      value: null,
+      isSet: true,
+      lockedBy: null,
+      stored: { value: null, held: null, inForce: true },
+      problem: null,
+    });
+    expect(read.record.unknownNames).toEqual([]);
+    const text = JSON.stringify(read);
+    for (const secret of [key, store.sealed[K]]) expect(text).not.toContain(secret);
+  });
+
+  test("one that is not used says why, and that it is stored", async () => {
+    storeKey();
+    const unused = {
+      source: "unknown",
+      value: null,
+      isSet: false,
+      stored: { value: null, held: null, inForce: false },
+    };
+    process.env.LLM_API_URL = "https://other.test/v1";
+    expect(rowOf(await answer(), K)).toMatchObject({ ...unused, problem: unknownSettingSentence(K, "key-elsewhere") });
+    delete process.env.LLM_API_URL;
+    store.sealed = {};
+    expect(rowOf(await answer(), K)).toMatchObject({ ...unused, problem: unknownSettingSentence(K, "key-gone") });
+    // One a save would refuse, though it opens.
+    restart();
+    storeKey(VALUES, `${randomUUID()} ${randomUUID()}`);
+    expect(rowOf(await answer(), K)).toMatchObject({ ...unused, problem: unknownSettingSentence(K, "invalid") });
+  });
+
+  test("a name the record holds as a secret and this version does not says that it cannot be used", async () => {
+    store.rows = [settingsRecord(1, { secrets: { LLM_MODEL: "digest" } })];
+    expect(rowOf(await answer(), "LLM_MODEL")).toMatchObject({
+      source: "unknown",
+      value: null,
+      problem: unknownSettingSentence("LLM_MODEL", "invalid"),
+    });
+  });
+
+  test("a refused record says that there is a key where Studio signed the name or a sealed one lies there", async () => {
+    storeKey();
+    const [row] = store.rows;
+    store.rows = [changedOutsideStudio(row, "openai", "custom")];
+    restart();
+    // Deciding about the record takes the sealed row away, whoever named it.
+    expect(rowOf(await answer(), K)).toMatchObject({ source: "unknown", stored: { inForce: false } });
+    store.sealed = {};
+    expect(rowOf(await answer(), K)).toMatchObject({ source: "unknown", stored: null });
+    store.rows = [settingsRecord(2)];
+    restart();
+    await answer();
+    store.rows = [row];
+    expect(rowOf(await answer(), K)).toMatchObject({ source: "unset", stored: { inForce: false } });
+  });
+
+  test("a key in the environment locks the provider and the address, and the guard locks the address", async () => {
+    storeKey();
+    process.env[K] = randomUUID();
+    const read = await answer();
+    expect(rowOf(read, K)).toMatchObject({
+      source: "environment",
+      value: null,
+      lockedBy: K,
+      stored: { inForce: false },
+    });
+    for (const name of ["LLM_PROVIDER", "LLM_API_URL"] as const) {
+      expect(rowOf(read, name), name).toMatchObject({
+        source: "default",
+        lockedBy: K,
+        stored: { value: VALUES[name], held: VALUES[name], inForce: false },
+      });
+    }
+    delete process.env[K];
+    setEgressFlag("true");
+    expect(rowOf(await answer(), "LLM_API_URL")).toMatchObject({
+      source: "unknown",
+      lockedBy: "DB_HTTP_BLOCK_PRIVATE_HOSTS",
+      stored: { value: PROXY, held: PROXY, inForce: false },
+      problem: unknownSettingSentence("LLM_API_URL", "address-held"),
+    });
+  });
+
+  test("the defaults of the model and the address follow the provider in force, also a stored one", async () => {
+    const defaults = async () =>
+      ["LLM_MODEL", "LLM_API_URL"].map(
+        (
+          (read) => (name) =>
+            rowOf(read, name).default
+        )(await answer()),
+      );
+    store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "ollama" } })];
+    expect(await defaults()).toEqual(["llama3.2", "http://localhost:11434/v1"]);
+    process.env.LLM_PROVIDER = "openai";
+    expect(await defaults()).toEqual(["gpt-4o", "https://api.openai.com/v1"]);
+  });
+
+  test("a stored text in another spelling than a save stores is not in force", async () => {
+    store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "OpenAI" } })];
+    expect(rowOf(await answer(), "LLM_PROVIDER")).toMatchObject({
+      source: "store",
+      value: "openai",
+      stored: { value: "openai", held: "openai", inForce: false },
+      problem: unknownSettingSentence("LLM_PROVIDER", "invalid"),
+    });
+  });
+
+  test("a sealed row that no record in force names is not a stored key", async () => {
+    storeKey();
+    store.rows = [settingsRecord(1)];
+    expect(rowOf(await answer(), K).stored).toBeNull();
+  });
+
+  test("a stored model with an address in it is neither used nor shown", async () => {
+    const secret = randomUUID();
+    store.rows = [settingsRecord(1, { values: { LLM_MODEL: `https://ada:${secret}@h.test/v1` } })];
+    const read = await answer();
+    expect(rowOf(read, "LLM_MODEL")).toMatchObject({
+      value: null,
+      stored: { value: null, held: null, inForce: false },
+      problem: `${NOT_SHOWN} Type the name of a model, not an address.`,
+    });
+    expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
+  test("an address in the environment that no call can use says so", async () => {
+    process.env.LLM_API_URL = "localhost:11434/v1";
+    expect(rowOf(await answer(), "LLM_API_URL")).toMatchObject({
+      value: "localhost:11434/v1",
+      problem:
+        "LLM_API_URL has to be an address that begins with http:// or https:// and holds no user name and no password.",
+    });
+  });
+
+  test("the example text as the key says so, and any other key of the environment has no problem", async () => {
+    process.env[K] = "your_api_key_here";
+    expect(rowOf(await answer(), K)).toMatchObject({
+      value: null,
+      isSet: true,
+      problem:
+        "This is the example text of .env.example and no key. Delete the line LLM_API_KEY from the environment of the server to type the key here.",
+    });
+    process.env[K] = `${randomUUID()}?a#b`;
+    expect(rowOf(await answer(), K)).toMatchObject({ value: null, isSet: true, problem: null });
   });
 });
 

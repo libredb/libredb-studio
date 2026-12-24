@@ -1,13 +1,15 @@
 /**
  * What GET /api/admin/settings answers: each setting of the server as this process holds it, and the stored settings as
- * a whole.
+ * a whole, and whether the AI model and the agent work with them.
  *
  * It reads the environment, the constants the settings' own readers fall back to, what the boot recorded and, where this
- * server stores settings, the service that holds them (./stored.ts). A value leaves the server only where the setting is
- * not a secret and mayBeShown finds no sign of a password or a key in it, so what the page may show is decided here and
- * nowhere in the browser.
+ * server stores settings, the service that holds them (./stored.ts). For the agent it also asks whether the directory of
+ * its ledger can be written, which touches that directory at most once in a few seconds. A value leaves the server only
+ * where the setting is not a secret and, for one of the environment, mayBeShown finds no sign of a password or a key in
+ * it, or, for a stored one, a save would take it. So what the page may show is decided here and nowhere in the browser.
  */
-import { agentHoldSentence } from "@/lib/agent/config";
+import { type AgentAvailability, agentHoldSentence, resolveAgentAvailability } from "@/lib/agent/config";
+import { windowRange, windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
@@ -19,15 +21,15 @@ import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provid
 import { getBasePath } from "@/lib/config/base-path";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
-import { providerInEffect } from "@/lib/llm/utils/config";
+import type { LLMConfig } from "@/lib/llm/types";
+import { providerInEffect, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
 import { MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHold } from "@/lib/mcp/config";
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
-import { UNSEEN_CHARACTER } from "./accepted";
-import type { SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
+import type { FeatureState, SettingRow, SettingsAnswer, SettingsRecord, SettingsWarning, StoredValue } from "./answer";
 import {
   type EditableSettingName,
   isEditableSetting,
@@ -40,10 +42,10 @@ import { isSettingName } from "./document";
 import { settingsReadOnly } from "./screen-guard";
 import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
 import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
-import { judgeStoredText } from "./stored-source";
+import { judgeStoredText, lockOf } from "./stored-source";
 import { unknownSettingSentence } from "./unknown";
-import { type Problems, problemsOf } from "./validate";
-import { environmentText, lockedBy, readSetting, type SettingReading } from "./values";
+import { modelConfig, type Problems, problemsOf } from "./validate";
+import { environmentText, readSetting, type SettingReading } from "./values";
 import { settingsWarnings } from "./warnings";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
@@ -118,8 +120,9 @@ const CREDENTIAL_SHAPES = [
 ];
 
 /**
- * Whether the value of a setting that is no secret may leave the server. It errs towards hiding, and it cannot see a key
- * inside a path, a `key=value` text or a key before a bare host, which look like any other path, text or email address.
+ * Whether the value a variable gives a setting that is no secret may leave the server. It errs towards hiding, and it
+ * cannot see a key inside a path, a `key=value` text or a key before a bare host, which look like any other path, text
+ * or email address.
  */
 function mayBeShown(value: string): boolean {
   return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
@@ -153,28 +156,45 @@ function generatedSecrets(): ReadonlySet<SettingName> {
   return generated;
 }
 
+/** Whether Studio answers its readers from the stored value of `name`. */
+function storedInForce(name: EditableSettingName): boolean {
+  return readSetting(name).from === "store";
+}
+
 /** The names and texts of the newest record in the store, in force or not. */
 function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
   return (refused === null ? held?.values : refused.shown) ?? {};
 }
 
-/** One side of a stored setting as the page gets it, and why a save cannot take it over as it stands. */
+/**
+ * One side of a stored setting as the page gets it: the text as a save would store it, so that nobody approves another
+ * one than they read, or why a save cannot take it over.
+ */
 function sideOf(name: EditableSettingName, text: string | undefined): readonly [string | null, string | null] {
   if (text === undefined) return [null, null];
-  if (!mayBeShown(text) || UNSEEN_CHARACTER.test(text)) return [null, "its value is not shown here."];
   const judged = judgeStoredText(name, text);
-  if (judged.problem === null) return [text, null];
-  return [text, `its value cannot be used. ${judged.text === null ? judged.problem : `Type it as ${judged.text}.`}`];
+  return judged.text === null
+    ? [null, `its value cannot be used, and is not shown here. ${judged.problem}`]
+    : [judged.text, null];
 }
 
 function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
   const newest = newestValues(snapshot)[name];
-  const held = snapshot.held?.values[name];
-  if (newest === undefined && held === undefined) return null;
+  const own = snapshot.held?.values[name];
+  if (newest === undefined && own === undefined) return null;
   const [value, valueLeftOut] = sideOf(name, newest);
-  const [heldText, heldLeftOut] = sideOf(name, held);
-  const usable = held !== undefined && judgeStoredText(name, held).problem === null;
-  return { value, valueLeftOut, held: heldText, heldLeftOut, inForce: usable && lockedBy(name) === null };
+  const [held, heldLeftOut] = sideOf(name, own);
+  return { value, valueLeftOut, held, heldLeftOut, inForce: storedInForce(name) };
+}
+
+/**
+ * The same of a secret, whose name alone stands in a record. A record Studio did not sign vouches for none, but over a
+ * refused one a sealed row counts too: a decision that types no key can delete it, whoever named it.
+ */
+function storedSecret(name: EditableSettingName, { held, refused, sealed }: SettingsSnapshot): StoredValue | null {
+  const places = [held?.secrets, refused?.genuine?.secrets, refused === null ? undefined : sealed];
+  if (places.every((secrets) => secrets?.[name] === undefined)) return null;
+  return { value: null, valueLeftOut: null, held: null, heldLeftOut: null, inForce: storedInForce(name) };
 }
 
 /** What the rows of one answer share. */
@@ -188,19 +208,28 @@ interface Facts {
 
 type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "problem">;
 
-/** What the row of a setting the page edits says of its value, `byDefault` where neither side has one. */
-function editedColumns(name: EditableSettingName, byDefault: string | null, facts: Facts): EditedColumns {
+/** What the row of a setting the page edits says of its value, the default where neither side has one. */
+function editedColumns(
+  name: EditableSettingName,
+  { secret, default: byDefault }: Pick<SettingRow, "secret" | "default">,
+  facts: Facts,
+): EditedColumns {
   const { snapshot } = facts;
   const problem = facts.problems[name] ?? limiterSentence(name);
-  const known = { lockedBy: lockedBy(name), stored: snapshot && storedValue(name, snapshot), problem };
+  const stored = snapshot && (secret ? storedSecret : storedValue)(name, snapshot);
+  const known = { lockedBy: lockOf(name), stored, problem };
   const reading = readSetting(name);
-  if (reading.from === "default") return { ...known, source: "default", value: byDefault, isSet: false };
-  if (reading.from === "unknown" && reading.reason !== "invalid") {
+  if (reading.from === "default") {
+    return { ...known, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
+  }
+  // A text that cannot be used has a problem of its own, with what to type; a secret has no text in the record.
+  if (reading.from === "unknown" && (reading.reason !== "invalid" || problem === null)) {
     const unknown = unknownSettingSentence(name, reading.reason);
     return { ...known, source: "unknown", value: null, isSet: false, problem: unknown };
   }
   if (reading.from !== "environment")
     return { ...known, source: "store", value: known.stored?.held ?? null, isSet: true };
+  if (secret) return { ...known, source: "environment", value: null, isSet: true };
   if (mayBeShown(reading.text)) return { ...known, source: "environment", value: reading.text, isSet: true };
   // The reader's sentence quotes the value.
   return {
@@ -237,7 +266,7 @@ function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
     fixedAtBuild: setting.fixedAtBuild ?? false,
     control: setting.control ?? null,
   };
-  if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts), ...held };
+  if (isEditableSetting(name)) return { ...row, ...editedColumns(name, row, facts), ...held };
   const reading = readingOf(name);
   const edited = { lockedBy: null, stored: null, problem: limiterSentence(name), ...held };
   if (reading.from === "unknown") {
@@ -380,36 +409,103 @@ const STORE: Pick<SettingsStore, "storeRoleIsSuperuser"> = {
 };
 
 /**
- * The answer from one snapshot; null for a server that stores no settings. It waits for nothing, because the rows ask the
- * readers too and those read what the service holds at that moment.
+ * The state of a feature that `sentence` keeps off, null for one that is on. The sentence of a reader quotes the value it
+ * refuses and names its setting, so it is left out where the setting's row does not show that value either.
+ */
+function stateOf(sentence: string | null): FeatureState {
+  // Whole names, since the name of one setting can begin another's.
+  const named = new Set(sentence?.match(/\w+/g));
+  const hidden = SETTINGS.find(({ name }) => named.has(name) && !mayBeShown(process.env[name] ?? ""));
+  if (hidden === undefined) return { on: sentence === null, sentence };
+  return {
+    on: false,
+    sentence: `Studio cannot use the value of ${hidden.name}, and does not show it, because it may hold a password or a key.`,
+  };
+}
+
+/** The sentence a question with `config` is refused with before it is sent, or null. */
+function refusalOf(config: () => LLMConfig): string | null {
+  try {
+    validateConfig(config());
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/**
+ * What stops every question to the AI model, or null. A variable whose text its reader hands on, though no call can
+ * succeed with it, has the sentence of its row.
+ */
+function modelProblem({ LLM_API_URL: address, LLM_API_KEY: key }: Problems): string | null {
+  const refusal = refusalOf(modelConfig) ?? address ?? null;
+  if (refusal !== null || key === undefined) return refusal;
+  // The example text in place of a key matters only to a provider that is not asked without one.
+  return refusalOf(() => ({ ...modelConfig(), apiKey: undefined })) === null ? null : key;
+}
+
+/** What stops the agent alone once the model can be asked, or null: a context window it does not start with. */
+function windowProblem(): string | null {
+  const total = validContextWindow(modelConfig());
+  if (total === undefined || windowRange(total) !== "too-small") return null;
+  return windowRangeSentence({ total, basis: "setting" });
+}
+
+/** What an answer needs that is waited for. */
+interface Awaited {
+  readonly warnings: readonly SettingsWarning[];
+  readonly agent: AgentAvailability;
+}
+
+/**
+ * The answer from one snapshot; null for a server that stores no settings. It waits for nothing, because the rows and
+ * the states ask the readers too and those read what the service holds at that moment.
  */
 function answerFrom(
   snapshot: SettingsSnapshot | null,
-  warnings: readonly SettingsWarning[],
+  { warnings, agent }: Awaited,
   session: UserPayload,
 ): SettingsAnswer {
   const reason = settingsReadOnly();
   const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
+  const ai = modelProblem(facts.problems);
   const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
   return {
     readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
     record: snapshot === null ? NO_RECORD : recordOf(snapshot),
     signedInRecently: signedInRecently(session),
+    states: { ai: stateOf(ai), agent: stateOf(agent.available ? (ai ?? windowProblem()) : agent.detail) },
     warnings,
     settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],
   };
 }
 
-/** The answer from what the service holds once the warnings are known, for a store that `answered` or did not. */
-async function answerWithWarnings(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
+/** Whether the readers answer from the same rows in both, so that what was asked with `a` still holds with `b`. */
+function hasSameRows(a: SettingsSnapshot, b: SettingsSnapshot): boolean {
+  return a.held === b.held && a.refused === b.refused && a.sealed === b.sealed;
+}
+
+/**
+ * The answer from what the service holds once everything else is known, for a store that `answered` or did not. The
+ * agent's availability waits for a directory and reads the settings before that, so it is asked again where another
+ * request read the store meanwhile: one answer never holds two versions.
+ */
+async function answerAsHeld(answered: boolean, session: UserPayload): Promise<SettingsAnswer> {
+  const service = storedSettings();
   const warnings = await settingsWarnings(answered ? STORE : null);
-  const snapshot = storedSettings().snapshot();
-  return answerFrom({ ...snapshot, failing: snapshot.failing || !answered }, warnings, session);
+  for (;;) {
+    const before = service.snapshot();
+    // oxlint-disable-next-line no-await-in-loop -- asked again only where the rows changed under the answer.
+    const agent = await resolveAgentAvailability();
+    const snapshot = service.snapshot();
+    if (!hasSameRows(before, snapshot)) continue;
+    return answerFrom({ ...snapshot, failing: snapshot.failing || !answered }, { warnings, agent }, session);
+  }
 }
 
 /** The answer after a save on a server that stores settings: the service has read the store again already. */
 export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
-  return answerWithWarnings(!storedSettings().snapshot().failing, session);
+  return answerAsHeld(!storedSettings().snapshot().failing, session);
 }
 
 /**
@@ -417,8 +513,10 @@ export function answerInMemory(session: UserPayload): Promise<SettingsAnswer> {
  * from a store that is not answering it takes what was read last, at once.
  */
 export async function settingsAnswer(session: UserPayload): Promise<SettingsAnswer> {
-  if (settingsReadOnly() !== null) return answerFrom(null, [], session);
+  if (settingsReadOnly() !== null) {
+    return answerFrom(null, { warnings: [], agent: await resolveAgentAvailability() }, session);
+  }
   const service = storedSettings();
   const answered = !service.snapshot().failing && (await service.readNow());
-  return answerWithWarnings(answered, session);
+  return answerAsHeld(answered, session);
 }

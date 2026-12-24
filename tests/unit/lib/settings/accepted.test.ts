@@ -5,16 +5,19 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { BUCKETS } from "@/lib/api/rate-limit";
+import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress } from "@/lib/llm/model-defaults";
 import { acceptedText, SETTING_TEXT_MAX } from "@/lib/settings/accepted";
-import {
-  EDITABLE_SETTINGS,
-  type EditableSettingName,
-  isEditableSetting,
-  type ModelSettingName,
-} from "@/lib/settings/definitions";
+import { EDITABLE_SETTINGS, type EditableSettingName, isEditableSetting } from "@/lib/settings/definitions";
+import type { ModelSettingName } from "../../../helpers/stored-settings";
 
-/** The default each editable setting's reader falls back to; a new editable setting does not compile without its own. */
-const READER_DEFAULTS: Record<EditableSettingName, string> = {
+/** The default of each editable setting, null for one without; a new editable setting does not compile until it is here. */
+const READER_DEFAULTS: Record<EditableSettingName, string | null> = {
+  LLM_PROVIDER: DEFAULT_PROVIDER,
+  LLM_API_KEY: null,
+  LLM_MODEL: DEFAULT_MODELS[DEFAULT_PROVIDER],
+  LLM_API_URL: ownAddress(DEFAULT_PROVIDER),
+  LLM_MODEL_EFFORT: null,
+  LLM_CONTEXT_WINDOW: null,
   LIBREDB_AGENT_ENABLED: "true",
   LIBREDB_AGENT_THREAD_CONTEXT: "true",
   AGENT_MODEL_TURN_TIMEOUT_MS: String(AGENT_MODEL_TURN_TIMEOUT_MS),
@@ -155,7 +158,8 @@ test.each(["LOGIN", "LOGIN_ACCOUNT", "PASSKEY"] as const)(
 test("every editable setting has a control and every control an accepted default", () => {
   expect(Object.keys(READER_DEFAULTS).sort()).toEqual([...EDITABLE_SETTINGS.keys()].sort());
   for (const name of EDITABLE_SETTINGS.keys()) {
-    expect(acceptedText(name, READER_DEFAULTS[name]), name).toEqual({ text: READER_DEFAULTS[name] });
+    const text = READER_DEFAULTS[name];
+    if (text !== null) expect(acceptedText(name, text), name).toEqual({ text });
   }
 });
 
@@ -169,6 +173,7 @@ const CHOOSE_PROVIDER = "Choose one of: gemini, openai, ollama, custom.";
 const CHOOSE_EFFORT = "Choose one of: none, minimal, low, medium, high, xhigh, max.";
 const NO_KEY = "A key has no spaces and no special letters. Paste only the key itself, without the word Bearer.";
 const NO_TOKENS = "Type a whole number of tokens, 1 or more.";
+const NO_MODEL = "Type the name of a model, not an address.";
 const NO_ADDRESS = "Type an address that begins with http:// or https://.";
 const UNREADABLE = "Studio cannot read this address. Check the host and the port.";
 const ADDRESS_TOO_LONG = "This address is longer than 4096 characters once it is written out in full.";
@@ -191,6 +196,12 @@ const TAKEN: readonly (readonly [ModelSettingName, string, string])[] = [
   ["LLM_MODEL", "meta-llama/Llama-3.1-8B-Instruct", "meta-llama/Llama-3.1-8B-Instruct"],
   ["LLM_MODEL", "hf.co/x/y-GGUF:Q4_K_M", "hf.co/x/y-GGUF:Q4_K_M"],
   ["LLM_MODEL", "@cf/meta/llama-3-8b", "@cf/meta/llama-3-8b"],
+  [
+    "LLM_MODEL",
+    "accounts/acme/models/m#accounts/acme/deployments/d1",
+    "accounts/acme/models/m#accounts/acme/deployments/d1",
+  ],
+  ["LLM_MODEL", "qwen3@sha256:4abc", "qwen3@sha256:4abc"],
   ["LLM_CONTEXT_WINDOW", "1", "1"],
   ["LLM_CONTEXT_WINDOW", " 0032768 ", "32768"],
   ["LLM_API_URL", "https://proxy.test/v1", "https://proxy.test/v1"],
@@ -221,6 +232,8 @@ const REFUSED: readonly (readonly [ModelSettingName, string, string])[] = [
   ["LLM_MODEL", "models/./x", DOTS],
   ["LLM_MODEL", "models/..?x", DOTS],
   ["LLM_MODEL", "models/..#x", DOTS],
+  ["LLM_MODEL", "https://proxy.test/v1", NO_MODEL],
+  ["LLM_MODEL", "x://y", NO_MODEL],
   ["LLM_CONTEXT_WINDOW", "0", NO_TOKENS],
   ["LLM_CONTEXT_WINDOW", "00", NO_TOKENS],
   ["LLM_CONTEXT_WINDOW", "32k", NO_TOKENS],
@@ -291,6 +304,7 @@ describe("the settings of the model", () => {
       ["LLM_CONTEXT_WINDOW", marker],
       ["LLM_API_KEY", `${marker} ${marker}`],
       ["LLM_MODEL", `${marker}\n${marker}`],
+      ["LLM_MODEL", `https://ada:${marker}@h.test/v1`],
       ["LLM_API_URL", marker],
       ["LLM_API_URL", `http://${marker}:${marker}/v1`],
       ["LLM_API_URL", `http://${marker}:${marker}@h/v1`],
