@@ -443,7 +443,7 @@ const DEFINITIONS = {
   OIDC_PROMPT: {
     group: "sign-in",
     label: "Sign-in prompt",
-    help: "Whether the identity provider asks for credentials at every sign-in.",
+    help: "What Studio tells the identity provider to ask a person at sign-in.",
     class: "public",
   },
   OIDC_AUTO_REDIRECT: {
@@ -515,7 +515,7 @@ const DEFINITIONS = {
   STORAGE_LEGACY_OWNER_PROOF: {
     group: "storage",
     label: "Owner of earlier work",
-    help: "Which emails prove at sign-in that work saved by an earlier release is theirs.",
+    help: "Which kind of email proves at sign-in whose work an earlier release saved.",
     class: "public",
   },
   LIBREDB_DATA_PERSISTENCE: {
@@ -564,7 +564,7 @@ const DEFINITIONS = {
   DB_HTTP_BLOCK_PRIVATE_HOSTS: {
     group: "network",
     label: "Block private addresses",
-    help: "Whether HTTP database connections that people create are kept off private network addresses.",
+    help: "Whether HTTP database connections are kept off private addresses, except the operator's own.",
     class: "public",
   },
   CSP_REPORT_ONLY: {
