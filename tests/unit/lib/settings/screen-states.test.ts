@@ -12,6 +12,7 @@ import * as agentConfiguration from "@/lib/agent/config";
 import * as realAuth from "@/lib/auth";
 import { LLMConfigError } from "@/lib/llm/types";
 import * as modelReaders from "@/lib/llm/utils/config";
+import { ACCESS_REVIEW_HOLD_SENTENCE } from "@/lib/own-connections/sentences";
 import type { SettingsAnswer } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import { settingsAnswer } from "@/lib/settings/screen";
@@ -68,8 +69,10 @@ afterEach(() => {
 /** The states, held to the agent's own answer and to the refusal of a call. */
 async function states(): Promise<Omit<SettingsAnswer["states"], "mcp">> {
   const { mcp: _mcp, ...answer } = (await settingsAnswer(SESSION)).states;
-  const agent = (await (await agentConfig()).json()) as { enabled: boolean; detail?: string };
-  expect(answer.agent).toEqual({ on: agent.enabled, sentence: agent.detail ?? null });
+  const agent = (await (await agentConfig()).json()) as { enabled: boolean; reason?: string; detail?: string };
+  // The page has the switch itself, so the answer leaves the words for it to the page.
+  const sentence = agent.reason === "OPERATOR_DISABLED" ? null : (agent.detail ?? null);
+  expect(answer.agent).toEqual({ on: agent.enabled, sentence });
   let refusal: string | null = null;
   try {
     modelReaders.validateConfig(modelReaders.resolveConfig());
@@ -137,17 +140,20 @@ describe("the states of the AI model and the agent", () => {
     expect(await states()).toEqual({ ai, agent: unknown("LLM_PROVIDER") });
   });
 
-  test("the agent's switch stored as off", async () => {
+  test("the agent's switch alone keeps it off without a sentence, saved or in the environment", async () => {
+    const off = { ai: READY, agent: { on: false, sentence: null } };
     store.rows = [settingsRecord(1, { values: { LLM_PROVIDER: "ollama", LIBREDB_AGENT_ENABLED: "false" } })];
-    const { ai, agent } = await states();
-    expect(ai).toEqual(READY);
-    expect(agent.sentence).toStartWith("LIBREDB_AGENT_ENABLED is set to a negative value");
+    expect(await states()).toEqual(off);
+    store.rows = [settingsRecord(2, { values: { LLM_PROVIDER: "ollama" } })];
+    process.env.LIBREDB_AGENT_ENABLED = "off";
+    expect(await states()).toEqual(off);
   });
 
-  test("a switch or a hold turns the agent off and not the model", async () => {
+  test("a hold says its reason, also over a switch that is off", async () => {
     process.env.LLM_PROVIDER = "ollama";
     process.env.LIBREDB_AGENT_ENABLED = "false";
-    expect(await states()).toMatchObject({ ai: READY, agent: { on: false } });
+    process.env.KUBERNETES_ACCESS_REVIEW = "on";
+    expect(await states()).toEqual({ ai: READY, agent: { on: false, sentence: ACCESS_REVIEW_HOLD_SENTENCE } });
   });
 
   test("a read-only page says it too", async () => {
@@ -219,7 +225,8 @@ describe("the states of the AI model and the agent", () => {
       asked.mockRestore();
       expect(questions).toBe(1);
       expect(record.version).toBe(1);
-      expect(said.agent.sentence).toStartWith("LIBREDB_AGENT_ENABLED is set to a negative value");
+      // Off by its switch alone, so nothing of the directory is said.
+      expect(said.agent).toEqual({ on: false, sentence: null });
     });
   });
 

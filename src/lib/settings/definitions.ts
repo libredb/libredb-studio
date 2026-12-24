@@ -96,6 +96,13 @@ const DEFINITIONS = {
     class: "public",
     control: { kind: "switch" },
   },
+  LIBREDB_AI_ON_USER_CONNECTIONS: {
+    group: "agent",
+    label: "AI on users' connections",
+    help: "Whether the agent and MCP may use connections that people keep on the server.",
+    class: "public",
+    control: { kind: "switch" },
+  },
   LIBREDB_AGENT_THREAD_CONTEXT: {
     group: "agent",
     label: "Conversation context",
@@ -317,13 +324,6 @@ const DEFINITIONS = {
     label: "Connections of users",
     help: "Whether people may open connections of their own beside the operator's; unset, they may without governance.",
     class: "public",
-  },
-  LIBREDB_AI_ON_USER_CONNECTIONS: {
-    group: "policy",
-    label: "AI on users' connections",
-    help: "Whether the agent and MCP may use connections that people keep on the server.",
-    class: "public",
-    control: { kind: "switch" },
   },
   LIBREDB_RUN_CONFIRMATION: {
     group: "policy",

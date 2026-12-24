@@ -142,7 +142,9 @@ export function SettingField(props: SettingFieldProps) {
   const isLocked = lockedBy !== null;
   const isOff = props.isOff || isClosed;
   const saved = savedText(setting);
-  const text = isLocked ? (setting.value ?? "") : (draft ?? saved);
+  // A choice on its default says so behind a variable too.
+  const isOnDefault = choices !== null && !setting.isSet;
+  const text = isLocked ? (isOnDefault ? "" : (setting.value ?? "")) : (draft ?? saved);
   const source = sourceOf(setting);
   // The problem of a variable says what is used instead of its text, whose words would tell of a number not in force.
   const inWords = isLocked && problem !== null ? null : meaning(control, text);
@@ -290,7 +292,9 @@ export function SettingField(props: SettingFieldProps) {
         )}
         {isLocked && draft !== undefined && (
           <TextWithButton
-            sentence={secret ? "You typed a key. It was not saved." : `You typed "${draft}". It was not saved.`}
+            sentence={
+              secret ? "You typed a key. It was not saved." : `You typed "${inLabel(draft)}". It was not saved.`
+            }
             action="Remove it"
             actionLabel={`Remove it: what you typed for ${label}`}
             isOff={false}

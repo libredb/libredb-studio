@@ -58,6 +58,16 @@ const SAMPLES = new Set(SAMPLE_ORDER.flatMap((engine) => [sampleSwitchVariable(e
 const LISTED = new Set<string>(SETTINGS.map(({ name }) => name));
 
 describe("the list of settings", () => {
+  test("the agent's card holds its four settings", () => {
+    const edited = SETTINGS.filter((setting) => setting.group === "agent" && setting.control !== undefined);
+    expect(edited.map(({ name }) => name).toSorted()).toEqual([
+      "AGENT_MODEL_TURN_TIMEOUT_MS",
+      "LIBREDB_AGENT_ENABLED",
+      "LIBREDB_AGENT_THREAD_CONTEXT",
+      "LIBREDB_AI_ON_USER_CONNECTIONS",
+    ]);
+  });
+
   test("holds every variable .env.example documents for the server", () => {
     const missing = [...DOCUMENTED].filter(
       (name) => !LISTED.has(name) && !PACKAGES.has(name) && !SAMPLES.has(name) && !(name in NOT_THE_SERVERS),

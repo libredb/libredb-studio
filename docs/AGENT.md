@@ -11,7 +11,7 @@ The *ledger* is where each run is recorded while it works.
 
 ## Turning it on
 
-There is no switch to turn the agent on.
+Nobody has to switch the agent on.
 Studio derives it from two facts at run time: a model is configured, on **Admin, Settings** or through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
 Configuring a model is the opt-in.
 
@@ -20,7 +20,13 @@ Configuring a model is the opt-in.
 `true`, `on` or `1` are accepted and mean the default, which cannot conjure a model.
 Any other value is logged as a warning and ignored.
 
-Three settings hold the agent off whatever else is set, because a run cannot yet carry what each of them needs:
+With server storage, an administrator changes four settings on **Admin, Settings**, under **Agent**, without a restart: the agent's switch, AI on users' connections, the conversation context and the model call timeout, which is how long Studio waits for one answer of the model.
+The first line of the card says whether the agent runs or what is in its way.
+Before a save, the card says what turning the agent off does, and what turning AI on users' connections on or off does.
+A variable in the environment wins and closes its field.
+People who have Studio open see the agent come or go after they load the page again.
+
+Three settings hold the agent off whatever else is set, and the switch for users' connections with it, because a run cannot yet carry what each of them needs:
 
 - `GOVERNANCE_SOURCE` set (governance mode, see [GOVERNANCE.md](./GOVERNANCE.md)).
 - `KUBERNETES_ACCESS_REVIEW` on.
@@ -267,7 +273,7 @@ A connection kept only in the browser cannot be rebuilt on the server, and the p
 Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
-It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
 Where Studio does not know the stored value of that switch, the agent stays off such connections, and the panel says that instead.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
@@ -631,7 +637,7 @@ What a user lost:
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
 | `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether the model is sent the earlier questions of a conversation. |
 | `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on; also a field on **Admin, Settings**. |
-| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
+| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | The model call timeout: how long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
 | `WORKFLOW_LOCAL_DATA_DIR` | `.workflow-data` | Where the `local` backend writes. |
@@ -641,7 +647,7 @@ What a user lost:
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 | `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read from the environment first, then from the stored settings ([STORAGE.md](STORAGE.md#the-settings-tables)).
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read from the environment first, then from the settings saved on **Admin, Settings** ([STORAGE.md](STORAGE.md#the-settings-tables)).
 They are read on each use, as `LLM_CONTEXT_WINDOW`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

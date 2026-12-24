@@ -117,7 +117,7 @@ describe("the state of the model", () => {
     expect(described(field("Model provider"))).toContain("Default: Google Gemini (gemini)");
   });
 
-  test("a model that is set up is named, and what keeps the agent off is said beside it", async () => {
+  test("a model that is set up is named", async () => {
     const { inside, view } = await card(over(OPENAI));
     expect(inside.getByText("Set up. Studio asks model-a at OpenAI.")).not.toBeNull();
     view.unmount();
@@ -128,10 +128,6 @@ describe("the state of the model", () => {
     const hidden = modelRows(OPENAI).map((row) => (row.name === "LLM_MODEL" ? { ...row, value: null } : row));
     const third = await card(settingsAnswer({ settings: hidden }));
     expect(third.inside.getByText("Set up. Studio asks OpenAI.")).not.toBeNull();
-    third.view.unmount();
-    const agent = { on: false, sentence: "The agent is switched off." };
-    const second = await card(over(OPENAI, { states: { ai: { on: true, sentence: null }, agent, mcp } }));
-    expect(second.inside.getByText("The agent does not run: The agent is switched off.")).not.toBeNull();
   });
 });
 
@@ -165,6 +161,24 @@ describe("a setup", () => {
     posts = [{ json: over({ saved: OPENAI.saved }, { ...version(4), states }) }];
     fireEvent.click(second.inside.getByRole("button", { name: "Remove it: the saved API key" }));
     expect(await second.inside.findByText(`The model cannot be asked yet: ${missing}`)).not.toBeNull();
+  });
+
+  test("says who sees the change later only where the agent runs", async () => {
+    const seenLater = "People who have Studio open see the change to the agent after they load the page again.";
+    const { type, submit, inside, view } = await card(over(OPENAI));
+    posts = [{ json: over({ saved: { ...OPENAI.saved, LLM_MODEL: "model-b" } }, version(4)) }];
+    type("Model", "model-b");
+    await submit();
+    expect(inside.getByText(seenLater)).not.toBeNull();
+    view.unmount();
+
+    const second = await card(over(OPENAI));
+    const states = { ai: { on: true, sentence: null }, agent: { on: false, sentence: null }, mcp };
+    posts = [{ json: over({ saved: { ...OPENAI.saved, LLM_MODEL: "model-b" } }, { ...version(4), states }) }];
+    second.type("Model", "model-b");
+    await second.submit();
+    expect(second.inside.getByText(/^Saved\. Version 4 is in force\./)).not.toBeNull();
+    expect(second.inside.queryByText(seenLater)).toBeNull();
   });
 
   test("the address has no source where the chosen provider has none of its own", async () => {
@@ -599,6 +613,15 @@ describe("a variable in the environment", () => {
     );
     expect(described(field("API key"))).toContain("Set by LLM_API_KEY in the environment.");
     expect(field("Model").disabled).toBe(false);
+  });
+
+  test("the key's leaves the default in the closed field of an address that is not set", async () => {
+    const answer = over({ environment: { LLM_API_KEY: "" } });
+    const byDefault = answer.settings.find(({ name }) => name === "LLM_API_URL")?.default;
+    const { field } = await card(answer);
+    expect(field("API address").disabled).toBe(true);
+    expect(byDefault).toStartWith("https://");
+    expect(field("API address").value).toBe(byDefault as string);
   });
 
   test("with the key's, a provider without an address of its own needs the address there", async () => {

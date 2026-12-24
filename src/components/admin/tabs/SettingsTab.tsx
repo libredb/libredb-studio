@@ -4,6 +4,7 @@ import { RefreshCw, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Time } from "@/components/admin/providers/screen-parts";
 import { bySettingGroup, matchingSettings } from "@/components/admin/settings/setting-groups";
+import { AgentCard } from "@/components/admin/settings/AgentCard";
 import { ModelCard } from "@/components/admin/settings/ModelCard";
 import type { EditedRow } from "@/components/admin/settings/SettingField";
 import { SettingsCard } from "@/components/admin/settings/SettingsCard";
@@ -137,11 +138,9 @@ function SettingsBody({ edit, onRetry }: { edit: AdminSettings; onRetry: () => v
       )}
       {cards.map(({ group, label, settings: rows }) => {
         const card = { id: cardId(group), label, settings: rows, edit, isOff };
-        return group === "ai" ? (
-          <ModelCard key={group} {...card} answer={answer} onReadAgain={readAgain} />
-        ) : (
-          <SettingsCard key={group} {...card} intro={INTROS[group]} />
-        );
+        if (group === "ai") return <ModelCard key={group} {...card} answer={answer} onReadAgain={readAgain} />;
+        if (group === "agent") return <AgentCard key={group} {...card} answer={answer} modelCard={cardId("ai")} />;
+        return <SettingsCard key={group} {...card} intro={INTROS[group]} />;
       })}
       <h3 className="text-base font-semibold text-fg">All settings</h3>
       <SettingsList settings={settings} cards={readOnly === null ? cards.map(({ group }) => group) : []} />

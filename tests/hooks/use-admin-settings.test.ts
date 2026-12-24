@@ -127,6 +127,7 @@ describe("what is sent", () => {
       sentence: "Saved. Version 4 is in force.",
       next: null,
       names: [UPLOAD],
+      before: EMPTY,
     });
 
     act(() => result.current.setDraft(UPLOAD, "6"));

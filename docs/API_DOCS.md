@@ -234,6 +234,7 @@ It is stored for the provider and the address it is saved with.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
 A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
 So is a context window smaller than the agent starts with, and `states.agent` says so.
+While the agent's switch is off, the `sentence` of `states.agent` is null, also where a model is missing or the run ledger cannot be written; where something holds the agent off whatever its switch says, the sentence names that.
 MCP turned on without an address or a label is saved too, and `states.mcp` says what is missing; its `sentence` is null also while MCP is off by its switch alone.
 
 Every MCP token is bound to `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`, so a change of either ends the tokens made before.
@@ -260,7 +261,7 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | 413 | `settings-invalid` | The body is over 256 KiB | |
 | 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` or `LIBREDB_MCP_TOKEN_LABEL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
 | 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
-| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address of the model, and what holds the agent or MCP off (`GOVERNANCE_SOURCE`, `KUBERNETES_ACCESS_REVIEW` or `NEXT_PUBLIC_AUTH_PROVIDER`) for its switch; removing the stored one is allowed | `names` |
+| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address of the model, and what holds the agent or MCP off (`GOVERNANCE_SOURCE`, `KUBERNETES_ACCESS_REVIEW` or `NEXT_PUBLIC_AUTH_PROVIDER`) for its switch, and what holds the agent off for `LIBREDB_AI_ON_USER_CONNECTIONS` too; removing the stored one is allowed | `names` |
 | 409 | `settings-conflict` | The store is at another version, or `startOver` over a record that is in force | `version` |
 | 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
 | 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |
