@@ -481,7 +481,7 @@ An older Studio does not read these tables, so a downgrade leaves the rows in pl
 
 The two tables hold settings of the whole deployment.
 Every server store creates them.
-An administrator writes them through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)); this version saves the two file limits, `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES`.
+An administrator writes them on Admin, Settings, or through `POST /api/admin/settings` ([API_DOCS.md](API_DOCS.md#saving-settings)); this version saves the two file limits, `OBJECT_DOWNLOAD_MAX_BYTES` and `OBJECT_UPLOAD_MAX_BYTES`.
 A variable set in the environment always wins over a stored value.
 
 - `settings_versions` holds one row per saved version: the settings as a JSON document, and Studio's signature over exactly that text.
@@ -979,6 +979,15 @@ Routes that check the session themselves, such as `GET /api/connections/managed`
 ### SQLite: `SQLITE_CANTOPEN`
 
 The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by the Studio process.
+
+### Admin, Settings says that the stored settings are not in force
+
+The record was changed or deleted outside Studio, a newer Studio wrote it, or the encryption key changed ([The settings tables](#the-settings-tables)).
+The page shows what the store holds and, on a Studio that was running at the time, what that Studio still holds.
+**Keep the values in force** saves the second as a new version, **Put these values in force** saves the first, and **Discard them** saves an empty one.
+Each needs a sign-in from the last 10 minutes; **Sign in again** on the page leads to one.
+
+When the page itself cannot help, start Studio with `LIBREDB_STORED_SETTINGS=false`: it then uses the environment and the defaults alone.
 
 ### PostgreSQL: `schema studio does not exist`
 
