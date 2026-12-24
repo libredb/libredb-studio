@@ -268,7 +268,9 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
     // A problem of a variable is not this change's to solve, and its sentence quotes the variable.
     if (lockOf(name as EditableSettingName) !== null) continue;
     const given = Object.hasOwn(set, name) && values[name] !== held.values[name];
-    if (given || !Object.hasOwn(before, name)) problems[name] = problem;
+    // A key is for the provider, and one this version does not know is shown to nobody.
+    const isKeyFor = typedKey !== undefined && name === "LLM_PROVIDER";
+    if (given || isKeyFor || !Object.hasOwn(before, name)) problems[name] = problem;
   }
 
   const goes = typedKey !== undefined || unset.includes(MODEL_KEY);

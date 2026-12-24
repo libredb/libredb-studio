@@ -236,6 +236,7 @@ A key is taken and never answered: its row says only whether one is set and whet
 It is stored for the provider and the address it is saved with.
 Where those are not the ones in `keyFor`, nothing is saved: a restart with another environment can change them and leaves `baseVersion` as it is.
 Another spelling of the same address is the same.
+Over a stored provider this version does not know, a key needs `LLM_PROVIDER` in the same `set`.
 A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
 A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
 So is a context window smaller than the agent starts with, and `states.agent` says so.

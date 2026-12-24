@@ -160,6 +160,7 @@ const SAME: Record<string, Case> = {
     stored: CUSTOM,
     keyFor: { provider: "custom", address: " HTTP://AAA.test:80/v1/ " },
   },
+  "another spelling of the provider": { stored: CUSTOM, keyFor: { provider: " Custom ", address: AAA } },
   "a typed address in the form it was typed in": {
     stored: CUSTOM,
     set: { [U]: "HTTP://bbb.test/v1/?" },
@@ -289,6 +290,19 @@ describe.each(PURPOSES)("a key that is to be $word", (purpose) => {
     await refused(purpose, { set: { [K]: "two words" }, keyFor }, 400, "settings-invalid");
     await refused(purpose, { set: { ...set, [M]: "a://b" }, keyFor }, 400, "settings-invalid");
     expect(await refused(purpose, { set, keyFor }, 409, "settings-conflict")).toBe(sentence(purpose.word));
+  });
+
+  test("is refused for a stored provider this version does not know, by the name of that setting", async () => {
+    stores({ [P]: "later", [M]: "m" });
+    const set = { [K]: aKey() };
+    // The page shows the default in place of a name it cannot use.
+    const body = { set, keyFor: { provider: "gemini", address: "" } };
+    await refused(purpose, body, 400, "settings-invalid");
+    const { problems } = (await (await post(purpose, body)).json()) as { problems: Texts };
+    expect(problems).toEqual({
+      [P]: "Studio cannot use the stored value, and does not show it. Choose one of: gemini, openai, ollama, custom.",
+    });
+    await taken(purpose, { ...body, set: { ...set, [P]: "gemini" } });
   });
 
   test("no answer, event or log line holds the key or an address", async () => {
