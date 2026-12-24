@@ -54,6 +54,12 @@ describe("addressIdentity", () => {
     ["custom", "http://ada@llm.test/v1", "http://ada@llm.test/v1"],
     ["custom", "http://llm.test/v1/?a=/", "http://llm.test/v1/?a=/"],
     ["custom", "http://llm.test/v1/#a/", "http://llm.test/v1/#a/"],
+    // Slashes and blanks at the end do not count, also where the path that is called keeps them.
+    ["custom", "http://h.test/v1", "http://h.test/v1"],
+    ["custom", "http://h.test/v1//", "http://h.test/v1"],
+    ["custom", "http://h.test/v1 ", "http://h.test/v1"],
+    ["custom", "http://h.test/v1\u00a0", "http://h.test/v1"],
+    ["custom", "http://h.test/v1\\", "http://h.test/v1"],
     // A text that is no http address is itself, without the space around it.
     ["custom", " llm.test/v1/ ", "llm.test/v1/"],
     ["custom", "ftp://llm.test/", "ftp://llm.test/"],
@@ -72,6 +78,8 @@ describe("addressIdentity", () => {
 test("withoutTrailingSlashes leaves an address with a query or a fragment as it is", () => {
   expect(withoutTrailingSlashes("http://llm.test/v1//")).toBe("http://llm.test/v1");
   expect(withoutTrailingSlashes("http://llm.test/v1")).toBe("http://llm.test/v1");
+  expect(withoutTrailingSlashes("http://llm.test//a/b//")).toBe("http://llm.test//a/b");
+  expect(withoutTrailingSlashes("///")).toBe("");
   expect(withoutTrailingSlashes("http://llm.test/v1?a=/")).toBe("http://llm.test/v1?a=/");
   expect(withoutTrailingSlashes("http://llm.test/v1#a/")).toBe("http://llm.test/v1#a/");
 });

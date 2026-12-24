@@ -42,13 +42,17 @@ export function httpAddress(address: string): URL | null {
 
 /** The address without the slashes it ends in. One with a query or a fragment is left alone: a slash there is part of it. */
 export function withoutTrailingSlashes(address: string): string {
-  return /[?#]/.test(address) ? address : address.replace(/\/+$/, "");
+  if (/[?#]/.test(address)) return address;
+  let end = address.length;
+  while (address[end - 1] === "/") end -= 1;
+  return address.slice(0, end);
 }
 
 /**
- * What two addresses have in common when they are the same: the letter case of the host, a default port and slashes at
- * the end do not count, and the provider's own address is the same as none (""). The path, a user name and a query
- * count as they stand, and a text that is no http address is itself.
+ * The server a key is sent to: scheme, host, port and path, without the slashes and blanks at the end. It is not the
+ * exact path that is called, which can keep such an end. The letter case of the host and a default port do not count,
+ * and the provider's own address is the same as none (""). A user name and a query count as they stand, and a text that
+ * is no http address is itself.
  *
  * This is a final format. It decides which stored keys open in later versions, so a change here asks for keys again.
  */
