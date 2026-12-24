@@ -421,6 +421,13 @@ describe("environmentCopies", () => {
     expect(await offered()).toEqual({ [P]: copyRow("none"), [K]: copyRow("other") });
   });
 
+  test("a key the store holds already can go beside a provider that cannot be copied", async () => {
+    Object.assign(process.env, { [K]: KEY, [P]: "opnai" });
+    // An unknown name is the default provider, for which this one is sealed.
+    hold({ [K]: KEY });
+    expect((await offered())[K]).toEqual(copyRow("same", true));
+  });
+
   test("the key says which of the two beside it cannot be copied, unless the guard keeps the address", async () => {
     Object.assign(process.env, { [K]: KEY, [P]: "opnai", [U]: `${ADDRESS}?` });
     const beside = (name: string) => `The key is copied together with ${name}, which cannot be copied.`;
@@ -443,6 +450,13 @@ describe("environmentCopies", () => {
     hold({ [UPLOAD]: "5" });
     const service = await start();
     store.failWith(new Error("connection refused"));
+    await service.readNow();
+    expect(environmentCopies(service.snapshot(), {}).size).toBe(0);
+    store.failWith(null);
+    await service.readNow();
+    expect(environmentCopies(service.snapshot(), {}).size).toBe(1);
+    // It still holds the values, and would not after a restart.
+    store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
     await service.readNow();
     expect(environmentCopies(service.snapshot(), {}).size).toBe(0);
   });
