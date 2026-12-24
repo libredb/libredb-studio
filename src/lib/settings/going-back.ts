@@ -26,6 +26,7 @@ import {
   type RefusedChange,
   refusedServer,
   type ScreenAnswer,
+  shownProblems,
   SIGN_IN_AGAIN,
   startingRecord,
   unavailable,
@@ -147,7 +148,7 @@ export async function revertPreview(text: string | null): Promise<ScreenAnswer> 
     nowKnown: state.held !== null || state.refused?.shown !== null,
     changes: revertChanges(document, state, planned),
     key,
-    problems: planned.problems,
+    problems: shownProblems(planned.problems),
     needsRecentSignIn,
   };
   return { status: 200, body: preview };

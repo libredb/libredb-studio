@@ -231,7 +231,7 @@ export function changedSettings(held: StoredRecord, change: RequestedChange): Ch
 }
 
 /** `problems` as a person may read them: the sentence of a reader can quote a value that is shown nowhere. */
-const shownProblems = (problems: Problems): Problems =>
+export const shownProblems = (problems: Problems): Problems =>
   Object.fromEntries(Object.entries(problems).map(([name, problem]) => [name, shownSentence(problem)]));
 
 /** What a change writes. */

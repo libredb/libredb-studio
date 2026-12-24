@@ -12,6 +12,8 @@ import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as audit from "@/lib/audit";
 import * as realAuth from "@/lib/auth";
+import { LLMConfigError } from "@/lib/llm/types";
+import * as modelReaders from "@/lib/llm/utils/config";
 import type { RevertPreview, SettingsAnswer, SettingsRefusal, SettingsRevert } from "@/lib/settings/answer";
 import { SETTINGS } from "@/lib/settings/definitions";
 import type { SettingsDocument } from "@/lib/settings/document";
@@ -563,6 +565,24 @@ describe("a refusal of going back", () => {
     process.env[P] = "gemini";
     const problems = {
       [E]: "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only; unset it for the gemini provider.",
+    };
+    expect((await previewOf(1)).problems).toEqual(problems);
+    const error = "Nothing was saved: some values cannot be used.";
+    await refused(wanted(1, 2), 400, { error, reason: "settings-invalid", problems });
+  });
+
+  test("of a value whose reader quotes a hidden one, which neither method shows", async () => {
+    store.rows = [settingsRecord(1, { values: { [P]: "openai", [E]: "low" } }), settingsRecord(2)];
+    process.env[M] = `https://ada:${randomUUID()}@h.test/x`;
+    // As src/lib/agent/model-adapter.ts words it.
+    spies.push(
+      spyOn(modelReaders, "validModelEffort").mockImplementation(({ modelEffort, model }) => {
+        if (modelEffort === undefined) return undefined;
+        throw new LLMConfigError(`LLM_MODEL_EFFORT "${modelEffort}" was refused for the model "${model}" (openai).`);
+      }),
+    );
+    const problems = {
+      [E]: `Studio cannot use the value of ${M}, and does not show it, because it may hold a password or a key.`,
     };
     expect((await previewOf(1)).problems).toEqual(problems);
     const error = "Nothing was saved: some values cannot be used.";
