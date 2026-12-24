@@ -30,7 +30,7 @@ const ADDRESS = { ...ai, name: "LLM_API_URL", label: "API address", value: "http
 const KEY = { ...ai, name: "LLM_API_KEY", label: "API key", secret: true } as const;
 const LIMIT = { group: "file-limits", name: UPLOAD, label: "Largest upload", value: "5" } as const;
 const KEY_FIRST =
-  /^Delete LLM_API_KEY first, or together with LLM_PROVIDER and LLM_API_URL\. While its line is there, Studio takes them from the environment alone/;
+  /^Delete LLM_API_KEY first, or together with LLM_PROVIDER and LLM_API_URL\. If the lines of LLM_PROVIDER and LLM_API_URL are gone while the line of LLM_API_KEY is still there, Studio does not use the saved values\. It could send the key to another server\.$/;
 
 const over = (settings: readonly SettingRow[], more: Partial<SettingsAnswer> = {}) =>
   settingsAnswer({ settings, ...more });
@@ -77,7 +77,12 @@ describe("the variables Studio could hold", () => {
       "Delete the lines named under Lines that can go, and only those",
       "Restart Studio once",
     ]);
-    expect(steps[0].textContent).toContain("A replica without these lines uses the copied values at once.");
+    expect(steps[0].textContent).toBe(
+      "Copy the values to Studio. Nothing changes by it, because a line in the environment wins over Studio's store.",
+    );
+    expect(region.textContent).toContain(
+      "Several Studio servers can share one store. A server without these lines uses the copied values at once. Delete the lines of every server and restart them all.",
+    );
     expect(region.textContent).toContain("In a container the lines change only with a new container.");
     expect(region.textContent).toContain("Studio's data directory has to be on a volume that lasts");
     expect(region.textContent).toContain("Keep the key somewhere until the model answers.");
@@ -154,8 +159,51 @@ describe("the variables Studio could hold", () => {
     expect(region.textContent).toContain(
       "Studio reads these from the environment alone, also where the system sets them: JWT_SECRET.",
     );
-    expect(region.textContent).toContain("Keep every other line too");
+    expect(region.textContent).toContain(
+      "Keep every other line too. These lists are about the server that answered this page. Another server can have other lines, and then it has other lists.",
+    );
     expect(region.textContent).not.toContain("HOSTNAME");
+  });
+
+  test("a line whose value cannot be used is one to correct, and no step is told with nothing to copy or to delete", async () => {
+    const number = { kind: "number", min: 1, max: 9, zero: null, unit: "requests" } as const;
+    const range = "Type a whole number of requests from 1 to 9.";
+    const instead = "Studio uses 120 instead of this value.";
+    const bad = { ...LIMIT, control: number, problem: instead, copy: { problem: range } } as const;
+    const text = { kind: "text" } as const;
+    const { region } = await lines([
+      environmentRow(bad),
+      environmentRow({ ...bad, name: DOWNLOAD, label: "Largest download", stored: storedValue({ held: "5" }) }),
+      environmentRow({
+        group: "agent",
+        name: "LIBREDB_AGENT_ENABLED",
+        label: "Agent",
+        control: { kind: "switch" },
+        copy: { problem: "Choose true or false." },
+      }),
+      environmentRow({ ...ADDRESS, control: text, problem: "It is no address.", copy: { problem: "Type one." } }),
+      environmentRow({ ...KEY, copy: { problem: "The key is copied together with LLM_API_URL." } }),
+      environmentRow({ ...PROVIDER, copy: { problem: "Write it without the space." } }),
+    ]);
+    const said = (list: string) =>
+      within(within(region).getByRole("list", { name: list }))
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector("p")?.textContent);
+    expect(said("Lines to correct")).toEqual([
+      `${instead} ${range} Correct the line in the environment, or delete it: the default applies then.`,
+      `${instead} ${range} Correct the line in the environment, or delete it: the value saved in Studio applies then.`,
+      "Choose true or false. Correct the line in the environment, or delete it: the default applies then.",
+      // Without its line the key would go to the default address.
+      "It is no address. Correct the line in the environment.",
+    ]);
+    expect(said("Lines that stay")).toEqual([
+      "The key is copied together with LLM_API_URL.",
+      "Write it without the space.",
+    ]);
+    expect(within(region).queryByRole("list", { name: "Steps" })).toBeNull();
+    for (const taught of ["You can stop", "In a container", "Studio can keep", "Several Studio servers"]) {
+      expect(region.textContent).not.toContain(taught);
+    }
   });
 
   test("where the key's line was left behind, it says what to do and what copying again would do", async () => {
@@ -169,17 +217,26 @@ describe("the variables Studio could hold", () => {
       });
     const key = (stored: SettingRow["stored"]) => environmentRow({ ...KEY, stored, copy: { stored: "other" } });
     const { region } = await lines([saved(PROVIDER), key(storedValue({ inForce: false })), saved(ADDRESS)]);
-    const said = within(region).getByText(/^Studio holds LLM_PROVIDER and LLM_API_URL and does not use them/);
-    expect(said.textContent).toContain("delete the line of LLM_API_KEY too, or put theirs back");
-    expect(said.textContent).toContain("Copying the key now removes them");
+    const said = within(region).getByText(
+      /^LLM_PROVIDER and LLM_API_URL are saved in Studio, and their lines are gone from the environment\./,
+    );
+    expect(said.textContent).toContain("Studio does not use the saved values while the line of LLM_API_KEY is there.");
+    expect(said.textContent).toContain(
+      "If you copied the key too, delete the line of LLM_API_KEY. Otherwise put the lines of LLM_PROVIDER and LLM_API_URL back. Then restart Studio.",
+    );
+    expect(said.textContent).toContain("A copy of the key now removes the saved values.");
     expect(within(region).getByRole("list", { name: "Lines to copy first" }).textContent).toContain(
-      "See the note above first: copying it removes the saved LLM_PROVIDER and LLM_API_URL.",
+      "Read the warning above first. A copy of the key removes the saved LLM_PROVIDER and LLM_API_URL.",
     );
     cleanup();
     const unsaved = await lines([saved(PROVIDER), key(null)]);
-    const only = within(unsaved.region).getByText(/^Studio holds LLM_PROVIDER and does not use it/);
-    expect(only.textContent).toContain("put its line back");
-    expect(only.textContent).not.toContain("delete the line of LLM_API_KEY");
+    const only = within(unsaved.region).getByText(
+      /^LLM_PROVIDER is saved in Studio, and its line is gone from the environment\./,
+    );
+    expect(only.textContent).toContain(
+      "To use the saved value with this key, put the line of LLM_PROVIDER back and restart Studio.",
+    );
+    expect(only.textContent).not.toContain("elete the line of LLM_API_KEY");
   });
 
   test("the store that may not last is said before the first step, and no value is in the text", async () => {

@@ -6,6 +6,7 @@
  * copying itself is in ./copy.ts.
  */
 import { secretsMatch } from "@/lib/auth-compare";
+import { switchValue } from "@/lib/config/switch-value";
 import { withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import { resolveGeminiChatBaseUrl, resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
 import { acceptedText } from "./accepted";
@@ -102,7 +103,11 @@ export function copyOf(name: EditableSettingName, problems: Problems): CopiedTex
   const accepted = acceptedText(name, asTyped(name, written));
   const kept = keptByGuard(name, "text" in accepted ? accepted.text : "");
   if (kept !== null) return { problem: kept };
-  if ("problem" in accepted) return accepted;
+  if ("problem" in accepted) {
+    // One of the readers knows more spellings than a copy takes, and uses those.
+    const isUnknown = controlOf(name).kind === "switch" && switchValue(written) === "unrecognized";
+    return isUnknown ? { problem: `Studio uses the default in its place. ${accepted.problem}` } : accepted;
+  }
   if (!readsTheSame(name, written, accepted.text)) {
     return { problem: name === "LLM_API_URL" ? ANOTHER_ADDRESS : SPACE_IS_USED };
   }

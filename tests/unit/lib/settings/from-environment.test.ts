@@ -355,6 +355,8 @@ describe("copyOf", () => {
     [OWN, "yes", "Choose true or false."],
     [OWN, '"true"', "Choose true or false."],
     [AGENT, "no", "Choose true or false."],
+    [AGENT, "maybe", "Studio uses the default in its place. Choose true or false."],
+    [OWN, "maybe", "Studio uses the default in its place. Choose true or false."],
     ["LIBREDB_MCP_ENABLED", "yes", "Choose true or false."],
     [ADDRESS, "https://studio.test/api/mcp/", "Type an address that ends in /api/mcp, with nothing behind it."],
     [ADDRESS, "studio.test/api/mcp", "Type an address that begins with http:// or https://."],

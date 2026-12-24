@@ -9,7 +9,26 @@ export const ENVIRONMENT_HEADING = "settings-environment";
 const COPY_ALL = "settings-copy-all";
 
 const inWords = (rows: readonly SettingRow[]) => rows.map(({ name }) => name).join(" and ");
-const them = (rows: readonly SettingRow[]) => (rows.length > 1 ? "them" : "it");
+const linesOf = (rows: readonly SettingRow[]) => `the ${rows.length > 1 ? "lines" : "line"} of ${inWords(rows)}`;
+const are = (rows: readonly SettingRow[]) => (rows.length > 1 ? "are" : "is");
+const savedValues = (rows: readonly SettingRow[]) => `the saved ${rows.length > 1 ? "values" : "value"}`;
+
+/** Whether nothing but another text in the environment helps: Studio does not take the one that is there as it is. */
+const isToCorrect = ({ problem, control, copy }: CopyRow): boolean =>
+  copy.problem !== null && (problem !== null || control?.kind === "switch");
+
+/** What is wrong with a line that has to be corrected, and what to do about it. */
+function correction(row: CopyRow, isKeyThere: boolean): string {
+  const { problem, control, copy, stored } = row;
+  // Of a number the problem says what is used in its place, and the one of the copy what to write.
+  const what = control?.kind === "number" ? [problem, copy.problem] : [problem ?? copy.problem];
+  // Without its line the key would go to the default place.
+  const how =
+    isPlace(row) && isKeyThere
+      ? "Correct the line in the environment."
+      : `Correct the line in the environment, or delete it: ${stored === null ? "the default" : "the value saved in Studio"} applies then.`;
+  return [...what, how].join(" ");
+}
 
 /** Opens the choice of what is copied, for the settings of one card or for every one. */
 export function CopyToStudio({ of, id, onClick }: { of?: string; id: string; onClick: () => void }) {
@@ -51,7 +70,11 @@ export function EnvironmentLines({
   const canGo = [...removable.filter(({ name }) => name === KEY), ...removable.filter(({ name }) => name !== KEY)];
   const places = canGo.filter(isPlace);
   const toCopy = rows.filter(canBeCopied);
-  const staying = rows.filter((row) => !row.copy.removable && !canBeCopied(row));
+  const hasSteps = toCopy.length > 0 || canGo.length > 0;
+  const left = rows.filter((row) => !row.copy.removable && !canBeCopied(row));
+  const toCorrect = left.filter(isToCorrect);
+  const staying = left.filter((row) => !isToCorrect(row));
+  const isKeyThere = rows.some(({ name }) => name === KEY);
   const behind = placesBehindTheKey(settings);
   const alone = settings.filter(
     ({ source, control, fixedAtBuild }) => source === "environment" && control === null && !fixedAtBuild,
@@ -73,33 +96,12 @@ export function EnvironmentLines({
             copied === record.version &&
             `Version ${copied} holds what you copied. Nothing changed by it${canGo.length > 0 ? ": go on with the lines that can go" : ""}.`}
         </p>
-        <p>Studio can keep these settings itself, so that their lines in the environment are no longer needed.</p>
+        {hasSteps && (
+          <p>Studio can keep these settings itself, so that their lines in the environment are no longer needed.</p>
+        )}
       </div>
       <LeftBehind settings={settings} />
-      {mayNotLast !== undefined && <p className="text-warning">{mayNotLast.sentence}</p>}
-      <ol aria-label="Steps" className="list-decimal space-y-2 pl-5">
-        <li>
-          Copy the values to Studio. Nothing changes by it, because a line in the environment wins over Studio's store.
-          A replica without these lines uses the copied values at once.
-        </li>
-        <li>
-          Delete the lines named under Lines that can go, and only those. They stand where the server gets its
-          environment, such as the .env file, the compose file or the service. A line deleted before its value was
-          copied leaves the default in force.
-        </li>
-        <li>
-          Restart Studio once. The same values are in force then, and their fields can be changed here. Where several
-          replicas run, delete the lines of each one and restart them all.
-        </li>
-      </ol>
-      <p>
-        In a container the lines change only with a new container. Studio's data directory has to be on a volume that
-        lasts, or the copied values go with the old one. Keep the key somewhere until the model answers.
-      </p>
-      <p>
-        You can stop after each step and go on another day. Until a line is gone and Studio has restarted, the
-        environment goes on winning and its field stays locked.
-      </p>
+      {hasSteps && <Steps mayNotLast={mayNotLast?.sentence} />}
       {toCopy.length > 0 && <CopyToStudio id={COPY_ALL} onClick={() => onCopy(COPY_ALL)} />}
 
       {canGo.length > 0 && (
@@ -108,7 +110,7 @@ export function EnvironmentLines({
           <p>Studio holds the same values. Delete all of these lines, then restart once.</p>
           {canGo[0].name === KEY && places.length > 0 && (
             <p className="text-warning">
-              {`Delete ${KEY} first, or together with ${inWords(places)}. While its line is there, Studio takes ${them(places)} from the environment alone, and without ${them(places)} the key could go to another server.`}
+              {`Delete ${KEY} first, or together with ${inWords(places)}. If ${linesOf(places)} ${are(places)} gone while the line of ${KEY} is still there, Studio does not use ${savedValues(places)}. It could send the key to another server.`}
             </p>
           )}
           <div className="flex items-start justify-between gap-2 rounded-lg border border-hairline bg-surface p-3">
@@ -130,11 +132,14 @@ export function EnvironmentLines({
           rows={toCopy}
           why={({ name, copy }) => {
             if (name === KEY && behind.length > 0) {
-              return `See the note above first: copying it removes the saved ${inWords(behind)}.`;
+              return `Read the warning above first. A copy of the key removes the saved ${inWords(behind)}.`;
             }
             return copy.stored === "none" ? "Not in Studio yet." : "Studio holds another one.";
           }}
         />
+      )}
+      {toCorrect.length > 0 && (
+        <Lines title="Lines to correct" rows={toCorrect} why={(row) => correction(row, isKeyThere)} />
       )}
       {staying.length > 0 && (
         <Lines
@@ -148,8 +153,8 @@ export function EnvironmentLines({
           <p>{`Studio reads these from the environment alone, also where the system sets them: ${alone.map(({ name }) => name).join(", ")}.`}</p>
         )}
         <p>
-          Keep every other line too. All of this is about the server that answered: a replica with other lines has a
-          list of its own.
+          Keep every other line too. These lists are about the server that answered this page. Another server can have
+          other lines, and then it has other lists.
         </p>
       </div>
     </section>
@@ -184,16 +189,47 @@ function LeftBehind({ settings }: { settings: readonly SettingRow[] }) {
   const places = placesBehindTheKey(settings);
   const key = settings.find(({ name }) => name === KEY);
   if (places.length === 0 || key?.copy == null) return null;
-  const names = inWords(places);
-  const it = them(places);
-  const theirs = places.length > 1 ? "theirs" : "its line";
+  const saved = savedValues(places);
+  const isOne = places.length === 1;
   return (
     <p className="rounded-lg border border-warning-tint/25 bg-warning-tint/10 p-3 text-warning">
-      {`Studio holds ${names} and does not use ${it} while ${KEY} is in the environment: the key there is used without ${it}. `}
+      {`${inWords(places)} ${are(places)} saved in Studio, and ${isOne ? "its line is" : "their lines are"} gone from the environment. Studio does not use ${saved} while the line of ${KEY} is there. `}
       {key.stored === null
-        ? `To use ${it} with this key, put ${theirs} back into the environment and restart Studio. `
-        : `If you copied the key with ${it}, delete the line of ${KEY} too, or put ${theirs} back, and restart Studio. `}
-      {`Copying the key now removes ${it}.`}
+        ? `To use ${saved} with this key, put ${linesOf(places)} back and restart Studio. `
+        : `If you copied the key too, delete the line of ${KEY}. Otherwise put ${linesOf(places)} back. Then restart Studio. `}
+      {`A copy of the key now removes ${saved}.`}
     </p>
+  );
+}
+
+/** The way from the environment into the store, for a page that has a line to copy or to delete. */
+function Steps({ mayNotLast }: { mayNotLast: string | undefined }) {
+  return (
+    <>
+      {mayNotLast !== undefined && <p className="text-warning">{mayNotLast}</p>}
+      <ol aria-label="Steps" className="list-decimal space-y-2 pl-5">
+        <li>
+          Copy the values to Studio. Nothing changes by it, because a line in the environment wins over Studio's store.
+        </li>
+        <li>
+          Delete the lines named under Lines that can go, and only those. They stand where the server gets its
+          environment, such as the .env file, the compose file or the service. A line deleted before its value was
+          copied leaves the default in force.
+        </li>
+        <li>Restart Studio once. The same values are in force then, and their fields can be changed here.</li>
+      </ol>
+      <p>
+        Several Studio servers can share one store. A server without these lines uses the copied values at once. Delete
+        the lines of every server and restart them all.
+      </p>
+      <p>
+        In a container the lines change only with a new container. Studio's data directory has to be on a volume that
+        lasts, or the copied values go with the old one. Keep the key somewhere until the model answers.
+      </p>
+      <p>
+        You can stop after each step and go on another day. Until a line is gone and Studio has restarted, the
+        environment goes on winning and its field stays locked.
+      </p>
+    </>
   );
 }
