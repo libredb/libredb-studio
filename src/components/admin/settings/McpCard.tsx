@@ -144,28 +144,36 @@ export function McpCard({
       control: (shared, save) => (
         <>
           <span className="text-sm text-fg">{isGoingToDefault ? "Off, the default" : setText}</span>
-          {canSwitch && (
-            <Button
-              {...shared}
-              type="button"
-              size="sm"
-              variant={isOn ? "outline" : "default"}
-              aria-invalid={undefined}
-              aria-label={`${isOn ? "Turn off" : "Turn on"} MCP`}
-              aria-disabled={edit.saving || isTurnOnClosed}
-              className={
-                isOn
-                  ? `${QUIET_BUTTON} aria-disabled:opacity-50`
-                  : "bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:opacity-50"
-              }
-              onClick={() => {
-                if (isOn) save({ [MCP_ENABLED]: "false" }, [MCP_ENABLED]);
-                else if (!isTurnOnClosed) save(turnOn);
-              }}
-            >
-              {isOn ? "Turn off" : "Turn on"}
-            </Button>
-          )}
+          {/* Both in one place, so that the button and the keyboard on it stay when its word changes. */}
+          {canSwitch &&
+            (isOn ? (
+              <Button
+                {...shared}
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-invalid={undefined}
+                aria-label="Turn off MCP"
+                aria-disabled={edit.saving}
+                className={`${QUIET_BUTTON} aria-disabled:opacity-50`}
+                onClick={() => save({ [MCP_ENABLED]: "false" }, [MCP_ENABLED])}
+              >
+                Turn off
+              </Button>
+            ) : (
+              <Button
+                {...shared}
+                type="button"
+                size="sm"
+                aria-invalid={undefined}
+                aria-label="Turn on MCP"
+                aria-disabled={edit.saving || isTurnOnClosed}
+                className="bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:opacity-50"
+                onClick={() => !isTurnOnClosed && save(turnOn)}
+              >
+                Turn on
+              </Button>
+            ))}
           {isGoingToDefault && (
             <Button
               type="button"
