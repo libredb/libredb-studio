@@ -647,6 +647,51 @@ describe("going back", () => {
     await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("heading", { name: "History" })));
   });
 
+  test.each([
+    ["address", { LLM_API_URL: "https://proxy.test/v1" }, { LLM_API_URL: "https://other.test/v1" }],
+    ["provider", { LLM_PROVIDER: "openai" }, { LLM_PROVIDER: "gemini" }],
+  ])(
+    "to another %s takes out the key typed for the one before, and no request carries it",
+    async (_what, now, then) => {
+      const key = randomUUID();
+      const bodies: string[] = [];
+      const over = (answer: SettingsAnswer, saved: Readonly<Record<string, string>>): SettingsAnswer => ({
+        ...answer,
+        settings: [...answer.settings, ...modelRows({ saved: { LLM_PROVIDER: "openai", ...saved } })],
+      });
+      const [before, after] = [over(NOW, now), over(BACK, then)];
+      mockGlobalFetch({
+        [REVERT_PATH]: ({ method }) => ({ json: method === "POST" ? after : revertPreview() }),
+        [`${SETTINGS_PATH}/model-test`]: async (request) => {
+          bodies.push(await request.text());
+          return refusal(400, "settings-invalid", "Nothing was tested.");
+        },
+        [SETTINGS_PATH]: async (request) => {
+          if (request.method !== "POST") return { json: before };
+          bodies.push(await request.text());
+          return refusal(400, "settings-invalid", "Nothing was saved.");
+        },
+      });
+      const view = await page();
+      fireEvent.change(view.getByLabelText("API key"), { target: { value: key } });
+      fireEvent.change(view.getByLabelText("Model"), { target: { value: "model-b" } });
+      fireEvent.click(opener(view));
+      fireEvent.click(await view.findByRole("button", { name: "Go back to version 1" }));
+      await isGone(view);
+      fireEvent.click(view.getByRole("button", { name: "Test connection" }));
+      await view.findByText(/Nothing was tested\./);
+      fireEvent.submit(view.getByRole("form", { name: "AI model" }));
+      await view.findByText(/Nothing was saved\./);
+      expect(bodies).toHaveLength(2);
+      expect(bodies.filter((body) => body.includes(key))).toEqual([]);
+      expect((view.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+      expect((view.getByLabelText("Model") as HTMLInputElement).value).toBe("model-b");
+      expect(
+        view.getByText(/^The key you typed was taken out, because the provider or the address changed/),
+      ).not.toBeNull();
+    },
+  );
+
   describe("that removes the saved key", () => {
     const withModel = (answer: SettingsAnswer, model: Parameters<typeof modelRows>[0]) => ({
       ...answer,
