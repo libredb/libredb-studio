@@ -82,7 +82,7 @@ describe("control 3.52: a change that is only tested", () => {
 
   test("each refusal says that nothing was tested, and otherwise what a save says", () => {
     process.env[P] = "openai";
-    const changes = [
+    const changes: Parameters<typeof refusedChange>[0][] = [
       { set: { [M]: "a" }, unset: [M] },
       { set: { [P]: "gemini" }, unset: [] },
       { set: { [U]: PROXY }, unset: [] },

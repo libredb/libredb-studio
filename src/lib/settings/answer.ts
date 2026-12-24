@@ -1,6 +1,6 @@
 /**
- * What `/api/admin/settings` (./screen) and `/api/admin/settings/revert` (./going-back) take and answer, imported by the
- * page as types only, so the list of settings itself never reaches the browser.
+ * What `/api/admin/settings` and the routes below it take and answer (./screen, ./copy, ./going-back, ./model-test),
+ * imported by the page as types only, so the list of settings itself never reaches the browser.
  */
 import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
 
@@ -281,6 +281,34 @@ export type SettingsRefusalReason =
   | "settings-conflict"
   | "settings-record-refused"
   | "settings-store-unavailable";
+
+/** What a test of the AI model found: whether the agent can work with it, or what is in the way. */
+export type ModelTestResult =
+  /** The model called the tool it was offered, with values that fit, in an answer sent piece by piece. */
+  | "ready"
+  /** It answered and called no tool. The agent asks such a model for each step as text. */
+  | "no-tools"
+  /** It answered in a way the agent cannot work with. */
+  | "unsuitable"
+  /** The server refused a request that offers a tool. */
+  | "request-refused"
+  | "key-refused"
+  /** The server does not know the address or the model. */
+  | "not-found"
+  | "rate-limited"
+  | "timeout"
+  /** The settings do not make a request, so none was sent. */
+  | "configuration"
+  /** No usable answer came. */
+  | "unreachable";
+
+/** The answer of POST /api/admin/settings/model-test. Nothing in it is a text of the model's server. */
+export interface ModelTestAnswer {
+  readonly result: ModelTestResult;
+  readonly sentence: string;
+  /** The HTTP status the server refused with, where it stated one. */
+  readonly status?: number;
+}
 
 /** The answer of a POST that was not carried out, or whose outcome is not known; `error` says which. */
 export interface SettingsRefusal {

@@ -68,7 +68,7 @@ export type AgentCapabilityGateVerdict =
  * schema. Measured on three sizes of one reasoning family, which land here and then produce
  * the correct action 15 times out of 15 when asked for one.
  */
-function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
+export function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
   // Read off `disproved`, not `missing`, and the difference is the whole judgement.
   // `missing` is what the run needed and did not get, so a model that never called a
   // tool is missing schema-valid arguments too — there were no arguments to validate.
