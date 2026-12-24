@@ -123,6 +123,21 @@ describe("CustomProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("stream()", () => {
+    test("an address that ends in slashes is called without them", async () => {
+      const fetched = spyOn(globalThis, "fetch").mockImplementation((async () =>
+        createSSEResponse(["data: [DONE]\n\n"])) as unknown as typeof fetch);
+      try {
+        for (const apiUrl of ["http://llm.test/v1", "http://llm.test/v1/", "http://llm.test/v1//"]) {
+          await new CustomProvider(makeConfig({ apiUrl })).stream(makeStreamOptions());
+        }
+        expect(new Set(fetched.mock.calls.map(([url]) => url))).toEqual(
+          new Set(["http://llm.test/v1/chat/completions"]),
+        );
+      } finally {
+        fetched.mockRestore();
+      }
+    });
+
     test("sends Bearer token when apiKey provided", async () => {
       const sseData = [makeSSEChunk("Hi"), "data: [DONE]\n\n"];
       fetchSpy.mockResolvedValueOnce(createSSEResponse(sseData));

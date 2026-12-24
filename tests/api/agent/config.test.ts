@@ -33,7 +33,7 @@ import {
 import { resetTuning } from "@/lib/agent/model-tuning";
 import * as realAuth from "@/lib/auth";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
+import { NOTHING_FOR_THE_MODEL, settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
   role: "user",
@@ -119,7 +119,7 @@ function asAdmin(): void {
 describe("GET /api/agent/config", () => {
   test("has the stored settings checked after the session, before it reads any", async () => {
     configureModel();
-    const remove = useStoredSettings({}, () => {
+    const remove = useStoredSettings(NOTHING_FOR_THE_MODEL, () => {
       process.env[AGENT_ENABLED_ENV] = "false";
     });
     try {

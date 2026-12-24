@@ -6,7 +6,7 @@
  * served by accident. In place of values a reason makes every setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of
  * the event loop later, before it resolves: what a test changes there reaches only a caller that waited for the check.
  */
-import type { StoredSettingName } from "@/lib/settings/definitions";
+import type { ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
 import {
   type SettingReading,
   STORED_SETTINGS_KEY,
@@ -15,6 +15,16 @@ import {
 } from "@/lib/settings/values";
 
 type StoredTexts = Readonly<Partial<Record<StoredSettingName, string | null | { readonly unknown: UnknownReason }>>>;
+
+/** A store that holds nothing for the AI model, for code that reads the model's settings on its way. */
+export const NOTHING_FOR_THE_MODEL: Readonly<Record<ModelSettingName, null>> = {
+  LLM_PROVIDER: null,
+  LLM_API_KEY: null,
+  LLM_MODEL: null,
+  LLM_API_URL: null,
+  LLM_MODEL_EFFORT: null,
+  LLM_CONTEXT_WINDOW: null,
+};
 
 const holder = globalThis as { [STORED_SETTINGS_KEY]?: StoredSettingsReader };
 
