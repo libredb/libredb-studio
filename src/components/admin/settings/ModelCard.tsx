@@ -64,9 +64,6 @@ const FIELD_ORDER = [
   "LLM_MODEL_EFFORT",
   "LLM_CONTEXT_WINDOW",
 ];
-/** The settings the server changes only for a recent sign-in. */
-const NEED_SIGN_IN = ["LLM_PROVIDER", "LLM_API_URL", "LLM_API_KEY"];
-
 const SIGN_IN = "Changing the key, the provider or the address needs a sign-in from the last 10 minutes.";
 
 /** Why the key's variable closes the field of `name`: what is saved for it is not used, and what is used in its place. */
@@ -192,10 +189,12 @@ export function ModelCard({
 }) {
   const { edit, isOff } = card;
   const { record, signedInRecently, warnings } = answer;
+  // The key, the provider and the address.
+  const guarded = settings.filter(({ needsRecentSignIn }) => needsRecentSignIn);
   // The fields are closed only for a sign-in that was too old before anybody typed. One that grows old meanwhile leaves
   // them open, also over a visit to another section: closing a field takes the text out of the person's hands.
   const [wasRecent, setWasRecent] = useState(
-    signedInRecently || NEED_SIGN_IN.some((name) => edit.drafts[name] !== undefined),
+    signedInRecently || guarded.some(({ name }) => edit.drafts[name] !== undefined),
   );
   if (signedInRecently && !wasRecent) setWasRecent(true);
   // The version a typed key was dropped on: what is said of it goes with the next save.
@@ -225,9 +224,7 @@ export function ModelCard({
   }
 
   const texts = fieldTexts(edit, shown, droppedOn === record.version, isOff);
-  const canChangeKey = rows.some(
-    ({ name, lockedBy, stored }) => NEED_SIGN_IN.includes(name) && (lockedBy === null || stored !== null),
-  );
+  const canChangeKey = guarded.some(({ lockedBy, stored }) => lockedBy === null || stored !== null);
   const needsSignIn = !signedInRecently && !isOff && canChangeKey && edit.notice?.next !== "sign-in";
   const isClosed = !signedInRecently && !wasRecent;
   const beside = warnings.find(({ id }) => id === "key-beside-store")?.sentence;
@@ -238,7 +235,7 @@ export function ModelCard({
     LLM_API_KEY: { ...texts.LLM_API_KEY, warning: beside },
     LLM_MODEL_EFFORT: { ...texts.LLM_MODEL_EFFORT, isClosed: isEffortUnused },
   };
-  for (const name of NEED_SIGN_IN) extras[name] = { ...extras[name], isClosed };
+  for (const { name } of guarded) extras[name] = { ...extras[name], isClosed };
 
   const signIn = needsSignIn && (
     <div className="p-4">

@@ -1,5 +1,6 @@
 /** Answers of GET and POST /api/admin/settings as the page's tests make them up, typed by src/lib/settings/answer.ts. */
 import type { SettingControl, SettingRow, SettingsAnswer, SettingsRecord, StoredValue } from "@/lib/settings/answer";
+import { decidesAboutASecret } from "@/lib/settings/definitions";
 
 export const SETTINGS_PATH = "/api/admin/settings";
 export const DOWNLOAD = "OBJECT_DOWNLOAD_MAX_BYTES";
@@ -153,6 +154,7 @@ export function modelRows({ saved = {}, key = false, environment = {} }: Model =
       isSet: inForce || variable !== undefined,
       default: byDefault,
       control,
+      needsRecentSignIn: decidesAboutASecret(name),
       lockedBy,
       stored: isStored ? storedValue({ value: text ?? null, held: text ?? null, inForce, usedOnce }) : null,
     });
