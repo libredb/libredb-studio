@@ -7,7 +7,8 @@
  * place it was typed for alone. Every test and every refusal is one `settings` audit event, which names the settings and
  * the result and neither a value nor an address.
  */
-import { INVALID_REQUEST_BODY } from "@/lib/api/json-object-body";
+import type { BoundedJson } from "@/lib/api/bounded-json";
+import { isJsonObject } from "@/lib/api/json-object-body";
 import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -18,6 +19,7 @@ import {
   namesFor,
   readChange,
   recordRefused,
+  refusedBody,
   type RefusedChange,
   refusedChange,
   refusedServer,
@@ -45,8 +47,7 @@ const CANCELLED: ScreenAnswer = {
 const namesOf = ({ set, unset }: RequestedChange): string[] => [...Object.keys(set), ...unset];
 
 /** The settings to test: what is in force for a change that is empty, and otherwise what a save of it would give. */
-function sourceOf(change: RequestedChange | null, session: UserPayload): SettingSource | RefusedChange {
-  if (change === null) return invalid({}, INVALID_REQUEST_BODY);
+function sourceOf(change: RequestedChange, session: UserPayload): SettingSource | RefusedChange {
   if (namesOf(change).length === 0) return readSetting;
   const readOnly = refusedServer();
   if (readOnly !== null) return readOnly;
@@ -67,13 +68,13 @@ function target(): string {
   return `version ${storedSettings().snapshot().held?.version ?? "unknown"}`;
 }
 
-/** Tests the model with the change in `body`, null for a body that is no JSON object, until `signal` ends it. */
+/** Tests the model with the change in the body `read`, until `signal` ends it. */
 export async function modelTestAnswer(
-  body: Record<string, unknown> | null,
+  read: BoundedJson,
   session: UserPayload,
   signal: AbortSignal,
 ): Promise<ScreenAnswer> {
-  const change = body === null ? null : readChange(body);
+  const change = read.ok && isJsonObject(read.body) ? readChange(read.body) : null;
   const names = change === null ? {} : namesFor(namesOf(change));
   const asked = { type: "settings", action: "model-test", user: session.username, target: target() } as const;
   // The answer is decided already, and an audit sink that fails must not turn it around.
@@ -85,7 +86,7 @@ export async function modelTestAnswer(
     }
   };
 
-  const source = sourceOf(change, session);
+  const source = change === null ? refusedBody(read) : sourceOf(change, session);
   if ("answer" in source) {
     record({ result: "failure", reason: source.audit, ...names });
     return source.answer;

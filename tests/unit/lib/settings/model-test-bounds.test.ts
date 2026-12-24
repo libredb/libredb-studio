@@ -50,6 +50,7 @@ const child = boundedChild({
       request.resume();
       response.once("close", closed.resolve);
       response.writeHead(Number(status), { "content-type": "text/event-stream" });
+      if (shape === "word") return void response.end(JSON.stringify({ error: { message: "a".repeat(1_000_000) } }));
       if (shape !== "nested") return pour(response);
       response.end(status === "200" ? `data: ${nested()}\n\n` : nested());
     });
@@ -88,3 +89,13 @@ describe("an answer longer than 1 MiB ends the test", () => {
     CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 5_000,
   );
 });
+
+// The message of a refusal is searched for the key, and Studio does nothing else meanwhile.
+test(
+  "a refusal of one long word is read before the time of the test is up",
+  async () => {
+    const { answer } = await child.run<Report>("word 400");
+    expect(answer).toMatchObject({ result: "request-refused", status: 400 });
+  },
+  CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 5_000,
+);

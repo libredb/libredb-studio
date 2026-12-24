@@ -254,6 +254,15 @@ describe("what a draft may be", () => {
     }
   });
 
+  test("a body over 256 KiB, and one of that length", async () => {
+    const limit = 256 * 1024;
+    const body = (bytes: number) => "{}".padEnd(bytes, " ");
+    const error = "The request body is larger than this route reads.";
+    const tooLarge: SettingsRefusal = { error, reason: "settings-invalid", problems: {} };
+    await refused(body(limit + 1), 413, tooLarge, { reason: "settings_invalid", target: "version 0" });
+    expect((await post(body(limit))).status).toBe(200);
+  });
+
   test("on a server that stores no settings", async () => {
     process.env.LIBREDB_STORED_SETTINGS = "false";
     const switchedOff = "settings-switched-off";
@@ -485,6 +494,21 @@ describe("an empty draft tests what is in force", () => {
       "Studio cannot use the value of LLM_CONTEXT_WINDOW, and does not show it, because it may hold a password or a key.",
     );
   });
+});
+
+test("a sentence that quotes the variable of another setting leaves its value out too", async () => {
+  const hidden = randomUUID();
+  Object.assign(process.env, {
+    [P]: "openai",
+    [K]: aKey(),
+    [M]: `https://ada:${hidden}@h.test/m`,
+    LLM_MODEL_EFFORT: "low",
+  });
+  const answer = await posted<ModelTestAnswer>({}, 200, { details: "configuration" });
+  expect(JSON.stringify(answer)).not.toContain(hidden);
+  expect(answer.sentence).toBe(
+    "Studio cannot use the value of LLM_MODEL, and does not show it, because it may hold a password or a key.",
+  );
 });
 
 test("a cancelled test ends the request to the model, and is one event", async () => {

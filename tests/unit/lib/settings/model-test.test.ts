@@ -13,7 +13,7 @@ import * as probe from "@/lib/agent/capability-probe";
 import { PROBE_TOOL_NAME } from "@/lib/agent/capability-probe";
 import { LLMConfigError, type LLMProviderType } from "@/lib/llm/types";
 import type { ModelTestAnswer } from "@/lib/settings/answer";
-import type { EditableSettingName } from "@/lib/settings/definitions";
+import type { StoredSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
 import { draftSource, modelTestTransport, testModel } from "@/lib/settings/model-test";
 import type { SettingSource, UnknownReason } from "@/lib/settings/values";
@@ -38,7 +38,7 @@ import {
   responsesToolCallStream,
 } from "../../../isolated/fixtures/agent-transport";
 
-type Texts = Partial<Record<EditableSettingName, string>>;
+type Texts = Partial<Record<StoredSettingName, string>>;
 
 const PROVIDERS = ["gemini", "openai", "ollama", "custom"] as const satisfies readonly LLMProviderType[];
 const EACH = PROVIDERS.map((provider) => [provider] as const);
@@ -122,14 +122,23 @@ function answerWith(answer: ModelAnswer): void {
 
 const stream = async (response: Response) => serve(200, await response.text(), "text/event-stream");
 
+/** The one line that names a server: the transport's, with the two origins of a redirect (src/lib/llm/utils/model-fetch.ts). */
+const REDIRECT_LINE = "The model server redirects to another origin, which gets no key";
+
+/** The answer and the log without that line. */
+const told = (answer: ModelTestAnswer | null): string => {
+  const lines = logged.text().split("\n");
+  return [JSON.stringify(answer), ...lines.filter((line) => !line.includes(REDIRECT_LINE))].join("\n");
+};
+
 /** Tests the model, and holds that the result and the log repeat nothing the server said. */
 async function ask(
   texts: Texts,
   options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<ModelTestAnswer | null> {
   const answer = await testModel(from(texts), { signal: new AbortController().signal, ...options });
-  const told = `${JSON.stringify(answer)}\n${logged.text()}`;
-  for (const text of [marker, key, server.host]) expect(told).not.toContain(text);
+  for (const text of [marker, key, server.host]) expect(told(answer)).not.toContain(text);
+  for (const text of [marker, key]) expect(logged.text()).not.toContain(text);
   return answer;
 }
 
@@ -301,7 +310,7 @@ describe.each(EACH)("%s: a server that sends Studio on", (provider) => {
   /** Asks as `ask` does, and holds that the other address is not told either. */
   async function askOn(): Promise<ModelTestAnswer | null> {
     const answer = await ask(setup(provider));
-    expect(`${JSON.stringify(answer)}\n${logged.text()}`).not.toContain(other.host);
+    expect(told(answer)).not.toContain(other.host);
     return answer;
   }
 
@@ -377,7 +386,7 @@ describe("a server that asks for a key when none is set", () => {
 });
 
 describe("a configuration is judged before anything is sent", () => {
-  const unknown = (texts: Texts, name: EditableSettingName, reason: UnknownReason): SettingSource => {
+  const unknown = (texts: Texts, name: StoredSettingName, reason: UnknownReason): SettingSource => {
     const known = from(texts);
     return (asked) => (asked === name ? { from: "unknown", reason } : known(asked));
   };
