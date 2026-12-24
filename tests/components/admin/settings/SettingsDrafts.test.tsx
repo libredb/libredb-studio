@@ -375,6 +375,22 @@ describe("a typed key belongs to the provider and the address it was typed for",
     expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
   });
 
+  test("spaces are no key, so nothing is said of them", async () => {
+    const page = await keyTyped();
+    await page.type("API key", "  ");
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
+  test("the word goes with the texts when the page is left", async () => {
+    const page = await keyTyped({ Model: "model-c" });
+    await page.visit(model(4, ELSEWHERE[0]![1]));
+    expect(page.view.getByText(TAKEN_OUT)).not.toBeNull();
+    window.dispatchEvent(new window.Event("pagehide"));
+    expect((await page.field("Model")).value).toBe("model-a");
+    expect(page.view.queryByText(TAKEN_OUT)).toBeNull();
+  });
+
   test("a key that was saved is not said to be taken out, whoever saved after it", async () => {
     const page = await keyTyped();
     post = () => ({ json: (answer = model(5, ELSEWHERE[0]![1])) });
