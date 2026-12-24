@@ -336,11 +336,14 @@ interface DriveFailureWords {
   readonly modelConfig: LLMConfig | undefined;
 }
 
+const isDrivenElsewhere = (error: unknown): boolean =>
+  error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN";
+
 /**
  * Records a drive's failure on the run, unless the drive was refused because another already owns the run. That is
  * not a failure OF the run: it is healthy and in flight. Recording `failed` here would end the very run the first
  * drive is still carrying, so the refusal is left to the caller and nothing is written
- * to the ledger.
+ * to the ledger. `recordDriveFailure` finds out the same of a drive that failed before it claimed the run.
  */
 async function recordUnlessDrivenElsewhere(
   service: AgentRunService,
@@ -348,7 +351,7 @@ async function recordUnlessDrivenElsewhere(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  if (!(error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN")) {
+  if (!isDrivenElsewhere(error)) {
     await recordDriveFailure(service, runId, error, words);
   }
 }
@@ -367,6 +370,10 @@ async function recordUnlessDrivenElsewhere(
  * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
  * name the category of. A failure of the model's server records what that server said (`modelErrorOf`).
  *
+ * The ending is written under the claim of the run. A drive can fail before `runInvestigation` claims it, on a
+ * connection or a setting that changed meanwhile, while another drive holds the run and is answering: that one goes on
+ * and records its own ending.
+ *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
  * what the caller asked about; an execution still in flight is waited for first. Losing the
@@ -384,13 +391,19 @@ async function recordDriveFailure(
   const modelWindow = modelWindowOf(error);
   const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub, words.modelConfig);
   try {
-    await service.finish(runId, "failed", {
-      reason,
-      ...(sentence === undefined ? {} : { packageSentence: sentence }),
-      ...(modelWindow === undefined ? {} : { modelWindow }),
-      ...(modelError === undefined ? {} : { modelError }),
-    });
+    await service.claimDrive(runId);
+    try {
+      await service.finish(runId, "failed", {
+        reason,
+        ...(sentence === undefined ? {} : { packageSentence: sentence }),
+        ...(modelWindow === undefined ? {} : { modelWindow }),
+        ...(modelError === undefined ? {} : { modelError }),
+      });
+    } finally {
+      await service.releaseDrive(runId);
+    }
   } catch (recordingError) {
+    if (isDrivenElsewhere(recordingError)) return;
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
 }

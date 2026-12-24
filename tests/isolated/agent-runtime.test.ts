@@ -339,6 +339,23 @@ describe("driveAgentRun", () => {
     expect(investigationCalls[1].resources.artifacts).toBe(investigationCalls[0].resources.artifacts);
   });
 
+  test("a drive that cannot resolve the connection leaves a run alone that another drive holds", async () => {
+    await openRun("arun_heldelsewhere");
+    const service = await getAgentRunService();
+    await service.claimDrive("arun_heldelsewhere");
+    mockResolveConnection.mockImplementationOnce(async () => {
+      throw new Error("the connection could not be read");
+    });
+    try {
+      await expect(driveAgentRun("arun_heldelsewhere")).rejects.toThrow("the connection could not be read");
+      expect((await service.status("arun_heldelsewhere"))?.record.status).toBe("queued");
+      // The claim is still the first drive's.
+      await expect(service.claimDrive("arun_heldelsewhere")).rejects.toThrow("already being driven");
+    } finally {
+      await service.releaseDrive("arun_heldelsewhere");
+    }
+  });
+
   test("a refused second drive does not end the run the first drive is carrying", async () => {
     // `runInvestigation` refuses a second concurrent drive of one run by throwing
     // `RUN_ALREADY_DRIVEN`. That refusal is about the DRIVE, not the run: the run is

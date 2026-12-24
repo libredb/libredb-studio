@@ -180,6 +180,55 @@ describe("a question whose model settings became unknown before it is driven", (
   });
 });
 
+describe("a run that another drive holds, when a second drive finds the model settings unknown", () => {
+  const unknown = { ...NOTHING_FOR_THE_MODEL, LLM_CONTEXT_WINDOW: { unknown: "refused" } } as const;
+  const sentence = unknownSettingSentence("LLM_CONTEXT_WINDOW", "refused");
+  const endings = async (runId: string) =>
+    (await (await getAgentRunService()).status(runId))?.record.events.filter(({ kind }) => kind === "run-finished");
+
+  test("in this process it goes on, and is recorded once, as succeeded", async () => {
+    const runId = await openRun();
+    let remove = useStoredSettings(NOTHING_FOR_THE_MODEL);
+    let refused: Promise<unknown> = Promise.resolve(null);
+    try {
+      first.play(() => {
+        if (first.turns.length > 1) return { text: "One order is open." };
+        remove();
+        remove = useStoredSettings(unknown);
+        refused = driveAgentRun(runId).catch((error: unknown) => error);
+        return { ...READ, delayMs: 400 };
+      });
+
+      const result = await driveAgentRun(runId);
+
+      expect(await refused).toMatchObject({ message: sentence });
+      expect(result.status).toBe("succeeded");
+      expect(await endings(runId)).toMatchObject([{ status: "succeeded" }]);
+    } finally {
+      remove();
+    }
+  });
+
+  test("in another process it is left alone while its claim is fresh, and ended once after that", async () => {
+    const runId = await openRun();
+    const remove = useStoredSettings(unknown);
+    try {
+      const store = new realRunStore.AgentRunStore({ world });
+      await store.tryClaimDrive(runId, "elsewhere", Date.now() + 60_000);
+      await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+      expect(await endings(runId)).toEqual([]);
+
+      await store.releaseDrive(runId, "elsewhere");
+      await expect(driveAgentRun(runId)).rejects.toThrow(sentence);
+      await expect(driveAgentRun(runId)).rejects.toThrow();
+      expect(await endings(runId)).toMatchObject([{ status: "failed", reason: "internal" }]);
+      expect(first.asked).toEqual([]);
+    } finally {
+      remove();
+    }
+  });
+});
+
 const READ = { toolCalls: [{ name: "run_read_query", arguments: { sql: "SELECT 1 AS id", rationale: "a look" } }] };
 
 describe("a question whose model settings change while it runs", () => {
