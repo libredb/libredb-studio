@@ -11,6 +11,7 @@ import {
   ROUTES_WITHOUT_A_PROVIDER,
   SRC_ROOT_DIR,
 } from "./helpers/provider-routes";
+import { settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<UserPayload | null> => ({ role: "admin", username: "admin" }));
 
@@ -170,6 +171,31 @@ describe("control 0.3: guardRoute", () => {
     const response = (guard as { response: Response }).response;
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Authentication required", code: "AUTH_REQUIRED" });
+  });
+
+  test("has the stored settings checked after the session and before the limiter", async () => {
+    const request = () => new Request("http://localhost:3000/api/db/query", { method: "POST" });
+    const guard = () => guardRoute({ route: "POST /api/db/query", bucket: "query", request: request() });
+    const before = process.env.RATE_LIMIT_QUERY_MAX;
+    // The first request spends the budget of one that the check of the second brings into force.
+    expect("session" in (await guard())).toBe(true);
+    const remove = useStoredSettings({}, () => {
+      process.env.RATE_LIMIT_QUERY_MAX = "1";
+    });
+    try {
+      const limited = await guard();
+      expect("response" in limited && limited.response.status).toBe(429);
+      expect(settingsChecks()).toBe(1);
+
+      mockGetSession.mockImplementation(async () => null);
+      const anonymous = await guard();
+      expect("response" in anonymous && anonymous.response.status).toBe(401);
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+      if (before === undefined) delete process.env.RATE_LIMIT_QUERY_MAX;
+      else process.env.RATE_LIMIT_QUERY_MAX = before;
+    }
   });
 
   test("still returns 401 when the permission_denied audit emit throws", async () => {
@@ -507,6 +533,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
     "@/lib/session-principal": "names the person a session belongs to; pure, opens nothing",
+    "@/lib/settings/values":
+      "answers a setting from the environment or the installed settings service and has that service check its own store; imports nothing at run time and opens nothing itself",
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
     "@/lib/storage/legacy-owner":
       "offers for and moves the rows earlier releases filed under an ID token's claims, in the app's own storage backend",

@@ -91,10 +91,7 @@ describe("settingsUpToDate", () => {
 
   test("waits for the check of the installed service", async () => {
     const order: string[] = [];
-    const remove = useStoredSettings({}, async () => {
-      await Promise.resolve();
-      order.push("checked");
-    });
+    const remove = useStoredSettings({}, () => order.push("checked"));
     try {
       await settingsUpToDate();
       order.push("went on");

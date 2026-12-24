@@ -12,6 +12,7 @@ import {
   type StandInOptions,
   startStandInModelServer,
 } from "../../helpers/stand-in-model-server";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => null);
 mock.module("@/lib/auth", () => ({ ...realAuth, getSession: mockGetSession }));
@@ -60,6 +61,23 @@ describe("GET /api/agent/window", () => {
 
     expect(response.status).toBe(401);
     expect(asked).toEqual([]);
+  });
+
+  test("has the stored settings checked after the session, before it reads any", async () => {
+    const remove = useStoredSettings({}, () => {
+      process.env[AGENT_ENABLED_ENV] = "false";
+    });
+    try {
+      mockGetSession.mockResolvedValue(null);
+      expect((await GET()).status).toBe(401);
+      expect(settingsChecks()).toBe(0);
+      mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
+      expect((await GET()).status).toBe(404);
+      expect(settingsChecks()).toBe(1);
+      expect(asked).toEqual([]);
+    } finally {
+      remove();
+    }
   });
 
   test("without an agent there is nothing to say about its model", async () => {

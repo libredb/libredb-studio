@@ -3,8 +3,8 @@
  *
  * It answers only what the test gave it: a text is a stored value, null is a setting the store holds nothing for, and a
  * name the test did not give is an error, so no reader is served by accident. In place of values a reason makes every
- * setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and `onCheck` runs in each of them and
- * is awaited, for a test of what comes before a check and what waits for it.
+ * setting unknown for it. It counts the calls of `upToDate()` (`settingsChecks`), and each of them runs `onCheck` a turn of
+ * the event loop later, before it resolves: what a test changes there reaches only a caller that waited for the check.
  */
 import type { EditableSettingName } from "@/lib/settings/definitions";
 import {
@@ -28,7 +28,7 @@ export function settingsChecks(): number {
 /** Installs the stand-in and answers the function that takes it off again; a second one beside it is refused. */
 export function useStoredSettings(
   stored: StoredTexts | UnknownReason,
-  onCheck: () => void | Promise<void> = () => undefined,
+  onCheck: () => void = () => undefined,
 ): () => void {
   if (holder[STORED_SETTINGS_KEY] !== undefined) throw new Error("Stored settings are installed already.");
   checks = 0;
@@ -41,7 +41,8 @@ export function useStoredSettings(
     },
     upToDate: async () => {
       checks += 1;
-      await onCheck();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      onCheck();
     },
   };
   holder[STORED_SETTINGS_KEY] = standIn;

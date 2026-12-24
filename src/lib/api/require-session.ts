@@ -9,6 +9,7 @@ import { emitAuditEvent } from "@/lib/audit";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { sessionPrincipal } from "@/lib/session-principal";
+import { settingsUpToDate } from "@/lib/settings/values";
 import { logger } from "@/lib/logger";
 
 /**
@@ -22,7 +23,7 @@ import { logger } from "@/lib/logger";
  *
  * Callers invoke this outside their own try/catch. That is safe because readSession() cannot throw:
  * a missing auth-token cookie makes it return anonymous directly, verifyJWT() degrades safely, and
- * a registry read failure answers store_unavailable (503).
+ * a registry read failure answers store_unavailable (503). settingsUpToDate() never rejects.
  *
  * The result is a discriminated union rather than the typed-error convention used elsewhere in
  * src/lib/api/errors.ts, because the success path must also return the session. The 429 body it
@@ -91,6 +92,10 @@ export async function guardRoute(opts: {
       ),
     };
   }
+
+  // The limiter below and the route after it read settings an administrator may have changed. After the session, so an
+  // anonymous request never has the store asked.
+  await settingsUpToDate();
 
   // Keyed on the session's principal, the provider's subject where it has one, since two people can
   // share a username there (src/lib/session-principal.ts). role is available but is deliberately

@@ -3,6 +3,7 @@ import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { isThreadContextEnabled, resolveAgentAvailability } from "@/lib/agent/config";
 import { operatorTuningStatus } from "@/lib/agent/model-tuning";
 import { getSession } from "@/lib/auth";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 /**
  * GET /api/agent/config — whether this server runs agents (#329 T10a; derived
@@ -84,6 +85,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   }
+  await settingsUpToDate();
 
   const isAdmin = session.role === "admin";
   const availability = await resolveAgentAvailability();

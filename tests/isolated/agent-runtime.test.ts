@@ -40,6 +40,7 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
+import { settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
@@ -77,7 +78,8 @@ const mockRunInvestigation = mock(async (runId: string, options: InvestigationCa
   return { runId, status: "succeeded", stopReason: "report-composed", turns: 1, text: "" };
 });
 
-mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
+const mockResolveLedger = mock(async () => world);
+mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: mockResolveLedger }));
 mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(mockResolveConnection),
@@ -887,6 +889,22 @@ describe("control 3.43: driveAgentRun, a failure whose text carries the connecti
         text: "",
       },
     } as never);
+  });
+
+  test("a drive has the stored settings checked before it opens the ledger", async () => {
+    await openRun("arun_outcome_checked");
+    mockResolveLedger.mockClear();
+    let openedBefore = -1;
+    const remove = useStoredSettings({}, () => {
+      openedBefore = mockResolveLedger.mock.calls.length;
+    });
+    try {
+      expect((await driveAgentRunOutcome("arun_outcome_checked")).kind).toBe("finished");
+      expect([settingsChecks(), openedBefore]).toEqual([1, 0]);
+      expect(mockResolveLedger).toHaveBeenCalled();
+    } finally {
+      remove();
+    }
   });
 
   test("a run that does not exist is thrown, since there is no connection to scrub with", async () => {

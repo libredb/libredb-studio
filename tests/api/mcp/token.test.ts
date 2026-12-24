@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
 import type { UserPayload } from "@/lib/auth";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -135,6 +136,21 @@ describe("GET /api/mcp/token", () => {
       tokenTtlDays: 30,
       visibleConnections: 1,
     });
+  });
+
+  test("has the stored settings checked after the session, before it reads the channel", async () => {
+    const remove = useStoredSettings({}, () => {
+      process.env.LIBREDB_MCP_ENABLED = "false";
+    });
+    try {
+      expect((await GET()).status).toBe(401);
+      expect(settingsChecks()).toBe(0);
+      await signIn("bob", "user");
+      expect((await (await GET()).json()).state).not.toBe("ready");
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+    }
   });
 
   test("counts the admin-only connection for an admin", async () => {

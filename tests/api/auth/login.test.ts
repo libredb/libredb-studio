@@ -4,6 +4,7 @@ import { AuthConfigError } from "@/lib/auth-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { clearTotpReplayState } from "@/lib/totp";
 import { RFC6238_SECRET } from "../../helpers/rfc6238";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 // ─── Mock @/lib/auth BEFORE importing the route ─────────────────────────────
 // oxlint-disable-next-line no-unused-vars
@@ -75,6 +76,29 @@ describe("POST /api/auth/login", () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     expect(data.role).toBe("user");
+  });
+
+  test("has the stored settings checked before its own limit, so a limit they bring holds for this request", async () => {
+    const attempt = (password: string) =>
+      POST(
+        createMockRequest("/api/auth/login", {
+          method: "POST",
+          body: { email: "admin@libredb.org", password },
+        }) as never,
+      );
+    const before = process.env.RATE_LIMIT_LOGIN_MAX;
+    expect((await attempt("wrong-password")).status).toBe(401);
+    const remove = useStoredSettings({}, () => {
+      process.env.RATE_LIMIT_LOGIN_MAX = "1";
+    });
+    try {
+      expect((await attempt("wrong-password")).status).toBe(429);
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+      if (before === undefined) delete process.env.RATE_LIMIT_LOGIN_MAX;
+      else process.env.RATE_LIMIT_LOGIN_MAX = before;
+    }
   });
 
   test("returns 401 when wrong password is provided", async () => {

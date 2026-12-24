@@ -45,6 +45,7 @@ import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { OwnConnectionsUnreadableError, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { settingsUpToDate } from "@/lib/settings/values";
 import type { QueryResult } from "@/lib/types";
 import { AgentRunDeadline } from "./deadline";
 import { agentEngineDeclarations } from "./engine-view";
@@ -202,7 +203,7 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  * @throws AgentRunServiceError when the run does not exist or has already ended.
  * @throws AgentRunUnavailableError when the run's ledger names a statement language
  *         or goal rule this build does not have, before anything is resolved or
- *         recorded: the store refuses the read, which is this function's first step.
+ *         recorded: the store refuses the read, which is the first step after the settings check.
  * @throws SeedConnectionError when the run's connection is no longer resolvable —
  *         it was removed, or the actor's role no longer reaches it, or the run reads a
  *         database (`catalog`) and the connection no longer serves catalog sessions
@@ -212,6 +213,8 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  *         addresses what the run started on (`assertRunConnectionUnchanged`).
  */
 export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOutcome> {
+  // A process nobody asked anything of can take over a run hours after it last looked at the stored settings.
+  await settingsUpToDate();
   const service = await getAgentRunService();
   const report = await service.status(runId);
   if (report === null) {

@@ -16,6 +16,7 @@ import {
 import { mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
 import { preprocessMcpPost, recordInvalidArguments } from "@/lib/mcp/preprocess";
 import { mcpHandler, mcpHandlerFor } from "@/lib/mcp/server";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ function readMcpSwitchForRequest(): McpSwitchReading {
 type Admission = { readonly authInfo: AuthInfo } | { readonly response: Response };
 
 async function admit(request: Request): Promise<Admission> {
+  await settingsUpToDate();
   const refusal = mcpOriginHostRefusal(request);
   if (refusal !== null) {
     auditMcpDenial(request, refusal.reason);
