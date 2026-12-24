@@ -8,7 +8,7 @@
 import { isLinkLocalLiteral } from "@/lib/db/http/egress-policy";
 import { httpAddress, withoutTrailingSlashes } from "@/lib/llm/model-defaults";
 import type { NumberControl } from "./answer";
-import { type ControlledSettingName, controlOf } from "./definitions";
+import { controlOf, type EditableSettingName } from "./definitions";
 import { SETTING_TEXT_MAX } from "./document";
 
 export { SETTING_TEXT_MAX };
@@ -19,7 +19,7 @@ export type Accepted = { readonly text: string } | { readonly problem: string };
  * Characters a person does not see, or that turn the direction of the text round them, so that a text reads as another
  * one. A file name may hold some of them (src/lib/api/object-download.ts), such as the joiner inside an emoji.
  */
-export const UNSEEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+const UNSEEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /** A key goes into a header of a request, which holds no other character. */
 const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
@@ -98,6 +98,8 @@ const DOTS = /^(?:\.|%2e)+$/i;
 /** The name of a model. Every version of the settings holds it again, so it is shorter than other texts may be. */
 function acceptedModelName(typed: string): Accepted {
   if (typed.length > MODEL_NAME_MAX) return { problem: `This name is longer than ${MODEL_NAME_MAX} characters.` };
+  // An address can hold a password, and the name of a model is shown.
+  if (typed.includes("://")) return { problem: "Type the name of a model, not an address." };
   // A path also ends at a `?` and a `#`.
   if (typed.split(/[/\\?#]/).some((part) => DOTS.test(part))) {
     return { problem: "A model's name has no part that is only dots." };
@@ -106,7 +108,7 @@ function acceptedModelName(typed: string): Accepted {
 }
 
 /** `text` as it is stored, the space around it left out, or what is wrong with it. */
-export function acceptedText(name: ControlledSettingName, text: string): Accepted {
+export function acceptedText(name: EditableSettingName, text: string): Accepted {
   const typed = text.trim();
   if (typed === "") return { problem: "Type a value, or use the default." };
   if (typed.length > SETTING_TEXT_MAX) return TOO_LONG;

@@ -5,13 +5,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { resolveConfig } from "@/lib/llm/utils/config";
-import type { ModelSettingName, StoredSettingName } from "@/lib/settings/definitions";
+import type { EditableSettingName } from "@/lib/settings/definitions";
 import { sealModelKey, type StoredRecord } from "@/lib/settings/model-key";
 import { judgeStoredText, lockOf, storedSource } from "@/lib/settings/stored-source";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { settingSource } from "@/lib/settings/values";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { setEgressFlag } from "../../../helpers/egress-flag";
+import type { ModelSettingName } from "../../../helpers/stored-settings";
 
 const K = "LLM_API_KEY";
 const P = "LLM_PROVIDER";
@@ -34,7 +35,7 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
-function recordOf(values: Partial<Record<StoredSettingName, string>>, key?: string): StoredRecord {
+function recordOf(values: Partial<Record<EditableSettingName, string>>, key?: string): StoredRecord {
   if (key === undefined) return { values, secrets: {}, sealed: {} };
   const { sealed, digest } = sealModelKey(key, values);
   return { values, secrets: { [K]: digest }, sealed: { [K]: sealed } };
@@ -202,7 +203,7 @@ describe("a stored value behind the environment", () => {
 describe("with the private network guard on", () => {
   beforeEach(() => setEgressFlag("true"));
 
-  const address = (values: Partial<Record<StoredSettingName, string>>) =>
+  const address = (values: Partial<Record<EditableSettingName, string>>) =>
     settingSource(storedSource(recordOf(values)))(U);
 
   test("a stored provider without an address of its own on the internet needs one in the environment", () => {

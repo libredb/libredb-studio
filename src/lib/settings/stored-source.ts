@@ -7,13 +7,13 @@
  */
 import { EGRESS_VARIABLE, egressDecision } from "@/lib/db/egress-decision";
 import { acceptedText } from "./accepted";
-import { type ControlledSettingName, isMcpSetting, type StoredSettingName } from "./definitions";
+import { type EditableSettingName, isMcpSetting, type StoredSettingName } from "./definitions";
 import { readModelKey, type StoredRecord } from "./model-key";
 import { unknownSettingSentence } from "./unknown";
 import { environmentText, lockedBy, type SettingReading, type SettingSource } from "./values";
 
 /** The variable that keeps a stored value of `name` out of force, or null. */
-export function lockOf(name: StoredSettingName): string | null {
+export function lockOf(name: EditableSettingName): string | null {
   return lockedBy(name) ?? (name === "LLM_API_URL" && egressDecision().blocksPrivateHosts ? EGRESS_VARIABLE : null);
 }
 
@@ -41,7 +41,7 @@ export interface StoredText {
  * The one judgement of a stored text. A save stores the accepted text, so another spelling of it is not used: the
  * reader, the guard and the destination of the key could each take it for something else.
  */
-export function judgeStoredText(name: ControlledSettingName, text: string): StoredText {
+export function judgeStoredText(name: EditableSettingName, text: string): StoredText {
   const accepted = acceptedText(name, text);
   if ("problem" in accepted) return { text: null, problem: accepted.problem };
   return { text: accepted.text, problem: accepted.text === text ? null : unknownSettingSentence(name, "invalid") };

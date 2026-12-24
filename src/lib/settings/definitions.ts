@@ -52,36 +52,42 @@ const DEFINITIONS = {
     label: "Model provider",
     help: "Which kind of model service Studio talks to.",
     class: "identity",
+    control: { kind: "choice", values: PROVIDERS },
   },
   LLM_API_KEY: {
     group: "ai",
     label: "API key",
     help: "Key that Studio sends to the model provider.",
     class: "secret",
+    control: { kind: "secret" },
   },
   LLM_MODEL: {
     group: "ai",
     label: "Model",
     help: "Name of the model that the agent and the AI features ask.",
     class: "public",
+    control: { kind: "text" },
   },
   LLM_API_URL: {
     group: "ai",
     label: "API address",
     help: "Address of the model service, for a proxy or a server of your own.",
     class: "identity",
+    control: { kind: "address" },
   },
   LLM_MODEL_EFFORT: {
     group: "ai",
     label: "Reasoning effort",
     help: "How much an OpenAI model reasons before it answers.",
     class: "public",
+    control: { kind: "choice", values: LLM_MODEL_EFFORTS },
   },
   LLM_CONTEXT_WINDOW: {
     group: "ai",
     label: "Context window",
     help: "The most tokens of the model's context the agent may count on.",
     class: "public",
+    control: { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
   },
   LIBREDB_AGENT_ENABLED: {
     group: "agent",
@@ -909,10 +915,6 @@ export type EditableSettingName = {
   [Name in SettingName]: (typeof DEFINITIONS)[Name] extends { readonly control: SettingControl } ? Name : never;
 }[SettingName];
 
-/** The settings of the AI model. The store may hold them, but the page does not edit them yet. */
-export type ModelSettingName =
-  "LLM_PROVIDER" | "LLM_API_KEY" | "LLM_MODEL" | "LLM_API_URL" | "LLM_MODEL_EFFORT" | "LLM_CONTEXT_WINDOW";
-
 /** The settings of MCP, which the store may hold as well. */
 export type McpSettingName =
   "LIBREDB_MCP_ENABLED" | "LIBREDB_MCP_URL" | "LIBREDB_MCP_TOKEN_LABEL" | "LIBREDB_MCP_TOKEN_TTL_DAYS";
@@ -929,29 +931,16 @@ export function isMcpSetting(name: string): name is McpSettingName {
   return MCP_SETTINGS.has(name);
 }
 
-/** A setting whose control says how its value is edited, and so what a stored text may be. */
-export type ControlledSettingName = EditableSettingName | ModelSettingName;
-
 /** A setting the store may hold. */
-export type StoredSettingName = ControlledSettingName | McpSettingName;
+export type StoredSettingName = EditableSettingName | McpSettingName;
 
 /** The control of each setting the page edits. */
 export const EDITABLE_SETTINGS: ReadonlyMap<EditableSettingName, SettingControl> = new Map(
   SETTINGS.flatMap(({ name, control }) => (control === undefined ? [] : [[name as EditableSettingName, control]])),
 );
 
-/** How the settings of the model are edited, apart from the list because the page does not edit them yet. */
-const MODEL_CONTROLS: Readonly<Record<ModelSettingName, SettingControl>> = {
-  LLM_PROVIDER: { kind: "choice", values: PROVIDERS },
-  LLM_API_KEY: { kind: "secret" },
-  LLM_MODEL: { kind: "text" },
-  LLM_API_URL: { kind: "address" },
-  LLM_MODEL_EFFORT: { kind: "choice", values: LLM_MODEL_EFFORTS },
-  LLM_CONTEXT_WINDOW: { kind: "number", min: 1, max: null, zero: null, unit: "tokens" },
-};
-
-export function controlOf(name: ControlledSettingName): SettingControl {
-  return isEditableSetting(name) ? DEFINITIONS[name].control : MODEL_CONTROLS[name];
+export function controlOf(name: EditableSettingName): SettingControl {
+  return DEFINITIONS[name].control;
 }
 
 export function isEditableSetting(name: string): name is EditableSettingName {

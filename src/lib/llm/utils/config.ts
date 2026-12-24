@@ -3,7 +3,7 @@
  * The model settings, from the environment and then the stored settings, and the default configuration
  */
 
-import type { ModelSettingName } from "@/lib/settings/definitions";
+import type { EditableSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { readSetting, type SettingSource } from "@/lib/settings/values";
 import {
@@ -28,7 +28,7 @@ export { DEFAULT_API_URLS, DEFAULT_MODELS, DEFAULT_PROVIDER, httpAddress };
  * @throws LLMConfigError with the reason `settings_unknown` where a stored value is not known. A default in its place
  *         could send a question, or the key, to a server nobody chose.
  */
-function settingText(source: SettingSource, name: ModelSettingName): string | undefined {
+function settingText(source: SettingSource, name: EditableSettingName): string | undefined {
   const reading = source(name);
   if (reading.from === "unknown") {
     throw new LLMConfigError(unknownSettingSentence(name, reading.reason), undefined, "settings_unknown");
@@ -42,12 +42,12 @@ export function providerInEffect(source: SettingSource = readSetting): LLMProvid
   return providerOf("text" in reading ? reading.text : undefined);
 }
 
-/** The provider `text` names, with an error line for a name Studio does not know. */
+/** The provider `text` names, with an error line for a name Studio does not know. Admin, Settings shows the name itself. */
 function resolveProvider(text: string | undefined): LLMProviderType {
   const provider = providerOf(text);
   const named = text?.toLowerCase();
   if (named !== undefined && named !== provider) {
-    console.error(`[LLM] Invalid provider "${named}", falling back to "${DEFAULT_PROVIDER}"`);
+    console.error(`[LLM] LLM_PROVIDER names no provider Studio knows, falling back to "${DEFAULT_PROVIDER}"`);
   }
   return provider;
 }

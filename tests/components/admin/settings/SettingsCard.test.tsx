@@ -20,6 +20,7 @@ import {
   settingsRecord,
   settingRow,
   signInLimitRow,
+  storedValue,
   UPLOAD,
 } from "../../../helpers/settings-answer";
 
@@ -123,14 +124,31 @@ describe("a field", () => {
     expect(described(field("Largest download")).join()).not.toContain("Saved now");
   });
 
-  test("a stored value this version cannot use is shown with the reason", async () => {
-    const problem = "The stored value of OBJECT_UPLOAD_MAX_BYTES cannot be used.";
-    const rows = limitRows({ saved: { [UPLOAD]: "2 GiB" } }).map((row) =>
-      row.name === UPLOAD ? { ...row, problem } : row,
-    );
-    const { field } = await card(over(rows));
-    expect(field("Largest upload").value).toBe("2 GiB");
+  test("a stored value this version cannot use is not shown, with the reason", async () => {
+    const problem = "Studio cannot use the stored value, and does not show it.";
+    const stored = storedValue({ valueLeftOut: "its value cannot be used.", inForce: false });
+    const rows = limitRows().map((row) => (row.name === UPLOAD ? { ...row, stored, problem } : row));
+    const { field, save } = await card(over(rows));
+    expect(field("Largest upload").value).toBe("");
     expect(described(field("Largest upload"))).toContain(problem);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("a stored value in another spelling is shown as a save stores it, and can be saved as it is shown", async () => {
+    const problem = "The stored value of OBJECT_UPLOAD_MAX_BYTES cannot be used.";
+    const rows = limitRows({ saved: { [UPLOAD]: "5" } }).map((row) =>
+      row.stored === null ? row : { ...row, problem, stored: { ...row.stored, inForce: false } },
+    );
+    const { field, form, save, sent, notice } = await card(over(rows), {
+      json: over(limitRows({ saved: { [UPLOAD]: "5" } }), 4),
+    });
+    expect(field("Largest upload").value).toBe("5");
+    expect(described(field("Largest upload"))).toContain(problem);
+    expect(save.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.submit(form);
+    await waitFor(() => expect(notice.textContent).toBe("Saved. Version 4 is in force."));
+    expect(sent).toEqual([{ baseVersion: 3, set: { [UPLOAD]: "5" }, unset: [] }]);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
   });
 });
 

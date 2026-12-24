@@ -97,6 +97,7 @@ const FORBIDDEN_MODULES = [
 /** What holds or answers the settings of this server, and loads more than the environment to do it. */
 const SETTINGS_MODULES = [
   "src/lib/settings/screen.ts",
+  "src/lib/settings/change.ts",
   "src/lib/settings/save.ts",
   "src/lib/settings/validate.ts",
   "src/lib/settings/warnings.ts",

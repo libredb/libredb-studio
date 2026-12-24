@@ -20,6 +20,7 @@ import {
   SettingsConflict,
   type SettingsStore,
   type SettingsVersionRow,
+  type SettingsWrite,
   type StoredSettings,
 } from "@/lib/storage/types";
 import { readDocument, type SettingsDocument, shownValues } from "./document";
@@ -70,9 +71,9 @@ export interface SettingsChange {
   /** The complete values and digests of the new version. */
   readonly values: Readonly<Record<string, string>>;
   readonly secrets: Readonly<Record<string, string>>;
-  /** The sealed texts to insert or replace, by name, and the names whose sealed text goes. */
-  readonly seal: Readonly<Record<string, string>>;
-  readonly remove: readonly string[];
+  /** The sealed texts to insert or replace, by name, and what goes of those that are stored. */
+  readonly seal: SettingsWrite["seal"];
+  readonly remove: SettingsWrite["remove"];
 }
 
 export type WriteOutcome =

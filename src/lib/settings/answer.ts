@@ -38,20 +38,23 @@ export interface NumberControl {
   readonly reason?: { readonly below?: string; readonly above?: string };
 }
 
-/** What the server store holds of one setting. */
+/** What the server store holds of one setting. Of a secret it says only that there is one: both texts are null. */
 export interface StoredValue {
-  /** What the newest record in the store says, in force or not; null where it says nothing that can be shown. */
+  /**
+   * What the newest record in the store says, in force or not, as a save would store it; null where it says nothing a
+   * save would take. So it can differ from the text that is stored, which is then not in force.
+   */
   readonly value: string | null;
   /**
-   * Why `value` cannot be saved again as it stands, from "its value ..." to the full stop, or null, also where there is
-   * no value: it is not shown, or this version does not take it.
+   * Why a save cannot take over what the record says, from "its value ..." to the full stop, or null, also where it says
+   * nothing or the setting is a secret.
    */
   readonly valueLeftOut: string | null;
   /** What the record this Studio holds says, which is the same one unless the newest is refused. */
   readonly held: string | null;
   /** The same of `held`. */
   readonly heldLeftOut: string | null;
-  /** Whether `held` is the value in force: false behind a variable, and for a text this version cannot use. */
+  /** Whether what is held is in force: false behind a variable, and for a text or a key this version cannot use. */
   readonly inForce: boolean;
 }
 
@@ -73,8 +76,8 @@ export interface SettingRow {
   readonly source: "environment" | "store" | "generated" | "launcher" | "default" | "unset" | "unknown";
   /**
    * The value the server was given, which its reader may refuse, limit or ignore, or the default. Null for a secret, for
-   * a setting with no value or an unknown one, and for a set value the page may not show, because it may hold a password
-   * or a key or was stored with characters nobody sees: the last is the only row that is set, not secret and null.
+   * a setting with no value or an unknown one, and for a set value that is not shown, because it may hold a
+   * password or a key or because a save would not take it: the last is the only row that is set, not secret and null.
    */
   readonly value: string | null;
   /** Whether the server was given a value, in its environment or on the page; a blank one counts as none. */
@@ -89,7 +92,10 @@ export interface SettingRow {
   readonly control: SettingControl | null;
   /** The variable that keeps a value saved on the page out of force, or null. */
   readonly lockedBy: string | null;
-  /** Null where neither the newest record nor the one this Studio holds names the setting. */
+  /**
+   * Null where neither the newest record nor the one this Studio holds names the setting. Over a refused record a secret
+   * has one also where only its sealed text is in the store.
+   */
   readonly stored: StoredValue | null;
   /** Why the value has no effect on this server, cannot be used or is not known, as a full sentence, or null. */
   readonly problem: string | null;
@@ -123,9 +129,17 @@ export interface SettingsRecord {
   readonly unknownNames: readonly string[];
 }
 
+/** Whether a feature works on this server, asked of the code the feature itself asks. */
+export interface FeatureState {
+  readonly on: boolean;
+  /** What is missing or keeps it off, or null while it is on. */
+  readonly sentence: string | null;
+}
+
 /** Something about the store an administrator should know. It never holds up a save. */
 export interface SettingsWarning {
-  readonly id: "store-role" | "store-role-unchecked" | "seed-role" | "seed-role-unchecked" | "not-persistent";
+  readonly id:
+    "store-role" | "store-role-unchecked" | "seed-role" | "seed-role-unchecked" | "key-beside-store" | "not-persistent";
   readonly sentence: string;
 }
 
@@ -134,8 +148,16 @@ export interface SettingsAnswer {
   /** Why nothing can be saved on this server, or null. */
   readonly readOnly: { readonly reason: SettingsReadOnlyReason; readonly sentence: string } | null;
   readonly record: SettingsRecord;
-  /** Whether this session's sign-in is recent enough to decide about a refused record. */
+  /**
+   * Whether this session's sign-in is recent enough to decide about a refused record, and to change the model's key, its
+   * provider or its address.
+   */
   readonly signedInRecently: boolean;
+  /**
+   * The AI model, as a question asks it, and the agent, as GET /api/agent/config tells an administrator. Both also name a
+   * variable no call can succeed with, and the agent a context window it does not start with.
+   */
+  readonly states: { readonly ai: FeatureState; readonly agent: FeatureState };
   /** Empty on a server where nothing can be saved. */
   readonly warnings: readonly SettingsWarning[];
   readonly settings: readonly SettingRow[];
@@ -168,7 +190,7 @@ export interface SettingsRefusal {
   readonly reason: SettingsRefusalReason;
   /** With `settings-invalid`: a sentence for each name, none where the body itself could not be read. */
   readonly problems?: Readonly<Record<string, string>>;
-  /** With `settings-locked`: the names a variable locks. */
+  /** With `settings-locked`: the names a variable of the environment locks, their own or another one. */
   readonly names?: readonly string[];
   /** With `settings-conflict`, the version the store is at; with `settings-store-unavailable`, the one that is saved. */
   readonly version?: number;

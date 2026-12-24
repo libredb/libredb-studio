@@ -338,7 +338,8 @@ describe("control 3.52: a save that is refused writes nothing", () => {
 
   test("more names than the page has settings, set and cleared ones together", async () => {
     const unreadable: SettingsRefusal = { error: "Invalid request body", reason: "settings-invalid", problems: {} };
-    const event = { reason: "settings_invalid", target: "version unknown" } as const;
+    const count = `${EDITABLE_SETTINGS.size + 1} unknown names`;
+    const event = { reason: "settings_invalid", target: "version 0", settings: count } as const;
     const names = Array.from({ length: EDITABLE_SETTINGS.size + 1 }, (_, index) => `NAME_${index}`);
     const setting = (some: string[]) => Object.fromEntries(some.map((name) => [name, "5"]));
     for (const more of [
@@ -695,6 +696,19 @@ describe("control 3.52: deciding about a record that is not in force", () => {
     expect(store.sealed).toEqual({});
     expect(newest().changed.filter((name) => name !== UPLOAD)).toEqual(["LATER_KEY"]);
     expect(events().at(-1)?.settings).toEndWith("1 unknown name");
+  });
+
+  test("starting over removes the rows the store hands over none of, and a plain save removes none of them", async () => {
+    const read = store.readNewestSettings.bind(store);
+    // Too long together, as src/lib/storage/settings-row.ts bounds them.
+    spies.push(spyOn(store, "readNewestSettings").mockImplementation(async () => ({ ...(await read()), sealed: {} })));
+    const sealed = { LATER_KEY: "sealed", OTHER_KEY: "sealed" };
+    store.sealed = { ...sealed };
+    await saved({ baseVersion: 0, set: { [UPLOAD]: "5" } });
+    expect(store.sealed).toEqual(sealed);
+    store.rows = [changedOutsideStudio(store.rows[0], '"5"', '"6"')];
+    await saved({ baseVersion: 1, startOver: true });
+    expect(store.sealed).toEqual({});
   });
 
   test("the secrets of an earlier genuine record are named, also without a sealed row", async () => {

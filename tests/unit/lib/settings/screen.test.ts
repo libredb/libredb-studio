@@ -312,7 +312,8 @@ describe("a rate limit of the environment", () => {
     process.env.RATE_LIMIT_QUERY_MAX = `12:${randomUUID()}@example.com`;
     expect(await row("RATE_LIMIT_QUERY_MAX")).toMatchObject({
       value: null,
-      problem: "Studio cannot use this value, and does not show it, because it may hold a password or a key.",
+      problem:
+        "Studio cannot use the value of RATE_LIMIT_QUERY_MAX, and does not show it, because it may hold a password or a key.",
     });
   });
 });

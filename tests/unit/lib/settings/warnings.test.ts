@@ -13,6 +13,8 @@ const ROLE_UNCHECKED = "Studio could not check the rights of the role in STORAGE
 const SEEDS_UNCHECKED = "Studio could not check whether a seed connection signs in with the store's role.";
 const EPHEMERAL =
   "Saved settings may not survive: LIBREDB_DATA_PERSISTENCE is ephemeral. Keep the data directory on a volume that lasts, then set the variable to persistent.";
+const KEY_BESIDE =
+  "The key that opens the store lies in the same directory as the store. Whoever copies that directory can read the saved API key.";
 const sharesRole = (name: string) =>
   `The seed connection ${name} may sign in with the store's role. Give it a role of its own.`;
 const notChecked = (name: string) =>
@@ -162,20 +164,41 @@ describe("a seed connection", () => {
   });
 });
 
+/** Has the boot take the session secret from the environment, or make one in the bootstrap file. */
+function boot(secret: string | undefined): void {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-warnings-"));
+  const quiet = spyOn(console, "log").mockImplementation(() => undefined);
+  process.env.STORAGE_SQLITE_PATH = path.join(directory, "storage.db");
+  if (secret === undefined) delete process.env.JWT_SECRET;
+  else process.env.JWT_SECRET = secret;
+  bootstrapAuth();
+  quiet.mockRestore();
+  fs.rmSync(directory, { recursive: true });
+}
+
+test("a key beside the store it opens: only for a store that is a file, and a key the first start made", async () => {
+  process.env.STORAGE_PROVIDER = "sqlite";
+  expect(await settingsWarnings(null)).toEqual([]);
+  boot(undefined);
+  expect(await settingsWarnings(null)).toEqual([{ id: "key-beside-store", sentence: KEY_BESIDE }]);
+  process.env.STORAGE_ENCRYPTION_KEY = "";
+  expect(await sentences()).toEqual([KEY_BESIDE]);
+  process.env.LIBREDB_DATA_PERSISTENCE = "ephemeral";
+  expect(await sentences()).toEqual([KEY_BESIDE, EPHEMERAL]);
+  delete process.env.LIBREDB_DATA_PERSISTENCE;
+
+  process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+  expect(await sentences()).toEqual([]);
+  delete process.env.STORAGE_ENCRYPTION_KEY;
+  process.env.STORAGE_PROVIDER = "postgres";
+  expect(await sentences()).toEqual([]);
+  process.env.STORAGE_PROVIDER = "sqlite";
+  boot(randomUUID());
+  expect(await sentences()).toEqual([]);
+});
+
 describe("a data directory that may not last", () => {
   const warned = async () => (await sentences()).includes(EPHEMERAL);
-
-  /** Has the boot take the session secret from the environment, or make one in the bootstrap file. */
-  function boot(secret: string | undefined): void {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-warnings-"));
-    const quiet = spyOn(console, "log").mockImplementation(() => undefined);
-    process.env.STORAGE_SQLITE_PATH = path.join(directory, "storage.db");
-    if (secret === undefined) delete process.env.JWT_SECRET;
-    else process.env.JWT_SECRET = secret;
-    bootstrapAuth();
-    quiet.mockRestore();
-    fs.rmSync(directory, { recursive: true });
-  }
 
   test("matters to a store in it", async () => {
     process.env.STORAGE_PROVIDER = "sqlite";

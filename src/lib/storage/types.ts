@@ -672,8 +672,11 @@ export interface SettingsWrite {
   readonly signature: string;
   /** The sealed values to insert or replace, by name. */
   readonly seal: Readonly<Record<string, string>>;
-  /** The names whose sealed value goes; a name in `seal` too ends removed. */
-  readonly remove: readonly string[];
+  /**
+   * The names whose sealed value goes, or `allBut` for every row but the ones it names, which reaches those too that
+   * `readNewestSettings` hands over none of. A sealed name that goes ends removed.
+   */
+  readonly remove: readonly string[] | { readonly allBut: readonly string[] };
 }
 
 /** A save on a base that is not the highest version, which is `version`. Nothing was written. */
@@ -688,7 +691,7 @@ export class SettingsConflict extends Error {
  * The deployment's settings (docs/STORAGE.md, "The settings tables"). The store judges no document and no signature: it
  * hands back the text it was given. Versions start at 1, and a row at 0 or below, which Studio never writes, is not
  * read. A sealed value is sealed by the caller, so the credential decorator forwards every method unchanged. No sealed
- * row goes by itself: `readNewestSettings` shows all of them, and a save names the ones to remove.
+ * row goes by itself: `readNewestSettings` shows all of them, and a save says which ones go.
  *
  * On PostgreSQL each read rejects when its statement has no answer after 2 seconds. Getting a connection, a new one or a
  * free one, comes before that and has no limit. A `limit` or a `version` that is no whole number from 1 to

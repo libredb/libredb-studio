@@ -1976,6 +1976,14 @@ describe("PostgresStorageProvider", () => {
       ],
       [["C_NAME"]],
     ]);
+    expect(client.statements[6].sql).toBe("DELETE FROM settings_secrets WHERE name = ANY($1::text[])");
+
+    const others = scriptedClient((sql) => (sql.includes("MAX(version)") ? { rows: [{ version: "2" }] } : {}));
+    await provider.saveSettings({ base: 2, document: "d", signature: "s", seal, remove: { allBut: ["A_NAME"] } });
+    expect(others.statements[6]).toMatchObject({
+      sql: "DELETE FROM settings_secrets WHERE name <> ALL($1::text[])",
+      params: [["A_NAME"]],
+    });
   });
 
   test("saveSettings on another base rolls back and writes nothing, and one with no version after it sends nothing", async () => {

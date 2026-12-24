@@ -1,16 +1,11 @@
 /**
  * Where a setting's value comes from (src/lib/settings/values.ts): the environment, then the stored settings, then the
  * reader's default. Each case runs over every setting the store may hold: those the page edits, so a new one joins by
- * itself, those of the model and those of MCP.
+ * itself, and those of MCP.
  */
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  EDITABLE_SETTINGS,
-  type McpSettingName,
-  type ModelSettingName,
-  type StoredSettingName,
-} from "@/lib/settings/definitions";
+import { EDITABLE_SETTINGS, type McpSettingName, type StoredSettingName } from "@/lib/settings/definitions";
 import { unknownSettingSentence } from "@/lib/settings/unknown";
 import {
   environmentText,
@@ -36,25 +31,17 @@ const SENTENCES: Readonly<Record<UnknownReason, (name: string) => string>> = {
   "key-gone": () =>
     "The saved key is not the one that was saved with these settings, so Studio does not send it. An administrator can type it again or remove it on Admin, Settings.",
   "address-held": () =>
-    "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL.",
+    "DB_HTTP_BLOCK_PRIVATE_HOSTS is on, so the address of the model has to be in the environment of the server, as LLM_API_URL. With gemini or openai, an administrator can clear the stored address on Admin, Settings instead.",
 };
 const REASONS = Object.keys(SENTENCES) as UnknownReason[];
 
-const MODEL: readonly ModelSettingName[] = [
-  "LLM_PROVIDER",
-  "LLM_API_KEY",
-  "LLM_MODEL",
-  "LLM_API_URL",
-  "LLM_MODEL_EFFORT",
-  "LLM_CONTEXT_WINDOW",
-];
 const MCP: readonly McpSettingName[] = [
   "LIBREDB_MCP_ENABLED",
   "LIBREDB_MCP_URL",
   "LIBREDB_MCP_TOKEN_LABEL",
   "LIBREDB_MCP_TOKEN_TTL_DAYS",
 ];
-const STORED: readonly StoredSettingName[] = [...new Set([...EDITABLE_SETTINGS.keys(), ...MODEL, ...MCP])];
+const STORED: readonly StoredSettingName[] = [...new Set([...EDITABLE_SETTINGS.keys(), ...MCP])];
 const VARIABLES: readonly string[] = [...STORED, MCP_DEFAULT_URL_ENV];
 
 const before = new Map(VARIABLES.map((name) => [name, process.env[name]]));
@@ -72,7 +59,7 @@ afterEach(() => {
   }
 });
 
-describe.each([...STORED])("%s", (name) => {
+describe.each(STORED)("%s", (name) => {
   test("the environment wins over the store, unchanged", () => {
     remove = useStoredSettings({ [name]: "7" });
     process.env[name] = " 5 ";
@@ -188,7 +175,7 @@ describe("the model's key, provider and address", () => {
 
   test("a blank variable locks nothing", () => {
     process.env[KEY] = "  ";
-    for (const name of MODEL) expect(lockedBy(name)).toBeNull();
+    for (const name of STORED) expect(lockedBy(name)).toBeNull();
   });
 });
 

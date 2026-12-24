@@ -490,6 +490,7 @@ A variable set in the environment always wins over a stored value.
 - `settings_secrets` holds the current sealed value of each secret setting, by the setting's name.
   Replacing a secret overwrites its row and removing it deletes the row, so no version holds a secret.
   Each value opens only for its name and destination ([Where a sealed value opens](#where-a-sealed-value-opens)).
+  A decision about a record that is not in force also deletes every row the new version does not name, those too long to be read included.
   Nothing else removes a row here, so whoever deletes versions with SQL leaves the sealed values in place.
 
 The signature's key is derived from the same `STORAGE_ENCRYPTION_KEY` or `JWT_SECRET` as the key that seals credentials ([The key](#the-key)).
@@ -787,7 +788,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - The connection survives; only the unreadable fields are left out, so the password box is empty.
 - The server log names each value: `Stored connection secrets could not be decrypted: N field(s) were omitted: <id> <field> (unopenable), ...`.
 - Nothing is deleted by the read.
-- Stored settings are not in force under the new key ([The settings tables](#the-settings-tables)): an administrator has to confirm them, and a stored secret has to be typed again.
+- Stored settings are not in force under the new key ([The settings tables](#the-settings-tables)): an administrator has to confirm them, and a stored secret, such as the API key of the AI model, has to be typed again.
 - An account with a second factor cannot sign in with its password until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.

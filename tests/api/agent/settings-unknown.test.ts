@@ -233,7 +233,9 @@ test("a request to an agent that is off prints the line about a misspelled provi
   const printed = spyOn(console, "error").mockImplementation(() => {});
   try {
     expect((await conversations.GET(get("conversations"))).status).toBe(404);
-    expect(printed.mock.calls.filter(([line]) => String(line).includes("Invalid provider"))).toHaveLength(1);
+    expect(printed.mock.calls.filter(([line]) => String(line).includes("LLM_PROVIDER names no provider"))).toHaveLength(
+      1,
+    );
   } finally {
     printed.mockRestore();
   }

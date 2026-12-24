@@ -1,7 +1,8 @@
 /**
  * What an administrator should know about the store before relying on settings saved in it: a role with more rights than
- * the store needs, a seed connection that signs in with that role, and a store that may be gone after a restart. What
- * could not be checked is said and never taken for fine. No sentence holds an address, and no warning holds up a save.
+ * the store needs, a seed connection that signs in with that role, the key of the store in the same directory as the
+ * store, and a store that may be gone after a restart. What could not be checked is said and never taken for fine. No
+ * sentence holds an address, and no warning holds up a save.
  */
 import { parse } from "pg-connection-string";
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
@@ -13,12 +14,17 @@ import { storagePoolConfig } from "@/lib/storage/pool-config";
 import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { SettingsStore } from "@/lib/storage/types";
 import type { SettingsWarning } from "./answer";
-
-const WAIT_MS = 2000;
+import { WAIT_MS, within } from "./wait";
 
 const SEEDS_UNCHECKED: SettingsWarning = {
   id: "seed-role-unchecked",
   sentence: "Studio could not check whether a seed connection signs in with the store's role.",
+};
+
+const KEY_BESIDE_STORE: SettingsWarning = {
+  id: "key-beside-store",
+  sentence:
+    "The key that opens the store lies in the same directory as the store. Whoever copies that directory can read the saved API key.",
 };
 
 /** Who signs in where. A port nobody wrote is null: which one it stands for is the engine's to say. */
@@ -30,19 +36,6 @@ interface SignIn {
 
 /** The sign-in of a seed: null too for a host or a user its address leaves to the driver. */
 type SeedSignIn = { readonly [part in keyof SignIn]: SignIn[part] | null };
-
-/** What `asked` answers, or a rejection once `waitMs` have passed. */
-async function within<T>(asked: Promise<T>, waitMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`No answer within ${waitMs} ms`)), waitMs);
-  });
-  try {
-    return await Promise.race([asked, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function roleWarning(
   store: Pick<SettingsStore, "storeRoleIsSuperuser"> | null,
@@ -131,13 +124,18 @@ async function seedWarnings(waitMs: number): Promise<readonly SettingsWarning[]>
   return warnings;
 }
 
+/** Whether the key that opens the store is the one the first start made, which lies in the data directory. */
+function keyInDataDirectory(): boolean {
+  return !process.env.STORAGE_ENCRYPTION_KEY && authSecretOrigins()?.jwtSecret === "bootstrap-file";
+}
+
 /** Whether the store, or the key that opens it, lies in a data directory declared not to outlive the container. */
 function mayNotLast(): boolean {
   const persistence = dataPersistenceSetting();
   if (!("value" in persistence) || persistence.value !== "ephemeral") return false;
   // The store replicas do not share is a file in that directory.
   if (!storageSharedByReplicas()) return true;
-  return !process.env.STORAGE_ENCRYPTION_KEY && authSecretOrigins()?.jwtSecret === "bootstrap-file";
+  return keyInDataDirectory();
 }
 
 /** The warnings for a server that stores settings in `store`, null for one that is known not to answer. */
@@ -154,8 +152,8 @@ export async function settingsWarnings(
         },
       ]
     : [];
-  // A file is signed in to by nobody.
-  if (!storageSharedByReplicas()) return last;
+  // A file is signed in to by nobody. It lies in the data directory, and with it a key that the first start made.
+  if (!storageSharedByReplicas()) return keyInDataDirectory() ? [KEY_BESIDE_STORE, ...last] : last;
   const roles = await Promise.all([roleWarning(store, waitMs), seedWarnings(waitMs)]);
   return [...roles.flat(), ...last];
 }

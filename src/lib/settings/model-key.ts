@@ -8,7 +8,7 @@
 import { addressIdentity, providerOf } from "@/lib/llm/model-defaults";
 import type { SettingDestination } from "@/lib/storage/envelope-binding";
 import { openSetting, sealedDigest, sealSetting } from "@/lib/storage/settings-record";
-import type { ModelSettingName } from "./definitions";
+import type { EditableSettingName } from "./definitions";
 import { environmentText, type SettingReading } from "./values";
 
 /** What the store holds, once its signature was checked. */
@@ -21,7 +21,7 @@ export interface StoredRecord {
   readonly sealed: Readonly<Record<string, string>>;
 }
 
-const KEY = "LLM_API_KEY" satisfies ModelSettingName;
+export const MODEL_KEY = "LLM_API_KEY" satisfies EditableSettingName;
 
 /**
  * The provider and the address a key saved with these values is for, with the environment before them as a request has
@@ -47,16 +47,20 @@ export function sealModelKey(
   key: string,
   values: StoredRecord["values"],
 ): { readonly sealed: string; readonly digest: string } {
-  return sealSetting({ name: KEY, value: key, destination: modelDestination(values) });
+  return sealSetting({ name: MODEL_KEY, value: key, destination: modelDestination(values) });
+}
+
+/** Whether the record names a key and the sealed text beside it is that one, for whatever place it was sealed. */
+function namesKeyBeside({ secrets, sealed }: Pick<StoredRecord, "secrets" | "sealed">): boolean {
+  const row = sealed[MODEL_KEY];
+  return row !== undefined && sealedDigest(row) === secrets[MODEL_KEY];
 }
 
 /** The stored key, opened at each call: Studio keeps the text nowhere. */
-export function readModelKey({ values, secrets, sealed }: StoredRecord): SettingReading {
-  const digest = secrets[KEY];
-  if (digest === undefined) return { from: "default" };
-  const row = sealed[KEY];
+export function readModelKey(record: StoredRecord): SettingReading {
+  if (record.secrets[MODEL_KEY] === undefined) return { from: "default" };
   // Before it is opened, since an older key of the same place would open.
-  if (row === undefined || sealedDigest(row) !== digest) return { from: "unknown", reason: "key-gone" };
-  const text = openSetting(KEY, row, modelDestination(values));
+  if (!namesKeyBeside(record)) return { from: "unknown", reason: "key-gone" };
+  const text = openSetting(MODEL_KEY, record.sealed[MODEL_KEY], modelDestination(record.values));
   return text === null ? { from: "unknown", reason: "key-elsewhere" } : { from: "store", text };
 }

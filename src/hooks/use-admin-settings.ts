@@ -50,6 +50,14 @@ export function savedText(setting: SettingRow | undefined): string {
   return setting?.stored?.held ?? "";
 }
 
+/**
+ * Whether the store holds the text of the field in another spelling, which is not in force: saving it as it is shown
+ * changes that. Nothing else keeps a text that is shown out of force without a variable.
+ */
+export function isRespelled({ stored, lockedBy }: SettingRow): boolean {
+  return stored !== null && stored.held !== null && !stored.inForce && lockedBy === null;
+}
+
 function rowOf(answer: SettingsAnswer, name: string): SettingRow | undefined {
   return answer.settings.find((setting) => setting.name === name);
 }
@@ -78,7 +86,7 @@ function holds(answer: SettingsAnswer, { set = {}, unset = [], startOver = false
     Object.entries(set).every(([name, text]) => {
       const row = rowOf(answer, name);
       const held = row?.stored?.held ?? null;
-      return held !== null && isStoredAs(row, text, held);
+      return row !== undefined && held !== null && !isRespelled(row) && isStoredAs(row, text, held);
     }) &&
     !stored.some((name) => unset.includes(name) || (startOver && !Object.hasOwn(set, name)))
   );
@@ -351,9 +359,16 @@ export function useAdminSettings() {
     setNotice((said) => (said === null || said.kind === "saved" || isOver(said, name, left) ? null : said));
   }
 
-  /** Saves what was typed for `names`. */
+  /** The texts the page shows for those of `names` whose stored one is another spelling. */
+  function respelledFor(names: readonly string[]): SettingTexts {
+    const rows = view.kind === "ready" ? view.answer.settings : [];
+    const respelled = rows.filter((row) => names.includes(row.name) && isRespelled(row));
+    return Object.fromEntries(respelled.map((row) => [row.name, savedText(row)]));
+  }
+
+  /** Saves what was typed for `names`, and what is shown in place of a stored text in another spelling. */
   function save(names: readonly string[]) {
-    const texts = typedFor(names);
+    const texts = { ...respelledFor(names), ...typedFor(names) };
     const typed = Object.keys(texts);
     return typed.length === 0 ? Promise.resolve() : change({ set: texts, unset: [] }, typed, texts);
   }
