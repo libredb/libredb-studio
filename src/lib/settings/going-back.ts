@@ -12,8 +12,10 @@ import type { RevertChange, RevertPreview, SettingsRevert } from "./answer";
 import {
   answerRefusal,
   carryOut,
+  changedSecrets,
   type ChangedSettings,
   changedSettings,
+  conflict,
   decidesAboutASecret,
   differing,
   invalid,
@@ -75,8 +77,7 @@ export function goingBackTo(target: SettingsDocument, state: SettingsSnapshot): 
 
   const stays = changed.record.secrets[MODEL_KEY] !== undefined;
   const key = stays ? "stays" : storesSecret(MODEL_KEY, state) ? "removed" : "none";
-  const needsRecentSignIn =
-    startOver || key === "removed" || differing(start.values, target.values).some(decidesAboutASecret);
+  const needsRecentSignIn = startOver || differing(start.values, target.values).some(decidesAboutASecret);
   return { planned: plannedChange(state, changed), key, needsRecentSignIn };
 }
 
@@ -107,11 +108,16 @@ function revertChange(name: string, before: Texts, after: Texts): RevertChange {
   return { name, label, now: shown ? now : null, then: shown ? then : null, shown, lockedBy: lockOf(name) };
 }
 
-/** What `goingBackTo` changes of the stored values, those a problem kept out of the plan included. */
-function revertChanges(target: SettingsDocument, state: SettingsSnapshot, { values, problems }: PlannedChange) {
-  const before = newestValues(state);
+/**
+ * What `goingBackTo` changes of the values this Studio holds, or of those the store shows where it holds none. The values
+ * a problem kept out of the plan are among them, and the secrets that go, but for the model's key.
+ */
+function revertChanges(target: SettingsDocument, state: SettingsSnapshot, planned: PlannedChange): RevertChange[] {
+  const { values, secrets, problems } = planned;
+  const before = state.held?.values ?? newestValues(state);
   const after = { ...values, ...picked(target.values, (name) => Object.hasOwn(problems, name)) };
-  const names = new Set(differing(before, after));
+  const gone = changedSecrets(state, planned).filter((name) => name !== MODEL_KEY && secrets[name] === undefined);
+  const names = new Set([...differing(before, after), ...gone]);
   const listed = [...LABELS.keys()].filter((name) => names.has(name));
   const unlisted = [...names].filter((name) => !LABELS.has(name)).toSorted();
   return [...listed, ...unlisted].map((name) => revertChange(name, before, after));
@@ -138,8 +144,7 @@ export async function revertPreview(text: string | null): Promise<ScreenAnswer> 
     at: document.at,
     by: document.by,
     base: state.storeVersion,
-    // A refused record shows nothing where its text cannot be read, and where the store holds no version at all.
-    nowKnown: state.refused === null || state.refused.shown !== null || state.storeVersion === 0,
+    nowKnown: state.held !== null || state.refused?.shown !== null,
     changes: revertChanges(document, state, planned),
     key,
     problems: planned.problems,
@@ -150,10 +155,11 @@ export async function revertPreview(text: string | null): Promise<ScreenAnswer> 
 
 function readRequest(body: unknown): SettingsRevert | null {
   if (!isJsonObject(body)) return null;
-  const { baseVersion, version } = body;
+  const { baseVersion, version, at, key } = body;
   // As in a save, a base above the numbers JavaScript counts exactly is answered as its nearest one.
   if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) return null;
-  return isVersion(version) ? { baseVersion, version } : null;
+  if (!isVersion(version) || typeof at !== "string") return null;
+  return key === "none" || key === "stays" || key === "removed" ? { baseVersion, version, at, key } : null;
 }
 
 /** Writes the values of the version the body `read` names as a new version, for the administrator of `session`. */
@@ -173,9 +179,16 @@ export async function revertSettings(read: BoundedJson, session: UserPayload): P
     const unanswered = unavailable("Nothing was saved: the settings store did not answer.", { nothingSaved: true });
     const taken = await versionToTake(version, unanswered);
     if ("answer" in taken) return taken;
-    const { planned, needsRecentSignIn } = goingBackTo(taken.document, state);
-    // Before any problem is told, so an old session learns nothing about a text.
-    return needsRecentSignIn && !signedInRecently(session) ? SIGN_IN_AGAIN : planned;
+    const { planned, key, needsRecentSignIn } = goingBackTo(taken.document, state);
+    // Before the values are judged, as in a save.
+    if (needsRecentSignIn && !signedInRecently(session)) return SIGN_IN_AGAIN;
+    // A replica with another environment, or one that started on a refused record, decides otherwise about the key, and
+    // a number is used again once its row was deleted.
+    if (taken.document.at !== request.at || key !== request.key) {
+      const error = `Nothing was saved: going back to version ${version} does not change what its preview said. Look at the preview again.`;
+      return conflict(state.storeVersion, error);
+    }
+    return planned;
   };
   return carryOut({ ...asked, base, whenRefused: "go-on", plan }, session);
 }

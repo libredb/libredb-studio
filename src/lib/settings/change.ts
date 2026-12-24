@@ -52,8 +52,10 @@ function refuse(
 export const invalid = (problems: Problems, error = "Nothing was saved: some values cannot be used.", status = 400) =>
   refuse(status, "settings_invalid", "settings-invalid", error, { problems });
 
-const conflict = (version: number, error = `Nothing was saved: the stored settings are at version ${version} now.`) =>
-  refuse(409, "settings_conflict", "settings-conflict", error, { version });
+export const conflict = (
+  version: number,
+  error = `Nothing was saved: the stored settings are at version ${version} now.`,
+) => refuse(409, "settings_conflict", "settings-conflict", error, { version });
 
 export const recordRefused = (error: string) =>
   refuse(409, "settings_record_refused", "settings-record-refused", error);
@@ -338,20 +340,31 @@ function removedOf(sealed: Texts, remove: SettingsWrite["remove"]): readonly str
 }
 
 /**
- * The names whose stored text a change changes: against what this Studio holds, and over a refused record against what
- * that says too, with every sealed row that goes, whether a record names it or not. Each sealing of a key has a text of
- * its own, so a key that was typed is always among them.
+ * The names of the secrets a change changes, with every sealed row that goes, whether a record names it or not. Each
+ * sealing of a key has a text of its own, so a key that was typed is always among them.
  */
-function changedNames({ held, refused, sealed }: SettingsSnapshot, after: PlannedChange): ChangedNames {
+export function changedSecrets({ held, refused, sealed }: SettingsSnapshot, after: PlannedChange): string[] {
+  const genuine = refused?.genuine ?? null;
+  return [
+    ...differing(held?.secrets ?? {}, after.secrets),
+    ...(genuine === null ? [] : differing(genuine.secrets, after.secrets)),
+    ...removedOf(sealed, after.remove).filter(isSettingName),
+  ];
+}
+
+/**
+ * The names whose stored text a change changes: against what this Studio holds, and over a refused record against what
+ * that says too, with those of the secrets.
+ */
+function changedNames(state: SettingsSnapshot, after: PlannedChange): ChangedNames {
+  const { held, refused } = state;
   const { shown = null, genuine = null } = refused ?? {};
   const stored = shown === null ? [] : differing(shown, after.values);
   const signed = new Set([
     // Where neither side says anything, the change is about what it sets.
     ...(held !== null || shown === null ? differing(held?.values ?? {}, after.values) : []),
     ...(genuine === null ? stored.filter(isEditableSetting) : stored),
-    ...differing(held?.secrets ?? {}, after.secrets),
-    ...(genuine === null ? [] : differing(genuine.secrets, after.secrets)),
-    ...removedOf(sealed, after.remove).filter(isSettingName),
+    ...changedSecrets(state, after),
   ]);
   return { all: new Set([...signed, ...stored]), signed };
 }

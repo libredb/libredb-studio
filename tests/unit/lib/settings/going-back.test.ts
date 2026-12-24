@@ -57,6 +57,9 @@ function holding(record: StoredRecord, refused: SettingsSnapshot["refused"] = nu
   return { held, storeVersion: 7, refused, sealed, failing: false };
 }
 
+/** The rest of a plan that seals nothing, removes nothing and has no problem. */
+const NOTHING_ELSE = { seal: {}, remove: [], problems: {} };
+
 const CHANGED: SettingsSnapshot["refused"] = { reason: "changed", genuine: null, shown: { [P]: "openai" } };
 
 describe("the values", () => {
@@ -95,7 +98,8 @@ describe("the values", () => {
   test("what is wrong now already and does not change holds nothing up", () => {
     const state = holding({ values: { [UPLOAD]: "2 GiB", [M]: "gpt-4o" }, secrets: {}, sealed: {} });
     const { planned } = goingBackTo(version({ [UPLOAD]: "2 GiB", [M]: "gpt-4.1" }), state);
-    expect(planned).toMatchObject({ values: { [UPLOAD]: "2 GiB", [M]: "gpt-4.1" }, problems: {} });
+    expect(planned.values).toEqual({ [UPLOAD]: "2 GiB", [M]: "gpt-4.1" });
+    expect(planned.problems).toEqual({});
   });
 });
 
@@ -104,7 +108,7 @@ describe("the key", () => {
     const now = withKey({ [P]: "openai", [U]: PROXY, [M]: "gpt-4o" });
     const back = goingBackTo(version({ [P]: "openai", [U]: PROXY }, { [MODEL_KEY]: "another digest" }), holding(now));
     expect(back).toMatchObject({ key: "stays", needsRecentSignIn: false });
-    expect(back.planned).toMatchObject({ secrets: now.secrets, seal: {}, remove: [] });
+    expect(back.planned).toEqual({ values: { [P]: "openai", [U]: PROXY }, secrets: now.secrets, ...NOTHING_ELSE });
   });
 
   test("is removed where the version has another address, and the version's own key is not asked for", () => {
@@ -112,7 +116,7 @@ describe("the key", () => {
     const now = withKey({ [P]: "openai", [U]: PROXY });
     const back = goingBackTo(version(before.values, before.secrets), holding(now));
     expect(back).toMatchObject({ key: "removed", needsRecentSignIn: true });
-    expect(back.planned).toMatchObject({ values: before.values, secrets: {}, seal: {}, remove: [MODEL_KEY] });
+    expect(back.planned).toEqual({ values: before.values, secrets: {}, ...NOTHING_ELSE, remove: [MODEL_KEY] });
   });
 
   test("another spelling of one address keeps it", () => {
@@ -141,7 +145,7 @@ describe("the key", () => {
     const now: StoredRecord = { values: before.values, secrets: {}, sealed: before.sealed };
     const back = goingBackTo(version(before.values, before.secrets), holding(now));
     expect(back.key).toBe("none");
-    expect(back.planned).toMatchObject({ secrets: {}, seal: {} });
+    expect(back.planned).toEqual({ values: before.values, secrets: {}, ...NOTHING_ELSE });
   });
 
   test("a key of a newer Studio stays, and only the names in force count", () => {
@@ -167,10 +171,9 @@ describe("over a record that is not in force", () => {
       secrets: now.secrets,
       remove: { allBut: [MODEL_KEY] },
     });
-    expect(goingBackTo(version({ [P]: "gemini" }), state)).toMatchObject({
-      key: "removed",
-      planned: { secrets: {}, remove: { allBut: [] } },
-    });
+    const moved = goingBackTo(version({ [P]: "gemini" }), state);
+    expect(moved.key).toBe("removed");
+    expect(moved.planned).toEqual({ values: { [P]: "gemini" }, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
   });
 
   test("a Studio that holds none cannot tell whether the version's key was removed since, so it goes", () => {
@@ -178,7 +181,7 @@ describe("over a record that is not in force", () => {
     const state = { ...holding(before, CHANGED), held: null };
     const back = goingBackTo(version(before.values, before.secrets), state);
     expect(back).toMatchObject({ key: "removed", needsRecentSignIn: true });
-    expect(back.planned).toMatchObject({ values: before.values, secrets: {}, seal: {}, remove: { allBut: [] } });
+    expect(back.planned).toEqual({ values: before.values, secrets: {}, ...NOTHING_ELSE, remove: { allBut: [] } });
     expect(goingBackTo(version(before.values), { ...state, sealed: {} }).key).toBe("none");
   });
 });

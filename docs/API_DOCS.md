@@ -211,6 +211,7 @@ When the server fails after the answer began, the answer ends there without an e
 A line of `history` says when and by whom a version was saved, what for and which names it changed, and never a value; a version that is not as Studio signed it, or that a newer Studio saved, has only its number and its `state`.
 The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
 While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`, and `history` is null.
+`history` is also null where the list does not agree with the newest version after three reads.
 
 `POST /api/admin/settings` saves all of its body or nothing, and answers as GET does:
 
@@ -286,13 +287,21 @@ Nothing is copied while the stored record is not in force.
 
 `GET /api/admin/settings/revert?version=5` answers what going back to version 5 would change, and changes nothing:
 
-- `changes` compares each value that is stored now with that of the version; null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
-  `nowKnown` is false where Studio cannot read what is stored now.
+- `changes` compares each value this Studio holds with that of the version, and where it holds none after a start on a record that is not in force, the value that record shows.
+  Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
+  A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
+  `nowKnown` is false where Studio holds no values and cannot read the stored ones.
 - `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
 - `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
 
-`POST /api/admin/settings/revert` with `{ "baseVersion": 7, "version": 5 }` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does.
-`baseVersion` is the `base` of the preview.
+`POST /api/admin/settings/revert` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does:
+
+```json
+{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays" }
+```
+
+`baseVersion` is the `base` of the preview, and `at` and `key` are what it said.
+Where the version or the end of the key is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
 
 The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it.
 A version holds no key, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.

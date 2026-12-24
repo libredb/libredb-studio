@@ -1,6 +1,6 @@
 /**
- * What `/api/admin/settings` (./screen) and `/api/admin/settings/revert` (./going-back) take and answer, imported by the page as types only, so the list
- * of settings itself never reaches the browser.
+ * What `/api/admin/settings` (./screen) and `/api/admin/settings/revert` (./going-back) take and answer, imported by the
+ * page as types only, so the list of settings itself never reaches the browser.
  */
 import type { RefusedReason, SettingsReadOnlyReason } from "./screen-sentences";
 
@@ -199,7 +199,7 @@ export interface SettingsAnswer {
   readonly warnings: readonly SettingsWarning[];
   /**
    * The newest 20 versions in the store, newest first, so the first one is `record.version`; empty on a server that
-   * stores no settings, and null when the store did not answer.
+   * stores no settings, and null when the store did not answer, or answered three times with another newest version.
    */
   readonly history: readonly HistoryLine[] | null;
   readonly settings: readonly SettingRow[];
@@ -225,38 +225,43 @@ export interface SettingsCopy {
   readonly names: readonly string[];
 }
 
-/** The body of `POST /api/admin/settings/revert`. */
+/** The body of `POST /api/admin/settings/revert`: what the preview said, so that what was approved is what happens. */
 export interface SettingsRevert {
-  /** `base` of the preview, or `record.version` of the answer the decision was made on. */
+  /** `base` of the preview. */
   readonly baseVersion: number;
   /** The version whose values are wanted. */
   readonly version: number;
+  readonly at: RevertPreview["at"];
+  readonly key: RevertPreview["key"];
 }
 
-/** A stored value that going back changes. */
+/** A value that going back changes, or another secret than the model's key that goes with it. */
 export interface RevertChange {
   readonly name: string;
   /** Null for a name this version does not know. */
   readonly label: string | null;
-  /** What is stored now and what would be, in force or not; null for the default, and for both where `shown` is false. */
+  /**
+   * What this Studio holds now, or the store where it holds nothing, and what would be stored. Either can be out of force
+   * behind a variable. Null for the default, and for both where `shown` is false.
+   */
   readonly now: string | null;
   readonly then: string | null;
-  /** False where one of the two is not shown: a save would refuse it, or this version does not know the name. */
+  /** False where one of the two is not shown: a save would refuse it, or this version does not edit the name. */
   readonly shown: boolean;
   /** The variable that keeps the value out of force, or null. */
   readonly lockedBy: string | null;
 }
 
-/** The answer of `GET /api/admin/settings/revert`: what going back to a version changes, compared with what is stored. */
+/** The answer of `GET /api/admin/settings/revert`: what going back to a version changes. */
 export interface RevertPreview {
   readonly version: number;
   readonly at: string;
   readonly by: string;
   /** The `baseVersion` of the write. */
   readonly base: number;
-  /** False where nobody can read what is stored now, so that `now` is null whatever it is. */
+  /** False where this Studio holds nothing and cannot read what is stored, so that `now` is null whatever it is. */
   readonly nowKnown: boolean;
-  /** Empty where the stored values are the same; over a refused record, going back puts them in force all the same. */
+  /** Empty where the values are the same; over a refused record, going back writes them all the same. */
   readonly changes: readonly RevertChange[];
   /**
    * What becomes of the stored key of the AI model. It is removed where it was typed for another provider or address, and
