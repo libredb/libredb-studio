@@ -26,7 +26,7 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 
 A model server may answer with a redirect, and Studio follows up to twenty of them (`src/lib/llm/utils/model-fetch.ts`).
 Inside one origin, which is scheme, host and port, the next address gets the same headers.
-Another origin gets only `Accept`, `Content-Type` and `User-Agent`, so the key stays with the origin it was set for.
+Another origin gets only `Accept`, `Content-Type` and `User-Agent`, so the key stays with the origin it was set for, and the server's log names both origins.
 A redirect with status 307 or 308 sends the question on, wherever it leads.
 A server that moved to another origin, `https` in place of `http` included, therefore has to be named in `LLM_API_URL` itself.
 

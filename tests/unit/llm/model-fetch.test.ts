@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { logger } from "@/lib/logger";
+import type { LLMConfig } from "@/lib/llm/types";
 import { modelFetch } from "@/lib/llm/utils/model-fetch";
 import { type RedirectingServers, startRedirectingServers } from "../../helpers/redirecting-servers";
 
@@ -9,7 +11,17 @@ beforeAll(async () => {
 });
 afterAll(() => servers.stop());
 
-const send = modelFetch();
+const CONFIG: LLMConfig = { provider: "custom", model: "m", apiKey: `Key-${randomUUID()}` };
+
+let warned: ReturnType<typeof spyOn>;
+beforeEach(() => {
+  warned = spyOn(logger, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  warned.mockRestore();
+});
+
+const send = modelFetch(CONFIG);
 const post = (path = "/v1/call", signal?: AbortSignal) =>
   send(`${servers.first}${path}`, {
     method: "POST",
@@ -109,7 +121,7 @@ describe("modelFetch", () => {
   test("an abort between two requests ends the call", async () => {
     servers.redirect({ "/v1/call": { status: 307, location: "/moved" } });
     const controller = new AbortController();
-    const carried = modelFetch(async (address, init) => {
+    const carried = modelFetch(CONFIG, async (address, init) => {
       const response = await fetch(address, init);
       controller.abort();
       return response;
@@ -118,5 +130,129 @@ describe("modelFetch", () => {
       carried(`${servers.first}/v1/call`, { method: "POST", body: "x", signal: controller.signal }),
     ).rejects.toThrow(/abort/i);
     expect(servers.arrivals).toHaveLength(1);
+  });
+
+  // A caller that keeps one half of a split body holds the cancel of the other half open, as Next does for a GET.
+  test("a redirect whose body is not given up yet is followed", async () => {
+    const halves: unknown[] = [];
+    const steps = [redirectTo("/login"), redirectTo("/login/form"), new Response("form")];
+    const carried = modelFetch(CONFIG, async () => {
+      const response = steps.shift() as Response;
+      const [half, kept] = (response.body as ReadableStream<Uint8Array>).tee();
+      halves.push(kept);
+      return new Response(half, response);
+    });
+    const answer = await Promise.race([carried("https://h.test/v1", { method: "POST", body: "x" }), Bun.sleep(1000)]);
+    expect(await answer?.text()).toBe("form");
+    expect(halves).toHaveLength(3);
+  });
+
+  test("a redirect whose body cannot be given up is followed", async () => {
+    const broken = new ReadableStream({ cancel: () => Promise.reject(new Error("closed")) });
+    const { response } = await follow("https://h.test/v1", [
+      new Response(broken, { status: 307, headers: { location: "/on" } }),
+    ]);
+    expect(response.status).toBe(200);
+  });
+
+  test.each([
+    ["scheme", "http://h.test/b"],
+    ["host", "https://g.test/b"],
+    ["port", "https://h.test:8443/b"],
+  ])("another %s is another origin", async (_, location) => {
+    const { asked } = await follow("https://h.test/a", [redirectTo(location, 307)]);
+    expect(asked.map(({ url, key }) => [url, key])).toEqual([
+      ["https://h.test/a", true],
+      [location, false],
+    ]);
+  });
+
+  test("a Location is read against the address that answered it", async () => {
+    const { asked } = await follow("https://h.test/v1/call", [
+      redirectTo("https://g.test/deep/on"),
+      redirectTo("step"),
+    ]);
+    expect(asked.map(({ url }) => url)).toEqual([
+      "https://h.test/v1/call",
+      "https://g.test/deep/on",
+      "https://g.test/deep/step",
+    ]);
+  });
+
+  test("the user name and the password of the address stay inside its origin, and do not come back to it", async () => {
+    const password = randomUUID();
+    const { asked } = await follow(`https://ada:${password}@h.test/a`, [
+      redirectTo("/b"),
+      redirectTo("https://g.test/c"),
+      redirectTo("https://h.test/d"),
+    ]);
+    expect(asked.map(({ url }) => url)).toEqual([
+      `https://ada:${password}@h.test/a`,
+      `https://ada:${password}@h.test/b`,
+      "https://g.test/c",
+      "https://h.test/d",
+    ]);
+  });
+});
+
+const redirectTo = (location: string, status = 302) => new Response("moved", { status, headers: { location } });
+
+/** What was asked, and the answer, when the servers answer with `redirects` in turn and then with 200. */
+async function follow(address: string, redirects: Response[], config = CONFIG) {
+  const asked: { url: string; key: boolean }[] = [];
+  const carried = modelFetch(config, async (url, init) => {
+    asked.push({ url: String(url), key: new Headers(init?.headers).has("x-any-key") });
+    return redirects.shift() ?? new Response("answer");
+  });
+  const response = await carried(address, { method: "POST", headers: { "x-any-key": randomUUID() }, body: "x" });
+  return { asked, response };
+}
+
+describe("the log of a redirect", () => {
+  const WITHHELD = /^\(Studio withheld this text/;
+
+  test("names both origins and nothing else of the addresses, once for each change of origin", async () => {
+    const secret = randomUUID();
+    await follow(`https://ada:${secret}@h.test/${secret}?q=${secret}`, [
+      redirectTo("/same", 307),
+      redirectTo(`http://eve:${secret}@g.test:8080/${secret}?q=${secret}#${secret}`, 307),
+    ]);
+    expect(warned.mock.calls).toEqual([
+      [
+        "The model server redirects to another origin, which gets no key",
+        { provider: "custom", from: "https://h.test", to: "http://g.test:8080" },
+      ],
+    ]);
+  });
+
+  test("says nothing about a redirect inside one origin", async () => {
+    await follow("https://h.test/a", [redirectTo("/b"), redirectTo("https://h.test:443/c")]);
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  // The server that redirects names the next host, and it has the key. A URL writes a host in small letters.
+  test.each([
+    ["the key", (key: string) => key],
+    ["a part of the key", (key: string) => key.slice(3, 20)],
+  ])("does not show %s in a host name, as the next origin or as the one before it", async (_, shown) => {
+    const key = CONFIG.apiKey as string;
+    const named = shown(key);
+    await follow("https://h.test/a", [redirectTo(`https://x${named}.g.test/b`), redirectTo("https://g.test/c")]);
+    expect(warned).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(warned.mock.calls).toLowerCase()).not.toContain(named.toLowerCase());
+  });
+
+  test("does not show the user name, the password or the query of the address in a host name", async () => {
+    const parts = ["User-", "Word-", "Token="].map((start) => `${start}${randomUUID()}`);
+    const address = `https://${parts[0]}:${parts[1]}@h.test/v1?${parts[2]}`;
+    for (const part of parts) {
+      warned.mockClear();
+      await follow(address, [redirectTo(`https://${part}.g.test/b`)], { ...CONFIG, apiUrl: address });
+      expect(warned.mock.calls[0][1]).toEqual({
+        provider: "custom",
+        from: "https://h.test",
+        to: expect.stringMatching(WITHHELD),
+      });
+    }
   });
 });

@@ -64,7 +64,7 @@ export interface AgentModel {
   /**
    * The address the model is asked at; absent where the configuration resolves to none, as for Gemini's own. It tells
    * two servers with one model name apart, and it may name an internal host, so it is never logged, recorded or
-   * answered.
+   * answered. One log line is the exception: where the server redirects to another origin, `modelFetch` names both.
    */
   readonly apiUrl?: string;
 }
@@ -105,7 +105,7 @@ export async function createAgentModel(options: AgentModelOptions = {}): Promise
     return {
       provider: config.provider,
       modelId: config.model,
-      model: await adapter.createModel(config, modelFetch(options.fetch)),
+      model: await adapter.createModel(config, modelFetch(config, options.fetch)),
       ...(effort === undefined ? {} : { effort }),
       ...(config.apiUrl === undefined ? {} : { apiUrl: config.apiUrl }),
     };

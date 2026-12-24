@@ -23,7 +23,7 @@
  * `dist/index.js` falls back to `DEFAULT_BASE_URL` and nothing else).
  */
 
-/** The version segment both SDKs default to; the only one this repository composes. */
+/** The version the chat surface asks and `@ai-sdk/google` defaults to; the only one this repository composes. */
 export const GEMINI_DEFAULT_API_VERSION = "v1beta";
 
 /** Google's own server, which the chat surface asks when none is configured. */

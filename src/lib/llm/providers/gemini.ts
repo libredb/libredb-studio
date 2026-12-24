@@ -21,7 +21,7 @@ import { GEMINI_DEFAULT_API_VERSION, GEMINI_DEFAULT_ORIGIN, resolveGeminiChatBas
 import { encodeText, streamFromAsyncIterable } from "../utils/streaming";
 
 /** One event of the answer, up to and with the blank line that ends it. */
-const EVENT = /^data: (.*)(?:\n\n|\r\r|\r\n\r\n)/;
+const EVENT = /^data: ([^\r\n]*)(?:\n\n|\r\r|\r\n\r\n)/;
 
 /** The reasons to finish that say a candidate was stopped, so that its text is not shown. */
 const BLOCKED = ["RECITATION", "SAFETY", "LANGUAGE"];

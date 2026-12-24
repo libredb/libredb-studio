@@ -9,6 +9,10 @@
  * an origin is scheme, host and port.
  */
 
+import { logger } from "@/lib/logger";
+import type { LLMConfig } from "../types";
+import { withoutModelSecrets } from "./model-secrets";
+
 export type ModelFetch = (address: string | URL, init?: RequestInit) => Promise<Response>;
 
 /** What another origin may have: how to read the body and the answer, and which program asks. */
@@ -23,9 +27,10 @@ const MAX_REDIRECTS = 20;
 const notReached = (reason: string): TypeError => new TypeError("fetch failed", { cause: new Error(reason) });
 
 /**
+ * @param config - what the calls are made with, so that the log line about another origin holds nothing secret of it
  * @param send - carries each single request; the runtime's `fetch` when absent
  */
-export function modelFetch(send: ModelFetch = (address, init) => fetch(address, init)): ModelFetch {
+export function modelFetch(config: LLMConfig, send: ModelFetch = (address, init) => fetch(address, init)): ModelFetch {
   return async (address, init) => {
     let url = address;
     let request: RequestInit = { ...init, redirect: "manual" };
@@ -34,7 +39,9 @@ export function modelFetch(send: ModelFetch = (address, init) => fetch(address, 
       const location = response.headers.get("location");
       if (!REDIRECTS.includes(response.status) || location === null) return response;
 
-      await response.body?.cancel();
+      // Not awaited: Next splits the body of a GET that has no signal and keeps one half, and the cancel of the other
+      // half ends only when both are given up.
+      void response.body?.cancel().catch(() => undefined);
       if (followed === MAX_REDIRECTS) throw notReached("redirect count exceeded");
       const next = URL.parse(location, url);
       // Checked here because `fetch` also opens `data:` addresses, and Bun's opens files.
@@ -43,6 +50,13 @@ export function modelFetch(send: ModelFetch = (address, init) => fetch(address, 
       }
       const from = new URL(url);
       const sameOrigin = next.origin === from.origin;
+      if (!sameOrigin) {
+        logger.warn("The model server redirects to another origin, which gets no key", {
+          provider: config.provider,
+          from: shownOrigin(from, config),
+          to: shownOrigin(next, config),
+        });
+      }
       // The user name of an address is a credential of its origin too, and none is taken from a redirect.
       next.username = sameOrigin ? from.username : "";
       next.password = sameOrigin ? from.password : "";
@@ -50,6 +64,19 @@ export function modelFetch(send: ModelFetch = (address, init) => fetch(address, 
       url = next;
     }
   };
+}
+
+/**
+ * An origin as a log line shows it. The server that redirects names the next host, and it knows what it was called with,
+ * so the name is read as its texts are, in the small letters a URL writes a host in.
+ */
+function shownOrigin({ origin }: URL, config: LLMConfig): string {
+  const { apiKey, apiUrl } = config;
+  return withoutModelSecrets(origin, {
+    ...config,
+    apiKey: apiKey?.toLowerCase(),
+    apiUrl: apiUrl?.toLowerCase(),
+  });
 }
 
 /** The request a redirect with this status asks for. */

@@ -142,6 +142,31 @@ describe("GeminiProvider", () => {
       expect(await textOf()).toBe("ab");
     });
 
+    test("is the text of the first candidate", async () => {
+      fetchSpy.mockResolvedValue(answer(event({ candidates: [textCandidate("first"), textCandidate("second")] })));
+      expect(await textOf()).toBe("first");
+    });
+
+    test("a candidate that ended for another reason keeps its text", async () => {
+      fetchSpy.mockResolvedValue(answer(event({ candidates: [textCandidate("cut", "OTHER")] })));
+      expect(await textOf()).toBe("cut");
+    });
+
+    test("a line separator inside a text does not end its event", async () => {
+      fetchSpy.mockResolvedValue(saying("a\u2028b\u2029c"));
+      expect(await textOf()).toBe("a\u2028b\u2029c");
+    });
+
+    test.each([
+      ["text in front of an event", `: ping\n\n${event({ candidates: [textCandidate("lost")] })}`, "Failed to parse"],
+      ["an event that is null", event(null), "The answer has a shape Gemini does not have"],
+    ])("%s ends the answer with an error", async (_, body, sentence) => {
+      fetchSpy.mockResolvedValue(answer(body));
+      const failure = (await textOf().catch((error: unknown) => error)) as Error;
+      expect(failure).toBeInstanceOf(LLMStreamError);
+      expect(failure.message).toContain(sentence);
+    });
+
     test("an answer without events is empty", async () => {
       fetchSpy.mockResolvedValue(answer());
       expect(await textOf()).toBe("");
@@ -174,6 +199,9 @@ describe("GeminiProvider", () => {
       [400, "Bad Request", "Rate limit reached", LLMRateLimitError],
       [400, "Bad Request", "Content blocked by safety filters", LLMSafetyError],
       [400, "Bad Request", "Response was blocked", LLMSafetyError],
+      [400, "Bad Request", "This is an invalid key", LLMAuthError],
+      [400, "Bad Request", "Resource exhausted", LLMRateLimitError],
+      [400, "Bad Request", "The prompt could cause harm", LLMSafetyError],
     ])("%i %s: %s", async (status, statusText, message, errorClass) => {
       fetchSpy.mockImplementation((async () => refusal(status, statusText, message)) as never);
       expect(await failureOf()).toBeInstanceOf(errorClass);

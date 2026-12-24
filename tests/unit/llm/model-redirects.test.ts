@@ -3,12 +3,13 @@
  * call is made. The servers and the clients are real. The kinds come from the agent's registry, which is total over
  * `LLMProviderType`, so a kind added later is asked here too.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createAgentModel } from "@/lib/agent/model-adapter";
 import { AGENT_PROVIDER_ADAPTERS, type AgentFetch } from "@/lib/agent/provider-registry";
 import { createLLMProvider } from "@/lib/llm/factory";
 import type { LLMConfig, LLMProviderType } from "@/lib/llm/types";
+import { logger } from "@/lib/logger";
 import { type Arrival, type RedirectingServers, startRedirectingServers } from "../../helpers/redirecting-servers";
 
 const KINDS = Object.keys(AGENT_PROVIDER_ADAPTERS) as LLMProviderType[];
@@ -36,6 +37,14 @@ beforeAll(async () => {
 });
 afterAll(() => servers.stop());
 
+let warned: ReturnType<typeof spyOn>;
+beforeEach(() => {
+  warned = spyOn(logger, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  warned.mockRestore();
+});
+
 const configFor = (provider: LLMProviderType): LLMConfig => ({
   provider,
   apiKey: randomUUID(),
@@ -59,6 +68,9 @@ describe.each(KINDS)("%s", (kind) => {
       expect(landed.body).toContain(QUESTION);
       expect(Object.keys(sentHeaders(landed)).toSorted()).toEqual(["accept", "content-type", "user-agent"]);
       expect(JSON.stringify(landed)).not.toContain(config.apiKey as string);
+      expect(warned.mock.calls).toEqual([
+        [expect.stringContaining("another origin"), { provider: kind, from: servers.first, to: servers.second }],
+      ]);
     });
 
     test("the same origin gets everything the first address got", async () => {
