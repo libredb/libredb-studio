@@ -54,14 +54,14 @@ export interface SettingRow {
   readonly secret: boolean;
   /**
    * Where the value comes from; `generated` is a secret Studio made at its first start, `launcher` a value the npx
-   * launcher gives each start and an operator may replace, and `store` a value saved on the page. `unset` with a `problem`
-   * on an editable setting: what is stored for it is not known.
+   * launcher gives each start and an operator may replace, `store` a value saved on the page, and `unknown` a setting
+   * whose stored value Studio cannot tell, for the reason in `problem`.
    */
-  readonly source: "environment" | "store" | "generated" | "launcher" | "default" | "unset";
+  readonly source: "environment" | "store" | "generated" | "launcher" | "default" | "unset" | "unknown";
   /**
    * The value the server was given, which its reader may refuse, limit or ignore, or the default. Null for a secret, for
-   * a setting with no value, for a set value that may hold a password or a key, and for a stored value this version
-   * cannot use, which `stored` shows.
+   * a setting with no value or an unknown one, and for a set value that may hold a password or a key: the last is the
+   * only row that is set, not secret and null.
    */
   readonly value: string | null;
   /** Whether the server was given a value, in its environment or on the page; a blank one counts as none. */
@@ -78,7 +78,7 @@ export interface SettingRow {
   readonly lockedBy: string | null;
   /** Null where neither the newest record nor the one this Studio holds names the setting. */
   readonly stored: StoredValue | null;
-  /** Why the value has no effect on this server or cannot be used, or null. */
+  /** Why the value has no effect on this server, cannot be used or is not known, as a full sentence, or null. */
   readonly problem: string | null;
 }
 

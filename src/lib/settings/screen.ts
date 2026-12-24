@@ -1,15 +1,19 @@
 /**
- * What GET /api/admin/settings answers: each setting of the server, as this process holds it.
+ * What GET /api/admin/settings answers: each setting of the server as this process holds it, and the stored settings as
+ * a whole.
  *
- * It reads the environment, the constants the settings' own readers fall back to, and what the boot recorded; it opens
- * nothing and writes no log line. A value leaves the server only where the setting is not a secret and mayBeShown finds
- * no sign of a password or a key in it, so what the page may show is decided here and nowhere in the browser.
+ * It reads the environment, the constants the settings' own readers fall back to, what the boot recorded and, where this
+ * server stores settings, the service that holds them (./stored.ts). A value leaves the server only where the setting is
+ * not a secret and mayBeShown finds no sign of a password or a key in it, so what the page may show is decided here and
+ * nowhere in the browser.
  */
 import { agentHoldSentence } from "@/lib/agent/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS } from "@/lib/agent/execution-policy";
 import { OBJECT_DOWNLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-download";
 import { OBJECT_UPLOAD_DEFAULT_MAX_BYTES } from "@/lib/api/object-upload-limits";
 import { BUCKETS } from "@/lib/api/rate-limit";
+import { signedInRecently } from "@/lib/api/recent-sign-in";
+import type { UserPayload } from "@/lib/auth";
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
 import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provider";
 import { getBasePath } from "@/lib/config/base-path";
@@ -20,8 +24,21 @@ import { launcherMcpUrl, MCP_TOKEN_TTL_DAYS_DEFAULT, mcpHoldProblem } from "@/li
 import { samplePathVariable, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { SAMPLE_ORDER } from "@/lib/seed/samples";
 import { storageProviderProblem } from "@/lib/storage/provider-type";
-import type { SettingRow, SettingsAnswer } from "./answer";
-import { type ListedSetting, type SettingName, SETTINGS } from "./definitions";
+import { acceptedText } from "./accepted";
+import type { SettingRow, SettingsAnswer, SettingsRecord, StoredValue } from "./answer";
+import {
+  type EditableSettingName,
+  isEditableSetting,
+  type ListedSetting,
+  type SettingName,
+  SETTINGS,
+} from "./definitions";
+import { settingsReadOnly } from "./screen-guard";
+import { refusedSentence, SETTINGS_READ_ONLY_SENTENCES, STORE_FAILING, STORE_UNREAD } from "./screen-sentences";
+import { installedStoredSettings, type SettingsSnapshot, type StoredSettingsService } from "./stored";
+import { unknownSettingSentence } from "./unknown";
+import { type Problems, problemsOf } from "./validate";
+import { lockedBy, readSetting } from "./values";
 
 /** The settings whose value in force is not what the environment of this process holds under their name. */
 const READERS: Partial<Record<SettingName, () => string | undefined>> = {
@@ -95,6 +112,9 @@ function mayBeShown(value: string): boolean {
   return !CREDENTIAL_SHAPES.some((shape) => shape.test(value));
 }
 
+const HIDDEN_AND_UNUSABLE =
+  "Studio cannot use this value, and does not show it, because it may hold a password or a key.";
+
 /** `value`, or null for none: a blank one counts as none. */
 function unlessBlank(value: string | undefined): string | null {
   return value === undefined || value.trim() === "" ? null : value;
@@ -109,31 +129,86 @@ function generatedSecrets(): ReadonlySet<SettingName> {
   return generated;
 }
 
-function listedRow(setting: ListedSetting, generated: ReadonlySet<SettingName>): SettingRow {
+/** The names and texts of the newest record in the store, in force or not. */
+function newestValues({ held, refused }: SettingsSnapshot): Readonly<Record<string, string>> {
+  return (refused === null ? held?.values : refused.shown) ?? {};
+}
+
+function storedValue(name: EditableSettingName, snapshot: SettingsSnapshot): StoredValue | null {
+  const newest = newestValues(snapshot)[name];
+  const held = snapshot.held?.values[name];
+  if (newest === undefined && held === undefined) return null;
+  const shown = (text: string | undefined): string | null => (text !== undefined && mayBeShown(text) ? text : null);
+  const usable = held !== undefined && !("problem" in acceptedText(name, held));
+  return { value: shown(newest), held: shown(held), inForce: usable && lockedBy(name) === null };
+}
+
+/** What the rows of one answer share. */
+interface Facts {
+  readonly generated: ReadonlySet<SettingName>;
+  /** Null on a server that stores no settings. */
+  readonly snapshot: SettingsSnapshot | null;
+  /** What is wrong with the values in force. */
+  readonly problems: Problems;
+}
+
+type EditedColumns = Pick<SettingRow, "source" | "value" | "isSet" | "lockedBy" | "stored" | "problem">;
+
+/** What the row of a setting the page edits says of its value, `byDefault` where neither side has one. */
+function editedColumns(name: EditableSettingName, byDefault: string | null, facts: Facts): EditedColumns {
+  const { snapshot } = facts;
+  const problem = facts.problems[name] ?? null;
+  const known = { lockedBy: lockedBy(name), stored: snapshot && storedValue(name, snapshot), problem };
+  const reading = readSetting(name);
+  if (reading.from === "default") return { ...known, source: "default", value: byDefault, isSet: false };
+  if (reading.from === "unknown" && reading.reason !== "invalid") {
+    const unknown = unknownSettingSentence(name, reading.reason);
+    return { ...known, source: "unknown", value: null, isSet: false, problem: unknown };
+  }
+  if (reading.from !== "environment")
+    return { ...known, source: "store", value: known.stored?.held ?? null, isSet: true };
+  if (mayBeShown(reading.text)) return { ...known, source: "environment", value: reading.text, isSet: true };
+  // The reader's sentence quotes the value.
+  return {
+    ...known,
+    source: "environment",
+    value: null,
+    isSet: true,
+    problem: problem === null ? null : HIDDEN_AND_UNUSABLE,
+  };
+}
+
+function listedRow(setting: ListedSetting, facts: Facts): SettingRow {
   const { name } = setting;
-  const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
-  const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
   const defaultsByProvider = PROVIDER_DEFAULTS[name] ?? null;
   const byDefault = defaultsByProvider?.[providerInEffect()] ?? DEFAULTS[name] ?? RATE_LIMIT_DEFAULTS.get(name) ?? null;
   const secret = setting.class === "secret";
+  const hold = HOLDS[name]?.() ?? null;
   const row = {
     name,
     group: setting.group,
     label: setting.label,
     help: setting.help,
     secret,
-    isSet: set !== null,
     default: byDefault,
     defaultsByProvider,
     fixedAtBuild: setting.fixedAtBuild ?? false,
-    problem: HOLDS[name]?.() ?? null,
+    control: setting.control ?? null,
   };
-  if (set === null) return { ...row, source: byDefault === null ? "unset" : "default", value: byDefault };
+  if (isEditableSetting(name)) return { ...row, ...editedColumns(name, byDefault, facts) };
+  const own = unlessBlank(READERS[name] === undefined ? process.env[name] : READERS[name]());
+  const set = own ?? LAUNCHER_VALUES[name]?.() ?? null;
+  const edited = { lockedBy: null, stored: null, problem: hold === null ? null : `${hold}.` };
+  if (set === null) {
+    return { ...row, ...edited, source: byDefault === null ? "unset" : "default", value: byDefault, isSet: false };
+  }
   return {
     ...row,
-    source: own === null ? "launcher" : generated.has(name) ? "generated" : "environment",
+    ...edited,
+    source: own === null ? "launcher" : facts.generated.has(name) ? "generated" : "environment",
     // The browser's scripts hold what the build wrote, so there is nothing to keep back.
     value: !secret && (row.fixedAtBuild || mayBeShown(set)) ? set : null,
+    isSet: true,
   };
 }
 
@@ -148,6 +223,9 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
     default: null,
     defaultsByProvider: null,
     fixedAtBuild: false,
+    control: null,
+    lockedBy: null,
+    stored: null,
     problem: null,
   };
 }
@@ -201,8 +279,73 @@ function packageRows(listed: ReadonlySet<string>): SettingRow[] {
   );
 }
 
-export function settingsAnswer(): SettingsAnswer {
-  const generated = generatedSecrets();
-  const known = [...SETTINGS.map((setting) => listedRow(setting, generated)), ...sampleRows()];
-  return { settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))] };
+/** The names in a record that this version does not edit: those of its values, and of its secrets. */
+function unknownNames(snapshot: SettingsSnapshot): string[] {
+  const { held, refused } = snapshot;
+  const records = [held?.values, held?.secrets, refused?.genuine?.values, refused?.genuine?.secrets, refused?.shown];
+  const names = new Set(records.flatMap((record) => Object.keys(record ?? {})));
+  return [...names].filter((name) => !isEditableSetting(name)).toSorted();
+}
+
+function recordOf(snapshot: SettingsSnapshot): SettingsRecord {
+  const { held, storeVersion: version, refused, failing } = snapshot;
+  const known = {
+    version,
+    heldVersion: held?.version ?? null,
+    at: null,
+    by: null,
+    reason: null,
+    unknownNames: unknownNames(snapshot),
+  };
+  if (refused !== null) {
+    const { reason, genuine } = refused;
+    const sentence = refusedSentence(reason, held?.version ?? 0, version);
+    return { ...known, state: "refused", at: genuine?.at ?? null, by: genuine?.by ?? null, reason, sentence };
+  }
+  if (held === null) return { ...known, state: "unread", sentence: STORE_UNREAD };
+  const sentence = failing ? STORE_FAILING : null;
+  return { ...known, state: held.version === 0 ? "empty" : "applied", at: held.at, by: held.by, sentence };
+}
+
+const NO_RECORD: SettingsRecord = {
+  state: "none",
+  version: 0,
+  heldVersion: null,
+  at: null,
+  by: null,
+  reason: null,
+  sentence: null,
+  unknownNames: [],
+};
+
+/** The service of a server that stores settings. The boot installs it wherever the page can save (./screen-guard.ts). */
+function storedSettings(): StoredSettingsService {
+  const service = installedStoredSettings();
+  if (service === null) throw new Error("The stored settings service is not installed.");
+  return service;
+}
+
+/** The answer from what the service holds in memory; null for a server that stores no settings. */
+async function answerFrom(snapshot: SettingsSnapshot | null, session: UserPayload): Promise<SettingsAnswer> {
+  const reason = settingsReadOnly();
+  const facts = { generated: generatedSecrets(), snapshot, problems: problemsOf(snapshot?.held?.values ?? {}) };
+  const known = [...SETTINGS.map((setting) => listedRow(setting, facts)), ...sampleRows()];
+  return {
+    readOnly: reason && { reason, sentence: SETTINGS_READ_ONLY_SENTENCES[reason] },
+    record: snapshot === null ? NO_RECORD : recordOf(snapshot),
+    signedInRecently: signedInRecently(session),
+    warnings: [],
+    settings: [...known, ...packageRows(new Set(known.map(({ name }) => name)))],
+  };
+}
+
+/**
+ * The answer of GET. It reads the store afresh, since the page names the version it shows as the base of the next save;
+ * from a store that is not answering it takes what was read last, at once.
+ */
+export async function settingsAnswer(session: UserPayload): Promise<SettingsAnswer> {
+  if (settingsReadOnly() !== null) return answerFrom(null, session);
+  const service = storedSettings();
+  const answered = !service.snapshot().failing && (await service.readNow());
+  return answerFrom({ ...service.snapshot(), failing: !answered }, session);
 }
