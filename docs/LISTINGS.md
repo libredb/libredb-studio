@@ -17,6 +17,7 @@ The PostgreSQL project lists it on five pages:
 | Apache Doris | [Apache Doris](https://doris.apache.org/docs/4.x/connection-integration/data-integration/libredb-studio/) |
 | Apache Druid | [Apache Druid](https://druid.apache.org/libraries/#:~:text=LibreDB%20Studio) |
 | Apache Kafka | [Apache Kafka](https://cwiki.apache.org/confluence/display/KAFKA/Ecosystem#:~:text=LibreDB%20Studio) |
+| Apache Spark | [Apache Spark](https://spark.apache.org/third-party-projects.html#:~:text=LibreDB%20Studio) |
 | ClickHouse | [ClickHouse SQL Clients](https://clickhouse.com/docs/integrations/connectors/sql-clients/libredb-studio) |
 | ClickHouse | [ClickHouse Visual Interfaces](https://clickhouse.com/docs/integrations/connectors/tools/gui#libredb-studio) |
 | Couchbase | [Couchbase](https://docs.couchbase.com/server/current/third-party/integrations.html#standalone-query-and-admin-tools) |
