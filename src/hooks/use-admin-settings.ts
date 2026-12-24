@@ -61,7 +61,7 @@ export function comparedText(setting: SettingRow | undefined): string | null {
  * Whether the store holds the text of the field in another spelling, which is not in force: saving it as it is shown
  * changes that. Nothing else keeps a text that is shown out of force without a variable.
  */
-export function isRespelled({ stored, lockedBy }: SettingRow): boolean {
+function isRespelled({ stored, lockedBy }: SettingRow): boolean {
   return stored !== null && stored.held !== null && !stored.inForce && lockedBy === null;
 }
 
