@@ -545,6 +545,20 @@ export function storagePathEnv(homeDir, current) {
 }
 
 /**
+ * The storage the launcher has the server use: the file `storagePathEnv` names, when the operator set no
+ * STORAGE_PROVIDER or an empty one, so an administrator can change the settings on Admin, Settings from the first
+ * start; otherwise nothing, so the operator's value, `local` included, reaches the server as given. The server's own
+ * default stays `local` (src/lib/storage/provider-type.ts). Every other launcher follows the same rule. Pure.
+ *
+ * @param {string | undefined} current the operator's STORAGE_PROVIDER, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storageProviderEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { STORAGE_PROVIDER: "sqlite" };
+}
+
+/**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
  * the name. Returns a Map of file name to lowercase hex digest; malformed

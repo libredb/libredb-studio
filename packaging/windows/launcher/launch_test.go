@@ -136,6 +136,31 @@ func TestLauncherEnvTreatsEmptyPresetsAsUnset(t *testing.T) {
 	}
 }
 
+func TestLauncherEnvKeepsItsDataInTheStorageFile(t *testing.T) {
+	localAppData := "LOCALAPPDATA=" + filepath.Join("C:", "Users", "u", "AppData", "Local")
+	const onServer = "STORAGE_PROVIDER=sqlite"
+	cases := []struct {
+		name    string
+		environ []string
+		want    string
+	}{
+		{"unset", []string{localAppData}, onServer},
+		{"empty", []string{"STORAGE_PROVIDER=", localAppData}, onServer},
+		{"only a storage path", []string{"STORAGE_SQLITE_PATH=D:\\custom\\s.db"}, onServer},
+		{"local", []string{"STORAGE_PROVIDER=local", localAppData}, "STORAGE_PROVIDER=local"},
+		{"postgres", []string{"STORAGE_PROVIDER=postgres", localAppData}, "STORAGE_PROVIDER=postgres"},
+	}
+	for _, c := range cases {
+		if last := "STORAGE_PROVIDER=" + lastValue(t, launcherEnv(c.environ, testProviders), "STORAGE_PROVIDER"); last != c.want {
+			t.Errorf("%s: %q, want %q", c.name, last, c.want)
+		}
+	}
+	// Windows ignores the letter case of a name, so this one is the operator's choice too.
+	if count := countKey(launcherEnv([]string{"storage_provider=local", localAppData}, testProviders), "STORAGE_PROVIDER"); count != 0 {
+		t.Error("STORAGE_PROVIDER was added beside the operator's storage_provider")
+	}
+}
+
 func TestLauncherEnvFallsBackToUserProfile(t *testing.T) {
 	profile := filepath.Join("C:", "Users", "u")
 	env := launcherEnv([]string{"USERPROFILE=" + profile}, testProviders)
@@ -149,6 +174,9 @@ func TestLauncherEnvSkipsStorageWhenUnresolvable(t *testing.T) {
 	env := launcherEnv([]string{"PATH=x"}, testProviders)
 	if count := countKey(env, "STORAGE_SQLITE_PATH"); count != 0 {
 		t.Error("STORAGE_SQLITE_PATH must stay unset when no LOCALAPPDATA/USERPROFILE exists (server falls back to ./data)")
+	}
+	if count := countKey(env, "STORAGE_PROVIDER"); count != 0 {
+		t.Error("STORAGE_PROVIDER must stay unset with it (the store would lie in the install directory)")
 	}
 	if count := countKey(env, "WORKFLOW_LOCAL_DATA_DIR"); count != 0 {
 		t.Error("WORKFLOW_LOCAL_DATA_DIR must stay unset with it (server falls back to ./.workflow-data)")
@@ -196,7 +224,7 @@ func TestLauncherEnvAddsOnlyItsOwnVariables(t *testing.T) {
 	for _, entry := range env[len(environ):] {
 		added = append(added, entry[:strings.Index(entry, "=")])
 	}
-	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "WORKFLOW_LOCAL_DATA_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
+	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "STORAGE_PROVIDER", "WORKFLOW_LOCAL_DATA_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
 	if !slices.Equal(added, want) {
 		t.Errorf("launcherEnv added %v, want %v", added, want)
 	}
