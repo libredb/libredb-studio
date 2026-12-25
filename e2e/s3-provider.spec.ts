@@ -41,7 +41,7 @@ interface StubConnection {
 async function openBuckets(
   page: Page,
   stub: S3Stub,
-  { name, writes }: StubConnection = {},
+  { name, writes, expectBucket = "sales" }: StubConnection & { readonly expectBucket?: string } = {},
 ): Promise<(label: string) => Locator> {
   await signInAndOpenDialog(page);
   const dialog = page.locator('[role="dialog"]');
@@ -62,7 +62,7 @@ async function openBuckets(
       .filter({ has: page.getByTestId("tree-row-label").getByText(label, { exact: true }) });
   await expect(row("Buckets")).toBeVisible({ timeout: 20000 });
   if ((await row("Buckets").getAttribute("aria-expanded")) !== "true") await row("Buckets").click();
-  await expect(row("sales")).toBeVisible({ timeout: 20000 });
+  await expect(row(expectBucket)).toBeVisible({ timeout: 20000 });
   return row;
 }
 
@@ -190,6 +190,128 @@ test.describe("S3 in the object tree, against a stub server", () => {
     await expect(opened).toHaveCount(0);
     await readme.click();
     await expect(opened).toHaveCount(1);
+  });
+
+  test("going to Keys and back keeps the filter, open Buckets folder and loaded buckets without re-listing", async ({
+    page,
+  }) => {
+    const row = await openBuckets(page, stub);
+    const listBucketsCalls = () => stub.requests.filter((line) => line === "GET /").length;
+    const filter = page.getByTestId("tree-filter-input");
+    await filter.fill("sal");
+    await expect(row("archive")).toHaveCount(0);
+    await expect(row("sales")).toBeVisible();
+    const listCallsBefore = listBucketsCalls();
+
+    await row("sales").click();
+    const keysTab = page.getByRole("tab", { name: "Keys", exact: true });
+    await expect(keysTab).toHaveAttribute("aria-selected", "true");
+    await expect(keysTab).toBeFocused();
+    await expect(page.getByTestId("key-browser").getByText("readme.txt", { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByTestId("object-tree-panel")).toBeHidden();
+
+    // Keyboard navigation while Keys is visible never enters the hidden object tree.
+    await page.keyboard.press("Tab");
+    const focusedInHiddenTree = await page.evaluate(
+      () => document.activeElement?.closest('[data-testid="object-tree-panel"]') !== null,
+    );
+    expect(focusedInHiddenTree).toBe(false);
+
+    const objectsTab = page.getByRole("tab", { name: "Objects", exact: true });
+    await objectsTab.click();
+    await expect(objectsTab).toBeFocused();
+    await expect(page.getByTestId("object-tree-panel")).toBeVisible();
+    await expect(filter).toHaveValue("sal");
+    await expect(row("Buckets")).toHaveAttribute("aria-expanded", "true");
+    await expect(row("sales")).toBeVisible();
+    await expect(row("sales")).toHaveAttribute("aria-selected", "true");
+    await expect(row("sales")).toHaveAttribute("tabindex", "0");
+    await expect(row("archive")).toHaveCount(0);
+    expect(listBucketsCalls()).toBe(listCallsBefore);
+    expect(stub.unanswered).toEqual([]);
+  });
+});
+
+test.describe("S3 object tree scroll and virtualization across Keys switching", () => {
+  let stub: S3Stub;
+
+  test.beforeAll(async () => {
+    stub = await startS3Stub(
+      Object.fromEntries(
+        Array.from({ length: 60 }, (_, index) => [`bucket-${String(index).padStart(2, "0")}`, { "readme.txt": "ok" }]),
+      ),
+    );
+  });
+
+  test.afterAll(async () => {
+    await stub.close();
+  });
+
+  test("preserves scroll position and virtualized viewport after switching to Keys, resizing while hidden, and returning", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const row = await openBuckets(page, stub, { expectBucket: "bucket-00" });
+    const tree = page.getByRole("tree", { name: "Database objects" });
+    const listBucketsCalls = () => stub.requests.filter((line) => line === "GET /").length;
+
+    // Confirm the tree is scrollable and virtualized before leaving Objects.
+    await expect(row("bucket-59")).toHaveCount(0);
+    const scrollTarget = 840;
+    await tree.evaluate((element, top) => {
+      element.scrollTop = top;
+    }, scrollTarget);
+    await expect.poll(() => tree.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(row("bucket-00")).toHaveCount(0);
+    const scrollBefore = await tree.evaluate((element) => element.scrollTop);
+    const listCallsBefore = listBucketsCalls();
+
+    // Pick a bucket currently inside the visible scrolled viewport.
+    const visibleBucket = await tree.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const items = Array.from(element.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+      const middle = items.find((item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.top >= box.top + 40 && rect.bottom <= box.bottom - 40;
+      });
+      return middle?.querySelector('[data-testid="tree-row-label"]')?.textContent ?? null;
+    });
+    if (visibleBucket === null) throw new Error("expected a visible bucket row inside the scrolled viewport");
+
+    await row(visibleBucket).click();
+    const keysTab = page.getByRole("tab", { name: "Keys", exact: true });
+    await expect(keysTab).toHaveAttribute("aria-selected", "true");
+    await expect(keysTab).toBeFocused();
+    await expect(page.getByTestId("key-browser").getByLabel("Key prefix")).toHaveValue(`${visibleBucket}/`);
+    await expect(page.getByTestId("object-tree-panel")).toBeHidden();
+
+    // Grow the window while Objects is hidden so a stale measured viewport height would leave a gap at the bottom.
+    await page.setViewportSize({ width: 1280, height: 1100 });
+
+    const objectsTab = page.getByRole("tab", { name: "Objects", exact: true });
+    await objectsTab.click();
+    await expect(objectsTab).toBeFocused();
+    await expect(page.getByTestId("object-tree-panel")).toBeVisible();
+    expect(await tree.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
+    await expect(row("bucket-00")).toHaveCount(0);
+    await expect(row(visibleBucket)).toBeVisible();
+    await expect(row(visibleBucket)).toHaveAttribute("aria-selected", "true");
+    await expect(row(visibleBucket)).toHaveAttribute("tabindex", "0");
+    expect(listBucketsCalls()).toBe(listCallsBefore);
+
+    // The virtual window must cover the resized viewport down to its bottom edge without waiting for a scroll.
+    await expect
+      .poll(() =>
+        tree.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const items = Array.from(element.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+          return Math.max(...items.map((item) => item.getBoundingClientRect().bottom)) - box.bottom;
+        }),
+      )
+      .toBeGreaterThanOrEqual(-1);
+    expect(stub.unanswered).toEqual([]);
   });
 });
 

@@ -854,6 +854,8 @@ describe("Sidebar", () => {
       metadata: walkMetadata(),
     });
     const { getByRole, queryByTestId } = render(<Sidebar {...props} />);
+    const tree = queryByTestId("object-tree");
+    expect(tree).not.toBeNull();
 
     fireEvent.click(getByRole("tab", { name: "Keys" }));
 
@@ -863,13 +865,155 @@ describe("Sidebar", () => {
     // panel decides what a batch is from the declaration rather than from a number here.
     expect(panel?.getAttribute("data-connection")).toBe(mockPostgresConnection.id);
     expect(panel?.getAttribute("data-default-count")).toBe("500");
-    expect(queryByTestId("object-tree")).toBeNull();
+    // HIDDEN rather than gone: the tree keeps its expanded folders, filter, scroll offset and loaded
+    // lists across a trip to Keys (#3860), and only the Keys panel is visible.
+    expect(queryByTestId("object-tree")).toBe(tree);
+    expect(queryByTestId("object-tree-panel")?.className).toContain("hidden");
+    expect(queryByTestId("object-tree-panel")?.hidden).toBe(true);
+    expect(queryByTestId("key-browser-panel")?.className).not.toContain("hidden");
 
     fireEvent.click(getByRole("tab", { name: "Objects" }));
-    expect(queryByTestId("object-tree")).not.toBeNull();
+    expect(queryByTestId("object-tree")).toBe(tree);
+    expect(queryByTestId("object-tree-panel")?.className).not.toContain("hidden");
+    expect(queryByTestId("object-tree-panel")?.hidden).toBe(false);
     // HIDDEN rather than gone: a walk costs round trips over the whole key space, so the reader's
     // sample survives a look at the object tree (#3).
     expect(queryByTestId("key-browser-panel")?.className).toContain("hidden");
+  });
+
+  test("drops the hidden object tree when the connection changes, and never mounts one for a Keys-only start", () => {
+    const { getByRole, queryByTestId, rerender } = render(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    const firstTree = queryByTestId("object-tree");
+    expect(firstTree).not.toBeNull();
+
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+    expect(queryByTestId("object-tree")).toBe(firstTree);
+    expect(queryByTestId("object-tree-panel")?.hidden).toBe(true);
+
+    // Switching to another connection while Keys stays chosen must unmount the old connection's
+    // hidden tree and must not mount a tree nobody asked for on the new connection.
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockMySQLConnection,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    expect(queryByTestId("key-browser")).not.toBeNull();
+    expect(queryByTestId("object-tree")).toBeNull();
+
+    // Opening Objects on the new connection mounts a fresh tree instance.
+    fireEvent.click(getByRole("tab", { name: "Objects" }));
+    const secondTree = queryByTestId("object-tree");
+    expect(secondTree).not.toBeNull();
+    expect(secondTree).not.toBe(firstTree);
+  });
+
+  test("remounts a fresh object tree when switching directly to another connection without a key scan", () => {
+    const { getByRole, queryByTestId, rerender } = render(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    const firstTree = queryByTestId("object-tree");
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+    expect(queryByTestId("object-tree")).toBe(firstTree);
+
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockMySQLConnection,
+        })}
+      />,
+    );
+    const secondTree = queryByTestId("object-tree");
+    expect(secondTree).not.toBeNull();
+    expect(secondTree).not.toBe(firstTree);
+    expect(secondTree?.getAttribute("data-connection")).toBe(mockMySQLConnection.id);
+    expect(queryByTestId("object-tree-panel")?.hidden).toBe(false);
+  });
+
+  test("clears retained object tree state if the session stops offering the tree or metadata disappears", () => {
+    const { getByRole, queryByTestId, rerender } = render(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    expect(queryByTestId("object-tree")).not.toBeNull();
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+    expect(queryByTestId("object-tree")).not.toBeNull();
+
+    // Metadata cleared (disconnect or re-read): hidden tree unmounts and its retention flag clears.
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: null,
+        })}
+      />,
+    );
+    expect(queryByTestId("object-tree")).toBeNull();
+
+    // When metadata returns as an engine that opens on Keys, the cleared retention flag must not
+    // eagerly mount a hidden tree.
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: enumeratesNothingMetadata(),
+        })}
+      />,
+    );
+    expect(queryByTestId("key-browser")).not.toBeNull();
+    expect(queryByTestId("object-tree")).toBeNull();
+  });
+
+  test("does not retain the object tree when the active connection is cleared", () => {
+    const { getByRole, queryByTestId, rerender } = render(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+    expect(queryByTestId("object-tree")).not.toBeNull();
+
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: null,
+          metadata: walkMetadata(),
+        })}
+      />,
+    );
+    expect(queryByTestId("object-tree")).toBeNull();
+
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: enumeratesNothingMetadata(),
+        })}
+      />,
+    );
+    expect(queryByTestId("key-browser")).not.toBeNull();
+    expect(queryByTestId("object-tree")).toBeNull();
   });
 
   test("keeps the same panel mounted across a trip to the tree and back", () => {
@@ -933,7 +1077,9 @@ describe("Sidebar", () => {
     // panel is what shows it.
     expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("user:*");
     expect(getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true");
-    expect(queryByTestId("object-tree")).toBeNull();
+    expect(queryByTestId("object-tree")).not.toBeNull();
+    expect(queryByTestId("object-tree-panel")?.className).toContain("hidden");
+    expect(queryByTestId("object-tree-panel")?.hidden).toBe(true);
   });
 
   test("hands the row's OWN database over with its pattern", () => {

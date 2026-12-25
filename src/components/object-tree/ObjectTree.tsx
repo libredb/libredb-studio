@@ -125,6 +125,12 @@ export interface ObjectTreeProps {
    */
   readonly refreshToken?: number;
   /**
+   * True while the sidebar keeps this tree mounted behind another panel (#3860). Pending focus
+   * requests and open row menus are dropped while hidden so neither steals focus from the panel
+   * that replaced the tree or reappears when the reader returns.
+   */
+  readonly hidden?: boolean;
+  /**
    * The tree's own re-read, for a control the READER presses (#1986).
    *
    * A handle rather than a second token, because the shell's counter carries a different
@@ -199,6 +205,7 @@ export function ObjectTree({
   source,
   readsColumns,
   refreshToken = 0,
+  hidden = false,
   ref,
 }: ObjectTreeProps) {
   const columnsReadable = source === undefined || readsColumns === true;
@@ -238,6 +245,10 @@ export function ObjectTree({
   const [focusRequest, setFocusRequest] = useState<{
     readonly id: string;
   } | null>(null);
+  // Drop transient focus requests and menus when hidden so an activation or Browse Keys handover
+  // cannot steal focus from the newly active tab or leave an obsolete menu open on return.
+  if (hidden && focusRequest !== null) setFocusRequest(null);
+  if (hidden && menu !== null) setMenu(null);
   const treeRef = useRef<HTMLDivElement | null>(null);
 
   /**
@@ -598,10 +609,21 @@ export function ObjectTree({
   const attach = useCallback(
     (element: HTMLDivElement | null) => {
       treeRef.current = element;
-      if (element === null) return;
-      setViewportHeight(element.clientHeight);
-      setScroll({ query: filterQuery, top: element.scrollTop });
-      setPinned(false);
+      if (element !== null) {
+        setViewportHeight(element.clientHeight);
+        setScroll({ query: filterQuery, top: element.scrollTop });
+        setPinned(false);
+        // Re-measure when the tree is revealed after being hidden or resized while hidden (#3860).
+        // Ignore 0 so a hidden box does not clear the last visible viewport height.
+        const observer = new ResizeObserver(() => {
+          if (element.clientHeight > 0) setViewportHeight(element.clientHeight);
+        });
+        observer.observe(element);
+        return () => {
+          observer.disconnect();
+          treeRef.current = null;
+        };
+      }
     },
     [filterQuery],
   );
