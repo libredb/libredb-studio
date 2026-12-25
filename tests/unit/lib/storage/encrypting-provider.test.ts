@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { randomBytes, randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import {
+  forgetLoggedEnvelopeStates,
   RETIRED_IN_STORE_WARNING,
   UNDECRYPTABLE_WARNING_PREFIX,
   V1_ACCEPTED_WARNING,
@@ -89,12 +90,16 @@ function sealedFor(owner: string, record: DatabaseConnection, secret: string): s
   return sealSecret(secret, connectionBinding(owner, record, null).field("password"));
 }
 
+/** What a copy of the module exports, as this file reads it. */
+type EncryptingProviderModule = Pick<typeof import("@/lib/storage/encrypting-provider"), "withCredentialEncryption">;
+
 const snapshot: Record<string, string | undefined> = {};
 
 /** The envelope settings initialize reads; each case starts with neither set. */
 const SETTINGS = ["STORAGE_ENCRYPTION_REQUIRE_V2", "STORAGE_ENCRYPTION_RESEAL"] as const;
 
 beforeEach(() => {
+  forgetLoggedEnvelopeStates();
   snapshot.JWT_SECRET = process.env.JWT_SECRET;
   snapshot.STORAGE_ENCRYPTION_KEY = process.env.STORAGE_ENCRYPTION_KEY;
   for (const key of SETTINGS) {
@@ -480,6 +485,27 @@ describe("control 3.1: the envelope state", () => {
       // line (src/lib/storage/reseal-at-boot.ts).
       expect(RETIRED_IN_STORE_WARNING).not.toContain("STORAGE_ENCRYPTION_RESEAL");
       expect(RETIRED_IN_STORE_WARNING).not.toContain("Re-sealing the store");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("two copies of the module, as Next.js bundles the instrumentation apart from the route handlers, log each line once between them", async () => {
+    // Each copy has module state of its own, and each opens the store through a provider of its own.
+    const [boot, route] = (await Promise.all(
+      ["boot", "route"].map((copy) => import(`@/lib/storage/encrypting-provider?copy=${copy}`)),
+    )) as [EncryptingProviderModule, EncryptingProviderModule];
+    const accepting = () => stubProvider({ readEnvelopeState: mock(async () => "v1-accepted") } as never);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await boot.withCredentialEncryption(accepting()).initialize();
+      await route.withCredentialEncryption(accepting()).initialize();
+      expect(warn.mock.calls.map((call) => call[0])).toEqual([V1_ACCEPTED_WARNING]);
+
+      // A re-seal at boot retires version 1 before the first request, so the other line holds from then on.
+      await route.withCredentialEncryption(stubProvider()).initialize();
+      await boot.withCredentialEncryption(stubProvider()).initialize();
+      expect(warn.mock.calls.map((call) => call[0])).toEqual([V1_ACCEPTED_WARNING, RETIRED_IN_STORE_WARNING]);
     } finally {
       warn.mockRestore();
     }
