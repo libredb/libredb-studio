@@ -1621,6 +1621,17 @@ describe("launcher data location", () => {
     60_000,
   );
 
+  testIf(
+    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
+    "keeps a storage chosen under a name in another letter case",
+    () => {
+      const { home } = fixtureHome();
+      const out = launch(plant(home, "2.0.0"), home, { overrides: { storage_provider: "local" } });
+      expect(out).toContain("STORAGE_PROVIDER=local");
+    },
+    60_000,
+  );
+
   test("the launcher's help says where the data are kept and names the variable that moves them", () => {
     const { home } = fixtureHome();
     const text = launch(plant(home, "2.0.0"), home, { args: ["--help"] }).join("\n");

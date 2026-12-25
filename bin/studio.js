@@ -177,9 +177,9 @@ Connections, saved queries, accounts and settings are kept in that storage
 database. STORAGE_PROVIDER=local keeps the connections and queries in the
 browser instead.
 
-The AI agent appears once a model is set: with LLM_API_KEY and the other LLM_*
-variables or on Admin, Settings, unless STORAGE_PROVIDER is local. Its run
-history is kept in ~/.libredb-studio/workflow-data unless
+The AI agent appears once a model is set, on Admin, Settings or with
+LLM_API_KEY and the other LLM_* variables, the only way with
+STORAGE_PROVIDER=local. Its run history is kept in ~/.libredb-studio/workflow-data unless
 WORKFLOW_LOCAL_DATA_DIR says otherwise. Set LIBREDB_AGENT_ENABLED=false to
 configure AI and have no agent.`;
 
