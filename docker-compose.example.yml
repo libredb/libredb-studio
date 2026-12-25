@@ -80,11 +80,11 @@ services:
 
       # -----------------------------------------------------------------------
       # AGENT RUNTIME — standalone only, and there is no flag to turn it on.
-      # It appears once a model is configured through the LLM_* settings above
-      # (there is no second place for an API key) AND the ledger path below is
-      # writable. Uncomment the line below to keep the AI configuration and have
-      # no agent — including on an upgrade, where an LLM_API_KEY that used to
-      # power NL2SQL now brings an agent with it.
+      # It appears once a model is configured, through the LLM_* settings above
+      # or, with STORAGE_PROVIDER sqlite or postgres, on Admin, Settings, AND the
+      # ledger path below is writable. Uncomment the line below to keep the AI
+      # configuration and have no agent, also on an upgrade, where an LLM_API_KEY
+      # that used to power NL2SQL now brings an agent with it.
       # -----------------------------------------------------------------------
       # LIBREDB_AGENT_ENABLED: "false"
       # Durable backend for run state. "local" (default) keeps it on disk behind
@@ -99,13 +99,14 @@ services:
       # WORKFLOW_LOCAL_DATA_DIR: ${WORKFLOW_LOCAL_DATA_DIR:-/app/data/workflow}
 
       # -----------------------------------------------------------------------
-      # MCP SERVER: off unless LIBREDB_MCP_ENABLED says on. An AI client of your
-      # own reads schemas and runs bounded, read-only statements in each
-      # engine's own language at /api/mcp with a token minted on the settings
-      # screen. MCP needs no LLM provider: the model runs in the client. The URL
-      # is the address clients use, with your BASE_PATH, and every token is
-      # bound to it; changing the label revokes every token at once. See
-      # docs/MCP.md.
+      # MCP SERVER: off unless LIBREDB_MCP_ENABLED says on or, with
+      # STORAGE_PROVIDER sqlite or postgres, an administrator turns it on under
+      # Admin, Settings. An AI client of your own reads schemas and runs bounded,
+      # read-only statements in each engine's own language at /api/mcp with a
+      # token minted on the settings screen. MCP needs no LLM provider: the model
+      # runs in the client. The URL is the address clients use, with your
+      # BASE_PATH, and every token is bound to it; changing the label revokes
+      # every token at once. See docs/MCP.md.
       # -----------------------------------------------------------------------
       # LIBREDB_MCP_ENABLED: "true"
       # LIBREDB_MCP_URL: ${LIBREDB_MCP_URL:-http://localhost:3000/api/mcp}

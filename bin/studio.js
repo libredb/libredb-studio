@@ -172,10 +172,10 @@ and the sample databases) in ~/.libredb-studio/data unless STORAGE_SQLITE_PATH
 names another storage file, outside every version's cache, so an upgrade
 starts on the same data.
 
-The AI agent appears once LLM_API_KEY (and the other LLM_* settings) are set;
-its run history is kept in ~/.libredb-studio/workflow-data unless
-WORKFLOW_LOCAL_DATA_DIR says otherwise. Set LIBREDB_AGENT_ENABLED=false to
-configure AI and have no agent.`;
+The AI agent appears once a model is set: with LLM_API_KEY and the other LLM_*
+variables or, with STORAGE_PROVIDER=sqlite, on Admin, Settings. Its run history
+is kept in ~/.libredb-studio/workflow-data unless WORKFLOW_LOCAL_DATA_DIR says
+otherwise. Set LIBREDB_AGENT_ENABLED=false to configure AI and have no agent.`;
 
 /** @param {string} message @returns {never} */
 function fail(message) {
