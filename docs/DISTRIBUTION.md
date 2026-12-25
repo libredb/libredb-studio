@@ -42,7 +42,8 @@ docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORA
   ghcr.io/libredb/libredb-studio:<version>
 ```
 
-Generate a secret with `openssl rand -base64 32` once and store it: a new `JWT_SECRET` on every start signs everyone out.
+Generate a secret with `openssl rand -base64 32` once and store it: a new `JWT_SECRET` signs everyone out, and without a `STORAGE_ENCRYPTION_KEY` of its own the store's saved passwords can no longer be read ([STORAGE.md](STORAGE.md#rotating-a-key-invalidates-stored-credentials)).
+`ADMIN_PASSWORD` seeds the account on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 Every variable is in [`.env.example`](../.env.example).
 The container listens on both address families by default ([Network exposure](#network-exposure-bind-address)).
 The images serve Studio at `/`; to serve it under a path, build an image as [REVERSE_PROXY.md](REVERSE_PROXY.md#serving-under-a-path) describes.

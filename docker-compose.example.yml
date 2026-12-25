@@ -34,15 +34,23 @@ services:
       # -----------------------------------------------------------------------
       # AUTHENTICATION — local provider. ADMIN_PASSWORD is required (without it
       # the login screen shows a clear config error); USER_* is optional.
+      # Unless STORAGE_PROVIDER is local, these seed the accounts on the first start
+      # only: change them later under Admin, Accounts (docs/STORAGE.md, "Accounts").
       # -----------------------------------------------------------------------
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@libredb.org}        # admin: full access + maintenance tools
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # true for one start applies ADMIN_PASSWORD to an account that exists already.
+      ADMIN_PASSWORD_RESET: ${ADMIN_PASSWORD_RESET:-}
       # Optional lower-privilege account (query execution only). Omit USER_PASSWORD
       # to run admin-only — no default user password is ever assumed.
       USER_EMAIL: ${USER_EMAIL:-user@libredb.org}
       USER_PASSWORD: ${USER_PASSWORD:-}
       # JWT signing secret — min 32 chars. Generate: openssl rand -base64 32
+      # Keep it: it also opens the saved passwords, unless the key below is set.
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (min 32 chars)}
+      # A key of its own for the saved passwords, min 32 chars. Set it before the first
+      # start: a key added later cannot open what is saved already (docs/STORAGE.md).
+      # STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:?set STORAGE_ENCRYPTION_KEY in .env}
 
       # Auth provider: "local" (default, email/password) or "oidc" (SSO)
       NEXT_PUBLIC_AUTH_PROVIDER: ${NEXT_PUBLIC_AUTH_PROVIDER:-local}
