@@ -93,6 +93,7 @@ import {
   sha256File,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  storageProviderEnv,
   youngGenerationEnv,
 } from "./lib/launcher-utils.mjs";
 
@@ -172,9 +173,13 @@ and the sample databases) in ~/.libredb-studio/data unless STORAGE_SQLITE_PATH
 names another storage file, outside every version's cache, so an upgrade
 starts on the same data.
 
+Connections, saved queries, accounts and settings are kept in that storage
+database. STORAGE_PROVIDER=local keeps the connections and queries in the
+browser instead.
+
 The AI agent appears once a model is set: with LLM_API_KEY and the other LLM_*
-variables or, with STORAGE_PROVIDER=sqlite or postgres, on Admin, Settings. Its
-run history is kept in ~/.libredb-studio/workflow-data unless
+variables or on Admin, Settings, unless STORAGE_PROVIDER is local. Its run
+history is kept in ~/.libredb-studio/workflow-data unless
 WORKFLOW_LOCAL_DATA_DIR says otherwise. Set LIBREDB_AGENT_ENABLED=false to
 configure AI and have no agent.`;
 
@@ -423,6 +428,8 @@ function startServer(payloadDir, port, host) {
   // the rule every other launcher follows with its own channel's directory; presence is read from process.env, which
   // ignores letter case on Windows, and an operator's value is passed on as resolvePathVariables left it.
   Object.assign(env, storagePathEnv(os.homedir(), process.env[STORAGE_PATH_VARIABLE]));
+  // The server's store is that file unless the operator chose another storage (storageProviderEnv), read as above.
+  Object.assign(env, storageProviderEnv(process.env.STORAGE_PROVIDER));
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));

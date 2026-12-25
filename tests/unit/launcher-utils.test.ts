@@ -46,6 +46,7 @@ import {
   STORAGE_FILE_NAME,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  storageProviderEnv,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
@@ -1568,19 +1569,25 @@ describe("launcher data location", () => {
     60_000,
   );
 
-  test("the launcher neither sets nor reads STORAGE_PROVIDER: every storage mode gets the same data directory", () => {
+  test("the server keeps its data in SQLite unless the operator chose a storage, and every storage gets the same data directory", () => {
     const { home } = fixtureHome();
     const planted = plant(home, "2.0.0");
     const data = path.join(home, ".libredb-studio", "data");
-    for (const provider of [undefined, "sqlite", "postgres"]) {
+    for (const provider of [undefined, "local", "sqlite", "postgres"]) {
       const out = launch(planted, home, { overrides: provider === undefined ? {} : { STORAGE_PROVIDER: provider } });
-      expect([provider, out.includes(`DATA=${data}`), out.includes(`STORAGE_PROVIDER=${provider}`)]).toEqual([
+      expect([
         provider,
-        true,
-        true,
-      ]);
+        out.includes(`DATA=${data}`),
+        out.includes(`STORAGE_PROVIDER=${provider ?? "sqlite"}`),
+      ]).toEqual([provider, true, true]);
     }
   }, 60_000);
+
+  test("an empty STORAGE_PROVIDER counts as unset", () => {
+    expect(storageProviderEnv(undefined)).toEqual({ STORAGE_PROVIDER: "sqlite" });
+    expect(storageProviderEnv("")).toEqual({ STORAGE_PROVIDER: "sqlite" });
+    expect(storageProviderEnv("local")).toEqual({});
+  });
 
   test("hands an absolute storage path when the home directory is relative", () => {
     const { home } = fixtureHome();

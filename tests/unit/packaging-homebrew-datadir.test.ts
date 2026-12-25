@@ -2,7 +2,7 @@
  * Unit tests for the Homebrew direct-run wrapper's data/state directory
  * default (issue #135), and for the agent's run history beside it. Exercises
  * the real packaged wrapper script (the `bin/"libredb-studio"` heredoc in the
- * .rb.tmpl) as a subprocess against a stub "node" that only echoes the two
+ * .rb.tmpl) as a subprocess against a stub "node" that only echoes the
  * variables - no real server starts.
  */
 import { afterEach, expect, test } from "bun:test";
@@ -23,7 +23,7 @@ const CANNOT_RUN = missingPosixShell("bash") ?? MISSING_POSIX_FILE_MODES;
 
 const STUB_NODE_SCRIPT =
   '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n' +
-  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\n';
+  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\n';
 
 function writeStubNode(binDir: string): string {
   mkdirSync(binDir, { recursive: true });
@@ -64,6 +64,7 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
         HOME: dir,
         HOSTNAME: "",
         LIBREDB_BIND: "",
+        STORAGE_PROVIDER: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -79,6 +80,14 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
     const output = result.stdout.toString();
     expect(output).toContain(`STORAGE_SQLITE_PATH=${join(brewVar, "libredb-studio/libredb-storage.db")}`);
     expect(output).not.toContain("keg-libexec");
+  });
+
+  test("keeps its data in SQLite, as the service does, unless the operator chose a storage", () => {
+    expect(runWrapper().result.stdout.toString()).toContain("STORAGE_PROVIDER=sqlite\n");
+    for (const provider of ["local", "postgres"]) {
+      const { result } = runWrapper({ STORAGE_PROVIDER: provider });
+      expect(result.stdout.toString()).toContain(`STORAGE_PROVIDER=${provider}\n`);
+    }
   });
 
   test("honors an explicitly set STORAGE_SQLITE_PATH", () => {

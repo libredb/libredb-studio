@@ -6,6 +6,7 @@ Studio keeps each person's connections, saved queries, history and settings in o
 - `sqlite`: a database file on the server.
 - `postgres`: a PostgreSQL database.
 
+The server's own default is `local`; the npx, Homebrew, Linux package, snap, Windows and desktop launchers set `sqlite` when you set nothing.
 The mode is read at runtime, so one image serves every mode.
 The browser learns the mode from `GET /api/storage/config`, which answers `{"provider":"sqlite","serverMode":true}` and needs no session.
 Every storage variable is documented with an example in [.env.example](../.env.example); this guide says how to run each mode and what the operator decides.

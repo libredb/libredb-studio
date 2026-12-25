@@ -132,6 +132,7 @@ A later run starts from the cache, and `--verify-cache` checks and extracts it a
 
 - Data lives in `~/.libredb-studio/data` (`%USERPROFILE%\.libredb-studio\data` on Windows), outside every version's cache, so a newer version starts on the same data.
   The launcher sets `STORAGE_SQLITE_PATH` there when you set none, and `WORKFLOW_LOCAL_DATA_DIR` to `~/.libredb-studio/workflow-data`.
+  It also sets `STORAGE_PROVIDER=sqlite` when you set none, so connections, accounts and the settings of **Admin, Settings** are kept there; `STORAGE_PROVIDER=local` keeps connections in the browser.
   Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
 - Every environment variable reaches the server.
 - It sets `LIBREDB_LAUNCH_DIRECTORY` to the directory you ran it from, so a relative path a provider package declares means what it meant where you typed it.
@@ -162,7 +163,7 @@ libredb-studio                            # foreground; the first run prints the
 brew services start libredb-studio        # or as a service on port 3000
 ```
 
-The formula installs the payload on Homebrew's `node@24` and keeps data in `$(brew --prefix)/var/libredb-studio/`, which `brew upgrade` leaves alone; both run modes share it.
+The formula installs the payload on Homebrew's `node@24` and keeps data in `$(brew --prefix)/var/libredb-studio/`, which `brew upgrade` leaves alone; both run modes share it and use SQLite storage unless you set `STORAGE_PROVIDER` for the foreground command.
 The service keeps no output, so read the generated password from `auth-bootstrap.json` there.
 On Linux, `brew services` registers a per-user systemd unit that starts at login and stops with your last session unless lingering is on (`loginctl enable-linger $USER`).
 
@@ -194,6 +195,7 @@ journalctl -u libredb-studio     # the first run prints the generated admin pass
   Restart the unit after editing it.
 - State is `/var/lib/libredb-studio`, owned by the unit's `DynamicUser`.
 - `/usr/bin/libredb-studio` also runs without systemd, configured from your shell, with state in `${XDG_STATE_HOME:-~/.local/state}/libredb-studio/` unless `STORAGE_SQLITE_PATH` is set.
+  It uses SQLite storage, as the unit does, unless you set `STORAGE_PROVIDER`.
 - To upgrade, install the new package with `dpkg -i` or `rpm -U`; a running service restarts.
   Removing the package stops and disables it.
 
@@ -259,6 +261,7 @@ From 2027-01-01 Chocolatey's terms restrict managing organizational fleets from 
 
 - The server binds `127.0.0.1` whatever `HOSTNAME` says; `LIBREDB_BIND=0.0.0.0` exposes it.
 - State is in `%LOCALAPPDATA%\LibreDB\Studio\` unless `STORAGE_SQLITE_PATH` is set, so an upgrade or reinstall keeps it.
+  The launcher uses SQLite storage unless you set `STORAGE_PROVIDER`.
 - Configuration is environment variables, the same set as on Linux.
 - Upgrade with `winget upgrade LibreDB.Studio`, `choco upgrade libredb-studio`, or `scoop update` followed by `scoop update libredb-studio`.
 
