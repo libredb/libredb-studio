@@ -56,10 +56,11 @@ Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md)
 ## Quick start
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
+The volume keeps connections, accounts and settings when the container is replaced.
 With Node.js 24 or later and no Docker, `npx @libredb/studio` does the same.
 
 > If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network.
@@ -71,7 +72,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 
 | Channel | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

@@ -272,6 +272,21 @@ describe("environment variable documentation", () => {
     expect(offered.filter(([, , byDefault]) => byDefault).map(([line]) => line.trim())).toEqual([]);
   });
 
+  test("the compose files keep the data in SQLite on a volume, and a copy of the example changes neither", () => {
+    // `.env` is a copy of the example and Compose reads it, so a line that is set there wins over the file's default.
+    expect(ENV_EXAMPLE.split("\n").filter((line) => line.startsWith("STORAGE_"))).toEqual([]);
+
+    for (const [file, line, volume] of [
+      ["docker-compose.yml", /^ +- STORAGE_PROVIDER=\$\{STORAGE_PROVIDER:-sqlite\}$/m, "storage-data"],
+      ["docker-compose.example.yml", /^ +STORAGE_PROVIDER: \$\{STORAGE_PROVIDER:-sqlite\}$/m, "libredb-data"],
+    ] as const) {
+      const compose = readFileSync(path.join(ROOT, file), "utf8");
+      expect(compose, file).toMatch(line);
+      expect(compose, file).toMatch(new RegExp(`^ {4}volumes:\\n(?: +#.*\\n)* +- ${volume}:/app/data$`, "m"));
+      expect(compose, file).toMatch(new RegExp(`^volumes:\\n {2}${volume}:`, "m"));
+    }
+  });
+
   test("no allowlisted name is also documented", () => {
     // Both would mean the reason is wrong: it is operator-facing after all.
     for (const name of Object.keys(ALLOWLIST)) {
