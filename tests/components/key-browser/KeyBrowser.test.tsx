@@ -1624,6 +1624,66 @@ describe("KeyBrowser", () => {
       expect(seen).toEqual(["app:*", "user:*"]);
     });
 
+    test("opens the database row a repeated request names", async () => {
+      mockGlobalFetch(redisRoutes(page(["app:env"], "0")));
+      const view = renderLevel({ pattern: "app:*", database: "1" });
+      await waitFor(() => {
+        expect(rows()).toEqual(["1@0", "app:*@1"]);
+      });
+      fireEvent.click(screen.getAllByRole("treeitem")[0]);
+      expect(rows()).toEqual(["1@0"]);
+
+      view.rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "app:*", database: "1" }}
+        />,
+      );
+      expect(rows()).toEqual(["1@0", "app:*@1"]);
+    });
+
+    test("does not ask the session's database again while the one a request names is not listed yet", async () => {
+      let releaseList = (): void => {};
+      const listGate = new Promise<void>((resolve) => {
+        releaseList = resolve;
+      });
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": async (req) => {
+          const body = (await req.json()) as { database?: number };
+          return body.database === 1 ? page(["app:env"], "0") : { status: 500, json: { error: "no scan" } };
+        },
+        "/api/db/objects/containers": async () => {
+          await listGate;
+          return { json: DATABASES };
+        },
+      });
+      const view = renderLevel();
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-error").textContent).toContain("no scan");
+      });
+
+      view.rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "", database: "1" }}
+        />,
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(walksOf(fetchMock)).toHaveLength(1);
+
+      releaseList();
+      await waitFor(() => {
+        expect(rows()).toEqual(["1@0", "app:*@1"]);
+      });
+      expect(walksOf(fetchMock).map((body) => body.database)).toEqual([undefined, 1]);
+    });
+
     test("says Matched rather than Scanned once a pattern narrows what the walk is handed", async () => {
       mockGlobalFetch({ "/api/db/keys/scan": page(["app:env"], "0", 1531) });
       const { rerender } = render(<KeyBrowser connection={CONNECTION} capability={CAPABILITY} />);
@@ -2780,6 +2840,101 @@ describe("a panel listed one level at a time", () => {
     });
     expect(route.seen.slice(before).map((body) => body.pattern)).toEqual(["logs/"]);
     expect(rows().some((row) => row.startsWith("sales"))).toBe(false);
+  });
+
+  test("a repeated handover opens its collapsed level again and lists nothing", async () => {
+    const route = levelRoute(["sales/2026/x", "sales/a.csv"], 20);
+    mockGlobalFetch({ "/api/db/keys/scan": route.handler });
+    const view = renderLevels({ pattern: "sales/" });
+    await waitFor(() => {
+      expect(rows()).toEqual(["sales/@0", "2026/@1", "a.csv@1"]);
+    });
+    fireEvent.click(twisty("2026/"));
+    await waitFor(() => {
+      expect(rows()).toContain("x@2");
+    });
+    fireEvent.click(twisty("sales/"));
+    expect(rows()).toEqual(["sales/@0"]);
+    const before = route.seen.length;
+
+    view.rerender(<KeyBrowser connection={CONNECTION} capability={LEVEL_SCAN} request={{ pattern: "sales/" }} />);
+
+    // The folder the reader opened under it is still open: its listing is held, and so is the level's.
+    expect(rows()).toEqual(["sales/@0", "2026/@1", "x@2", "a.csv@1"]);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(route.seen).toHaveLength(before);
+  });
+
+  test("a repeated handover asks again for a level whose listing failed", async () => {
+    const route = levelRoute(["sales/a.csv"], 20);
+    let down = true;
+    const fetchMock = mockGlobalFetch({
+      "/api/db/keys/scan": (req) =>
+        down ? { status: 500, json: { error: "the server is stopped" } } : route.handler(req),
+    });
+    const view = renderLevels({ pattern: "sales/" });
+    await waitFor(() => {
+      expect(screen.getByTestId("key-browser-error").textContent).toContain("the server is stopped");
+    });
+    expect(walksOf(fetchMock)).toHaveLength(1);
+    down = false;
+
+    view.rerender(<KeyBrowser connection={CONNECTION} capability={LEVEL_SCAN} request={{ pattern: "sales/" }} />);
+
+    await waitFor(() => {
+      expect(rows()).toEqual(["sales/@0", "a.csv@1"]);
+    });
+    expect(screen.queryByTestId("key-browser-error")).toBeNull();
+    expect(walksOf(fetchMock).map((body) => body.pattern)).toEqual(["sales/", "sales/"]);
+  });
+
+  test("a handover to another prefix after a failed listing asks once", async () => {
+    const route = levelRoute(["logs/b.log"], 20);
+    const fetchMock = mockGlobalFetch({
+      "/api/db/keys/scan": async (req) => {
+        const body = (await req.clone().json()) as { pattern?: string };
+        return body.pattern === "sales/" ? { status: 500, json: { error: "no listing" } } : route.handler(req);
+      },
+    });
+    const view = renderLevels({ pattern: "sales/" });
+    await waitFor(() => {
+      expect(screen.getByTestId("key-browser-error").textContent).toContain("no listing");
+    });
+
+    view.rerender(<KeyBrowser connection={CONNECTION} capability={LEVEL_SCAN} request={{ pattern: "logs/" }} />);
+
+    await waitFor(() => {
+      expect(rows()).toEqual(["logs/@0", "b.log@1"]);
+    });
+    expect(walksOf(fetchMock).map((body) => body.pattern)).toEqual(["sales/", "logs/"]);
+  });
+
+  test("a repeated handover does not list a held level again because a folder under it failed", async () => {
+    // One entry a page, so the level has a page left that a wrong retry would take.
+    const route = levelRoute(["sales/2026/x", "sales/a.csv"], 1);
+    const fetchMock = mockGlobalFetch({
+      "/api/db/keys/scan": async (req) => {
+        const body = (await req.clone().json()) as { pattern?: string };
+        return body.pattern === "sales/2026/" ? { status: 500, json: { error: "no listing" } } : route.handler(req);
+      },
+    });
+    const view = renderLevels({ pattern: "sales/" });
+    await waitFor(() => {
+      expect(rows()).toContain("2026/@1");
+    });
+    fireEvent.click(twisty("2026/"));
+    await waitFor(() => {
+      expect(screen.getByTestId("key-browser-error").textContent).toContain("no listing");
+    });
+
+    view.rerender(<KeyBrowser connection={CONNECTION} capability={LEVEL_SCAN} request={{ pattern: "sales/" }} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(walksOf(fetchMock).map((body) => body.pattern)).toEqual(["sales/", "sales/2026/"]);
   });
 
   test("a prefix that ends mid-segment lists its level under its folders, its row one level under them", async () => {
