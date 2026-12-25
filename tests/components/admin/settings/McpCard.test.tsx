@@ -484,6 +484,8 @@ describe("a sign-in that is too old", () => {
     const { field } = await card(over({ saved: SET_UP }, READY, OLD));
     expect(field("MCP address").disabled).toBe(true);
     gets = [{ json: over({ saved: SET_UP }) }];
+    // What has just been drawn listens only once its effects have run.
+    await act(async () => {});
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });

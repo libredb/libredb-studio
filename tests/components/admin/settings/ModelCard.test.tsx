@@ -541,6 +541,8 @@ describe("a sign-in that is too old", () => {
 
     // Back from the other tab.
     gets = [{ json: over({}, version(3)) }];
+    // What has just been drawn listens only once its effects have run.
+    await act(async () => {});
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
