@@ -105,6 +105,29 @@ describe("control 3.45: data-dir reserved storage paths", () => {
     expect(isReservedStoragePath("/var/lib/libredb/storage.db-shm")).toBe(true);
   });
 
+  test("isReservedStoragePath matches the agent's ledger and its sidecars, where the operator put it and by default", () => {
+    const saved = process.env.WORKFLOW_LOCAL_DATA_DIR;
+    const dir = fs.mkdtempSync(path.join(tmpdir(), "libredb-ledger-path-"));
+    try {
+      for (const configured of [dir, undefined]) {
+        if (configured === undefined) delete process.env.WORKFLOW_LOCAL_DATA_DIR;
+        else process.env.WORKFLOW_LOCAL_DATA_DIR = configured;
+        const ledger = path.join(configured ?? path.resolve(".workflow-data"), "world.db");
+        for (const file of [ledger, `${ledger}-wal`, `${ledger}-shm`]) expect(isReservedStoragePath(file)).toBe(true);
+      }
+      process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
+      expect(isReservedStoragePath(path.join(dir, "other.db"))).toBe(false);
+      // Another name of the ledger's own file, by its identity.
+      fs.writeFileSync(path.join(dir, "world.db"), "");
+      fs.linkSync(path.join(dir, "world.db"), path.join(dir, "linked.db"));
+      expect(isReservedStoragePath(path.join(dir, "linked.db"))).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.WORKFLOW_LOCAL_DATA_DIR;
+      else process.env.WORKFLOW_LOCAL_DATA_DIR = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("isReservedStoragePath does not match an unrelated path", () => {
     process.env.STORAGE_SQLITE_PATH = "/var/lib/libredb/storage.db";
     expect(isReservedStoragePath("/var/lib/libredb/other.db")).toBe(false);

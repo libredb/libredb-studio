@@ -1,5 +1,6 @@
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { EngineGrants } from "@/lib/db/claim-grants";
+import { fileAccessRefusal } from "@/lib/db/open-check";
 import { servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
 import {
   ownMcpCredentialRequiredSentence,
@@ -50,7 +51,9 @@ export const MCP_ENGINE_NOT_OFFERED_TEXT =
 export function mcpConnectionUnavailable(
   caller: McpCaller,
   connection: ManagedConnection,
-  grantsOf: (type: string) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal"> = (type) =>
+  grantsOf: (
+    type: string,
+  ) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal" | "confinesDeniedFileAccess"> = (type) =>
     servedEngineRecord(type).grants,
 ): string | null {
   const refusal = servedEngineRefusal(connection.type);
@@ -58,7 +61,9 @@ export function mcpConnectionUnavailable(
   const grants = grantsOf(connection.type);
   if (!grants.exposable) return MCP_ENGINE_NOT_OFFERED_TEXT;
   if (grants.deniedFileAccessRefusal === null) return null;
-  return editorExecutionContext(caller, connection).allowExternalFileAccess ? null : MCP_CONNECTION_UNAVAILABLE_TEXT;
+  return fileAccessRefusal(grants, editorExecutionContext(caller, connection)) === null
+    ? null
+    : MCP_CONNECTION_UNAVAILABLE_TEXT;
 }
 
 /**
@@ -76,7 +81,7 @@ export function ownMcpConnectionUnavailable(caller: McpCaller, connection: OwnMc
   if (grants.agentCredentialRequired && connection.agentUser === undefined && connection.agentPassword === undefined)
     return ownMcpCredentialRequiredSentence(displayName);
   if (grants.deniedFileAccessRefusal === null) return null;
-  return editorExecutionContext(caller, connection).allowExternalFileAccess
+  return fileAccessRefusal(grants, editorExecutionContext(caller, connection)) === null
     ? null
     : ownMcpFileAccessSentence(displayName);
 }

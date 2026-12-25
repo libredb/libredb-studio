@@ -1156,7 +1156,7 @@ describe("the monitoring route on the metadata session", () => {
     expect(res.status).toBe(200);
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
     expect(mockGetOrCreateMetadataProvider.mock.calls).toEqual([
-      [validConnection, {}, { allowExternalFileAccess: true }],
+      [validConnection, {}, { allowExternalFileAccess: false, confinedAdministrator: true }],
     ]);
     for (const member of OFFERED_MEMBERS) {
       expect([member, (metadata[member] as Mocked).mock.calls.length]).toEqual([member, 1]);

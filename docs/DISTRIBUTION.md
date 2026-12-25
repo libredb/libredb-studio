@@ -33,6 +33,7 @@ docker logs libredb-studio   # the first run prints the generated admin password
 
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
 Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
+An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query a CSV file you mounted ([`.env.example`](../.env.example)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
@@ -137,6 +138,7 @@ A later run starts from the cache, and `--verify-cache` checks and extracts it a
 - Data lives in `~/.libredb-studio/data` (`%USERPROFILE%\.libredb-studio\data` on Windows), outside every version's cache, so a newer version starts on the same data.
   The launcher sets `STORAGE_SQLITE_PATH` there when you set none, and `WORKFLOW_LOCAL_DATA_DIR` to `~/.libredb-studio/workflow-data`.
   It also sets `STORAGE_PROVIDER=sqlite` when you set none, so connections, accounts and the settings of **Admin, Settings** are kept there; `STORAGE_PROVIDER=local` keeps connections in the browser.
+  An administrator's SQL can reach every file you can; `LIBREDB_ADMIN_FILE_ACCESS=database` keeps it to the connection's own database, which suits a server other people sign in to.
   `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
   Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
 - Every environment variable reaches the server.
@@ -169,12 +171,13 @@ brew services start libredb-studio        # or as a service on port 3000
 ```
 
 The formula installs the payload on Homebrew's `node@24` and keeps data in `$(brew --prefix)/var/libredb-studio/`, which `brew upgrade` leaves alone; both run modes share it and use SQLite storage unless you set `STORAGE_PROVIDER` for the foreground command.
+In the foreground an administrator's SQL can reach every file you can unless you set `LIBREDB_ADMIN_FILE_ACCESS=database`, as the service does.
 `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 The service keeps no output, so read the generated password from `auth-bootstrap.json` there.
 On Linux, `brew services` registers a per-user systemd unit that starts at login and stops with your last session unless lingering is on (`loginctl enable-linger $USER`).
 
 In the foreground, export variables or prefix the command, and bind beyond loopback with `LIBREDB_BIND=0.0.0.0 libredb-studio`.
-The service sets only SQLite storage and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it.
+The service sets only SQLite storage, `LIBREDB_ADMIN_FILE_ACCESS=database` and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it.
 With that storage an administrator sets the AI model, MCP and the limits on **Admin, Settings**.
 For OIDC, PostgreSQL storage, strict mode or another bind address run the foreground command, or put a reverse proxy in front.
 Upgrade with `brew upgrade libredb-studio`.
@@ -202,6 +205,7 @@ journalctl -u libredb-studio     # the first run prints the generated admin pass
 - State is `/var/lib/libredb-studio`, owned by the unit's `DynamicUser`.
 - `/usr/bin/libredb-studio` also runs without systemd, configured from your shell, with state in `${XDG_STATE_HOME:-~/.local/state}/libredb-studio/` unless `STORAGE_SQLITE_PATH` is set.
   It uses SQLite storage, as the unit does, unless you set `STORAGE_PROVIDER`.
+  An administrator's SQL can then reach every file you can unless you set `LIBREDB_ADMIN_FILE_ACCESS=database`, as the unit does.
   `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 - To upgrade, install the new package with `dpkg -i` or `rpm -U`; a running service restarts.
   Removing the package stops and disables it.
@@ -269,6 +273,7 @@ From 2027-01-01 Chocolatey's terms restrict managing organizational fleets from 
 - The server binds `127.0.0.1` whatever `HOSTNAME` says; `LIBREDB_BIND=0.0.0.0` exposes it.
 - State is in `%LOCALAPPDATA%\LibreDB\Studio\` unless `STORAGE_SQLITE_PATH` is set, so an upgrade or reinstall keeps it.
   The launcher uses SQLite storage unless you set `STORAGE_PROVIDER`.
+  An administrator's SQL can reach every file you can; `LIBREDB_ADMIN_FILE_ACCESS=database` keeps it to the connection's own database.
   `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 - Configuration is environment variables, the same set as on Linux.
 - Upgrade with `winget upgrade LibreDB.Studio`, `choco upgrade libredb-studio`, or `scoop update` followed by `scoop update libredb-studio`.

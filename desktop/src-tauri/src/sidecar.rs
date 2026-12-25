@@ -79,6 +79,9 @@ pub fn sidecar_env(
         ("HOSTNAME".to_string(), "127.0.0.1".to_string()),
         ("PORT".to_string(), port.to_string()),
         ("STORAGE_PROVIDER".to_string(), "sqlite".to_string()),
+        // The one user of the app owns the files a statement would reach; the server's own default
+        // keeps an administrator to the connection's own database.
+        ("LIBREDB_ADMIN_FILE_ACCESS".to_string(), "full".to_string()),
         ("STORAGE_SQLITE_PATH".to_string(), storage_db.display().to_string()),
         // The server binds to loopback only, so kubectl proxy (plain HTTP to this machine) may be reached.
         ("KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT".to_string(), "true".to_string()),
@@ -314,6 +317,7 @@ mod tests {
         assert_eq!(lookup("PORT"), Some("41234"));
         assert_eq!(lookup("HOSTNAME"), Some("127.0.0.1"));
         assert_eq!(lookup("STORAGE_PROVIDER"), Some("sqlite"));
+        assert_eq!(lookup("LIBREDB_ADMIN_FILE_ACCESS"), Some("full"));
         assert_eq!(lookup("STORAGE_SQLITE_PATH"), Some("/data/libredb-storage.db"));
         assert_eq!(lookup("NODE_ENV"), Some("production"));
         assert_eq!(lookup("KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT"), Some("true"));

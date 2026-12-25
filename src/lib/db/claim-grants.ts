@@ -217,6 +217,13 @@ interface ClaimGrants<K extends string> {
   readonly writeReach: Readonly<Record<K, WriteReach>>;
   readonly readsFileAccessPosture: Readonly<Record<K, boolean>>;
   readonly deniedFileAccessRefusal: Readonly<Record<K, string | null>>;
+  /**
+   * Whether the engine's package says it confines a handle opened with file access denied to its own database: true
+   * exactly where it requests no refusal of one, reviewed by a row or not. Only an administrator's open reads it
+   * (`fileAccessRefusal` in ./open-check), who would otherwise hold the full reach, so a package that says so wrongly
+   * gives nobody a reach they lacked; every other caller is held to the refusal granted beside it.
+   */
+  readonly confinesDeniedFileAccess: Readonly<Record<K, boolean>>;
   readonly singleWriterFile: Readonly<Record<K, boolean>>;
   readonly readRootsRequired: Readonly<Record<K, boolean>>;
   readonly agentCredentialForm: Readonly<Record<K, AgentCredentialForm | null>>;
@@ -620,6 +627,7 @@ function grantPolicy(engine: string, policy: ComposedPolicyClaims, records: Clai
     ),
     deniedFileAccessRefusal:
       refusal ?? rowOf(records.deniedFileAccessRefusal, engine, UNGRANTED_DENIED_FILE_ACCESS_SENTENCE),
+    confinesDeniedFileAccess: refusal === null,
     singleWriterFile: singleWriterRequest === singleWriterGrant ? singleWriterGrant : false,
     singleWriterRefusal: singleWriterRequest === singleWriterGrant ? null : UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
     readRootsRequired: grantedTrue(
@@ -796,6 +804,7 @@ function grantEngine(engine: string, requested: ClaimRequestEntry, records: Clai
     writeReach: policy.writeReach,
     readsFileAccessPosture: policy.readsFileAccessPosture,
     deniedFileAccessRefusal: policy.deniedFileAccessRefusal,
+    confinesDeniedFileAccess: policy.confinesDeniedFileAccess,
     singleWriterFile: policy.singleWriterFile,
     readRootsRequired: policy.readRootsRequired,
     agentCredentialForm: policy.agentCredentialForm,

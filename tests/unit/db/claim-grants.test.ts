@@ -455,6 +455,18 @@ describe("control 3.49: Studio's grant of each policy and MCP claim", () => {
     expect(refusalOf(null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
   });
 
+  test("an engine confines a denied handle exactly where its declaration requests no refusal of one, reviewed or not", () => {
+    const leavesOut = leftOutRequests("acmeconfines", "policy", "deniedFileAccessRefusal");
+    const refuses = request({ deniedFileAccessRefusal: "This engine cannot confine a handle." });
+    const row = rowWith(UNRECORDED, { deniedFileAccessRefusal: "Connections of this engine require an administrator" });
+    const confines = (requested: typeof refuses, reviewed: RegisterRow | null) =>
+      grantOf(UNRECORDED, requested, reviewed).confinesDeniedFileAccess;
+
+    expect(confines(leavesOut, row)).toBe(true);
+    expect(confines(leavesOut, null)).toBe(true);
+    expect(confines(refuses, row)).toBe(false);
+  });
+
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
     // A record that refuses a denied file access, crafted on libredb, whose committed row refuses none.
@@ -2278,6 +2290,7 @@ describe("control 3.49: the claims of an admitted provider package's engine", ()
       writeReach: "open",
       readsFileAccessPosture: true,
       deniedFileAccessRefusal: UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+      confinesDeniedFileAccess: true,
       singleWriterFile: false,
       readRootsRequired: true,
       agentCredentialForm: "none",

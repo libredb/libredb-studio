@@ -78,6 +78,14 @@ if [ -z "${STORAGE_PROVIDER:-}" ]; then
   export STORAGE_PROVIDER
 fi
 
+# A direct run serves the person who started it, who owns the files a statement
+# would reach, so an administrator's SQL may open them. The systemd unit sets
+# database, the server's own default; an operator's value is kept.
+if [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+  LIBREDB_ADMIN_FILE_ACCESS=full
+  export LIBREDB_ADMIN_FILE_ACCESS
+fi
+
 # The agent's run history lies beside the storage database: the server's own
 # default, .workflow-data, would resolve inside the read-only payload, and the
 # agent would stay off (docs/AGENT.md, LEDGER_UNAVAILABLE).

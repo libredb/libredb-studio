@@ -1429,6 +1429,7 @@ async function openPackageEntry(
   // statement session, the read-only policy for a read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
     allowExternalFileAccess,
+    ...(execution.confinedAdministrator === true && { confinedAdministrator: true }),
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };

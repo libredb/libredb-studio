@@ -331,6 +331,12 @@ const DEFINITIONS = {
     help: "Whether statements without a needed confirmation are refused everywhere, not only on production and in migrations.",
     class: "public",
   },
+  LIBREDB_ADMIN_FILE_ACCESS: {
+    group: "policy",
+    label: "Administrator file access",
+    help: "Which server files an administrator's statements reach: the connection's own database, or every file.",
+    class: "public",
+  },
   LIBREDB_ENABLED_PROVIDERS: {
     group: "policy",
     label: "Enabled engines",

@@ -89,7 +89,7 @@ describe("mcpConnectionUnavailable", () => {
 
   test("answers null wherever the record it is given holds the engine null", async () => {
     // The installed record refuses a denied handle; the record handed in holds no refusal.
-    const grantsOf = () => ({ exposable: true, deniedFileAccessRefusal: null });
+    const grantsOf = () => ({ exposable: true, deniedFileAccessRefusal: null, confinesDeniedFileAccess: true });
     await withFiles(() => {
       expect(mcpConnectionUnavailable(USER, copyFor(USER, FILES, ["*"]), grantsOf)).toBeNull();
     });
@@ -98,6 +98,19 @@ describe("mcpConnectionUnavailable", () => {
   test("answers null for an admin on a seed of an engine that refuses denied file access, offered to admins alone", async () => {
     await withFiles(() => {
       expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, FILES, ["admin"]))).toBeNull();
+    });
+  });
+
+  test("answers the sentence for that admin where the engine's package cannot confine a handle and the server keeps them to the database", async () => {
+    const record = (confinesDeniedFileAccess: boolean) => () => ({
+      exposable: true,
+      deniedFileAccessRefusal: "Requires an administrator.",
+      confinesDeniedFileAccess,
+    });
+    await withFiles(() => {
+      const copy = copyFor(ADMIN, FILES, ["admin"]);
+      expect(mcpConnectionUnavailable(ADMIN, copy, record(true))).toBeNull();
+      expect(mcpConnectionUnavailable(ADMIN, copy, record(false))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
     });
   });
 

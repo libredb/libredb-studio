@@ -102,6 +102,13 @@ class LibredbStudio < Formula
       if [ -z "${STORAGE_PROVIDER:-}" ]; then
         export STORAGE_PROVIDER=sqlite
       fi
+      # A direct run serves the person who started it, who owns the files a
+      # statement would reach, so the SQL of an administrator may open them.
+      # The service block below sets database, the default of the server; an
+      # operator's value is kept.
+      if [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+        export LIBREDB_ADMIN_FILE_ACCESS=full
+      fi
       # The agent's run history lies beside the storage database: the server's
       # own default, .workflow-data, would resolve inside the versioned keg and
       # be gone after a `brew upgrade`.
@@ -156,6 +163,7 @@ class LibredbStudio < Formula
     # HOSTNAME keeps the service loopback-only (local-first); run the binary
     # manually with LIBREDB_BIND=0.0.0.0 or use a reverse proxy to expose it.
     environment_variables STORAGE_PROVIDER: "sqlite",
+                          LIBREDB_ADMIN_FILE_ACCESS: "database",
                           STORAGE_SQLITE_PATH: var/"libredb-studio/libredb-storage.db",
                           HOSTNAME: "127.0.0.1"
   end

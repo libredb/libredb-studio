@@ -2636,6 +2636,13 @@ export interface ProviderExecutionContext {
    */
   allowExternalFileAccess?: boolean;
   /**
+   * True for an administrator whose file access the server's setting alone denies (`LIBREDB_ADMIN_FILE_ACCESS`), on a
+   * connection no other role can use. Read only by the open check's file access step (`fileAccessRefusal` in
+   * ./open-check): an engine reviewed to refuse a denied handle still opens for this caller where its package confines
+   * one, and the package is handed the denied posture. Absent, a denied caller is any other.
+   */
+  confinedAdministrator?: true;
+  /**
    * The user this provider is opened for (docs/GOVERNANCE.md#per-user-providers): in Studio, the identity provider
    * subject of the session, which `editorExecutionContext` sets under governance only.
    *
@@ -2667,7 +2674,7 @@ export interface ProviderExecutionContext {
  */
 export type EditorExecutionContext = Pick<
   ProviderExecutionContext,
-  "allowExternalFileAccess" | "owner" | "ownerPoolMax"
+  "allowExternalFileAccess" | "confinedAdministrator" | "owner" | "ownerPoolMax"
 >;
 
 /**

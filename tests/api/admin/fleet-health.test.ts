@@ -997,7 +997,7 @@ describe("fleet health on the metadata session", () => {
       expect([id, options]).toEqual([id, {}]);
       // The row's open reads no legacy provider declarations, which held the same posture before LibreDB's move into its
       // provider package (#3182; backlog PP398).
-      expect(execution).toEqual({ allowExternalFileAccess: true });
+      expect(execution).toEqual({ allowExternalFileAccess: false, confinedAdministrator: true });
       expect(metadata.has(id)).toBe(true);
       const provider = metadata.get(id) as DatabaseProvider;
       expect([id, (provider.getHealth as Mocked).mock.calls.length]).toEqual([id, 1]);

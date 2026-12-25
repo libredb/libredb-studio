@@ -136,6 +136,14 @@ func TestLauncherEnvTreatsEmptyPresetsAsUnset(t *testing.T) {
 	}
 }
 
+func TestLauncherEnvGivesAnAdministratorFullFileAccessUnlessTheOperatorChose(t *testing.T) {
+	for environ, want := range map[string]string{"": "full", "LIBREDB_ADMIN_FILE_ACCESS=": "full", "LIBREDB_ADMIN_FILE_ACCESS=database": "database"} {
+		if got := lastValue(t, launcherEnv([]string{environ}, testProviders), "LIBREDB_ADMIN_FILE_ACCESS"); got != want {
+			t.Errorf("%q: %q, want %q", environ, got, want)
+		}
+	}
+}
+
 func TestLauncherEnvKeepsItsDataInTheStorageFile(t *testing.T) {
 	localAppData := "LOCALAPPDATA=" + filepath.Join("C:", "Users", "u", "AppData", "Local")
 	const onServer = "STORAGE_PROVIDER=sqlite"
@@ -224,7 +232,7 @@ func TestLauncherEnvAddsOnlyItsOwnVariables(t *testing.T) {
 	for _, entry := range env[len(environ):] {
 		added = append(added, entry[:strings.Index(entry, "=")])
 	}
-	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "STORAGE_PROVIDER", "WORKFLOW_LOCAL_DATA_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
+	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "STORAGE_PROVIDER", "LIBREDB_ADMIN_FILE_ACCESS", "WORKFLOW_LOCAL_DATA_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
 	if !slices.Equal(added, want) {
 		t.Errorf("launcherEnv added %v, want %v", added, want)
 	}

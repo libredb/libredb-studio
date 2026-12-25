@@ -93,6 +93,11 @@ export async function register(): Promise<void> {
   const { verifyRunConfirmationAtBoot } = await import("@/lib/config/run-confirmation-preflight");
   if (!verifyRunConfirmationAtBoot()) return;
 
+  // Administrator file access preflight: LIBREDB_ADMIN_FILE_ACCESS decides which files an administrator's statements
+  // reach, and a value outside its spellings would refuse every database request by name, so it refuses the boot.
+  const { verifyAdminFileAccessAtBoot } = await import("@/lib/config/admin-file-access-preflight");
+  if (!verifyAdminFileAccessAtBoot()) return;
+
   // Stored settings preflight: LIBREDB_STORED_SETTINGS decides whether the settings saved in the server store are used,
   // and a value outside its spellings would leave that open, so it refuses the boot by name.
   const { verifyStoredSettingsSwitchAtBoot } = await import("@/lib/settings/preflight");

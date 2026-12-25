@@ -72,6 +72,25 @@ export function forgetStorageLocation(): void {
 
 export const DEFAULT_STORAGE_SQLITE_PATH = "./data/libredb-storage.db";
 
+/** The default of `WORKFLOW_LOCAL_DATA_DIR`, the workflow runtime's own. */
+const AGENT_LEDGER_DIRECTORY_DEFAULT = ".workflow-data";
+
+/**
+ * The directory the agent's `local` backend keeps run state in (docs/AGENT.md). Pure and side-effect free, so the
+ * resolution can be asserted without creating anything.
+ */
+export function agentLedgerDirectory(): string {
+  const configured = process.env.WORKFLOW_LOCAL_DATA_DIR?.trim();
+  // turbopackIgnore: an operator's path, not a project file; storageLocation says why.
+  return path.resolve(/* turbopackIgnore: true */ configured || AGENT_LEDGER_DIRECTORY_DEFAULT);
+}
+
+/** The agent's ledger, the one database file the `local` backend keeps in its directory, and its sidecars. */
+function agentLedgerFiles(): string[] {
+  const ledger = path.join(/* turbopackIgnore: true */ agentLedgerDirectory(), "world.db");
+  return [ledger, `${ledger}-wal`, `${ledger}-shm`];
+}
+
 export function getDataDir(): string {
   return path.dirname(getStorageSqlitePath());
 }
@@ -231,8 +250,8 @@ function storeBackups(location: StorageLocation): string[] {
 }
 
 /**
- * Whether a folded path (`foldPathKey`) names one of the server's own storage files: the storage database, its `-wal`
- * and `-shm` files, every name that starts with the store file's name and `.pre-reseal-` (the re-seal's backups of the
+ * Whether a folded path (`foldPathKey`) names one of the server's own storage files: the storage database and the
+ * agent's ledger (`agentLedgerFiles`), each with its `-wal` and `-shm` files, every name that starts with the store file's name and `.pre-reseal-` (the re-seal's backups of the
  * store and their sidecars, `STORE_BACKUP_LABEL_PREFIX`), and the bootstrap credentials file with its `.bak` and
  * temporary (`<file>.<id>.tmp`) names, as configured and as real paths, each name also resolved on its own, so a
  * symbolic link at a sidecar or backup name reserves the file it points to. The names are those of the storage
@@ -253,6 +272,7 @@ export function reservedStorageKey(): (key: string) => boolean {
     `${storage}-shm`,
     ...bootstraps.flatMap((file) => [file, `${file}.bak`]),
     ...storeBackups(location),
+    ...agentLedgerFiles(),
   ];
   const files = new Set([...named, ...named.map(canonicalPath)].map(foldPathKey));
   const temps = bootstraps.map((file) => foldPathKey(`${file}.`));
@@ -283,7 +303,13 @@ export function reservedStorageCheck(): (candidate: string) => boolean {
   const isReservedKey = reservedStorageKey();
   const location = storageLocation();
   const bootstrap = canonicalPath(path.join(location.dataDirectory, BOOTSTRAP_FILE_NAME));
-  const identities = [...reservedStoragePaths(), bootstrap, `${bootstrap}.bak`, ...storeBackups(location)]
+  const identities = [
+    ...reservedStoragePaths(),
+    bootstrap,
+    `${bootstrap}.bak`,
+    ...storeBackups(location),
+    ...agentLedgerFiles(),
+  ]
     .map(fileIdentity)
     .filter((identity) => identity !== undefined);
   return (candidate) => {

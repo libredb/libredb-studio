@@ -151,7 +151,14 @@ describe("POST /api/db/disconnect without governance", () => {
   const BOB: MockSession = { role: "user", username: "bob@example.com" };
   const ADMIN: MockSession = { role: "admin", username: "admin@example.com" };
 
+  // An administrator and a user hold two postures of one inline connection where the server grants the first the full
+  // reach, so their keys differ.
+  beforeEach(() => {
+    process.env.LIBREDB_ADMIN_FILE_ACCESS = "full";
+  });
+
   afterEach(() => {
+    delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
     delete process.env.ALLOW_CUSTOM_CONNECTIONS;
     mockRemoveProvider.mockImplementation(async () => {});
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
