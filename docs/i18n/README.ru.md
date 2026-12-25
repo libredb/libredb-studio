@@ -59,7 +59,7 @@ LibreDB Studio указан в списках проекта PostgreSQL, а та
 ## Быстрый старт
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Откройте http://localhost:3000 и войдите как `admin@libredb.org` с паролем, который при первом запуске выводится в терминал.
@@ -74,7 +74,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 | Канал | Команда |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

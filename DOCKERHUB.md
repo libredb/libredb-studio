@@ -31,6 +31,8 @@ The full list is generated from the provider packages: [Database providers](http
 docker run \
   --name libredb-studio \
   -p 3000:3000 \
+  -v libredb-data:/app/data \
+  -e STORAGE_PROVIDER=sqlite \
   -e ADMIN_EMAIL=admin@libredb.org \
   libredb/libredb-studio:latest
 ```
@@ -39,7 +41,7 @@ Open <http://localhost:3000>. No password is set above, so the first start gener
 
 > **None of these auth variables are mandatory.** With the local provider, `ADMIN_PASSWORD` and `JWT_SECRET` are required only when you opt into strict mode (`AUTH_BOOTSTRAP=off`); otherwise both are generated on first start. `USER_EMAIL` / `USER_PASSWORD` are always optional - omit them to run admin-only, since no default user password is ever assumed. None of them are used when `NEXT_PUBLIC_AUTH_PROVIDER=oidc`.
 
-> **Enable AI:** start Studio with `-e STORAGE_PROVIDER=sqlite -v libredb-data:/app/data`, as the Compose file below does, sign in as the administrator and set the model on **Admin, Settings**. The page tests the model, and nothing restarts. The volume keeps the model with its key, the accounts and the agent's run history when the container is recreated. Or set the model in the environment, which wins over the page: `-e LLM_PROVIDER=gemini -e LLM_API_KEY=your_key -e LLM_MODEL=gemini-2.5-flash`. Either brings the read-only agent, whose availability is derived from having a model configured; `-e LIBREDB_AGENT_ENABLED=false` keeps the AI features and declines the agent.
+> **Enable AI:** start Studio as above, sign in as the administrator and set the model on **Admin, Settings**. The page tests the model, and nothing restarts. The volume keeps the model with its key, the accounts and the agent's run history when the container is recreated. Or set the model in the environment, which wins over the page: `-e LLM_PROVIDER=gemini -e LLM_API_KEY=your_key -e LLM_MODEL=gemini-2.5-flash`. Either brings the read-only agent, whose availability is derived from having a model configured; `-e LIBREDB_AGENT_ENABLED=false` keeps the AI features and declines the agent.
 
 ### Docker Compose
 

@@ -26,15 +26,17 @@ Each release attaches the payload's archives and packages to its [GitHub release
 `ghcr.io/libredb/libredb-studio` is the canonical image; `libredb/libredb-studio` on Docker Hub is a mirror.
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data ghcr.io/libredb/libredb-studio:latest
+docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+  ghcr.io/libredb/libredb-studio:latest
 docker logs libredb-studio   # the first run prints the generated admin password
 ```
 
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
+Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data \
+docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   -e AUTH_BOOTSTRAP=off -e JWT_SECRET="<a secret of at least 32 characters you keep>" \
   -e ADMIN_EMAIL=admin@libredb.org -e ADMIN_PASSWORD="<password>" \
   ghcr.io/libredb/libredb-studio:<version>
@@ -91,7 +93,8 @@ cp .env.example .env   # set JWT_SECRET (at least 32 characters) and ADMIN_PASSW
 docker compose up -d   # http://localhost:3000
 ```
 
-It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps storage in the browser until you set `STORAGE_PROVIDER=sqlite` or `postgres`; its comments name the lines to uncomment for each.
+It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps its data in SQLite on the `libredb-data` volume.
+`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, and the file's comments name the lines to uncomment for `postgres`.
 The same file works on platforms that deploy a Compose file, such as Dokploy, Coolify and Portainer.
 The repository's own `docker-compose.yml` builds from source for development.
 

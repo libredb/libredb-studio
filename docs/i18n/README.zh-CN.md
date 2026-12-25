@@ -59,7 +59,7 @@ Studio 的全部功能，按领域分列，见 [docs/FEATURES.md](../FEATURES.md
 ## 快速开始
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 打开 http://localhost:3000，用 `admin@libredb.org` 和首次启动时终端里打印的密码登录。
@@ -74,7 +74,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 | 渠道 | 命令 |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx（Node.js 24+） | `npx @libredb/studio` |
 | Homebrew（6.0.13+） | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

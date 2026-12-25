@@ -672,7 +672,7 @@ export function assessNodeRuntime(version) {
       message: [
         `LibreDB Studio requires Node.js ${MINIMUM_NODE.major}.${MINIMUM_NODE.minor} or newer; this is Node ${version}.`,
         "Install Node 24 LTS (https://nodejs.org) or run Studio with Docker:",
-        "  docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest",
+        "  docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest",
       ].join("\n"),
     };
   }

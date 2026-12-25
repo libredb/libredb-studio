@@ -16,7 +16,7 @@ services:
       - LLM_API_URL=${LLM_API_URL:-}
       - LLM_MODEL_EFFORT=${LLM_MODEL_EFFORT:-}
       - LLM_CONTEXT_WINDOW=${LLM_CONTEXT_WINDOW:-}
-      - STORAGE_PROVIDER=${STORAGE_PROVIDER:-local}
+      - STORAGE_PROVIDER=${STORAGE_PROVIDER:-sqlite}
       - STORAGE_SQLITE_PATH=${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
       - STORAGE_POSTGRES_URL=${STORAGE_POSTGRES_URL}
       # The agent's run history, and half of what decides whether the agent exists

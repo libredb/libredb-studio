@@ -59,7 +59,7 @@ Studio의 모든 기능은 영역별로 [docs/FEATURES.md](../FEATURES.md)에 �
 ## 빠른 시작
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 http://localhost:3000 을 열고, 첫 실행 시 터미널에 출력되는 비밀번호로 `admin@libredb.org` 계정에 로그인합니다.
@@ -75,7 +75,7 @@ Docker 없이 Node.js 24 이상만 있다면 `npx @libredb/studio`로 같은 작
 
 | 채널 | 명령어 |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

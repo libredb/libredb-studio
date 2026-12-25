@@ -60,11 +60,11 @@ services:
 
       # -----------------------------------------------------------------------
       # STORAGE — where connections/config are persisted (server-side)
-      #   "local"    (default) browser localStorage, zero config
-      #   "sqlite"   server file, single-node persistent (uncomment volume below)
+      #   "sqlite"   (default here) server file on the volume below, single-node persistent
+      #   "local"    browser localStorage; Admin, Settings is then read-only
       #   "postgres" multi-node persistent (uncomment the postgres service below)
       # -----------------------------------------------------------------------
-      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-sqlite}
       # STORAGE_SQLITE_PATH: ${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
       # STORAGE_POSTGRES_URL: ${STORAGE_POSTGRES_URL:-postgresql://postgres:${STORAGE_POSTGRES_PASSWORD}@libredb-postgres:5432/libredb_storage?sslmode=disable}
 
@@ -127,11 +127,11 @@ services:
       # SEED_CONFIG_PATH: /app/config/seed-connections.yaml
       # SEED_CACHE_TTL_MS: ${SEED_CACHE_TTL_MS:-60000}
 
-    # volumes:
-    #   # SQLite storage persistence (STORAGE_PROVIDER=sqlite):
-    #   - libredb-data:/app/data
-    #   # Seed connections file (read-only):
-    #   - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
+    volumes:
+      # Studio's store, generated credentials and the agent's run history:
+      - libredb-data:/app/data
+      # Seed connections file (read-only):
+      # - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
 
     # Image runs as node:24.16.0-trixie-slim (no curl/wget) — use Node's built-in fetch.
     # BASE_PATH must match a custom image built with that prefix (docs/REVERSE_PROXY.md, "Serving under a path").
@@ -168,6 +168,6 @@ services:
   #     timeout: 5s
   #     retries: 5
 
-# volumes:
-#   libredb-data:   # SQLite storage persistence
-#   pgdata:         # PostgreSQL storage persistence
+volumes:
+  libredb-data:   # /app/data: Studio's store, credentials, agent runs
+  # pgdata:       # PostgreSQL storage persistence
