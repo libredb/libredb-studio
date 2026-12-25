@@ -235,6 +235,9 @@ caproverOneClickApp:
             restart BEFORE saving anything, and the passwords come back: they are
             only lost once something overwrites them with the new key. The
             connections themselves survive either way.
+            The settings saved on Admin, Settings (image version 2.7.0 and later)
+            depend on the same key: after a change they are not used until an
+            admin confirms them there and types the AI model's key again.
 
             To enable SSO (Auth0/Keycloak/Okta/Azure AD), set
             NEXT_PUBLIC_AUTH_PROVIDER to oidc and add the OIDC_* environment
