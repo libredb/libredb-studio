@@ -54,7 +54,7 @@ describe("the sentence of a range", () => {
 });
 
 describe("how to fix it", () => {
-  const admin = { isAdministrator: true };
+  const admin = { isAdministrator: true, settingInEnvironment: true };
 
   test("nothing is to be fixed from 32,768 on", () => {
     expect(windowFix(served(32_768), { ...admin, server: "ollama" })).toBeUndefined();
@@ -63,7 +63,7 @@ describe("how to fix it", () => {
 
   test("a person who is no administrator is sent to one, whatever decided the window", () => {
     for (const window of [served(4_096), set(4_096)]) {
-      expect(windowFix(window, { isAdministrator: false, server: "ollama" })).toBe(
+      expect(windowFix(window, { ...admin, isAdministrator: false, server: "ollama" })).toBe(
         "Ask your administrator to raise it.",
       );
     }
@@ -72,6 +72,12 @@ describe("how to fix it", () => {
   test("the setting is named where it decided, and not the server behind it", () => {
     expect(windowFix(set(16_384), { ...admin, server: "ollama" })).toBe(
       "Raise LLM_CONTEXT_WINDOW or remove it, and restart Studio.",
+    );
+  });
+
+  test("a setting that is not in the environment was saved on the page, and is raised there without a restart", () => {
+    expect(windowFix(set(16_384), { ...admin, settingInEnvironment: false, server: "ollama" })).toBe(
+      "Raise the context window on Admin, Settings, or clear it there.",
     );
   });
 

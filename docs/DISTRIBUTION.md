@@ -166,9 +166,10 @@ The formula installs the payload on Homebrew's `node@24` and keeps data in `$(br
 The service keeps no output, so read the generated password from `auth-bootstrap.json` there.
 On Linux, `brew services` registers a per-user systemd unit that starts at login and stops with your last session unless lingering is on (`loginctl enable-linger $USER`).
 
-Configuration is environment only.
 In the foreground, export variables or prefix the command, and bind beyond loopback with `LIBREDB_BIND=0.0.0.0 libredb-studio`.
-The service sets only SQLite storage and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it, so run the foreground command for AI, OIDC, PostgreSQL storage, strict mode or another bind address, or put a reverse proxy in front.
+The service sets only SQLite storage and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it.
+With that storage an administrator sets the AI model, MCP and the limits on **Admin, Settings**.
+For OIDC, PostgreSQL storage, strict mode or another bind address run the foreground command, or put a reverse proxy in front.
 Upgrade with `brew upgrade libredb-studio`.
 
 ## Linux packages (.deb / .rpm)
