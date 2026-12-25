@@ -99,6 +99,7 @@ To put the editor inside your own React app, install `@libredb/studio` from npm 
 [![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)
 [![Deploy on Pethost](https://pethost.dev/button.svg)](https://console.pethost.dev/?template=libredb-studio)
 [![Deploy on Weeny Cloud](.github/assets/deploy-on-weeny-cloud.svg)](https://weeny.cloud/deploy/libredb-studio)
+[![Deploy on Hostim](https://hostim.dev/img/deploy-button.svg)](https://console.hostim.dev/dashboard?preview=1&modal=1&template=libredb-studio)
 
 What each platform asks you to set before the first start is in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#one-click-platforms).
 

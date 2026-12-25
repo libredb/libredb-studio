@@ -326,6 +326,7 @@ What it sets up and what you set before the first start:
 | ZopDay | The image and port 3000 only | Nothing; set your own `JWT_SECRET` so sessions survive a new container, and PostgreSQL storage so connections survive a redeploy | None |
 | Pethost | `JWT_SECRET`, SQLite | `ADMIN_EMAIL` and `ADMIN_PASSWORD` | [Template](https://github.com/pethost-dev/templates/tree/main/libredb-studio) |
 | Weeny Cloud | Pinned image, generated admin password and `JWT_SECRET`, SQLite on persistent storage, private HTTPS | Sign in with the generated credentials after retrieving the password from your server | [Setup and upgrade guide](https://weeny.cloud/recipes/libredb-studio) |
+| Hostim | Pinned image, generated `ADMIN_PASSWORD` and `JWT_SECRET`, a managed PostgreSQL database, `/app/data` on a volume, HTTPS | Nothing; the generated password is in the app's environment variables | [Guide](https://hostim.dev/docs/templates/libredb-studio/) |
 | Cosmos | Generated `JWT_SECRET` and passwords, SQLite, a route behind SmartShield | The app's URL | [`deploy/cosmos/README.md`](../deploy/cosmos/README.md) |
 | Kubero | SQLite, `AUTH_COOKIE_SECURE=false`, empty secrets that the first start generates | Nothing | [`deploy/kubero/README.md`](../deploy/kubero/README.md) |
 
