@@ -70,6 +70,14 @@ if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
   export STORAGE_SQLITE_PATH
 fi
 
+# The agent's run history lies beside the storage database: the server's own
+# default, .workflow-data, would resolve inside the read-only payload, and the
+# agent would stay off (docs/AGENT.md, LEDGER_UNAVAILABLE).
+if [ -z "${WORKFLOW_LOCAL_DATA_DIR:-}" ]; then
+  WORKFLOW_LOCAL_DATA_DIR="$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data"
+  export WORKFLOW_LOCAL_DATA_DIR
+fi
+
 # Studio's bundled providers directory ships in the payload
 # (docs/DISTRIBUTION.md, "Bundled providers directory"); a value from the
 # environment was refused above.

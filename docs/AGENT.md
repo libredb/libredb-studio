@@ -501,6 +501,7 @@ The routes and the panel read the ledger, not process memory, so a run started b
 
 `WORKFLOW_LOCAL_DATA_DIR` defaults to `.workflow-data` under the working directory.
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
+The Linux packages, Homebrew, the snap, the Windows packages and the desktop app use `workflow-data` beside their storage database.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
 A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
