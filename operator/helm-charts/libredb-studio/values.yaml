@@ -401,14 +401,16 @@ agent:
 # =============================================================================
 # An AI client of the user's own (Claude Code, Codex, Cursor, VS Code, Gemini CLI)
 # reads schemas and runs bounded read-only SQL at /api/mcp, with a token each user
-# mints on the settings screen. The endpoint stays disabled, and nothing below is
-# written, until enabled is true. An image built before the MCP server shipped
-# ignores all four variables. Guide, client configuration and limits: docs/MCP.md.
+# mints on the MCP page of their own settings. Nothing below is written until enabled
+# is true. An image built before the MCP server shipped ignores all four variables.
+# Guide, client configuration and limits: docs/MCP.md.
 mcp:
   # -- Serve /api/mcp. false (the default) writes no LIBREDB_MCP_* variable, and the
-  # endpoint answers an authenticated request with 404. true writes all four
-  # variables below as strings and requires url and tokenLabel: the render fails
-  # without them.
+  # endpoint answers an authenticated request with 404 unless an administrator turned
+  # MCP on in Studio, under Admin, Settings, which needs storageProvider sqlite or
+  # postgres; LIBREDB_MCP_ENABLED=false in extraEnv keeps it off there too. true
+  # writes all four variables below as strings and requires url and tokenLabel: the
+  # render fails without them.
   enabled: false
   # -- The address MCP clients use, which every token is bound to: an absolute
   # http(s) URL ending in /api/mcp, with config.basePath when one is set, and no

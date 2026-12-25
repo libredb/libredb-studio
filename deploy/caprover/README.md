@@ -140,6 +140,8 @@ Set these under the app's **App Configs** tab to extend the deployment:
   `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES`.
 - **PostgreSQL storage backend** (multi-node) — `STORAGE_PROVIDER=postgres`,
   `STORAGE_POSTGRES_URL=...`.
+- **AI**: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and `LLM_API_URL`.
+  From image 2.7.0 on, an administrator can set the model on **Admin, Settings** instead, without a restart; a variable that has a value wins and locks its field.
 
 ## Maintaining this template
 

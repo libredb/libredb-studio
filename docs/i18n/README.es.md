@@ -50,6 +50,7 @@ LibreDB Studio aparece en los listados del proyecto PostgreSQL y en las páginas
 - Diagramas ER, comparación de esquemas con DDL de migración y una línea de tiempo de instantáneas, donde el motor los admite.
 - Un agente de base de datos al que preguntas con tus propias palabras: ejecuta consultas de solo lectura, responde con las filas que leyó debajo del texto y muestra una consulta que puedes abrir en una pestaña nueva y ejecutar, con Gemini, OpenAI, Ollama o cualquier modelo compatible con OpenAI ([guía del agente](../AGENT_GUIDE.md)).
 - Un servidor MCP, desactivado por defecto, a través del cual tu propio cliente de IA lee esquemas y ejecuta consultas de solo lectura sobre las conexiones que tú decidas incluir ([MCP](../MCP.md)).
+- Una página de ajustes para administradores: con almacenamiento en el servidor, el modelo de IA, el agente, MCP, los límites de peticiones y los límites de archivos se cambian en el navegador sin reiniciar, y un valor definido en el entorno tiene prioridad ([administración](../FEATURES.md#administration)).
 - Cuentas locales con códigos de doble factor y passkeys, o inicio de sesión único mediante OpenID Connect u OpenShift, con roles de administrador y de usuario y un registro de auditoría.
 - Monitoreo y mantenimiento para administradores donde el motor los admite, y conexiones predefinidas que le dan a un equipo sus bases de datos desde el primer inicio de sesión ([conexiones predefinidas](../SEED_CONNECTIONS.md)).
 

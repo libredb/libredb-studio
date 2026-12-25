@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.141
-appVersion: "2.6.0"
+version: 0.1.142
+appVersion: "2.7.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -405,10 +405,19 @@ annotations:
   # cannot settle itself (docs/STORAGE.md), and the agent needs a model served with a window of
   # at least 16,384 tokens. config.llmContextWindow (0.1.140) takes effect with this image.
   # Beyond the default image, no template, value or default moves.
+  # True: 0.1.142 tracks app release 2.7.0, whose image hardens sessions, the redirects of a model
+  # server and the error texts of the AI routes. With config.storageProvider sqlite or postgres an
+  # administrator changes the AI model, the agent, MCP and the limits in Studio, on Admin, Settings;
+  # a value this chart writes wins there and locks its field, and LIBREDB_STORED_SETTINGS=false in
+  # extraEnv leaves the environment alone in charge. An operator checks one thing before the upgrade:
+  # Studio stops at boot on a STORAGE_POSTGRES_URL that sets connectionTimeoutMillis (docs/STORAGE.md).
+  # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
+  # and its ledger is each pod's own. The chart's own edits are comments and the README, and what it
+  # renders does not move.
   artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.6.0
+      image: ghcr.io/libredb/libredb-studio:2.7.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -425,10 +434,13 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image is 2.6.0, the first that reads config.llmContextWindow; its agent is one conversation and does not start on a model served with a window under 16,384 tokens"
-    - "Check STORAGE_POSTGRES_URL and GOVERNANCE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL whose TLS or host it cannot settle itself, and names the key to change (docs/STORAGE.md)"
-    - "The bundled PostgreSQL and SQL Server packages refuse more functions in an agent's read-only statement"
-    - "Track app release 2.6.0 (appVersion bump; default image tag follows)"
+    - "The default image is 2.7.0: with config.storageProvider sqlite or postgres, an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
+    - "A value this chart writes wins over that page and locks its field; LIBREDB_STORED_SETTINGS=false in extraEnv leaves the environment alone in charge"
+    - "mcp.enabled=false writes nothing, so with such a store an administrator can turn MCP on in Studio; LIBREDB_MCP_ENABLED=false in extraEnv keeps it off"
+    - "With more than one replica, set agent.enabled=false: a model an administrator saves on that page turns the agent on, and its ledger is each pod's own"
+    - "Check STORAGE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL that sets connectionTimeoutMillis (docs/STORAGE.md)"
+    - "The image hardens sessions, the redirects of a model server and the error texts of the AI routes"
+    - "Track app release 2.7.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"

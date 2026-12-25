@@ -50,6 +50,7 @@ LibreDB Studio PostgreSQL प्रोजेक्ट द्वारा सू�
 - जहाँ engine support करता है, वहाँ ER diagrams, migration DDL के साथ schema diff, और snapshot timeline।
 - एक database agent, जिससे आप अपने शब्दों में पूछते हैं: वह read-only queries चलाता है, जवाब के text के नीचे पढ़ी गई rows दिखाता है, और एक query दिखाता है जिसे आप नए tab में खोलकर चला सकते हैं, Gemini, OpenAI, Ollama या किसी भी OpenAI-compatible model के साथ ([agent guide](../AGENT_GUIDE.md))।
 - एक MCP server, जो default रूप से बंद रहता है, और जिसके ज़रिए आपका अपना AI client उन connections पर schemas पढ़ता है और read-only queries चलाता है जिन्हें आप ख़ुद इसके लिए चुनते हैं ([MCP](../MCP.md))।
+- Admins के लिए एक settings page: server storage के साथ AI model, agent, MCP, rate limits और file limits बिना restart के browser में बदले जाते हैं, और environment में set की गई value को प्राथमिकता मिलती है ([administration](../FEATURES.md#administration))।
 - Two-factor codes और passkeys वाले local accounts, या OpenID Connect या OpenShift के ज़रिए single sign-on, admin और user roles तथा audit log के साथ।
 - जहाँ engine support करता है, वहाँ admins के लिए monitoring और maintenance, और seed connections, जो किसी team को पहली बार sign in करते ही उसके डेटाबेस दे देते हैं ([seed connections](../SEED_CONNECTIONS.md))।
 

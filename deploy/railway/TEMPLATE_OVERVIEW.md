@@ -46,6 +46,8 @@ OIDC_CLIENT_ID=...
 OIDC_CLIENT_SECRET=...
 ```
 
+From image 2.7.0 on, an administrator can set the AI model in Studio instead, on **Admin, Settings**, without a restart. A variable set here wins and locks its field.
+
 ## Why Deploy libredb-studio on Railway?
 
 <!-- Recommended: Keep this section as shown below -->

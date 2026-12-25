@@ -39,7 +39,7 @@ Open <http://localhost:3000>. No password is set above, so the first start gener
 
 > **None of these auth variables are mandatory.** With the local provider, `ADMIN_PASSWORD` and `JWT_SECRET` are required only when you opt into strict mode (`AUTH_BOOTSTRAP=off`); otherwise both are generated on first start. `USER_EMAIL` / `USER_PASSWORD` are always optional - omit them to run admin-only, since no default user password is ever assumed. None of them are used when `NEXT_PUBLIC_AUTH_PROVIDER=oidc`.
 
-> **Enable AI:** add `-e LLM_PROVIDER=gemini -e LLM_API_KEY=your_key -e LLM_MODEL=gemini-2.5-flash`. That brings the read-only agent, whose availability is derived from having a model configured; add `-v libredb-data:/app/data` if its run history should survive a container recreate, or `-e LIBREDB_AGENT_ENABLED=false` to keep the AI features and decline the agent.
+> **Enable AI:** start Studio with `STORAGE_PROVIDER=sqlite`, as the Compose file below does, sign in as the administrator and set the model on **Admin, Settings**. The page tests the model, and nothing restarts. Or set it in the environment, which wins over the page: `-e LLM_PROVIDER=gemini -e LLM_API_KEY=your_key -e LLM_MODEL=gemini-2.5-flash`. Either brings the read-only agent, whose availability is derived from having a model configured; add `-v libredb-data:/app/data` if its run history should survive a container recreate, or `-e LIBREDB_AGENT_ENABLED=false` to keep the AI features and decline the agent.
 
 ### Docker Compose
 
@@ -127,11 +127,12 @@ The list of engines, with each one's connection fields, TLS modes, SSH tunnel, w
   It runs statements only on engines Studio grants agent execution, each under its provider package's read-only boundary; set to only suggest queries, it runs none of them and works on every engine.
   Standalone image only.
   [Guide](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_GUIDE.md) · [Data flow](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_DATA_FLOW.md).
-- **Model-backed helpers** - query safety analysis, EXPLAIN-in-plain-English, AI-generated schema docs, data-profile summaries. Gemini / OpenAI / Ollama / custom; with no `LLM_*` variables, no AI call is made. A key is required for Gemini and OpenAI only: Ollama and a custom endpoint count as configured without one.
+- **Model-backed helpers** - query safety analysis, EXPLAIN-in-plain-English, AI-generated schema docs, data-profile summaries. Gemini / OpenAI / Ollama / custom; with no model set, no AI call is made. A key is required for Gemini and OpenAI only: Ollama and a custom endpoint count as configured without one.
 - **Pro data grid** - millions of virtualized rows, inline editing, column filters, pivot table, CSV/JSON export.
 - **Data visualization** - 8 chart types with aggregation and saved-chart dashboards.
 - **Data privacy & masking** - automatic sensitive-column detection, RBAC-enforced masking, export protection.
 - **Auth & SSO** - local email/password or OIDC (Auth0, Keycloak, Okta, Azure AD, Zitadel) with PKCE and role mapping.
+- **Settings page (admin)** - every setting of the server, with where its value comes from. With `sqlite` or `postgres` storage, the AI model, the agent, MCP, the rate limits and the file limits are changed there without a restart; a value set in the environment wins.
 - **DBA toolkit (admin)** - live monitoring dashboard, threshold alerts, full audit trail, and one-click maintenance in each engine's own terms, with nothing offered where an engine declares no maintenance statement.
 
 <p align="center">
@@ -155,7 +156,7 @@ The list of engines, with each one's connection fields, TLS modes, SSH tunnel, w
 | `NEXT_PUBLIC_AUTH_PROVIDER` | ❌ | `local` (default) or `oidc` |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | ❌ | OIDC SSO (required when `oidc`) |
 | `OIDC_ROLE_CLAIM` / `OIDC_ADMIN_ROLES` / `OIDC_SCOPE` | ❌ | OIDC role mapping & scope |
-| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_API_URL` | ❌ | AI: `gemini`, `openai`, `ollama`, `custom` |
+| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_API_URL` | ❌ | AI: `gemini`, `openai`, `ollama`, `custom`. With `sqlite` or `postgres` storage also on **Admin, Settings** |
 | `LLM_MODEL_EFFORT` | No | Reasoning effort, `openai` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |
 | `LLM_CONTEXT_WINDOW` | No | How many tokens the agent may count on, such as `32768`; unset uses what the model server states |
 | `STORAGE_PROVIDER` | ❌ | `local` (default), `sqlite`, or `postgres` |

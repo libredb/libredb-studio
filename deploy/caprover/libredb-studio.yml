@@ -38,8 +38,8 @@ caproverOneClickApp:
     variables:
         - id: $$cap_version
           label: LibreDB Studio Version
-          defaultValue: '2.6.0'
-          description: Image tag to deploy. Always pin a fixed version, never "latest". Example - 2.6.0. Browse all valid tags at https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+          defaultValue: '2.7.0'
+          description: Image tag to deploy. Always pin a fixed version, never "latest". Example - 2.7.0. Browse all valid tags at https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
           validRegex: '/^([^\s^\/])+$/'
         - id: $$cap_admin_email
           label: Admin Email
@@ -97,7 +97,8 @@ caproverOneClickApp:
                 final screen shows them once, and they stay readable afterwards
                 under App Configs.
               - AI (optional): fill these to enable query assistance with Gemini,
-                OpenAI, Ollama or a custom provider. Leave blank to keep AI disabled.
+                OpenAI, Ollama or a custom provider. Leave blank to keep AI off, or to
+                set the model later in Studio on Admin, Settings (2.7.0 and later).
 
             Your saved connections and settings are persisted with SQLite on a CapRover
             volume, so they survive restarts and redeploys.
@@ -168,8 +169,10 @@ caproverOneClickApp:
             off the page. In image versions after 2.3.0 your provider is then
             the only sign-in and the two logins above are refused; up to 2.3.0
             they keep working.
-            To change AI settings later, add or edit the LLM_* variables in the
-            same tab.
+            To change AI settings later, sign in as the admin and open Admin,
+            Settings, which needs no restart (image version 2.7.0 and later), or
+            add or edit the LLM_* variables in the same tab. A variable that has a
+            value wins and locks its field on that page.
             See https://github.com/libredb/libredb-studio
     displayName: LibreDB Studio
     isOfficial: false
