@@ -33,7 +33,7 @@ docker logs libredb-studio   # the first run prints the generated admin password
 
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
 Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
-An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query a CSV file you mounted ([`.env.example`](../.env.example)).
+An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query with DuckDB a CSV file you mounted or a Parquet file at an address ([`.env.example`](../.env.example)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash

@@ -85,9 +85,21 @@ export function agentLedgerDirectory(): string {
   return path.resolve(/* turbopackIgnore: true */ configured || AGENT_LEDGER_DIRECTORY_DEFAULT);
 }
 
-/** The agent's ledger, the one database file the `local` backend keeps in its directory, and its sidecars. */
+/**
+ * The agent's ledger, the one database file the `local` backend keeps in its directory, and its sidecars. None where
+ * the configured directory is a file or one this process may not search: the server then keeps no ledger there and can
+ * open nothing under that path, and the agent reports it itself (LEDGER_UNAVAILABLE), so a connection to another file
+ * is not refused for it. Any other error reading it is thrown.
+ */
 function agentLedgerFiles(): string[] {
   const ledger = path.join(/* turbopackIgnore: true */ agentLedgerDirectory(), "world.db");
+  try {
+    fs.statSync(ledger);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOTDIR" || code === "EACCES") return [];
+    if (code !== "ENOENT") throw error;
+  }
   return [ledger, `${ledger}-wal`, `${ledger}-shm`];
 }
 
@@ -251,8 +263,9 @@ function storeBackups(location: StorageLocation): string[] {
 
 /**
  * Whether a folded path (`foldPathKey`) names one of the server's own storage files: the storage database and the
- * agent's ledger (`agentLedgerFiles`), each with its `-wal` and `-shm` files, every name that starts with the store file's name and `.pre-reseal-` (the re-seal's backups of the
- * store and their sidecars, `STORE_BACKUP_LABEL_PREFIX`), and the bootstrap credentials file with its `.bak` and
+ * agent's ledger (`agentLedgerFiles`), each with its `-wal` and `-shm` files, every name that starts with the store
+ * file's name and `.pre-reseal-` (the re-seal's backups of the store and their sidecars,
+ * `STORE_BACKUP_LABEL_PREFIX`), and the bootstrap credentials file with its `.bak` and
  * temporary (`<file>.<id>.tmp`) names, as configured and as real paths, each name also resolved on its own, so a
  * symbolic link at a sidecar or backup name reserves the file it points to. The names are those of the storage
  * location this process took (`storageLocation`), and their real paths are read at each call. Two spellings that

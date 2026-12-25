@@ -237,13 +237,14 @@ The file a connection names under a grant that opens a local file (`opensLocalFi
 Each file a connection names in a field its engine's grant names as a host path (`hostPathFields`) passes the same check, refused by name with its field.
 Core makes these checks for every role in the package's open context, before the package's `open` is called, and hands the package the absolute paths it admitted (control 3.45 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls)).
 A connection the posture denies file access, on an engine whose grant refuses such a handle (`deniedFileAccessRefusal`), is refused with that grant's sentence before Studio reads any path it names.
-Such a connection needs trusted file access: Studio denies it to non-admin callers and on managed connections shared with non-admin roles, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
+Such a connection needs trusted file access: Studio denies it to non-admin callers, on managed connections shared with non-admin roles, and to an administrator unless the server sets `LIBREDB_ADMIN_FILE_ACCESS=full`, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
 
 ## What the providers entry reads in your server's process
 
 On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db` resolved against the working directory at that moment.
 Taking it creates no file and takes no lock.
 That file, its `-wal` and `-shm` sidecars, its `.pre-reseal-` backups, and the bootstrap credentials file `auth-bootstrap.json` beside it with its `.bak` backup and temporary names are refused as a connection's database file, while other files in that directory stay usable.
+So is the agent's ledger, `world.db` with its `-wal` and `-shm` files in the directory `WORKFLOW_LOCAL_DATA_DIR` names, by default `.workflow-data` under the working directory.
 So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds that file and under the absolute path in the variable the engine names for it.
 An engine whose manifest declares a state directory keeps it under that name in that directory, created by its provider package on that engine's first open, unless the variable the engine names holds an absolute path elsewhere; with the default location, a read-only working directory then refuses that open.
 `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.

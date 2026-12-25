@@ -428,7 +428,7 @@ The 5-second floor is `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS`, inlined at build t
 A refresh merges the answer as a page load does: an unmanaged seed keeps its copy, a dismissed one stays dismissed, and the open connection stays open while it is listed; when it is withdrawn, the first connection listed becomes active and Studio says so once.
 A refresh that fails changes nothing and the next one tries again, except an ended session, which sends the tab to the sign-in page.
 
-A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under.
+A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under, or whom an engine that confines a session opens for.
 On an engine that keeps one handle per file, the next request then closes the open handle and opens a new one: a statement still running on it does not complete, and its session state is lost.
 
 ### Linking to a connection

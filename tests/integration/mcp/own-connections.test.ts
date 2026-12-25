@@ -33,6 +33,7 @@ import {
   ownAgentCredentialSentence,
   ownAgentFieldNotTextSentence,
   ownMcpCredentialRequiredSentence,
+  ownMcpAdministratorFileAccessSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
   ownMcpTooLargeSentence,
@@ -302,6 +303,16 @@ describe("a ticked connection that fails a check is listed with its sentence", (
     const { owner, own } = await ownListed({ username: "root@example.com", role: "admin" });
 
     expect(owner.unavailable(own)).toBeNull();
+  });
+
+  test("an admin's own connection names the server's setting where the engine cannot confine a denied handle", async () => {
+    const refusing = { deniedFileAccessRefusal: "A denied handle is refused.", confinesDeniedFileAccess: false };
+    serving(craftedCatalog({ postgres: refusing }, {}, postgres));
+    await store("root@example.com", [pg("c1", "root-db", { mcp: true })]);
+
+    const { owner, own } = await ownListed({ username: "root@example.com", role: "admin" });
+
+    expect(owner.unavailable(own)).toBe(ownMcpAdministratorFileAccessSentence(label()));
   });
 
   test("a stored record of an engine the server does not serve is listed with the refusal that names its type", async () => {

@@ -334,7 +334,7 @@ const DEFINITIONS = {
   LIBREDB_ADMIN_FILE_ACCESS: {
     group: "policy",
     label: "Administrator file access",
-    help: "Which server files an administrator's statements reach: the connection's own database, or every file.",
+    help: "What an administrator's statements reach: the connection's own database file, or every file and address.",
     class: "public",
   },
   LIBREDB_ENABLED_PROVIDERS: {

@@ -3,6 +3,7 @@ import type { EngineGrants } from "@/lib/db/claim-grants";
 import { fileAccessRefusal } from "@/lib/db/open-check";
 import { servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
 import {
+  ownMcpAdministratorFileAccessSentence,
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
@@ -37,6 +38,10 @@ import type { McpCaller, OwnMcpConnection } from "./context";
 export const MCP_CONNECTION_UNAVAILABLE_TEXT =
   "This connection is not available to MCP: its engine opens only with full file access, which Studio grants only to an admin on a seed limited to the admin role, so an operator limits this seed's roles to admin.";
 
+/** The same, for an administrator whom only the server's setting denies that access (`LIBREDB_ADMIN_FILE_ACCESS`). */
+export const MCP_ADMINISTRATOR_FILE_ACCESS_TEXT =
+  "This connection is not available to MCP: its engine opens only with full file access, which this server does not give an administrator, so an operator sets LIBREDB_ADMIN_FILE_ACCESS=full on the server.";
+
 /** What `list_connections` lists and every tool answers for a connection of an engine no MCP client is offered. */
 export const MCP_ENGINE_NOT_OFFERED_TEXT =
   "This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed.";
@@ -61,8 +66,10 @@ export function mcpConnectionUnavailable(
   const grants = grantsOf(connection.type);
   if (!grants.exposable) return MCP_ENGINE_NOT_OFFERED_TEXT;
   if (grants.deniedFileAccessRefusal === null) return null;
-  return fileAccessRefusal(grants, editorExecutionContext(caller, connection)) === null
-    ? null
+  const execution = editorExecutionContext(caller, connection);
+  if (fileAccessRefusal(grants, execution) === null) return null;
+  return execution.confinedAdministrator === true
+    ? MCP_ADMINISTRATOR_FILE_ACCESS_TEXT
     : MCP_CONNECTION_UNAVAILABLE_TEXT;
 }
 
@@ -81,7 +88,9 @@ export function ownMcpConnectionUnavailable(caller: McpCaller, connection: OwnMc
   if (grants.agentCredentialRequired && connection.agentUser === undefined && connection.agentPassword === undefined)
     return ownMcpCredentialRequiredSentence(displayName);
   if (grants.deniedFileAccessRefusal === null) return null;
-  return fileAccessRefusal(grants, editorExecutionContext(caller, connection)) === null
-    ? null
+  const execution = editorExecutionContext(caller, connection);
+  if (fileAccessRefusal(grants, execution) === null) return null;
+  return execution.confinedAdministrator === true
+    ? ownMcpAdministratorFileAccessSentence(displayName)
     : ownMcpFileAccessSentence(displayName);
 }

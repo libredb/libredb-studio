@@ -104,9 +104,10 @@ class LibredbStudio < Formula
       fi
       # A direct run serves the person who started it, who owns the files a
       # statement would reach, so the SQL of an administrator may open them.
-      # The service block below sets database, the default of the server; an
+      # The service block below sets database, the default of the server, and
+      # under systemd (INVOCATION_ID, on Linux) an unset value stays so; an
       # operator's value is kept.
-      if [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+      if [ -z "${INVOCATION_ID:-}" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
         export LIBREDB_ADMIN_FILE_ACCESS=full
       fi
       # The agent's run history lies beside the storage database: the server's

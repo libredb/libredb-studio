@@ -31,7 +31,8 @@ desktop/
 
 1. The window opens on the bundled splash page immediately.
 2. A background thread picks a free loopback port and spawns
-   `node server.js` from the bundled payload with `STORAGE_PROVIDER=sqlite` and
+   `node server.js` from the bundled payload with `STORAGE_PROVIDER=sqlite`,
+   `LIBREDB_ADMIN_FILE_ACCESS=full`,
    `STORAGE_SQLITE_PATH` inside the per-user data directory
    (`$XDG_DATA_HOME/org.libredb.Studio` on Linux, `~/.var/app/org.libredb.Studio/data/...`
    inside Flatpak), `WORKFLOW_LOCAL_DATA_DIR` beside it unless the shell sets one, and

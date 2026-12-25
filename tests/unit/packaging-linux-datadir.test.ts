@@ -41,6 +41,7 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
         XDG_STATE_HOME: "",
         STORAGE_PROVIDER: "",
         LIBREDB_ADMIN_FILE_ACCESS: "",
+        INVOCATION_ID: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -73,6 +74,14 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
     expect(unit.indexOf("LIBREDB_ADMIN_FILE_ACCESS")).toBeLessThan(unit.indexOf("\nEnvironmentFile="));
     expect(runWrapper({ LIBREDB_ADMIN_FILE_ACCESS: "database" }).output).toContain(
       "LIBREDB_ADMIN_FILE_ACCESS=database\n",
+    );
+  });
+
+  test("adds no file access under systemd, where an unset or empty value is the server's default", () => {
+    const INVOCATION_ID = "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2";
+    expect(runWrapper({ INVOCATION_ID }).output).toEndWith("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    expect(runWrapper({ INVOCATION_ID, LIBREDB_ADMIN_FILE_ACCESS: "full" }).output).toEndWith(
+      "LIBREDB_ADMIN_FILE_ACCESS=full\n",
     );
   });
 

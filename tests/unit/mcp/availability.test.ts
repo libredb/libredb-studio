@@ -6,6 +6,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
 import {
+  MCP_ADMINISTRATOR_FILE_ACCESS_TEXT,
   MCP_CONNECTION_UNAVAILABLE_TEXT,
   MCP_ENGINE_NOT_OFFERED_TEXT,
   mcpConnectionUnavailable,
@@ -101,7 +102,7 @@ describe("mcpConnectionUnavailable", () => {
     });
   });
 
-  test("answers the sentence for that admin where the engine's package cannot confine a handle and the server keeps them to the database", async () => {
+  test("names the server's setting for that admin where the engine's package cannot confine a handle and the server keeps them to the database", async () => {
     const record = (confinesDeniedFileAccess: boolean) => () => ({
       exposable: true,
       deniedFileAccessRefusal: "Requires an administrator.",
@@ -110,7 +111,7 @@ describe("mcpConnectionUnavailable", () => {
     await withFiles(() => {
       const copy = copyFor(ADMIN, FILES, ["admin"]);
       expect(mcpConnectionUnavailable(ADMIN, copy, record(true))).toBeNull();
-      expect(mcpConnectionUnavailable(ADMIN, copy, record(false))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+      expect(mcpConnectionUnavailable(ADMIN, copy, record(false))).toBe(MCP_ADMINISTRATOR_FILE_ACCESS_TEXT);
     });
   });
 

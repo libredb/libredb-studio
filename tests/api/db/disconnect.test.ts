@@ -23,6 +23,7 @@ function editorKey(connection: DatabaseConnection, execution: EditorExecutionCon
     connection,
     execution.allowExternalFileAccess === true,
     providerOwner(connection, execution.owner),
+    execution.confinedAdministrator,
   );
 }
 
@@ -151,14 +152,7 @@ describe("POST /api/db/disconnect without governance", () => {
   const BOB: MockSession = { role: "user", username: "bob@example.com" };
   const ADMIN: MockSession = { role: "admin", username: "admin@example.com" };
 
-  // An administrator and a user hold two postures of one inline connection where the server grants the first the full
-  // reach, so their keys differ.
-  beforeEach(() => {
-    process.env.LIBREDB_ADMIN_FILE_ACCESS = "full";
-  });
-
   afterEach(() => {
-    delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
     delete process.env.ALLOW_CUSTOM_CONNECTIONS;
     mockRemoveProvider.mockImplementation(async () => {});
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
@@ -166,7 +160,11 @@ describe("POST /api/db/disconnect without governance", () => {
 
   /** The key the factory caches `connection`'s editor provider under for `session`, as the query routes open it. */
   function keyOf(connection: DatabaseConnection, session: MockSession): Promise<string> {
-    return editorKey(connection, { allowExternalFileAccess: session.role === "admin" });
+    // The server's default: an administrator is denied other files as a user is, and keeps a session of their own.
+    return editorKey(connection, {
+      allowExternalFileAccess: false,
+      ...(session.role === "admin" && { confinedAdministrator: true as const }),
+    });
   }
 
   /**

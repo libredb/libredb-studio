@@ -79,9 +79,11 @@ if [ -z "${STORAGE_PROVIDER:-}" ]; then
 fi
 
 # A direct run serves the person who started it, who owns the files a statement
-# would reach, so an administrator's SQL may open them. The systemd unit sets
-# database, the server's own default; an operator's value is kept.
-if [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+# would reach, so an administrator's SQL may open them. Under systemd
+# (INVOCATION_ID, above) an unset or empty value stays so, the server's own
+# default, database: an empty line in /etc/libredb-studio/env or an operator's
+# own unit that names no value never widens it. An operator's value is kept.
+if [ -z "${INVOCATION_ID:-}" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
   LIBREDB_ADMIN_FILE_ACCESS=full
   export LIBREDB_ADMIN_FILE_ACCESS
 fi
