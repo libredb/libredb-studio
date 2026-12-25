@@ -21,7 +21,6 @@ The PostgreSQL project lists it on five pages:
 | ClickHouse | [ClickHouse SQL Clients](https://clickhouse.com/docs/integrations/connectors/sql-clients/libredb-studio) |
 | ClickHouse | [ClickHouse Visual Interfaces](https://clickhouse.com/docs/integrations/connectors/tools/gui#libredb-studio) |
 | Couchbase | [Couchbase](https://docs.couchbase.com/server/current/third-party/integrations.html#standalone-query-and-admin-tools) |
-| Databend | [Databend](https://docs.databend.com/guides/connect/sql-clients/libredb-studio) |
 | DragonflyDB | [DragonflyDB](https://www.dragonflydb.io/docs/integrations/libredb-studio) |
 | DuckDB | [DuckDB](https://duckdb.org/docs/preview/guides/sql_editors/libredb_studio) |
 | etcd | [etcd](https://etcd.io/docs/v3.7/integrations/#:~:text=LibreDB%20Studio) |
