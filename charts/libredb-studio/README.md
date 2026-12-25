@@ -211,9 +211,10 @@ With `config.llmProvider=openai`, `config.llmModelEffort` sets the model's reaso
 The agent uses the context window the model server states.
 Set `config.llmContextWindow` to a number of tokens when the server states none, or to use less than it serves.
 
-With `config.storageProvider` `sqlite` or `postgres`, an administrator can set the model, the agent, MCP, the rate limits and the file limits on **Admin, Settings** instead, without an upgrade of the release.
+With server storage (`config.storageProvider` `sqlite` or `postgres`, or `postgresql.enabled=true`), an administrator can set the model, the agent, MCP, the rate limits and the file limits on **Admin, Settings** instead, without an upgrade of the release.
 A value the chart writes wins there and locks its field.
 `LIBREDB_STORED_SETTINGS=false` in `extraEnv` leaves the chart's values and the defaults alone in charge ([docs/STORAGE.md](https://github.com/libredb/libredb-studio/blob/main/docs/STORAGE.md#the-settings-tables)).
+Under [governance](#governance) the page is read-only, and `authProvider=openshift` and the Kubernetes access review keep the agent and MCP off whatever it says.
 
 ## Agent Runtime
 
@@ -234,6 +235,7 @@ The guard counts an inline `secrets.llmApiKey`, `config.llmProvider` `ollama` or
 `agent.modelTuning.existingConfigMap` or `agent.modelTuning.document` layers measured settings for models the image does not know; an admin's `GET /api/agent/config` reports whether the document was applied or ignored.
 The app reads it once per process, so after editing an `existingConfigMap` run `kubectl rollout restart deployment/<release>-libredb-studio`.
 `config.aiOnUserConnections=true` lets the agent and MCP use a connection a user keeps in server storage, each user reaching only their own, and needs `sqlite` or `postgres` storage with custom connections on ([docs/MCP.md](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#a-users-own-connections)).
+`false` writes nothing, so an administrator can turn it on under **Admin, Settings**; `LIBREDB_AI_ON_USER_CONNECTIONS=false` in `extraEnv` keeps it off.
 The agent's modes, limits and variables: [docs/AGENT.md](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT.md).
 
 ### Overriding a variable the chart writes
@@ -466,7 +468,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `config.bindAddress` | Container bind address (`HOSTNAME`): empty lets the image resolve one, preferring a verified dual-stack `::`; `::` forces it; `0.0.0.0` pins IPv4 | `""` |
 | `config.storageProvider` | Storage: local, sqlite, postgres | `local` |
 | `config.storagePostgresSchema` | Schema of the PostgreSQL storage tables (`STORAGE_POSTGRES_SCHEMA`); empty writes nothing. Studio never creates it. Required under governance | `""` |
-| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs `config.storageProvider` `sqlite` or `postgres` and custom connections on ([Agent Runtime](#agent-runtime)) | `false` |
+| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs server storage and custom connections on ([Agent Runtime](#agent-runtime)) | `false` |
 | `config.oidcPublicUrl` | Browser-facing URL with `config.basePath` as its path (`OIDC_PUBLIC_URL`), written only under `authProvider=oidc`; empty writes nothing and the origin comes from the request | `""` |
 | `config.oidcUserRoles` | Role values that make a user (`OIDC_USER_ROLES`); empty writes nothing. Required under governance | `""` |
 | `config.oidcPrompt` | Prompt sent on sign-in (`OIDC_PROMPT`): `login`, `omit`, `consent` or `select_account`; empty writes nothing | `""` |

@@ -119,7 +119,7 @@ Each is a decision with a reason, not an oversight.
 - **The CapRover auto-connect variant runs a companion with the Docker socket, which is root on the host.**
   It is the operator's choice of template, and the admin login holds every discovered database's credentials ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-caprover)).
 - **The Kubernetes discovery exporter reads the database credentials of every namespace it discovers,** and a Secret another field names, tied to nothing, passes its ownership rule ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-kubernetes)).
-- **Configuring an AI model means database content leaves the machine** to the model provider you configured; a deployment with no `LLM_*` configuration sends nothing ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md)).
+- **Configuring an AI model means database content leaves the machine** to the model provider you configured; a deployment with no model set, in the environment or on Admin, Settings, sends nothing ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md)).
 - **The CSP limits where an injected script can send data, not whether it runs:** the prerendered pages hydrate with inline scripts that carry no nonce.
 - **A page on a sibling subdomain can time an authenticated endpoint on this one.**
   The auth cookie is `SameSite=Lax`, and `Cross-Origin-Resource-Policy`, which would close this, is refused for the reason `next.config.ts` records.

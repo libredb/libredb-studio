@@ -172,6 +172,17 @@ describe("how to fix a window under 32,768", () => {
     );
   });
 
+  test("a setting saved on the page is raised on the page", async () => {
+    const remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LLM_CONTEXT_WINDOW: "16384" });
+    try {
+      expect(await fixOf({ states: "ollama", window: 65_536 })).toBe(
+        "Raise the context window on Admin, Settings, or clear it there.",
+      );
+    } finally {
+      remove();
+    }
+  });
+
   test.each(["ollama", "custom"])("an Ollama configured as %s is told as an Ollama", async (provider) => {
     expect(await fixOf({ states: "ollama" }, "admin", provider)).toBe(
       "Set OLLAMA_CONTEXT_LENGTH=32768 on the Ollama server and restart it.",

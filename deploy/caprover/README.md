@@ -48,8 +48,8 @@ CapRover dashboard → **Apps → One-Click Apps/Databases** → select
   and redeploys.
 - Sets `TRUSTED_PROXY_HOPS=1`, because CapRover's nginx is one proxy hop in front of the app.
   With the default of 0 the login rate limiter keys on the leftmost `X-Forwarded-For` entry, which the client writes.
-- Exposes optional AI/LLM fields (Gemini, OpenAI, Ollama, custom) — leave blank
-  to disable.
+- Exposes optional AI/LLM fields (Gemini, OpenAI, Ollama, custom): leave them blank
+  to keep AI off, or to set the model on **Admin, Settings**.
 
 ## Auto-connect variant
 

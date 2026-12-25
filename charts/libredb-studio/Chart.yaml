@@ -406,14 +406,16 @@ annotations:
   # at least 16,384 tokens. config.llmContextWindow (0.1.140) takes effect with this image.
   # Beyond the default image, no template, value or default moves.
   # True: 0.1.142 tracks app release 2.7.0, whose image hardens sessions, the redirects of a model
-  # server and the error texts of the AI routes. With config.storageProvider sqlite or postgres an
-  # administrator changes the AI model, the agent, MCP and the limits in Studio, on Admin, Settings;
+  # server and the error texts of the AI routes. With server storage (config.storageProvider sqlite or
+  # postgres, or postgresql.enabled) an administrator changes the AI model, the agent, AI on users'
+  # connections, MCP and the limits in Studio, on Admin, Settings;
   # a value this chart writes wins there and locks its field, and LIBREDB_STORED_SETTINGS=false in
-  # extraEnv leaves the environment alone in charge. An operator checks one thing before the upgrade:
-  # Studio stops at boot on a STORAGE_POSTGRES_URL that sets connectionTimeoutMillis (docs/STORAGE.md).
+  # extraEnv leaves the environment alone in charge. An operator checks two things before the upgrade:
+  # Studio stops at boot on a STORAGE_POSTGRES_URL that sets connectionTimeoutMillis (docs/STORAGE.md),
+  # and config.llmApiUrl names the model server itself, since a redirect elsewhere is followed without the key.
   # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
-  # and its ledger is each pod's own. The chart's own edits are comments and the README, and what it
-  # renders does not move.
+  # and its ledger is each pod's own. The chart's own edits are comments, schema descriptions and the
+  # README, and what it renders does not move.
   artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
@@ -434,11 +436,13 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image is 2.7.0: with config.storageProvider sqlite or postgres, an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
+    - "The default image is 2.7.0: with server storage (config.storageProvider sqlite or postgres, or postgresql.enabled), an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
     - "A value this chart writes wins over that page and locks its field; LIBREDB_STORED_SETTINGS=false in extraEnv leaves the environment alone in charge"
-    - "mcp.enabled=false writes nothing, so with such a store an administrator can turn MCP on in Studio; LIBREDB_MCP_ENABLED=false in extraEnv keeps it off"
+    - "mcp.enabled=false and config.aiOnUserConnections=false write nothing, so with server storage an administrator can turn either on in Studio; LIBREDB_MCP_ENABLED=false and LIBREDB_AI_ON_USER_CONNECTIONS=false in extraEnv keep them off"
     - "With more than one replica, set agent.enabled=false: a model an administrator saves on that page turns the agent on, and its ledger is each pod's own"
     - "Check STORAGE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL that sets connectionTimeoutMillis (docs/STORAGE.md)"
+    - "Set config.llmApiUrl to the address of the model server itself: a redirect to another scheme, host or port is followed without the key"
+    - "With server storage, Studio opens the store at every start and adds two tables, on PostgreSQL with up to five more connections per pod; until the store has answered once, AI, the agent, MCP, downloads and uploads work only where their settings are in the environment"
     - "The image hardens sessions, the redirects of a model server and the error texts of the AI routes"
     - "Track app release 2.7.0 (appVersion bump; default image tag follows)"
 dependencies:

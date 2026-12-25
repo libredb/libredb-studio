@@ -24,7 +24,7 @@ services:
             # entry, which the client writes, so a client could choose its own
             # bucket.
             TRUSTED_PROXY_HOPS: '1'
-            # AI / LLM (optional) - leave blank to disable AI features
+            # AI / LLM (optional) - leave blank to keep AI off, or to set the model in Studio
             LLM_PROVIDER: $$cap_llm_provider
             LLM_API_KEY: $$cap_llm_api_key
             LLM_MODEL: $$cap_llm_model
@@ -64,7 +64,7 @@ caproverOneClickApp:
         - id: $$cap_llm_provider
           label: AI Provider (optional)
           defaultValue: ''
-          description: OPTIONAL - turns on the AI features (the read-only database agent, schema description, EXPLAIN summaries, query-safety checks). One of - gemini | openai | ollama | custom. Leave blank to keep AI off. Example - gemini
+          description: OPTIONAL - turns on the AI features (the read-only database agent, schema description, EXPLAIN summaries, query-safety checks). One of - gemini | openai | ollama | custom. Leave blank to keep AI off, or to set the model later in Studio. Example - gemini
         - id: $$cap_llm_api_key
           label: AI API Key (optional)
           defaultValue: ''

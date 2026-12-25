@@ -150,6 +150,31 @@ func TestLauncherEnvSkipsStorageWhenUnresolvable(t *testing.T) {
 	if count := countKey(env, "STORAGE_SQLITE_PATH"); count != 0 {
 		t.Error("STORAGE_SQLITE_PATH must stay unset when no LOCALAPPDATA/USERPROFILE exists (server falls back to ./data)")
 	}
+	if count := countKey(env, "WORKFLOW_LOCAL_DATA_DIR"); count != 0 {
+		t.Error("WORKFLOW_LOCAL_DATA_DIR must stay unset with it (server falls back to ./.workflow-data)")
+	}
+}
+
+// The agent's run history lies beside the storage database, wherever that is,
+// so an upgrade or reinstall keeps it as well.
+func TestLauncherEnvKeepsTheRunHistoryBesideTheStorage(t *testing.T) {
+	localAppData := filepath.Join("C:", "Users", "u", "AppData", "Local")
+	elsewhere := filepath.Join("D:", "studio")
+	cases := []struct {
+		name    string
+		environ []string
+		want    string
+	}{
+		{"default storage", []string{"LOCALAPPDATA=" + localAppData}, filepath.Join(localAppData, "LibreDB", "Studio", "workflow-data")},
+		{"operator's storage", []string{"STORAGE_SQLITE_PATH=" + filepath.Join(elsewhere, "s.db")}, filepath.Join(elsewhere, "workflow-data")},
+		{"empty preset", []string{"WORKFLOW_LOCAL_DATA_DIR=", "LOCALAPPDATA=" + localAppData}, filepath.Join(localAppData, "LibreDB", "Studio", "workflow-data")},
+		{"operator's own", []string{"WORKFLOW_LOCAL_DATA_DIR=" + elsewhere, "LOCALAPPDATA=" + localAppData}, elsewhere},
+	}
+	for _, c := range cases {
+		if last := lastValue(t, launcherEnv(c.environ, testProviders), "WORKFLOW_LOCAL_DATA_DIR"); last != c.want {
+			t.Errorf("%s: WORKFLOW_LOCAL_DATA_DIR = %q, want %q", c.name, last, c.want)
+		}
+	}
 }
 
 func TestLauncherEnvDefaultsNodeEnv(t *testing.T) {
@@ -171,7 +196,7 @@ func TestLauncherEnvAddsOnlyItsOwnVariables(t *testing.T) {
 	for _, entry := range env[len(environ):] {
 		added = append(added, entry[:strings.Index(entry, "=")])
 	}
-	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
+	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "WORKFLOW_LOCAL_DATA_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
 	if !slices.Equal(added, want) {
 		t.Errorf("launcherEnv added %v, want %v", added, want)
 	}

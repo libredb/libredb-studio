@@ -23,7 +23,7 @@ metadata:
     categories: Database, Developer Tools
     console.openshift.io/plugins: '["libredb-studio"]'
     containerImage: ghcr.io/libredb/libredb-studio-operator:2.7.0
-    createdAt: "2026-12-25T00:57:58Z"
+    createdAt: "2026-12-25T01:33:16Z"
     description: Open-source web-based SQL IDE for PostgreSQL, MySQL, SQL Server,
       Oracle, MongoDB, Redis, ClickHouse and many more engines, with optional AI query
       explanation.

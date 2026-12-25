@@ -225,8 +225,8 @@ in any of these four places passes it unseen:
                              LLM_API_URL or LLM_PROVIDER (the one entry it does
                              look for is WORKFLOW_TARGET_WORLD, in
                              agentPostgresWorld, which is a different question)
-  - Admin, Settings        - a model an administrator saved in Studio's store
-                             (config.storageProvider sqlite or postgres)
+  - Admin, Settings        - a model an administrator saved in Studio's store,
+                             with server storage
 
 None of the four is counted, and that is a deliberate trade rather than an
 oversight: counting what cannot be read would refuse to render every existing HA

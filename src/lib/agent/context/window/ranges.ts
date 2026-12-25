@@ -48,6 +48,8 @@ export function windowRangeSentence({ total, basis }: Pick<ModelWindow, "total" 
 /** Who asks how to repair a window, and which server gave it, where its answer told. */
 export interface WindowFixAudience {
   readonly isAdministrator: boolean;
+  /** Whether LLM_CONTEXT_WINDOW is in the environment; a setting that is not was saved on Admin, Settings. */
+  readonly settingInEnvironment: boolean;
   readonly server?: ModelServerProduct;
 }
 
@@ -57,10 +59,17 @@ const SERVER_FIXES: Readonly<Record<ModelServerProduct, string>> = {
 };
 
 /** What to change so that the window reaches the tested size; undefined where it does already. */
-export function windowFix(window: ModelWindow, { isAdministrator, server }: WindowFixAudience): string | undefined {
+export function windowFix(
+  window: ModelWindow,
+  { isAdministrator, settingInEnvironment, server }: WindowFixAudience,
+): string | undefined {
   if (windowRange(window.total) === "tested") return undefined;
   if (!isAdministrator) return "Ask your administrator to raise it.";
-  if (window.basis === "setting") return "Raise LLM_CONTEXT_WINDOW or remove it, and restart Studio.";
+  if (window.basis === "setting") {
+    return settingInEnvironment
+      ? "Raise LLM_CONTEXT_WINDOW or remove it, and restart Studio."
+      : "Raise the context window on Admin, Settings, or clear it there.";
+  }
   if (server !== undefined) return SERVER_FIXES[server];
   return `Start the model server with a context window of at least ${count(AGENT_TESTED_WINDOW)} tokens.`;
 }

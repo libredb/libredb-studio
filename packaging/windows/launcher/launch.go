@@ -107,6 +107,8 @@ func resolveLocalAppData(environ []string) string {
 //   - STORAGE_SQLITE_PATH defaults under LOCALAPPDATA when unset, so the
 //     zero-config first run can persist generated credentials outside the
 //     (potentially read-only or replaced-on-upgrade) install directory.
+//   - WORKFLOW_LOCAL_DATA_DIR, the agent's run history, defaults to
+//     workflow-data beside that storage file, so an upgrade keeps it too.
 //   - LIBREDB_BUNDLED_PROVIDERS_DIR is ALWAYS set to bundledProviders, the
 //     payload's own providers directory (docs/DISTRIBUTION.md, "Bundled
 //     providers directory"): main has refused a preset before this runs.
@@ -140,6 +142,11 @@ func launcherEnv(environ []string, bundledProviders string) []string {
 	if value, ok := envValue(environ, "STORAGE_SQLITE_PATH"); !ok || value == "" {
 		if storage := defaultStoragePath(resolveLocalAppData(environ)); storage != "" {
 			env = append(env, "STORAGE_SQLITE_PATH="+storage)
+		}
+	}
+	if value, ok := envValue(environ, "WORKFLOW_LOCAL_DATA_DIR"); !ok || value == "" {
+		if storage, _ := envValue(env, "STORAGE_SQLITE_PATH"); storage != "" {
+			env = append(env, "WORKFLOW_LOCAL_DATA_DIR="+filepath.Join(filepath.Dir(storage), "workflow-data"))
 		}
 	}
 

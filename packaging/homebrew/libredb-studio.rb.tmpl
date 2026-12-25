@@ -96,6 +96,12 @@ class LibredbStudio < Formula
       if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
         export STORAGE_SQLITE_PATH="#{var}/libredb-studio/libredb-storage.db"
       fi
+      # The agent's run history lies beside the storage database: the server's
+      # own default, .workflow-data, would resolve inside the versioned keg and
+      # be gone after a `brew upgrade`.
+      if [ -z "${WORKFLOW_LOCAL_DATA_DIR:-}" ]; then
+        export WORKFLOW_LOCAL_DATA_DIR="$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data"
+      fi
       # Studio's bundled providers directory ships in the payload
       # (libexec/providers); a value from the environment was refused above.
       export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
