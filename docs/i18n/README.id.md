@@ -50,6 +50,7 @@ LibreDB Studio tercatat di proyek PostgreSQL serta di halaman dokumentasi atau e
 - ER diagram, schema diff dengan DDL migrasi, dan snapshot timeline, jika engine mendukungnya.
 - Database agent yang Anda tanyai dengan kata-kata Anda sendiri: ia menjalankan query read-only, menjawab dengan baris yang dibacanya di bawah teks, dan menampilkan query yang bisa Anda buka di tab baru dan jalankan, dengan Gemini, OpenAI, Ollama, atau model OpenAI-compatible mana pun ([panduan agent](../AGENT_GUIDE.md)).
 - Server MCP, nonaktif secara default, yang memungkinkan klien AI milik Anda sendiri membaca schema dan menjalankan query read-only pada koneksi yang Anda pilih untuk diikutsertakan ([MCP](../MCP.md)).
+- Halaman pengaturan untuk admin: dengan penyimpanan di server, model AI, agent, MCP, batas permintaan, dan batas file diubah di browser tanpa restart, dan nilai yang diatur di environment lebih diutamakan ([administrasi](../FEATURES.md#administration)).
 - Akun lokal dengan kode dua faktor dan passkey, atau single sign-on melalui OpenID Connect atau OpenShift, dengan peran admin dan user serta audit log.
 - Monitoring dan pemeliharaan untuk admin jika engine mendukungnya, serta seed connection yang menyediakan database bagi tim saat login pertama ([seed connection](../SEED_CONNECTIONS.md)).
 

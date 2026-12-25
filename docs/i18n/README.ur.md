@@ -52,6 +52,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 - ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔
 - ایک database agent جس سے آپ اپنے الفاظ میں پوچھتے ہیں: وہ read-only queries چلاتا ہے، جواب کے text کے نیچے پڑھی ہوئی rows دکھاتا ہے، اور ایک query دکھاتا ہے جسے آپ نئے tab میں کھول کر چلا سکتے ہیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔
 - ایک MCP server، جو default طور پر بند ہے، جس کے ذریعے آپ کا اپنا AI client schemas پڑھتا ہے اور ان connections پر read-only queries چلاتا ہے جنہیں آپ خود اس کے لیے شامل کریں ([MCP](../MCP.md))۔
+- Admins کے لیے ایک settings page: server storage کے ساتھ AI model، agent، MCP، rate limits اور file limits بغیر restart کے browser میں بدلے جاتے ہیں، اور environment میں set کی گئی value کو ترجیح ملتی ہے ([administration](../FEATURES.md#administration))۔
 - Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔
 - جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔
 

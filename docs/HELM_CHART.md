@@ -115,7 +115,7 @@ The agent has no on-switch: the app derives whether it can run from a configured
   `tests/unit/helm-chart-agent.test.ts` holds the two copies equal; the chart writes it before `extraEnv`, so an operator can move it.
 - A release where an agent could run and more than one replica is asked for fails the render, because the default ledger takes file locks on each pod's own `/app/data`, and the one backend that lifts that (`@workflow/world-postgres`) is not in the published image.
   "Could run" means an inline `secrets.llmApiKey`, `config.llmProvider` set to a key-optional provider (`ollama`, `custom`), or `agent.enabled=true`, so a multi-replica install with no AI keeps rendering.
-  The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, and the chart README and the helper's comment say so.
+  The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, nor a model an administrator saved on Admin, Settings, and the chart README and the helper's comment say so.
 - Run history lives in that ledger, so with `persistence.enabled=false` it goes with the pod; `values.yaml`, the chart README and `NOTES.txt` say so.
 
 ### 10. MCP Server
