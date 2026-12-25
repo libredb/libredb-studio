@@ -1,8 +1,9 @@
 /**
  * Unit tests for the Homebrew direct-run wrapper's data/state directory
- * default (issue #135). Exercises the real packaged wrapper script (the
- * `bin/"libredb-studio"` heredoc in the .rb.tmpl) as a subprocess against a
- * stub "node" that only echoes STORAGE_SQLITE_PATH - no real server starts.
+ * default (issue #135), and for the agent's run history beside it. Exercises
+ * the real packaged wrapper script (the `bin/"libredb-studio"` heredoc in the
+ * .rb.tmpl) as a subprocess against a stub "node" that only echoes the two
+ * variables - no real server starts.
  */
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +21,9 @@ import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } f
 const BASH = posixShell("bash");
 const CANNOT_RUN = missingPosixShell("bash") ?? MISSING_POSIX_FILE_MODES;
 
-const STUB_NODE_SCRIPT = '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n';
+const STUB_NODE_SCRIPT =
+  '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n' +
+  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\n';
 
 function writeStubNode(binDir: string): string {
   mkdirSync(binDir, { recursive: true });
@@ -56,7 +59,15 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
       .replaceAll("#{libexec}/server.js", serverPath)
       .replaceAll("#{var}/libredb-studio/libredb-storage.db", join(brewVar, "libredb-studio/libredb-storage.db"));
     const result = Bun.spawnSync([BASH!, "-c", script], {
-      env: { ...process.env, HOME: dir, HOSTNAME: "", LIBREDB_BIND: "", STORAGE_SQLITE_PATH: "", ...env },
+      env: {
+        ...process.env,
+        HOME: dir,
+        HOSTNAME: "",
+        LIBREDB_BIND: "",
+        STORAGE_SQLITE_PATH: "",
+        WORKFLOW_LOCAL_DATA_DIR: "",
+        ...env,
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -73,5 +84,19 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
   test("honors an explicitly set STORAGE_SQLITE_PATH", () => {
     const { result } = runWrapper({ STORAGE_SQLITE_PATH: "/custom/path/db.sqlite" });
     expect(result.stdout.toString()).toContain("STORAGE_SQLITE_PATH=/custom/path/db.sqlite");
+  });
+
+  test("keeps the agent's run history beside the storage database, so an upgrade keeps it too", () => {
+    const { result, brewVar } = runWrapper();
+    expect(result.stdout.toString()).toContain(
+      `WORKFLOW_LOCAL_DATA_DIR=${join(brewVar, "libredb-studio/workflow-data")}\n`,
+    );
+    const custom = runWrapper({ STORAGE_SQLITE_PATH: "/custom/path/db.sqlite" }).result;
+    expect(custom.stdout.toString()).toContain("WORKFLOW_LOCAL_DATA_DIR=/custom/path/workflow-data\n");
+  });
+
+  test("honors an explicitly set WORKFLOW_LOCAL_DATA_DIR", () => {
+    const { result } = runWrapper({ WORKFLOW_LOCAL_DATA_DIR: "/custom/agent-runs" });
+    expect(result.stdout.toString()).toContain("WORKFLOW_LOCAL_DATA_DIR=/custom/agent-runs\n");
   });
 });

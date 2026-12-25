@@ -31,6 +31,7 @@ const DEFAULTED_KEYS = [
   "NEXT_TELEMETRY_DISABLED",
   "STORAGE_PROVIDER",
   "STORAGE_SQLITE_PATH",
+  "WORKFLOW_LOCAL_DATA_DIR",
   "PORT",
   "HOSTNAME",
 ] as const;
@@ -141,6 +142,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       NEXT_TELEMETRY_DISABLED: "1",
       STORAGE_PROVIDER: "sqlite",
       STORAGE_SQLITE_PATH: "/var/snap/libredb-studio/69/libredb-storage.db",
+      WORKFLOW_LOCAL_DATA_DIR: "/var/snap/libredb-studio/69/workflow-data",
       PORT: "3000",
       HOSTNAME: "127.0.0.1",
       NEXT_MANUAL_SIG_HANDLE: "true",
@@ -155,6 +157,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       NEXT_TELEMETRY_DISABLED: "0",
       STORAGE_PROVIDER: "postgres",
       STORAGE_SQLITE_PATH: "/var/snap/libredb-studio/common/other.db",
+      WORKFLOW_LOCAL_DATA_DIR: "/var/snap/libredb-studio/common/agent-runs",
       PORT: "3999",
       HOSTNAME: "0.0.0.0",
       NEXT_MANUAL_SIG_HANDLE: "",
@@ -165,6 +168,12 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       ...overrides,
       NODE_OPTIONS: `${YOUNG_GENERATION_CAP} --no-warnings`,
     });
+  });
+
+  test("keeps the agent's run history beside a storage database the operator moved", () => {
+    expect(
+      runLauncher({ STORAGE_SQLITE_PATH: "/var/snap/libredb-studio/common/other.db" }).env.WORKFLOW_LOCAL_DATA_DIR,
+    ).toBe("/var/snap/libredb-studio/common/workflow-data");
   });
 
   test("forces loopback on a direct run that inherits HOSTNAME (e.g. Docker container ID)", () => {

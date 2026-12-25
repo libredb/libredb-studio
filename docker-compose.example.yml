@@ -103,10 +103,10 @@ services:
       # STORAGE_PROVIDER sqlite or postgres, an administrator turns it on under
       # Admin, Settings. An AI client of your own reads schemas and runs bounded,
       # read-only statements in each engine's own language at /api/mcp with a
-      # token minted on the settings screen. MCP needs no LLM provider: the model
-      # runs in the client. The URL is the address clients use, with your
-      # BASE_PATH, and every token is bound to it; changing the label revokes
-      # every token at once. See docs/MCP.md.
+      # token each person makes on the MCP page of their own settings. MCP needs
+      # no LLM provider: the model runs in the client. The URL is the address
+      # clients use, with your BASE_PATH, and every token is bound to it;
+      # changing the label revokes every token at once. See docs/MCP.md.
       # -----------------------------------------------------------------------
       # LIBREDB_MCP_ENABLED: "true"
       # LIBREDB_MCP_URL: ${LIBREDB_MCP_URL:-http://localhost:3000/api/mcp}
