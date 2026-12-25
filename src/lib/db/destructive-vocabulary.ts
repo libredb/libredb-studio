@@ -1,3 +1,4 @@
+import type { ConfirmationConnection } from "@libredb/provider-sdk/calls";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 
 /**
@@ -14,7 +15,7 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * `undefined` is not "nothing to run": it means the reader could not tell WHAT would
  * run, and the gate turns it into a prompt.
  */
-export type OperationReader = (query: string) => readonly string[] | undefined;
+export type OperationReader = (query: string, connection?: ConfirmationConnection) => readonly string[] | undefined;
 
 export interface DestructiveVocabulary {
   /** The names that ask for a confirmation. */
@@ -52,7 +53,7 @@ export interface DestructiveVocabulary {
    * one, on the server (`rowTypedAsk`), whose verdict the safety dialog draws as the shared typed field: the text
    * itself, or the connection's name with every target listed.
    */
-  readonly typedConfirmation?: (text: string) => TypedConfirmationAsk | undefined;
+  readonly typedConfirmation?: (text: string, connection?: ConfirmationConnection) => TypedConfirmationAsk | undefined;
   /**
    * False keeps this row's statements from the AI safety analysis: the confirmation gate then posts nothing to
    * `/api/ai/query-safety` and calls no adapter in its place (#1089, E10).
@@ -74,7 +75,7 @@ export interface DestructiveVocabulary {
    * host's verdict carries it (`onStatementVerdict`, answered by `readStatementVerdict` from the same row), and the
    * workspace refuses the statement before any dialog and before the host's run.
    */
-  readonly refuse?: (text: string) => string | undefined;
+  readonly refuse?: (text: string, connection?: ConfirmationConnection) => string | undefined;
   /**
    * True where this row's `refuse` is read by the server's confirmation gate on every run path, in every mode and
    * before anything else (`gateRun` in src/lib/api/run-confirmation.ts): a row compiled on the server with a package's

@@ -108,6 +108,8 @@
 import { lookup as runtimeLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import {
+  type ConfirmationConnection,
+  confirmationConnection,
   type ConnectionFieldValue,
   type ConnectionFieldValues,
   DEFAULT_CONNECT_BUDGET_MS,
@@ -478,6 +480,28 @@ function stateDirectoryOf(engine: EngineRecord): string | undefined {
 /** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
 function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
   return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
+}
+
+/**
+ * The connection context handed to a package's confirmation reader, built with the SDK's `confirmationConnection` from
+ * the engine's granted field classes and host path fields and `declaredValues`, or undefined where the engine's
+ * confirmation reader is not a `package-function`. Opens no session, reads no file, and dials nothing.
+ *
+ * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
+ * @throws {TypeError} A host defect raised by `confirmationConnection`.
+ */
+export function packageConfirmationConnection(
+  connection: EngineConnection,
+  engine: EngineRecord,
+): ConfirmationConnection | undefined {
+  if (engine.statementLanguageData?.confirmation.reader !== "package-function") return undefined;
+  return confirmationConnection({
+    readOnly: connection.readOnly === true,
+    ...(isOperatorSeed(connection) ? { seedId: connection.seedId } : {}),
+    fieldClasses: engine.grants.connectionFieldClasses,
+    hostPathFields: engine.grants.hostPathFields,
+    values: declaredValues(connection, engine, undefined),
+  });
 }
 
 /**
