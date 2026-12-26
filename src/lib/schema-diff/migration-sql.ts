@@ -158,8 +158,15 @@ function tokenizeDryRunStatement(sql: string, grammar: SqlGrammar): DryRunToken[
 }
 
 /**
- * Validates that an entire statement is one generated table or index DDL statement with no trailing tokens.
- * Batch dialects need no semicolon between statements, so checking only leading words allows appended code.
+ * Validates that a statement matches one complete top-level generated table or index DDL shape with no trailing
+ * tokens, using the grammar's span and word readers. Batch dialects need no semicolon between statements, so checking
+ * only leading words allows appended operations to slip through.
+ *
+ * This is a top-level structural check, not a full SQL parser: parenthesised bodies (`CREATE TABLE (...)`,
+ * `DEFAULT (...)`, and function-call defaults) are checked only for balanced parentheses over grammar-aware spans, so
+ * nested SQL expressions are not semantically AST-validated here, and column constraints may repeat. Structural
+ * validation alone does not guarantee rollback safety; transactional DDL and implicit-commit guarantees rely on
+ * provider declarations, `sandboxRefusal`, and the transactional-DDL work tracked in #3870.
  */
 function isAllowedDryRunStatement(sql: string, grammar: SqlGrammar): boolean {
   const tokens = tokenizeDryRunStatement(sql, grammar);
@@ -389,8 +396,9 @@ export function validateAndUnwrapMigrationWith(
   const innerSql = sql.slice(opening.start, closing.end);
   const units = splitExecutionUnits(innerSql, grammar).filter((unit) => countCodeStatements(unit.sql, grammar) > 0);
   if (dryRun) {
-    // Dry Run accepts only generated table and index changes. Validate every statement in full
-    // after splitting execution units so batch dialects cannot append unseparated statements.
+    // Dry Run accepts only generated table and index changes. Check each non-comment statement's
+    // complete top-level shape after splitting execution units so batch dialects cannot append
+    // unseparated trailing operations. Nested parenthesised expressions are not AST-validated here.
     for (const unit of units) {
       for (const statement of unit.statements) {
         if (countCodeStatements(statement.sql, grammar) === 0) continue;
