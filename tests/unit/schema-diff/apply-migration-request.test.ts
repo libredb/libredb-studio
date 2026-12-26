@@ -109,3 +109,10 @@ describe("applySchemaMigrationRequest", () => {
     }
   });
 });
+
+test("a server that ignores dry-run mode never receives an Apply token", async () => {
+  answers = [json(200, ASKED)];
+  const result = await applySchemaMigrationRequest({ connection: CONNECTION, plan: { ...PLAN, dryRun: true } });
+  expect(result.kind).toBe("refused");
+  expect(sent).toHaveLength(1);
+});

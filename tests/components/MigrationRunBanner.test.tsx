@@ -103,3 +103,36 @@ describe("MigrationRunBanner", () => {
     expect(show(null, migrationPlan({ places: [] })).container.textContent).toBe("Applying the migration...");
   });
 });
+
+describe("Dry Run results", () => {
+  const plan = migrationPlan({ dryRun: true });
+  test("refusal and lost response have distinct recovery messages", () => {
+    const refused = show({ kind: "refused", message: "Busy" }, plan);
+    expect(refused.getByRole("status").textContent).toContain("Nothing ran");
+    refused.unmount();
+    const lost = show({ kind: "unknown", message: "Disconnected" }, plan);
+    expect(lost.getByRole("status").textContent).toContain("Rollback unconfirmed");
+  });
+  test("an unresolved batch is distinct from one never sent", () => {
+    const view = showResult(
+      {
+        status: "interrupted",
+        unit: "batch",
+        message: "Stopped.",
+        timedOut: true,
+        rollback: { attempted: false, outcome: "unknown" },
+        appliedStatements: [],
+        dryRun: [
+          { index: 0, status: "unknown", durationMs: 47 },
+          { index: 1, status: "not-run" },
+        ],
+      },
+      plan,
+    );
+    expect(view.getByRole("status").textContent).toContain("timed out");
+    expect(view.getByRole("status").textContent).toContain("Rollback unconfirmed");
+    expect(view.getByText("Batches")).toBeTruthy();
+    expect(view.getByText("Unknown · 47 ms")).toBeTruthy();
+    expect(view.getByText("Not run")).toBeTruthy();
+  });
+});

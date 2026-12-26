@@ -29,7 +29,7 @@ beforeEach(() => {
   globalThis.fetch = mock((_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push(body);
-    if (body.confirmation === "ask-as-result") return Promise.resolve(Response.json(ASKED));
+    if (body.confirmation === "ask-as-result") return Promise.resolve(Response.json({ ...ASKED, mode: body.mode }));
     return new Promise<Response>((resolve) => {
       waiting.push(async (status, answer) => {
         await act(async () => resolve(Response.json(answer, { status })));
@@ -90,6 +90,31 @@ describe("useStudioMigration", () => {
     await waiting[0](200, migrationResult());
     await applied(view);
     expect(waiting).toHaveLength(2);
+  });
+
+  test("a pending dry run cannot be repeated or replaced by Apply and stays with the source after a switch", async () => {
+    const view = open({ connection: mockPostgresConnection });
+    const plan = migrationPlan({ dryRun: true });
+    await act(async () => {
+      view.result.current.apply(plan);
+      view.result.current.apply(plan);
+      view.result.current.apply(migrationPlan());
+    });
+    expect(sent.map((body) => body.mode)).toEqual(["dry-run", "dry-run"]);
+    expect(waiting).toHaveLength(1);
+    expect(view.result.current.run).toEqual({ plan, outcome: null });
+    view.rerender({ connection: mockSecondPostgresConnection });
+    const result = migrationResult({
+      status: "dry_run_passed",
+      rollback: { attempted: true, outcome: "confirmed" },
+      schemaRefreshRecommended: false,
+      appliedStatements: [],
+    });
+    await waiting[0](200, result);
+    expect(view.result.current.run).toBeNull();
+    view.rerender({ connection: mockPostgresConnection });
+    expect(view.result.current.run).toEqual({ plan, outcome: { kind: "result", result } });
+    expect(onSchemaChanged).not.toHaveBeenCalled();
   });
 
   test("a migration that was refused leaves what was read of the database standing", async () => {

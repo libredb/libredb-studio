@@ -64,6 +64,26 @@ interface StandaloneSchemaDiffProps extends SchemaDiffProps {
   activeCatalog?: string;
 }
 
+/**
+ * Whether two dry-run plans still describe the same target and executable units.
+ * Generated SQL carries a fresh timestamp in its leading header comment, outside the unwrapped units.
+ */
+function sameDryRunPlan(next: MigrationPlan, asked: MigrationPlan): boolean {
+  return (
+    next.catalog === asked.catalog &&
+    next.unit === asked.unit &&
+    next.units.length === asked.units.length &&
+    next.units.every((unit, index) => unit === asked.units[index]) &&
+    next.places.length === asked.places.length &&
+    next.places.every(
+      (place, index) =>
+        place.label === asked.places[index].label &&
+        place.names.length === asked.places[index].names.length &&
+        place.names.every((name, nameIndex) => name === asked.places[index].names[nameIndex]),
+    )
+  );
+}
+
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
 function diffKey(table: TableDiff): string {
   return table.key ?? table.tableName;
@@ -499,6 +519,7 @@ export function SchemaDiffPanel({
     target: string;
     objects: readonly DetailedObject[] | null;
     capabilities?: ProviderCapabilities;
+    /** The database a server-level connection was read in. Kept across a failed read so a dry-run warning stays tied to it. */
     catalog?: string;
     /** The containers the picker offers and the one this read used (#1791). Kept across a failed read, or the picker would vanish. */
     scopes?: LiveRead["scopes"];
@@ -640,6 +661,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -686,6 +708,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -722,6 +745,7 @@ export function SchemaDiffPanel({
             setLiveRead((prev) => ({
               target: readTarget,
               objects: null,
+              catalog: prev?.target === readTarget ? prev.catalog : undefined,
               scopes: prev?.target === readTarget ? prev.scopes : undefined,
               error: reason,
               refused: err instanceof ScopeRefusal,
@@ -790,6 +814,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -863,6 +888,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: err instanceof Error ? err.message : String(err),
             refused: err instanceof ScopeRefusal,
@@ -1126,6 +1152,14 @@ export function SchemaDiffPanel({
       ? { target: readTarget, plan: planned.plan, summary: migrationSafetyResult.summary }
       : null;
 
+  const dryRunRefusal =
+    applyRefusal ??
+    (toAsk === null
+      ? "Dry Run requires a complete migration safety analysis."
+      : !toAsk.plan.transactional
+        ? "Dry Run requires transactional DDL without implicit commits."
+        : null);
+  const dryRun = toAsk && !dryRunRefusal ? { ...toAsk, plan: { ...toAsk.plan, dryRun: true } } : null;
   // The connections a comparison can target, as the source lists them.
   const allConnections = source.connections;
   const [fetchingRemote, setFetchingRemote] = useState(false);
@@ -1562,7 +1596,10 @@ export function SchemaDiffPanel({
         </div>
       )}
 
-      {migration?.run && <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />}
+      {migration?.run &&
+        (!migration.run.plan.dryRun || (readForThisConnection && migration.run.plan.catalog === liveCatalog)) && (
+          <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />
+        )}
 
       {/* Content */}
       <div className="flex-1 overflow-hidden flex">
@@ -1650,6 +1687,21 @@ export function SchemaDiffPanel({
                 scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
               <div className="absolute top-3 right-3 flex items-center gap-2">
+                {offersApply && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!dryRun}
+                    title={dryRunRefusal ?? "Test the migration and roll it back"}
+                    aria-description={dryRunRefusal ?? undefined}
+                    onClick={() => setAsked(dryRun)}
+                    data-testid="schema-diff-migration-dry-run"
+                    className="h-auto px-2.5 py-1 rounded-lg bg-fill text-xs disabled:pointer-events-auto"
+                  >
+                    Dry Run
+                  </Button>
+                )}
                 {offersApply && (
                   <Button
                     type="button"
@@ -1746,22 +1798,25 @@ export function SchemaDiffPanel({
         )}
       </div>
 
-      {migration && connection && asked?.target === readTarget && (
-        <QuerySafetyDialog
-          isOpen
-          query={asked.plan.sql}
-          schemaContext=""
-          databaseType={connection.type}
-          connectionName={connection.name}
-          typedConfirmation={typedConfirmation}
-          migrationConfirmation={asked}
-          onClose={() => setAsked(null)}
-          onProceed={(typed) => {
-            setAsked(null);
-            migration.apply(asked.plan, typed);
-          }}
-        />
-      )}
+      {migration &&
+        connection &&
+        asked?.target === readTarget &&
+        (!asked.plan.dryRun || (dryRun !== null && sameDryRunPlan(dryRun.plan, asked.plan))) && (
+          <QuerySafetyDialog
+            isOpen
+            query={asked.plan.sql}
+            schemaContext=""
+            databaseType={connection.type}
+            connectionName={connection.name}
+            typedConfirmation={typedConfirmation}
+            migrationConfirmation={asked}
+            onClose={() => setAsked(null)}
+            onProceed={(typed) => {
+              setAsked(null);
+              migration.apply(asked.plan, typed);
+            }}
+          />
+        )}
     </div>
   );
 }

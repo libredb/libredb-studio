@@ -5862,6 +5862,30 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     );
   });
 
+  test("Dry Run needs the current source and drops the confirmation when the connection changes", async () => {
+    const { view, rerender } = await openMigration();
+    const button = () => view.getByTestId("schema-diff-migration-dry-run");
+    fireEvent.click(button());
+    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
+    await rerender({ connection: mockSecondPostgresConnection });
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+    changeSource("snap-1");
+    changeTarget("current");
+    await settleRead();
+    expect(button().hasAttribute("disabled")).toBe(true);
+    expect(button().title).toContain("Current Schema");
+  });
+
+  test("Dry Run is unavailable to read-only connections and absent without a migration control", async () => {
+    const { view, rerender } = await openMigration({
+      migration: control(),
+      connection: { ...mockPostgresConnection, readOnly: true },
+    });
+    expect(view.getByTestId("schema-diff-migration-dry-run").title).toContain("read-only");
+    await rerender({ migration: undefined });
+    expect(view.queryByTestId("schema-diff-migration-dry-run")).toBeNull();
+  });
+
   test("asks first, and applies only what was confirmed", async () => {
     const migration = control();
     const { view, apply, rerender } = await openMigration({ migration });

@@ -6,7 +6,7 @@
 
 /** Overall outcome status reported by `POST /api/db/schema-migration`. */
 export type MigrationExecutionStatus =
-  "applied" | "rolled_back" | "rollback_failed" | "partial_failure" | "failed" | "interrupted";
+  "dry_run_passed" | "applied" | "rolled_back" | "rollback_failed" | "partial_failure" | "failed" | "interrupted";
 
 /** What a migration is sent to the database in: a batch dialect takes whole batches, which may hold several statements. */
 export type MigrationUnit = "statement" | "batch";
@@ -27,7 +27,13 @@ export interface MigrationStatementError {
   readonly error: string;
 }
 
+export type DryRunUnit =
+  | { readonly index: number; readonly status: "not-run" }
+  | { readonly index: number; readonly status: "passed" | "failed" | "unknown"; readonly durationMs: number };
+
 export interface MigrationExecutionResult {
+  readonly dryRun?: readonly DryRunUnit[];
+  readonly timedOut?: boolean;
   readonly status: MigrationExecutionStatus;
   readonly strategy: "transactional" | "sequential";
   readonly strategyReason?: string;
