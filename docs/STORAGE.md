@@ -576,6 +576,8 @@ Delete it, with the table name schema-qualified when `STORAGE_POSTGRES_SCHEMA` i
 DELETE FROM settings_versions WHERE version >= 2147483647;
 ```
 
+In a `libredb` store the row is `settings_versions:2147483647`, which [LibreDB's command line tool](#libredb) deletes while Studio is stopped.
+
 An older Studio does not read these tables, so a downgrade leaves the rows in place and the next upgrade finds them again.
 
 ### The owner claims table

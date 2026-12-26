@@ -466,7 +466,7 @@ describe("control 3.52: a save that is refused writes nothing", () => {
         409,
         {
           error:
-            "Nothing was saved: the newest row of settings_versions has the highest number there is. Delete it first: DELETE FROM settings_versions WHERE version >= 2147483647",
+            'Nothing was saved: the newest row of settings_versions has the highest number there is. Delete every row whose version is 2147483647 or higher first (docs/STORAGE.md, "The settings tables").',
           reason: "settings-record-refused",
         },
         {
