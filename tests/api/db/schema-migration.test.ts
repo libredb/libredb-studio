@@ -3616,6 +3616,37 @@ test("Dry Run refuses calls outside the table migration surface", async () => {
   expect(opens).not.toHaveBeenCalled();
 });
 
+test("Dry Run refuses unseparated trailing SQL Server procedure calls before opening a session", async () => {
+  const catalog = await servingCommittedPackageOver("provider-mssql", PG_IMPL as ProviderImpl<unknown>);
+  forgetServerCatalog();
+  installServerCatalog(catalog);
+  try {
+    const connection = inlineConnection({ type: "mssql" });
+    for (const sql of [
+      "CREATE TABLE [a] (id int) EXEC dbo.some_procedure",
+      "BEGIN TRANSACTION;\nCREATE TABLE [a] (id int) EXEC dbo.some_procedure;\nCOMMIT;",
+      "CREATE TABLE [a] (id int) dbo.some_procedure",
+      "ALTER TABLE [a] ADD [b] INT EXEC dbo.some_procedure",
+      "DROP TABLE [a] EXEC dbo.some_procedure",
+      "CREATE INDEX [ix] ON [a] ([id]) EXEC dbo.some_procedure",
+    ]) {
+      const { offerRes } = await confirmAndApply({
+        connection,
+        mode: "dry-run",
+        sourceConnectionId: connection.id,
+        sql,
+      });
+      expect(offerRes.status).toBe(400);
+    }
+    expect(opens).not.toHaveBeenCalled();
+    expect(executes).not.toHaveBeenCalled();
+  } finally {
+    await clearProviderCache();
+    forgetServerCatalog();
+    installServerCatalog(baseCatalog);
+  }
+});
+
 test("Dry Run reports provider batches and times each batch once", async () => {
   const catalog = await servingCommittedPackageOver("provider-mssql", PG_IMPL as ProviderImpl<unknown>);
   forgetServerCatalog();
