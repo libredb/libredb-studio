@@ -865,6 +865,7 @@ interface MigrationResponse {
   rollback: { attempted: boolean; outcome: string; error?: string };
   schemaRefreshRecommended: boolean;
   correlationId?: string;
+  timedOut?: boolean;
   message?: string;
   error?: string;
 }
@@ -3807,7 +3808,13 @@ describe("Dry Run execution timeout classification", () => {
         return { sessionState: txSessionState };
       });
       const offerRes = await POST(
-        post({ connection, mode: "dry-run", sourceConnectionId: connection.id, sql, confirmation: ASK_AS_RESULT }) as never,
+        post({
+          connection,
+          mode: "dry-run",
+          sourceConnectionId: connection.id,
+          sql,
+          confirmation: ASK_AS_RESULT,
+        }) as never,
       );
       const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offerRes)).confirmation;
       const req = new Request("http://localhost/api/db/schema-migration", {
