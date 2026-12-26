@@ -47,7 +47,7 @@ export function WireCompatibilityHint({ type }: WireCompatibilityHintProps) {
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          aria-controls="wire-compat-details"
+          aria-controls={open ? "wire-compat-details" : undefined}
           className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-left hover:text-fg transition-all"
         >
           <span>

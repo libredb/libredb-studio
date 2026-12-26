@@ -18,8 +18,9 @@ describe("searchEngines", () => {
     expect(searchEngines(ENGINES, "mszeta")).toEqual([{ engine: ZETA }]);
   });
 
-  test("a compatible product finds the engine that serves it and is named", () => {
+  test("a compatible product finds the engine that serves it and is named, the first of two that match", () => {
     expect(searchEngines(ENGINES, "gammadb")).toEqual([{ engine: ACME, product: "Gamma-DB" }]);
+    expect(searchEngines(ENGINES, "b")).toEqual([{ engine: ACME, product: "BetaBase" }]);
   });
 
   test("a capital I typed with its dot finds the same engine", () => {

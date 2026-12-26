@@ -28,8 +28,9 @@ function folded(text: string): string {
 }
 
 /**
- * The engines `query` finds, in the order of `engines`: each whose name or id holds it, and each with a declared
- * product that holds it, the first such product named. A query with no letter or digit finds every engine. Pure.
+ * The engines `query` finds, in the order of `engines`: each whose name or id holds it, and otherwise each with a
+ * declared product that holds it, the first such product named. A query with no letter or digit finds every engine.
+ * Pure.
  */
 export function searchEngines<E extends SearchableEngine>(engines: readonly E[], query: string): EngineMatch<E>[] {
   const wanted = folded(query);

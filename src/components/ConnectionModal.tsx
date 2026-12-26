@@ -252,9 +252,10 @@ export function ConnectionModal({
   };
 
   /**
-   * Escape undoes a search typed in the engine picker, then closes a list Change opened, wherever the focus is, and only
-   * then closes the dialog. Asked here, on the shell's own prop: Radix listens on the document in the capture phase, so
-   * a key handler inside the picker would run after the dialog closed.
+   * Escape undoes a search typed in the engine picker while the focus is inside it, else closes a list Change opened,
+   * wherever the focus is, else closes the dialog, as over a new connection's first list with the focus outside it.
+   * Asked here, on the shell's own prop: Radix listens on the document in the capture phase, so a key handler inside the
+   * picker would run after the dialog closed.
    */
   const undoInPickerFirst = (event: KeyboardEvent) => {
     if (pickerRef.current?.escape(event.target)) event.preventDefault();

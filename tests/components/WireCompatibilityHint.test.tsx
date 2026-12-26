@@ -57,19 +57,21 @@ describe("WireCompatibilityHint", () => {
     const line = screen.getByRole("button", {
       name: "This driver also serves 2 other products: tested versions and limits",
     });
-    const details = () => document.getElementById(line.getAttribute("aria-controls") ?? "");
+    const details = () => document.getElementById("wire-compat-details");
     expect(line.getAttribute("aria-expanded")).toBe("false");
-    expect(line.getAttribute("aria-controls")).toBe("wire-compat-details");
+    expect(line.hasAttribute("aria-controls")).toBe(false);
     expect(screen.getByTestId("wire-compat-hint").textContent).toBe(line.textContent);
 
     fireEvent.click(line);
     expect(line.getAttribute("aria-expanded")).toBe("true");
+    expect(line.getAttribute("aria-controls")).toBe("wire-compat-details");
     expect(details()?.textContent).toBe(
       "This driver also serves Acme First (tested on 1.0, 2.0), Acme Second (tested on 3.0).A limit.",
     );
 
     fireEvent.click(line);
     expect(line.getAttribute("aria-expanded")).toBe("false");
+    expect(line.hasAttribute("aria-controls")).toBe(false);
     expect(details()).toBeNull();
   });
 

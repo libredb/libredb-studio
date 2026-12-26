@@ -16,7 +16,8 @@ const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: 
 export interface ConnectionEnginePickerHandle {
   /**
    * Escape pressed on `target`: undoes the search text when `target` is inside the picker, else closes a list Change
-   * opened, wherever in the dialog `target` is, and answers true; false when neither is there to undo.
+   * opened and drops its search text, wherever in the dialog `target` is, and answers true; false when neither is there
+   * to undo. A focus outside the picker stays where it is.
    */
   escape(target: EventTarget | null): boolean;
 }
@@ -176,9 +177,8 @@ export function ConnectionEnginePicker({
                 onClick={() => choose(engine.value)}
                 /*
                  * WHICH ENGINE IS CHOSEN IS SAID, not only drawn. The chosen card is a tint and a
-                 * glow and nothing else, so a screen reader was told the grid holds 33 buttons and
-                 * nothing about which one is active - found by reading the accessibility tree of the
-                 * dialog.
+                 * glow and nothing else, so a screen reader was told of a grid of buttons and nothing
+                 * about which one is active - found by reading the accessibility tree of the dialog.
                  */
                 aria-pressed={type === engine.value}
                 className={cn(
