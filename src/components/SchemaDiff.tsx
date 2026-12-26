@@ -499,6 +499,7 @@ export function SchemaDiffPanel({
     target: string;
     objects: readonly DetailedObject[] | null;
     capabilities?: ProviderCapabilities;
+    /** The database a server-level connection was read in. Kept across a failed read so a dry-run warning stays tied to it. */
     catalog?: string;
     /** The containers the picker offers and the one this read used (#1791). Kept across a failed read, or the picker would vanish. */
     scopes?: LiveRead["scopes"];
@@ -640,6 +641,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -686,6 +688,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -722,6 +725,7 @@ export function SchemaDiffPanel({
             setLiveRead((prev) => ({
               target: readTarget,
               objects: null,
+              catalog: prev?.target === readTarget ? prev.catalog : undefined,
               scopes: prev?.target === readTarget ? prev.scopes : undefined,
               error: reason,
               refused: err instanceof ScopeRefusal,
@@ -790,6 +794,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: reason,
             refused: err instanceof ScopeRefusal,
@@ -863,6 +868,7 @@ export function SchemaDiffPanel({
           setLiveRead((prev) => ({
             target: readTarget,
             objects: null,
+            catalog: prev?.target === readTarget ? prev.catalog : undefined,
             scopes: prev?.target === readTarget ? prev.scopes : undefined,
             error: err instanceof Error ? err.message : String(err),
             refused: err instanceof ScopeRefusal,
