@@ -1794,15 +1794,16 @@ export function useConnectionForm({
 
   /**
    * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`),
-   * each with its location, which the dialog groups by, and its presentation
+   * each with its location, which the dialog groups by, its presentation
    * (`enginePresentation`), a provider package's engine with the icon and colour its presentation declares, or the
-   * neutral icon and colour where it declares none.
+   * neutral icon and colour where it declares none, and the compatible products its package declares.
    */
   const dbTypes = useMemo(
     () =>
       inPickerOrder(engineCatalog.engines).map((engine) => {
         const { label, icon, color } = enginePresentation(engine);
-        return { value: engine.id, location: engine.client.location, label, icon, color };
+        const products: readonly string[] = engine.relatives.map(({ product }) => product);
+        return { value: engine.id, location: engine.client.location, label, icon, color, products };
       }),
     [engineCatalog],
   );
