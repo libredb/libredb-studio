@@ -528,7 +528,8 @@ describe("engine ids and packages", () => {
     const storageValue = EXCEPTIONS.find((entry) => entry.file === "src/lib/storage/factory.ts")?.reason;
     for (const entry of PATH_EXCEPTIONS) {
       const storageBackend =
-        entry.reason === storageValue && /^src\/lib\/storage\/providers\/(postgres|sqlite)\.ts$/.test(entry.file);
+        entry.reason === storageValue &&
+        /^src\/lib\/storage\/providers\/(postgres|sqlite|libredb)\.ts$/.test(entry.file);
       const governanceStore =
         entry.reason.startsWith("the governance source's PostgreSQL store") &&
         entry.file.startsWith("src/lib/query-events/");
@@ -547,6 +548,7 @@ describe("engine ids and packages", () => {
     expect(PATH_EXCEPTIONS.map((entry) => entry.file)).toEqual([
       "src/lib/storage/providers/postgres.ts",
       "src/lib/storage/providers/sqlite.ts",
+      "src/lib/storage/providers/libredb.ts",
       "src/lib/query-events/postgres-sink.ts",
       "src/components/libredb-logo.tsx",
       "src/lib/kubernetes-access/config.ts",
@@ -1089,12 +1091,11 @@ describe("exceptions", () => {
   const EXCEPTION_KINDS: readonly { kind: string; ids: readonly string[]; files: RegExp; reason?: string }[] = [
     {
       kind: "a STORAGE_PROVIDER value",
-      ids: ["postgres", "sqlite"],
-      files:
-        /^(bin\/lib\/launcher-utils\.mjs$|src\/lib\/storage\/|src\/lib\/config\/auth-preflight\.ts$|src\/lib\/passkey\/config\.ts$)/,
+      ids: ["postgres", "sqlite", "libredb"],
+      files: /^(bin\/lib\/launcher-utils\.mjs$|src\/lib\/storage\/|src\/lib\/config\/auth-preflight\.ts$)/,
       reason: "a STORAGE_PROVIDER value naming the storage backend, not the engine",
     },
-    { kind: "the product name", ids: ["libredb"], files: /./ },
+    { kind: "the product name", ids: ["libredb"], files: /^(?!src\/lib\/storage\/)/ },
     {
       kind: "the deployment platform",
       ids: ["kubernetes"],

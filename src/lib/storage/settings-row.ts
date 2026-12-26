@@ -19,6 +19,11 @@ export function boundedColumn(column: "document" | "signature", text: string = c
   return `CASE WHEN octet_length(${column}) <= ${SETTINGS_TEXT_MAX_BYTES} THEN ${text} ELSE '' END AS ${column}`;
 }
 
+/** Whether a text that was read already is within that bound, for a store without SQL. */
+export function isBoundedText(text: string): boolean {
+  return Buffer.byteLength(text) <= SETTINGS_TEXT_MAX_BYTES;
+}
+
 /**
  * The sealed values of `table` as the text `object` makes of its rows, or `{}` where that is too long. The raw lengths
  * are added up first, so an object that would be far too long is never built.

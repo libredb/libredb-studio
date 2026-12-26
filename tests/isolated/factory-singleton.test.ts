@@ -31,6 +31,7 @@ function makeMockProvider() {
 
 const mockSQLiteInstance = makeMockProvider();
 const mockPostgresInstance = makeMockProvider();
+const mockLibreDBInstance = makeMockProvider();
 
 mock.module("@/lib/storage/providers/sqlite", () => ({
   SQLiteStorageProvider: mock(() => mockSQLiteInstance),
@@ -38,6 +39,10 @@ mock.module("@/lib/storage/providers/sqlite", () => ({
 
 mock.module("@/lib/storage/providers/postgres", () => ({
   PostgresStorageProvider: mock(() => mockPostgresInstance),
+}));
+
+mock.module("@/lib/storage/providers/libredb", () => ({
+  LibreDBStorageProvider: mock(() => mockLibreDBInstance),
 }));
 
 // Import factory AFTER mocking providers
@@ -80,6 +85,20 @@ describe("control 3.1: factory: getStorageProvider", () => {
 
     expect(provider).not.toBeNull();
     expect(mockInitialize).toHaveBeenCalledTimes(1);
+  });
+
+  test("creates LibreDB provider when STORAGE_PROVIDER=libredb, which encrypts credentials too", async () => {
+    process.env.STORAGE_PROVIDER = "libredb";
+    process.env.JWT_SECRET = "factory-singleton-test-jwt-secret-32ch";
+    const provider = await getStorageProvider();
+    expect(mockInitialize).toHaveBeenCalledTimes(1);
+
+    await provider?.setCollection("u@example.org", "connections", [
+      { id: "c1", name: "Prod", type: "postgres", password: "FACTORY-CANARY", createdAt: new Date(0) },
+    ] as never);
+    const written = JSON.stringify(mockLibreDBInstance.writtenConnections);
+    expect(written).not.toContain("FACTORY-CANARY");
+    expect(written).toContain("v2:");
   });
 
   test("returns same instance on second call (singleton)", async () => {

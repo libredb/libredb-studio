@@ -1,5 +1,5 @@
 /**
- * Local accounts once `STORAGE_PROVIDER` is sqlite or postgres (#784).
+ * Local accounts once `STORAGE_PROVIDER` names a server store (#784).
  *
  * `STORAGE_PROVIDER=local` keeps today's env-var admin and optional user: there is no server
  * database to put a row in. OIDC mode never reads or writes this table. The issuer is the only
@@ -23,6 +23,7 @@ import { logger } from "@/lib/logger";
 import { governedIdentityAccepted } from "@/lib/oidc-identity";
 import { hashPassword, needsRehash, passwordMatchesHash } from "@/lib/password-hash";
 import { getStorageProvider } from "@/lib/storage/factory";
+import { SERVER_STORES } from "@/lib/storage/provider-type";
 import {
   AccountWriteConflict,
   LastAdminError,
@@ -70,7 +71,7 @@ const CLEAR_PASSKEYS_TYPE = "clearPasskeys must be true.";
 const KEEP_PASSKEYS_TYPE = "keepPasskeys must be true.";
 const KEEP_PASSKEYS_ALONE = "keepPasskeys applies only together with a new password, and never with clearPasskeys.";
 const OIDC_MODE = "Accounts are managed by the identity provider in OIDC mode.";
-const LOCAL_MODE = "The account registry needs STORAGE_PROVIDER=sqlite or postgres.";
+const LOCAL_MODE = `The account registry needs STORAGE_PROVIDER=${SERVER_STORES}.`;
 const TOTP_MISSING = "Start authenticator setup before confirming a code.";
 const TOTP_BAD = "Invalid authentication code";
 const NOT_IN_STORE = "This session has no account in the registry.";
@@ -79,8 +80,7 @@ const CURRENT_PASSWORD_WRONG = "The current password is not correct.";
 const CURRENT_CODE_MISSING = "Enter a current code from your authenticator app.";
 const FACTOR_ACTIVE = "Turn off the current authenticator before setting up a new one.";
 const FACTOR_OIDC = "Two-factor authentication for this sign-in is managed by your identity provider.";
-const FACTOR_LOCAL =
-  "Setting up an authenticator here needs STORAGE_PROVIDER=sqlite or postgres. With STORAGE_PROVIDER=local an operator sets ADMIN_TOTP_SECRET or USER_TOTP_SECRET instead.";
+const FACTOR_LOCAL = `Setting up an authenticator here needs STORAGE_PROVIDER=${SERVER_STORES}. With STORAGE_PROVIDER=local an operator sets ADMIN_TOTP_SECRET or USER_TOTP_SECRET instead.`;
 const PASSWORD_MIN_LENGTH = 8;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

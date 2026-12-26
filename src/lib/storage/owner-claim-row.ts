@@ -91,8 +91,8 @@ export function assertLegacyKey(key: string): void {
   }
 }
 
-/** Whether a claim still waits for a decision. */
-export function isUndecidedClaim(claim: StoredOwnerClaim): boolean {
+/** Whether a claim, or its row, still waits for a decision. */
+export function isUndecidedClaim(claim: { readonly state: string }): boolean {
   return claim.state === "pending" || claim.state === "blocked";
 }
 

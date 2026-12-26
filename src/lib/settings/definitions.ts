@@ -541,6 +541,12 @@ const DEFINITIONS = {
     help: "File of the storage database; its directory also holds generated secrets and samples in every mode.",
     class: "public",
   },
+  STORAGE_LIBREDB_PATH: {
+    group: "storage",
+    label: "LibreDB storage file",
+    help: "File of the storage database when it is LibreDB; unset, it is beside the storage file.",
+    class: "public",
+  },
   STORAGE_POSTGRES_URL: {
     group: "storage",
     label: "Storage database",

@@ -4,7 +4,7 @@
  * and by the admin screen's components, so the browser bundle holds the sentences without the server modules the check
  * reads.
  */
-import { SERVER_STORE_PROVIDERS } from "@/lib/storage/provider-type";
+import { SERVER_STORES } from "@/lib/storage/provider-type";
 
 /** Why the screen cannot write the set here. */
 export type InstallUnavailableReason = "install-governance" | "install-local-storage" | "install-switch-off";
@@ -13,7 +13,7 @@ export type InstallUnavailableReason = "install-governance" | "install-local-sto
 export const INSTALL_UNAVAILABLE_SENTENCES: Readonly<Record<InstallUnavailableReason, string>> = Object.freeze({
   "install-governance":
     "Installing providers is off while governance is on: GOVERNANCE_SOURCE is set, so its values decide which providers Studio serves.",
-  "install-local-storage": `Installing providers needs a server store. Set STORAGE_PROVIDER to ${SERVER_STORE_PROVIDERS.join(" or ")}, then LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.`,
+  "install-local-storage": `Installing providers needs a server store. Set STORAGE_PROVIDER to ${SERVER_STORES}, then LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.`,
   "install-switch-off":
     "Installing providers is off. Set LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.",
 });

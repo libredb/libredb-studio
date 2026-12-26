@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { settingsReadOnly } from "@/lib/settings/screen-guard";
 import { SETTINGS_READ_ONLY_SENTENCES } from "@/lib/settings/screen-sentences";
 import { storedSettingsSwitch } from "@/lib/settings/switch";
+import { SERVER_STORE_PROVIDERS } from "@/lib/storage/provider-type";
 
 const KEYS = ["GOVERNANCE_SOURCE", "STORAGE_PROVIDER", "LIBREDB_STORED_SETTINGS"] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -34,7 +35,7 @@ describe("settingsReadOnly", () => {
     expect(settingsReadOnly()).toBeNull();
   });
 
-  test.each(["sqlite", "postgres"])("a server with a %s store keeps settings unless told otherwise", (provider) => {
+  test.each(SERVER_STORE_PROVIDERS)("a server with a %s store keeps settings unless told otherwise", (provider) => {
     process.env.STORAGE_PROVIDER = provider;
     expect(settingsReadOnly()).toBeNull();
   });
@@ -49,7 +50,7 @@ describe("settingsReadOnly", () => {
     expect(SETTINGS_READ_ONLY_SENTENCES).toEqual({
       "settings-governance": "Settings are read-only here while governance is on: GOVERNANCE_SOURCE is set.",
       "settings-local-storage":
-        "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
+        "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite or libredb, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
       "settings-switched-off": "Settings are read-only here because LIBREDB_STORED_SETTINGS is false.",
     });
   });
