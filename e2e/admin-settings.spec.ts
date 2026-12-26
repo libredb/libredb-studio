@@ -669,7 +669,7 @@ test.describe("on a server that saves no settings", () => {
     await signIn(page, ADMIN);
     await expectOnlyShown(
       page,
-      "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
+      "Settings are read-only here because Studio keeps no data on the server. To edit settings on this page, set STORAGE_PROVIDER to sqlite or libredb, or to postgres with STORAGE_POSTGRES_URL, keep the data directory on a persistent volume, and restart Studio.",
     );
     await expect(listed(page, "STORAGE_PROVIDER")).toContainText("local");
     await expect(turnOnMcp(page)).toBeDisabled();

@@ -477,16 +477,17 @@ export default defineConfig({
     },
     {
       // The same shared build. rm -rf first: the spec tells of a server on which nothing was saved. It keeps its settings
-      // in its own store, and no model is set up: the empty values keep a developer's .env out. Both samples stay on, one
-      // for the person who runs queries and one for the agent. One setting comes from the environment, so that its field
-      // is locked; no rate limit does, because the spec changes those on the page.
+      // in its own store, a LibreDB one where the other servers in store mode have SQLite, so the suite drives both. No
+      // model is set up: the empty values keep a developer's .env out. Both samples stay on, one for the person who runs
+      // queries and one for the agent. One setting comes from the environment, so that its field is locked; no rate limit
+      // does, because the spec changes those on the page.
       command: "rm -rf data-e2e-settings && until [ -f .next/BUILD_ID ]; do sleep 1; done; bun start",
       url: `http://localhost:${settingsPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: SERVER_START_TIMEOUT_MS,
       env: {
         PORT: String(settingsPort),
-        STORAGE_PROVIDER: "sqlite",
+        STORAGE_PROVIDER: "libredb",
         STORAGE_SQLITE_PATH: "./data-e2e-settings/libredb-storage.db",
         WORKFLOW_LOCAL_DATA_DIR: "./data-e2e-settings/agent",
         LLM_PROVIDER: "",
