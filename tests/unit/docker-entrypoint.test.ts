@@ -151,7 +151,8 @@ describeIf(CANNOT_RUN, "docker-entrypoint.sh user branches", () => {
     chmodSync(path, 0o755);
   }
 
-  function runAs(uid: string) {
+  /** Runs the entrypoint as `uid`; `libredbPath` gives STORAGE_LIBREDB_PATH from the fixture's root, unset without it. */
+  function runAs(uid: string, libredbPath?: (root: string) => string) {
     const root = mkdtempSync(join(tmpdir(), "libredb-entrypoint-user-"));
     fixtureRoots.push(root);
     const binDir = join(root, "bin");
@@ -173,6 +174,7 @@ describeIf(CANNOT_RUN, "docker-entrypoint.sh user branches", () => {
         // <resolver>` call, so the log holds only the calls under test.
         LIBREDB_BIND_RESOLVER: join(root, "no-such-resolver.mjs"),
         STORAGE_SQLITE_PATH: join(dataDir, "libredb-storage.db"),
+        STORAGE_LIBREDB_PATH: libredbPath?.(root),
         STUB_UID: uid,
         CALL_LOG: callLog,
         HOSTNAME: "",
@@ -181,7 +183,7 @@ describeIf(CANNOT_RUN, "docker-entrypoint.sh user branches", () => {
       stderr: "pipe",
     });
     const calls = readFileSync(callLog, "utf8").split("\n").filter(Boolean);
-    return { result, calls, dataDir };
+    return { result, calls, dataDir, root };
   }
 
   test("as uid 0 it chowns the data directory to nextjs:nodejs and execs the app through gosu", () => {
@@ -192,6 +194,25 @@ describeIf(CANNOT_RUN, "docker-entrypoint.sh user branches", () => {
     expect(calls.filter((line) => line.startsWith("gosu "))).toEqual(["gosu nextjs:nodejs node server.js"]);
     expect(existsSync(dataDir)).toBe(true);
     expect(result.stdout.toString()).toContain("ARGS=server.js");
+  });
+
+  test("as uid 0 it also makes and chowns the directory of STORAGE_LIBREDB_PATH when that is another one", () => {
+    const { result, calls, dataDir, root } = runAs("0", (at) => join(at, "store", "studio.libredb"));
+
+    expect(result.exitCode).toBe(0);
+    expect(calls.filter((line) => line.startsWith("chown "))).toEqual([
+      `chown -R nextjs:nodejs ${dataDir}`,
+      `chown -R nextjs:nodejs ${join(root, "store")}`,
+    ]);
+    expect(existsSync(join(root, "store"))).toBe(true);
+  });
+
+  test("as uid 0 it chowns a directory both store paths share once, and an empty STORAGE_LIBREDB_PATH adds none", () => {
+    for (const libredbPath of [(root: string) => join(root, "data", "libredb-storage.libredb"), () => ""]) {
+      const { result, calls, dataDir } = runAs("0", libredbPath);
+      expect(result.exitCode).toBe(0);
+      expect(calls.filter((line) => line.startsWith("chown "))).toEqual([`chown -R nextjs:nodejs ${dataDir}`]);
+    }
   });
 
   test("as an arbitrary uid whose only group is 0 it execs the app directly, with no chown and no gosu", () => {

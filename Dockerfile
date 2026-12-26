@@ -258,7 +258,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 RUN apt-get update && apt-get install -y --no-install-recommends gosu && \
     rm -rf /var/lib/apt/lists/*
 
-# Entrypoint makes the SQLite data dir writable by `nextjs` then drops privileges.
+# Entrypoint makes the data directory writable by `nextjs` then drops privileges.
 # The container starts as root only long enough to chown the volume mount; the
 # app process itself runs as the non-root `nextjs` user.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
