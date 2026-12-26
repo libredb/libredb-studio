@@ -153,8 +153,8 @@ export interface ConnectionModalProps {
 export interface StudioConnectionModalProps extends ConnectionModalProps {
   /**
    * The AI access panel the standalone app draws for the chosen engine, handed the form and the connection being
-   * edited: drawn after the SSL / TLS and SSH panels, for every engine. Only the app's shell
-   * (src/components/studio/StudioOverlays.tsx) passes one.
+   * edited: drawn last, after the connection's settings (query timeout, no-scan, read-only), for every engine. Only the
+   * app's shell (src/components/studio/StudioOverlays.tsx) passes one.
    */
   aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
 }
@@ -189,12 +189,6 @@ export function ConnectionModal({
     host,
     setHost,
     setPort,
-    queryTimeout,
-    setQueryTimeout,
-    skipObjectScan,
-    setSkipObjectScan,
-    readOnly,
-    setReadOnly,
     connectionString,
     connectionMode,
     environment,
@@ -219,7 +213,6 @@ export function ConnectionModal({
     // Derived data
     dbTypes,
     pasteFormats,
-    readOnlyControl,
     editRefusal,
   } = form;
 
@@ -389,86 +382,6 @@ export function ConnectionModal({
               ))}
             </div>
           </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="queryTimeout" className="text-xs font-medium text-fg-muted">
-              Query Timeout (ms)
-            </Label>
-            <Input
-              id="queryTimeout"
-              type="number"
-              min={1}
-              max={2147483647}
-              step={1}
-              value={queryTimeout}
-              onChange={(e) => setQueryTimeout(e.target.value)}
-              placeholder="60000"
-              aria-describedby="queryTimeout-hint"
-              className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
-            />
-            <p id="queryTimeout-hint" className="text-xs text-fg-muted">
-              Leave blank to use the default of 60 seconds.
-            </p>
-          </div>
-
-          {/*
-            The no-scan escape hatch (#765). Beside the timeout rather than behind the
-            Advanced accordion, and not gated on the engine: every engine has a catalog,
-            and the connection that holds tens of thousands of objects is the one that
-            knows it does.
-          */}
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                id="skipObjectScan"
-                type="checkbox"
-                checked={skipObjectScan}
-                onChange={(e) => setSkipObjectScan(e.target.checked)}
-                aria-describedby="skipObjectScan-hint"
-                className="rounded border-edge bg-panel"
-              />
-              <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
-            </label>
-            <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
-              The editor still works. The object panel offers a load action instead.
-            </p>
-          </div>
-
-          {/*
-            The read-only mode (#1089), drawn as the form's `readOnlyControl` names it: a box where every write path
-            of the engine is gated, and never on a copy of a seed, whose mode the server re-resolves from the
-            operator's file; a fixed label where Studio has no write path, since there is nothing to choose; nothing
-            where a path is open. Beside the no-scan choice, because it too is about what this connection does rather
-            than how it is reached.
-          */}
-          {readOnlyControl === "toggle" && (
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  id="readOnly"
-                  type="checkbox"
-                  checked={readOnly}
-                  onChange={(e) => setReadOnly(e.target.checked)}
-                  aria-describedby="readOnly-hint"
-                  className="rounded border-edge bg-panel"
-                />
-                <span className="text-xs font-medium text-fg-muted">Read-only</span>
-              </label>
-              <p id="readOnly-hint" className="text-xs text-fg-muted">
-                {READ_ONLY_TOGGLE_HINT}
-              </p>
-            </div>
-          )}
-          {readOnlyControl === "fixed" && (
-            <fieldset aria-labelledby="readOnly-label" aria-describedby="readOnly-hint" className="space-y-2">
-              <p id="readOnly-label" className="text-xs font-medium text-fg-muted">
-                Read-only
-              </p>
-              <p id="readOnly-hint" className="text-xs text-fg-muted">
-                {READ_ONLY_FIXED_HINT}
-              </p>
-            </fieldset>
-          )}
 
           {/* Everything that reads the engine waits for the choice (`ChosenEngineForm`, below). */}
           <ConnectionEnginePicker
@@ -683,10 +596,12 @@ export function ConnectionModal({
 }
 
 /**
- * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
- * address and field body, Advanced, the SSL / TLS and SSH panels, and the AI access panel a shell hands in. Drawn only once an engine is chosen, since a new
- * connection names none until the person chooses one; the dialog's footer
- * draws Test Connection and Establish Connection under the same condition.
+ * Everything the connection dialog draws under the chosen engine: the wire-compatibility hint, the import panel, the
+ * address and field body, Advanced, the SSL / TLS and SSH panels, the connection's settings (query timeout, no-scan,
+ * read-only) and the AI access panel a shell hands in. The settings are the connection's, not the engine's, and stand
+ * after its fields so that they do not push the address and the login down. Drawn only once an engine is chosen, since
+ * a new connection names none until the person chooses one; the dialog's footer draws Test Connection and Establish
+ * Connection under the same condition.
  */
 function ChosenEngineForm({
   type,
@@ -749,6 +664,13 @@ function ChosenEngineForm({
     setSSHPrivateKey,
     sshPassphrase,
     setSSHPassphrase,
+    queryTimeout,
+    setQueryTimeout,
+    skipObjectScan,
+    setSkipObjectScan,
+    readOnly,
+    setReadOnly,
+    readOnlyControl,
     applyImported,
     readImportOnServer,
     credentialWarning,
@@ -1369,6 +1291,86 @@ function ChosenEngineForm({
             </>
           )}
         </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor="queryTimeout" className="text-xs font-medium text-fg-muted">
+          Query Timeout (ms)
+        </Label>
+        <Input
+          id="queryTimeout"
+          type="number"
+          min={1}
+          max={2147483647}
+          step={1}
+          value={queryTimeout}
+          onChange={(e) => setQueryTimeout(e.target.value)}
+          placeholder="60000"
+          aria-describedby="queryTimeout-hint"
+          className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
+        />
+        <p id="queryTimeout-hint" className="text-xs text-fg-muted">
+          Leave blank to use the default of 60 seconds.
+        </p>
+      </div>
+
+      {/*
+        The no-scan escape hatch (#765). Beside the timeout rather than behind the
+        Advanced accordion, and not gated on the engine: every engine has a catalog,
+        and the connection that holds tens of thousands of objects is the one that
+        knows it does.
+      */}
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            id="skipObjectScan"
+            type="checkbox"
+            checked={skipObjectScan}
+            onChange={(e) => setSkipObjectScan(e.target.checked)}
+            aria-describedby="skipObjectScan-hint"
+            className="rounded border-edge bg-panel"
+          />
+          <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
+        </label>
+        <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
+          The editor still works. The object panel offers a load action instead.
+        </p>
+      </div>
+
+      {/*
+        The read-only mode (#1089), drawn as the form's `readOnlyControl` names it: a box where every write path
+        of the engine is gated, and never on a copy of a seed, whose mode the server re-resolves from the
+        operator's file; a fixed label where Studio has no write path, since there is nothing to choose; nothing
+        where a path is open. Beside the no-scan choice, because it too is about what this connection does rather
+        than how it is reached.
+      */}
+      {readOnlyControl === "toggle" && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              id="readOnly"
+              type="checkbox"
+              checked={readOnly}
+              onChange={(e) => setReadOnly(e.target.checked)}
+              aria-describedby="readOnly-hint"
+              className="rounded border-edge bg-panel"
+            />
+            <span className="text-xs font-medium text-fg-muted">Read-only</span>
+          </label>
+          <p id="readOnly-hint" className="text-xs text-fg-muted">
+            {READ_ONLY_TOGGLE_HINT}
+          </p>
+        </div>
+      )}
+      {readOnlyControl === "fixed" && (
+        <fieldset aria-labelledby="readOnly-label" aria-describedby="readOnly-hint" className="space-y-2">
+          <p id="readOnly-label" className="text-xs font-medium text-fg-muted">
+            Read-only
+          </p>
+          <p id="readOnly-hint" className="text-xs text-fg-muted">
+            {READ_ONLY_FIXED_HINT}
+          </p>
+        </fieldset>
       )}
 
       {aiAccess}

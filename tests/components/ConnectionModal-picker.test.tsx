@@ -16,7 +16,7 @@ import { changeEngine } from "../helpers/connection-dialog";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { type EditableManifest, withDeclaredRelative } from "../helpers/package-catalog";
-import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 /**
  * The connection dialog's engine picker, through the real dialog and the real form hook: it lists the engines the
@@ -481,7 +481,70 @@ describe("the connection dialog's chosen engine", () => {
     const follows = (first: Element, second: Element) =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(follows(document.getElementById("name")!, environment)).toBe(true);
-    expect(follows(environment, document.getElementById("queryTimeout")!)).toBe(true);
     expect(follows(environment, picker())).toBe(true);
+  });
+});
+
+describe("the connection's settings in the dialog", () => {
+  /** The published catalog with the engines `ids` granted a guarded write reach, the only one that draws Read-only as a box. */
+  const guarded = (...ids: string[]) =>
+    ids.reduce((catalog, id) => withGrants(catalog, id, { writeReach: "guarded" }), defaultClientCatalog());
+  const box = (id: string) => document.getElementById(id) as HTMLInputElement;
+
+  test("the settings are drawn once an engine is chosen, after its fields and before AI access", () => {
+    render(
+      <ConnectionModal
+        isOpen
+        onClose={() => {}}
+        onConnect={() => {}}
+        aiAccessPanel={() => <div data-testid="ai-access" />}
+      />,
+      { catalog: guarded("postgres") },
+    );
+    for (const id of ["queryTimeout", "skipObjectScan", "readOnly"]) expect(document.getElementById(id)).toBeNull();
+    choose("PostgreSQL");
+    const drawn = [
+      document.getElementById("host")!,
+      screen.getByRole("button", { name: /SSH Tunnel/ }),
+      document.getElementById("queryTimeout")!,
+      document.getElementById("skipObjectScan")!,
+      document.getElementById("readOnly")!,
+      screen.getByTestId("ai-access"),
+    ];
+    const inOrder = [...drawn].sort((a, b) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+    expect(inOrder).toEqual(drawn);
+  });
+
+  test("the settings are the connection's, so another engine keeps what was typed and ticked", () => {
+    open(guarded("postgres", "mysql"));
+    choose("PostgreSQL");
+    type("queryTimeout", "120000");
+    fireEvent.click(box("skipObjectScan"));
+    fireEvent.click(box("readOnly"));
+
+    changeEngine("MySQL");
+    expect(chosen()).toBe("MySQL");
+    expect(value("queryTimeout")).toBe("120000");
+    expect(box("skipObjectScan").checked).toBe(true);
+    expect(box("readOnly").checked).toBe(true);
+  });
+
+  test("an edited connection shows its saved settings after its fields", () => {
+    open(guarded("postgres"), {
+      id: "p",
+      name: "DB",
+      type: "postgres",
+      host: "db.example.test",
+      queryTimeout: 120000,
+      skipObjectScan: true,
+      readOnly: true,
+      createdAt: new Date(0),
+    });
+    expect(value("queryTimeout")).toBe("120000");
+    expect(box("skipObjectScan").checked).toBe(true);
+    expect(box("readOnly").checked).toBe(true);
+    expect(box("host").compareDocumentPosition(box("queryTimeout")) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 });
