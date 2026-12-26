@@ -1,6 +1,6 @@
 import "../setup-dom";
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 import { createElement } from "react";
@@ -12,14 +12,17 @@ import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
+import { changeEngine } from "../helpers/connection-dialog";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { withDeclaredRelative } from "../helpers/package-catalog";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
  * The connection dialog's engine picker, through the real dialog and the real form hook: it lists the engines the
  * page's catalog serves, the external ones and then the embedded ones, each by display name, and a new connection names
- * no engine until the person chooses one.
+ * no engine until the person chooses one. The chosen engine is then one row in place of the list, which `Change` opens
+ * again, with a search over it.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.
@@ -29,8 +32,8 @@ afterEach(cleanup);
 
 const PROMPT = "Choose the engine this connection is for.";
 
-function open(catalog?: ClientCatalog, editConnection?: DatabaseConnection) {
-  const props = { onClose: () => {}, onConnect: () => {}, onTestConnection: async () => ({ success: true }) };
+function open(catalog?: ClientCatalog, editConnection?: DatabaseConnection, onClose: () => void = () => {}) {
+  const props = { onClose, onConnect: () => {}, onTestConnection: async () => ({ success: true }) };
   const view = render(<ConnectionModal isOpen editConnection={editConnection} {...props} />, { catalog });
   return {
     ...view,
@@ -58,6 +61,47 @@ function pressed(): string[] {
     .getAllByRole("button")
     .filter((button) => button.getAttribute("aria-pressed") === "true")
     .map((button) => button.textContent ?? "");
+}
+
+/** The engine the row in place of the list names; null while no row is drawn. */
+function chosen(): string | null {
+  return screen.queryByTestId("connection-engine-chosen-name")?.textContent ?? null;
+}
+
+function choose(name: string): void {
+  fireEvent.click(within(picker()).getByRole("button", { name }));
+}
+
+function changeButton(): HTMLElement {
+  return screen.getByRole("button", { name: "Change engine" });
+}
+
+function search(): HTMLInputElement {
+  return screen.getByRole("searchbox", { name: "Search engines" }) as HTMLInputElement;
+}
+
+/** The picker's groups, none of which is drawn while the row stands in place of the list. */
+function groups(): HTMLElement[] {
+  return within(picker()).queryAllByRole("group");
+}
+
+function type(id: string, value: string): void {
+  fireEvent.change(document.getElementById(id) as HTMLInputElement, { target: { value } });
+}
+
+function value(id: string): string {
+  return (document.getElementById(id) as HTMLInputElement).value;
+}
+
+/** Pastes a PostgreSQL URL and presses Parse; the package's reader on Studio's server answers its fields. */
+function pastePostgres(): void {
+  const fields = { host: "db.example.test", port: "6543", user: "reader", database: "sales" };
+  mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
+  fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
+  fireEvent.change(screen.getByPlaceholderText(/scheme:\/\/user:pass@host/), {
+    target: { value: "postgres://reader@db.example.test:6543/sales" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Parse" }));
 }
 
 /** The lucide class of the icon `icon` draws, such as `lucide-database`. */
@@ -112,8 +156,8 @@ describe("the connection dialog's engine picker", () => {
     };
     nothingChosen();
 
-    fireEvent.click(within(picker()).getByRole("button", { name: "PostgreSQL" }));
-    expect(pressed()).toEqual(["PostgreSQL"]);
+    choose("PostgreSQL");
+    expect(chosen()).toBe("PostgreSQL");
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect((document.getElementById("host") as HTMLInputElement).value).toBe("localhost");
     expect((document.getElementById("port") as HTMLInputElement).value).toBe("5432");
@@ -126,16 +170,11 @@ describe("the connection dialog's engine picker", () => {
 
     // A paste with no engine chosen chooses the engine it names and fills its form, with what PostgreSQL's package
     // read on Studio's server.
-    const fields = { host: "db.example.test", port: "6543", user: "reader", database: "sales" };
-    mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
     try {
-      fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
-      const box = screen.getByPlaceholderText(/scheme:\/\/user:pass@host/);
-      fireEvent.change(box, { target: { value: "postgres://reader@db.example.test:6543/sales" } });
-      fireEvent.click(screen.getByRole("button", { name: "Parse" }));
-      await waitFor(() => expect(pressed()).toEqual(["PostgreSQL"]));
-      expect((document.getElementById("host") as HTMLInputElement).value).toBe("db.example.test");
-      expect((document.getElementById("port") as HTMLInputElement).value).toBe("6543");
+      pastePostgres();
+      await waitFor(() => expect(chosen()).toBe("PostgreSQL"));
+      expect(value("host")).toBe("db.example.test");
+      expect(value("port")).toBe("6543");
     } finally {
       restoreGlobalFetch();
     }
@@ -198,5 +237,201 @@ describe("the connection dialog's engine picker", () => {
     // An engine whose presentation states an icon keeps its own: PostgreSQL's package declares one.
     const postgres = within(picker()).getByRole("button", { name: "PostgreSQL" }).querySelector("svg");
     expect(postgres?.getAttribute("class")?.split(" ").includes(neutral)).toBe(false);
+  });
+});
+
+describe("the connection dialog's chosen engine", () => {
+  test("choosing an engine replaces the list with one row that names it, and Change has the focus", () => {
+    open();
+    const scrolled = mock<(target: Element, options: unknown) => void>(() => {});
+    const native = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) {
+      scrolled(this, options);
+    };
+    try {
+      choose("PostgreSQL");
+    } finally {
+      Element.prototype.scrollIntoView = native;
+    }
+    expect(groups()).toEqual([]);
+    expect(chosen()).toBe("PostgreSQL");
+    expect(document.activeElement).toBe(changeButton());
+    expect(changeButton().getAttribute("aria-expanded")).toBe("false");
+    // The row itself is brought to the top, so the form under it is on screen.
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const [row, options] = scrolled.mock.calls[0];
+    expect(row.contains(changeButton()) && row.contains(screen.getByTestId("connection-engine-chosen-name"))).toBe(
+      true,
+    );
+    expect(options).toEqual({ block: "start" });
+  });
+
+  test("a new connection's list is searched without taking the focus", () => {
+    open();
+    expect(document.activeElement).not.toBe(search());
+  });
+
+  test("Change opens the list with the search focused, and the same engine keeps every typed value", () => {
+    open();
+    choose("PostgreSQL");
+    type("host", "db.example.test");
+    type("port", "6543");
+    type("user", "reader");
+    type("password", "typed");
+    type("database", "sales");
+
+    fireEvent.click(changeButton());
+    expect(document.activeElement).toBe(search());
+    expect(changeButton().getAttribute("aria-expanded")).toBe("true");
+    expect(pressed()).toEqual(["PostgreSQL"]);
+    choose("PostgreSQL");
+    expect(["host", "port", "user", "password", "database"].map(value)).toEqual([
+      "db.example.test",
+      "6543",
+      "reader",
+      "typed",
+      "sales",
+    ]);
+    expect(groups()).toEqual([]);
+    expect(document.activeElement).toBe(changeButton());
+  });
+
+  test("another engine chosen from the reopened list is the row's, with its own port", () => {
+    open();
+    choose("PostgreSQL");
+    changeEngine("MySQL");
+    expect(chosen()).toBe("MySQL");
+    expect(groups()).toEqual([]);
+    expect(value("port")).toBe("3306");
+  });
+
+  test("Change pressed again closes the list, keeps the focus and forgets the search", () => {
+    open();
+    choose("PostgreSQL");
+    fireEvent.click(changeButton());
+    fireEvent.change(search(), { target: { value: "mari" } });
+    fireEvent.click(changeButton());
+    expect(groups()).toEqual([]);
+    expect(chosen()).toBe("PostgreSQL");
+    expect(document.activeElement).toBe(changeButton());
+    fireEvent.click(changeButton());
+    expect(search().value).toBe("");
+  });
+
+  test("Escape undoes the search, then the reopened list, and only then closes the dialog", () => {
+    const onClose = mock(() => {});
+    open(undefined, undefined, onClose);
+    choose("PostgreSQL");
+    fireEvent.click(changeButton());
+    fireEvent.change(search(), { target: { value: "mari" } });
+
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(search().value).toBe("");
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(groups()).toEqual([]);
+    expect(document.activeElement).toBe(changeButton());
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("Escape outside the picker closes the dialog, whatever the picker holds", () => {
+    const onClose = mock(() => {});
+    open(undefined, undefined, onClose);
+    fireEvent.change(search(), { target: { value: "mari" } });
+    fireEvent.keyDown(document.getElementById("name")!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("the drawer of a narrow screen gives Escape to the picker first too", () => {
+    const viewport = (window as unknown as { happyDOM: { setViewport(size: { width: number }): void } }).happyDOM;
+    const width = window.innerWidth;
+    viewport.setViewport({ width: 400 });
+    try {
+      const onClose = mock(() => {});
+      open(undefined, undefined, onClose);
+      expect(document.querySelector('[data-slot="drawer-content"]')).not.toBeNull();
+      fireEvent.change(search(), { target: { value: "mari" } });
+      fireEvent.keyDown(search(), { key: "Escape" });
+      expect(search().value).toBe("");
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(search(), { key: "Escape" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      viewport.setViewport({ width });
+    }
+  });
+
+  test("a card found by a compatible product names it, and a text nothing holds says so", () => {
+    const planted = plantedClientCatalog(
+      ["acmeview", "acmestore"],
+      [],
+      {},
+      {
+        acmeview: (manifest) => withDeclaredRelative(manifest, "acmeview", { product: "AcmeCloud", tested: ["1.0"] }),
+      },
+    );
+    open(planted.client);
+    // The sentence's element is there from the start, so a screen reader announces the text it gains.
+    const noMatch = picker().querySelector("output");
+    expect(noMatch?.textContent).toBe("");
+
+    fireEvent.change(search(), { target: { value: "acmecloud" } });
+    const cards = within(picker()).getAllByRole("button");
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toEndWith("serves AcmeCloud");
+    expect(noMatch?.textContent).toBe("");
+
+    fireEvent.change(search(), { target: { value: "zzz" } });
+    expect(groups()).toEqual([]);
+    expect(picker().querySelector("output")).toBe(noMatch);
+    expect(noMatch?.textContent).toBe('No engine or compatible product matches "zzz".');
+  });
+
+  test("a paste that names another engine closes the reopened list and moves no focus", async () => {
+    open();
+    choose("MySQL");
+    fireEvent.click(changeButton());
+    try {
+      pastePostgres();
+      const focused = document.getElementById("name")!;
+      focused.focus();
+      expect(chosen()).toBe("MySQL");
+      await waitFor(() => expect(chosen()).toBe("PostgreSQL"));
+      expect(groups()).toEqual([]);
+      expect(document.activeElement).toBe(focused);
+    } finally {
+      restoreGlobalFetch();
+    }
+  });
+
+  test("an edited connection shows its engine alone", () => {
+    open(undefined, { id: "p", name: "DB", type: "postgres", host: "db.example.test", createdAt: new Date(0) });
+    expect(chosen()).toBe("PostgreSQL");
+    expect(screen.queryByRole("button", { name: "Change engine" })).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(groups()).toEqual([]);
+  });
+
+  test("an engine a paste chose is drawn as the row", async () => {
+    open();
+    try {
+      pastePostgres();
+      await waitFor(() => expect(chosen()).toBe("PostgreSQL"));
+      expect(groups()).toEqual([]);
+    } finally {
+      restoreGlobalFetch();
+    }
+  });
+
+  test("the environment is chosen between the connection's name and its engine", () => {
+    open();
+    const environment = screen.getByRole("button", { name: "PROD" });
+    const follows = (first: Element, second: Element) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(document.getElementById("name")!, environment)).toBe(true);
+    expect(follows(environment, document.getElementById("queryTimeout")!)).toBe(true);
+    expect(follows(environment, picker())).toBe(true);
   });
 });

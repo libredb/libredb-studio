@@ -6,6 +6,7 @@ import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { CONNECTION_IMPORT_ACTION_ID } from "@/components/ConnectionImportPanel";
+import { changeEngine } from "../helpers/connection-dialog";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
@@ -173,7 +174,7 @@ describe("ConnectionModal: a provider package's engine whose form lists no port"
     choose("Acme Endpoint");
     expect(input("host").value).toBe("");
 
-    choose("Acme Addressed");
+    changeEngine("Acme Addressed");
     expect(input("host").value).toBe("localhost");
     expect(input("port").value).toBe("7443");
   });

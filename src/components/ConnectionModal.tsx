@@ -52,15 +52,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { ConnectionEnginePicker, type ConnectionEnginePickerHandle } from "@/components/ConnectionEnginePicker";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
 import type { ServerImportAnswer } from "@/lib/connection-import";
 import type { ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
-import type { EngineLocation } from "@libredb/provider-sdk/manifest";
-
-/** The heading of each location's group in the engine picker, where its declaration places an engine. */
-const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: "External", embedded: "Embedded" };
 
 /**
  * What each SSL mode actually does, in the panel where it is chosen.
@@ -236,17 +233,38 @@ export function ConnectionModal({
   /** The answer panel, so the press that produced it can bring it on screen (below). */
   const testResultRef = useRef<HTMLDivElement | null>(null);
 
+  /** The engine picker, which Escape reaches before the dialog closes. */
+  const pickerRef = useRef<ConnectionEnginePickerHandle | null>(null);
+
+  /** Turns the form to `chosen`, an engine other than the one it holds, picked in the engine picker. */
+  const chooseEngine = (chosen: string) => {
+    // The chosen engine's form, from its entry in the page's catalog, for every served engine.
+    const cfg = engineConnectionForm(engineCatalog, chosen);
+    setType(chosen);
+    if (cfg.defaultPort) setPort(cfg.defaultPort);
+    /*
+     * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
+     * address is one URL (its form lists no port) was offered the generic host
+     * default, so a reader who picked it, typed nothing
+     * and pressed Test Connection was refused for a value Studio put there. Measured
+     * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
+     * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
+     * is cleared, so nothing a reader typed is lost, and it comes back when they pick
+     * an engine that is addressed by host and port.
+     */
+    const addressIsOneUrl = !cfg.connectionFields.includes("port");
+    if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
+    if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
+    setTestResult(null);
+  };
+
   /**
-   * The engine picker's groups: each run of one location in the order `dbTypes` lists the engines, which is the
-   * external engines and then the embedded ones. A location no served engine
-   * has draws no group.
+   * Escape undoes what the engine picker holds before it closes the dialog. Asked here, on the shell's own prop: Radix
+   * listens on the document in the capture phase, so a key handler inside the picker would run after the dialog closed.
    */
-  const pickerGroups: { location: EngineLocation; engines: (typeof dbTypes)[number][] }[] = [];
-  for (const engine of dbTypes) {
-    const last = pickerGroups.at(-1);
-    if (last?.location === engine.location) last.engines.push(engine);
-    else pickerGroups.push({ location: engine.location, engines: [engine] });
-  }
+  const undoInPickerFirst = (event: KeyboardEvent) => {
+    if (pickerRef.current?.escape(event.target)) event.preventDefault();
+  };
 
   const formContent = (
     <>
@@ -349,6 +367,28 @@ export function ConnectionModal({
             />
           </div>
 
+          {/* Environment Selector */}
+          <div className="space-y-2">
+            <Label className="text-xs font-medium text-fg-muted">Environment</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              {(Object.keys(ENVIRONMENT_COLORS) as ConnectionEnvironment[]).map((env) => (
+                <button
+                  key={env}
+                  onClick={() => setEnvironment(env)}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all border",
+                    environment === env
+                      ? "border-edge bg-fill text-fg"
+                      : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
+                  )}
+                >
+                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ENVIRONMENT_COLORS[env] }} />
+                  {env === "other" ? "Other" : ENVIRONMENT_LABELS[env]}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-2">
             <Label htmlFor="queryTimeout" className="text-xs font-medium text-fg-muted">
               Query Timeout (ms)
@@ -429,101 +469,14 @@ export function ConnectionModal({
             </fieldset>
           )}
 
-          {/* Environment Selector */}
-          <div className="space-y-2">
-            <Label className="text-xs font-medium text-fg-muted">Environment</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              {(Object.keys(ENVIRONMENT_COLORS) as ConnectionEnvironment[]).map((env) => (
-                <button
-                  key={env}
-                  onClick={() => setEnvironment(env)}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all border",
-                    environment === env
-                      ? "border-edge bg-fill text-fg"
-                      : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
-                  )}
-                >
-                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ENVIRONMENT_COLORS[env] }} />
-                  {env === "other" ? "Other" : ENVIRONMENT_LABELS[env]}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* DB Type Selector */}
-          {/*
-            The engine picker: the engines the page's catalog serves, grouped
-            by location, with a prompt while a new connection names no engine. Everything that reads the engine waits
-            for the choice (`ChosenEngineForm`, below).
-          */}
-          <div data-testid="connection-engine-picker" className="space-y-3">
-            {type === null && (
-              <p id="engine-prompt" className="text-xs text-fg-muted">
-                Choose the engine this connection is for.
-              </p>
-            )}
-            {pickerGroups.map((group) => (
-              <fieldset key={group.location} aria-labelledby={`engine-group-${group.location}`} className="space-y-2">
-                <p id={`engine-group-${group.location}`} className="text-xs font-medium text-fg-muted">
-                  {LOCATION_HEADINGS[group.location]}
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  {group.engines.map((db) => (
-                    <button
-                      key={db.value}
-                      onClick={() => {
-                        // The chosen engine's form, from its entry in the page's catalog, for every served engine.
-                        const chosen = db.value;
-                        const cfg = engineConnectionForm(engineCatalog, chosen);
-                        setType(chosen);
-                        if (cfg.defaultPort) setPort(cfg.defaultPort);
-                        /*
-                         * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
-                         * address is one URL (its form lists no port) was offered the generic host
-                         * default, so a reader who picked it, typed nothing
-                         * and pressed Test Connection was refused for a value Studio put there. Measured
-                         * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
-                         * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
-                         * is cleared, so nothing a reader typed is lost, and it comes back when they pick
-                         * an engine that is addressed by host and port.
-                         */
-                        const addressIsOneUrl = !cfg.connectionFields.includes("port");
-                        if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
-                        if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
-                        setTestResult(null);
-                      }}
-                      disabled={isEditMode}
-                      /*
-                       * WHICH ENGINE IS CHOSEN IS SAID, not only drawn. The chosen card is a tint and a
-                       * glow and nothing else, so a screen reader was told the grid holds 33 buttons and
-                       * nothing about which one is active - found by reading the accessibility tree of the
-                       * dialog.
-                       */
-                      aria-pressed={type === db.value}
-                      className={cn(
-                        "flex flex-col items-center justify-center p-3 md:p-4 rounded-xl border transition-all duration-200 gap-2 group",
-                        type === db.value
-                          ? "bg-brand-solid/10 border-brand-tint/50 shadow-[0_0_20px_rgba(59,130,246,0.1)]"
-                          : "bg-panel border-hairline hover:border-hairline-strong hover:bg-raised",
-                        isEditMode && type !== db.value && "opacity-30 cursor-not-allowed",
-                      )}
-                    >
-                      <db.icon
-                        className={cn(
-                          "w-6 h-6 mb-1 transition-transform group-hover:scale-110",
-                          type === db.value ? db.color : "text-fg-subtle",
-                        )}
-                      />
-                      <span className={cn("text-xs font-medium", type === db.value ? "text-fg" : "text-fg-muted")}>
-                        {db.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
+          {/* Everything that reads the engine waits for the choice (`ChosenEngineForm`, below). */}
+          <ConnectionEnginePicker
+            ref={pickerRef}
+            engines={dbTypes}
+            type={type}
+            locked={isEditMode}
+            onChoose={chooseEngine}
+          />
 
           {type !== null && (
             <ChosenEngineForm type={type} form={form} aiAccess={aiAccessPanel?.(form, editConnection ?? null)} />
@@ -699,7 +652,10 @@ export function ConnectionModal({
           if (!open) onClose();
         }}
       >
-        <DrawerContent className="max-h-[95dvh] bg-surface border-hairline text-fg p-0 flex flex-col">
+        <DrawerContent
+          className="max-h-[95dvh] bg-surface border-hairline text-fg p-0 flex flex-col"
+          onEscapeKeyDown={undoInPickerFirst}
+        >
           <DrawerHeader className="sr-only">
             <DrawerTitle>{isEditMode ? "Edit Connection" : "New Connection"}</DrawerTitle>
             <DrawerDescription>{description}</DrawerDescription>
@@ -715,6 +671,7 @@ export function ConnectionModal({
       <DialogContent
         className="sm:max-w-[500px] lg:max-w-[540px] max-h-[90vh] bg-surface border-hairline text-fg p-0 overflow-hidden shadow-2xl flex flex-col"
         showCloseButton={false}
+        onEscapeKeyDown={undoInPickerFirst}
       >
         <DialogTitle className="sr-only">{isEditMode ? "Edit Connection" : "New Connection"}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>

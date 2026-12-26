@@ -270,6 +270,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "PG"),
         color: "text-hue-blue",
         location: "external",
+        products: [],
       },
       {
         value: "mysql",
@@ -277,6 +278,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "MY"),
         color: "text-hue-amber",
         location: "external",
+        products: [],
       },
       {
         value: "sqlite",
@@ -284,6 +286,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "SL"),
         color: "text-hue-cyan",
         location: "external",
+        products: [],
       },
       {
         value: "mongodb",
@@ -291,6 +294,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "MG"),
         color: "text-hue-emerald",
         location: "external",
+        products: [],
       },
       {
         value: "redis",
@@ -298,6 +302,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "RD"),
         color: "text-hue-red",
         location: "external",
+        products: [],
       },
     ],
     ...mockFormOverrides,
@@ -837,7 +842,7 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { fireEvent, cleanup, act } from "@testing-library/react";
+import { fireEvent, cleanup, act, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { ConnectionModal } from "@/components/ConnectionModal";
 
@@ -1157,7 +1162,10 @@ describe("ConnectionModal", () => {
 
   test("database type buttons render", () => {
     const props = createDefaultProps();
-    const { queryByText } = render(React.createElement(ConnectionModal, props));
+    const { getByLabelText, getByRole } = render(React.createElement(ConnectionModal, props));
+    fireEvent.click(getByLabelText("Change engine"));
+    // The list's own cards: the row above it names the chosen engine too.
+    const { queryByText } = within(getByRole("group"));
 
     expect(queryByText("PostgreSQL")).not.toBeNull();
     expect(queryByText("MySQL")).not.toBeNull();
@@ -1490,7 +1498,8 @@ describe("ConnectionModal", () => {
 
   test("clicking a different DB type card sets type, default port, and resets test result", () => {
     const props = createDefaultProps();
-    const { getByText } = render(React.createElement(ConnectionModal, props));
+    const { getByLabelText, getByText } = render(React.createElement(ConnectionModal, props));
+    fireEvent.click(getByLabelText("Change engine"));
 
     const mysqlButton = getByText("MySQL").closest("button");
     expect(mysqlButton).not.toBeNull();

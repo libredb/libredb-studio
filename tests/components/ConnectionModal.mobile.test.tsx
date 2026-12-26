@@ -189,6 +189,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "PG"),
         color: "text-hue-blue",
         location: "external",
+        products: [],
       },
       {
         value: "mysql",
@@ -196,6 +197,7 @@ function getDefaultForm() {
         icon: () => React.createElement("span", null, "MY"),
         color: "text-hue-amber",
         location: "external",
+        products: [],
       },
     ],
     ...mockFormOverrides,
