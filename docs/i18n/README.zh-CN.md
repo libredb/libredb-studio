@@ -44,7 +44,7 @@ LibreDB Studio 已被 PostgreSQL 项目收录，也出现在 Oracle、MySQL、Re
 
 ## 功能
 
-- 在引擎支持时通过 TLS 和 SSH 隧道建立连接，连接信息保存在浏览器中，或保存在服务器端的 SQLite 或 PostgreSQL 中（[存储](../STORAGE.md)）。
+- 在引擎支持时通过 TLS 和 SSH 隧道建立连接，连接信息保存在浏览器中，或保存在服务器端的 SQLite、LibreDB 或 PostgreSQL 中（[存储](../STORAGE.md)）。
 - Monaco 编辑器，提供感知 schema 的自动补全、标签页和已保存的查询，并在引擎支持时提供可视化的 EXPLAIN 执行计划。
 - 虚拟化的结果表格，支持列筛选、数据透视表、图表以及 CSV、JSON 或 SQL 导出，在引擎支持时还可以直接在表格中编辑。
 - 在引擎支持时提供 ER 图、附带迁移 DDL 的 schema 差异对比，以及快照时间线。

@@ -44,7 +44,7 @@ LibreDB Studio aparece en los listados del proyecto PostgreSQL y en las páginas
 
 ## Funciones
 
-- Conexiones por TLS y por túnel SSH donde el motor los admite, guardadas en el navegador o en el servidor, en SQLite o PostgreSQL ([almacenamiento](../STORAGE.md)).
+- Conexiones por TLS y por túnel SSH donde el motor los admite, guardadas en el navegador o en el servidor, en SQLite, LibreDB o PostgreSQL ([almacenamiento](../STORAGE.md)).
 - Un editor Monaco con autocompletado que conoce el esquema, pestañas y consultas guardadas, y planes EXPLAIN visuales donde el motor los admite.
 - Una cuadrícula de resultados virtualizada con filtros por columna, tabla dinámica, gráficos y exportación a CSV, JSON o SQL, además de edición en línea donde el motor lo admite.
 - Diagramas ER, comparación de esquemas con DDL de migración y una línea de tiempo de instantáneas, donde el motor los admite.

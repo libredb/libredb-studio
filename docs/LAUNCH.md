@@ -133,7 +133,7 @@ Rate-limit minting per user on the platform: every launch a Studio process accep
 
 ## Accounts
 
-With `STORAGE_PROVIDER=sqlite` or `postgres` every session must match an account in the server store, so a launch provides one, and it reaches only an account a launch created for the same person on the same platform.
+With `STORAGE_PROVIDER=sqlite`, `libredb` or `postgres` every session must match an account in the server store, so a launch provides one, and it reaches only an account a launch created for the same person on the same platform.
 
 - An email with no account gets one, bound to the token's `iss` and `sub`, with the token's role and no password, so it signs in only through launch.
 - A later launch signs in to that account when its token carries the same `iss` and `sub`; the email is matched without regard to case, and the session names the email as it is stored.

@@ -63,7 +63,7 @@ The server allows it only while all of these hold, and `/settings/mcp` names eac
 
 - `LIBREDB_AI_ON_USER_CONNECTIONS` is `true`, in the environment or saved on **Admin, Settings**; it is off by default and takes the spellings `ALLOW_CUSTOM_CONNECTIONS` takes.
   It is off too while Studio does not know its stored value, and the screen says that.
-- `STORAGE_PROVIDER` is `sqlite` or `postgres`, so the server holds the connection ([STORAGE.md](./STORAGE.md)).
+- `STORAGE_PROVIDER` is `sqlite`, `libredb` or `postgres`, so the server holds the connection ([STORAGE.md](./STORAGE.md)).
 - Custom connections are on (`ALLOW_CUSTOM_CONNECTIONS`, [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#custom-connections)).
 - None of the holds in [Enabling it](#enabling-it) applies.
 

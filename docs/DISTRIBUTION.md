@@ -96,7 +96,7 @@ docker compose up -d   # http://localhost:3000
 ```
 
 It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps its data in SQLite on the `libredb-data` volume.
-`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, and the file's comments name the lines to uncomment for `postgres`.
+`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, `libredb` keeps the data in a LibreDB database file on the same volume, and the file's comments name the lines to uncomment for `postgres`.
 The same file works on platforms that deploy a Compose file, such as Dokploy, Coolify and Portainer.
 The repository's own `docker-compose.yml` builds from source for development.
 
@@ -544,6 +544,7 @@ On the first signal it logs one line naming the signal and the owner of the exit
 4. Where Next.js owns the exit, Studio closes no server and no provider: Next.js closes the HTTP server, waits for the connections open at the signal and exits.
 
 So a shutdown Studio owns takes 25 s at most.
+A `libredb` store closes as the process exits, whichever handler ended it, and removes its lock file then; a killed process leaves that file ([STORAGE.md](STORAGE.md#libredb)).
 Its start line counts the servers it closes and the requests in flight, as `servers` and `inFlight`, and its end line counts what did not complete: `responsesCut` for a request still running at the drain's bound, `responsesInFlightAtExit` for one still running at the exit, `requestsUnanswered` for a request pipelined behind an answer that closed its connection, and `queryEventsLost` for query events left unsent.
 A connection whose next request had already begun at the drain is served once more, with `Connection: close`, beside the hooks and the closes.
 The drain does not know a server that has received no request since boot; under Kubernetes the probes reach every server.

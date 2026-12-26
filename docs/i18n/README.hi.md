@@ -44,7 +44,7 @@ LibreDB Studio PostgreSQL प्रोजेक्ट द्वारा सू�
 
 ## सुविधाएँ
 
-- जहाँ engine support करता है, वहाँ TLS और SSH tunnel पर connections, जो browser में या server पर SQLite या PostgreSQL में रखे जाते हैं ([storage](../STORAGE.md))।
+- जहाँ engine support करता है, वहाँ TLS और SSH tunnel पर connections, जो browser में या server पर SQLite, LibreDB या PostgreSQL में रखे जाते हैं ([storage](../STORAGE.md))।
 - Schema-aware autocomplete, tabs और saved queries वाला Monaco एडिटर, और जहाँ engine support करता है, वहाँ visual EXPLAIN plans।
 - Column filters, pivot table, charts और CSV, JSON या SQL export वाला virtualized results grid, साथ ही जहाँ engine support करता है, वहाँ inline editing।
 - जहाँ engine support करता है, वहाँ ER diagrams, migration DDL के साथ schema diff, और snapshot timeline।

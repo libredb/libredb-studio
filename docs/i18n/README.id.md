@@ -44,7 +44,7 @@ LibreDB Studio tercatat di proyek PostgreSQL serta di halaman dokumentasi atau e
 
 ## Fitur
 
-- Koneksi melalui TLS dan SSH tunnel jika engine mendukungnya, disimpan di browser atau di server dalam SQLite atau PostgreSQL ([penyimpanan](../STORAGE.md)).
+- Koneksi melalui TLS dan SSH tunnel jika engine mendukungnya, disimpan di browser atau di server dalam SQLite, LibreDB, atau PostgreSQL ([penyimpanan](../STORAGE.md)).
 - Editor Monaco dengan autocomplete berbasis schema, tab, dan saved query, serta visual EXPLAIN plan jika engine mendukungnya.
 - Grid hasil tervirtualisasi dengan filter kolom, tabel pivot, chart, dan ekspor CSV, JSON, atau SQL, ditambah inline editing jika engine mendukungnya.
 - ER diagram, schema diff dengan DDL migrasi, dan snapshot timeline, jika engine mendukungnya.
