@@ -2,7 +2,7 @@ import "../setup-dom";
 import "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import React, { useState } from "react";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -353,6 +353,130 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(panel.view.queryByTestId("schema-diff-migration-result")).toBeNull();
     fireEvent.click(panel.view.getByRole("button", { name: "Change tab" }));
     expect(panel.view.getByTestId("schema-diff-migration-result").textContent).toContain("applied successfully");
+  });
+
+  test("Dry Run keeps its confirmation open across an equivalent schema refresh with a new timestamp and sends the original SQL", async () => {
+    const firstTs = "2026-12-26T09:00:01.000Z";
+    const secondTs = "2026-12-26T09:00:02.000Z";
+    let currentTs = firstTs;
+    const isoSpy = spyOn(Date.prototype, "toISOString").mockImplementation(() => currentTs);
+    try {
+      const { view } = await open({
+        engine: "postgres",
+        connection: { database: "" },
+        containers: ["analytics", "postgres"],
+        root: ["analytics", "public"],
+        snapshotRoot: ["analytics", "public"],
+        snapshot: ["widgets"],
+      });
+      const baseFetch = globalThis.fetch;
+      let inventoryCompleted = 0;
+      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const response = await baseFetch(url, init);
+        if (String(url) === "/api/db/objects/inventory") inventoryCompleted += 1;
+        return response;
+      }) as unknown as typeof fetch;
+
+      const refresh = view.getByRole("button", { name: "Refresh" });
+      fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+      expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
+
+      // Advance the clock so the next generated migration carries a new header timestamp only.
+      currentTs = secondTs;
+      const beforeRefresh = inventoryCompleted;
+      fireEvent.click(refresh);
+      await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
+      // Wait for the refreshed migration view behind the dialog to display the new timestamp.
+      await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain(secondTs));
+
+      // The confirmation stays open and still submits the original SQL payload that was confirmed.
+      expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
+      fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+      await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+      expect(requests).toHaveLength(2);
+      expect(requests[0].mode).toBe("dry-run");
+      expect(requests[1].mode).toBe("dry-run");
+      expect(String(requests[0].sql)).toContain(firstTs);
+      expect(String(requests[1].sql)).toContain(firstTs);
+      expect(String(requests[1].sql)).not.toContain(secondTs);
+    } finally {
+      isoSpy.mockRestore();
+    }
+  });
+
+  test("Dry Run closes its confirmation when a refresh changes the executable migration or target", async () => {
+    let extraTables: string[] = [];
+    const { view } = await open({
+      engine: "postgres",
+      connection: { database: "" },
+      containers: ["analytics", "postgres"],
+      root: ["analytics", "public"],
+      snapshotRoot: ["analytics", "public"],
+      snapshot: ["widgets"],
+    });
+    const baseFetch = globalThis.fetch;
+    let inventoryCompleted = 0;
+    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "/api/db/objects/inventory") {
+        const objects = extraTables.map((name) => table(["analytics", "public", name]));
+        inventoryCompleted += 1;
+        return Response.json({ objects, details: objects });
+      }
+      return baseFetch(url, init);
+    }) as unknown as typeof fetch;
+
+    const refresh = view.getByRole("button", { name: "Refresh" });
+    const switchCatalog = view.getByRole("button", { name: "Switch catalog" });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
+
+    // An executable change (a new table to drop) invalidates the open confirmation.
+    extraTables = ["legacy"];
+    const beforeRefresh = inventoryCompleted;
+    fireEvent.click(refresh);
+    await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
+    await waitFor(() => expect(view.queryByTestId("migration-confirmation-details")).toBeNull());
+
+    // Reopen and verify a genuine catalog change closes the confirmation too.
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
+    fireEvent.click(switchCatalog);
+    await waitFor(() => expect(view.queryByTestId("migration-confirmation-details")).toBeNull());
+  });
+
+  test("Apply keeps its confirmation open when an equivalent schema refresh lands with a new timestamp", async () => {
+    const firstTs = "2026-12-26T09:10:01.000Z";
+    const secondTs = "2026-12-26T09:10:02.000Z";
+    let currentTs = firstTs;
+    const isoSpy = spyOn(Date.prototype, "toISOString").mockImplementation(() => currentTs);
+    try {
+      const panel = await open({
+        engine: "postgres",
+        connection: { database: "appdb" },
+        root: ["public"],
+        snapshotRoot: ["public"],
+        snapshot: ["widgets"],
+      });
+      const baseFetch = globalThis.fetch;
+      let inventoryCompleted = 0;
+      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const response = await baseFetch(url, init);
+        if (String(url) === "/api/db/objects/inventory") inventoryCompleted += 1;
+        return response;
+      }) as unknown as typeof fetch;
+
+      const refresh = panel.view.getByRole("button", { name: "Refresh" });
+      fireEvent.click(panel.apply);
+      expect(await panel.view.findByTestId("migration-confirmation-details")).toBeTruthy();
+      currentTs = secondTs;
+      const beforeRefresh = inventoryCompleted;
+      fireEvent.click(refresh);
+      await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
+      await waitFor(() => expect(panel.view.container.querySelector("pre")?.textContent).toContain(secondTs));
+      expect(panel.view.getByTestId("migration-confirmation-details")).toBeTruthy();
+    } finally {
+      isoSpy.mockRestore();
+    }
   });
 
   test("Dry Run keeps the rollback unconfirmed banner when a refresh of the same source fails, and isolates target changes", async () => {
