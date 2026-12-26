@@ -3698,3 +3698,186 @@ test("Dry Run stops if the owner changes during a unit and does not end the new 
     releaseTransaction(key);
   }
 });
+
+describe("Dry Run execution timeout classification", () => {
+  const sql = "CREATE TABLE a(id int); ALTER TABLE a ADD b int; DROP TABLE a;";
+
+  test("a SQL error before the deadline is not reported as a timeout when rollback finishes past the deadline", async () => {
+    let now = 1_000;
+    const perfSpy = spyOn(performance, "now").mockImplementation(() => now);
+    const connection = inlineConnection({ id: "sql-error-slow-rollback", queryTimeout: 500 });
+    try {
+      executes.mockImplementation(async (req) => {
+        callLog.push(`exec:${req.statement}`);
+        if (req.statement.startsWith("ALTER")) {
+          now = 1_100;
+          throw providerError("query", { message: "duplicate column" });
+        }
+        return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+      });
+      transactions.mockImplementation(async (req) => {
+        callLog.push(`tx:${req.action}`);
+        if (req.action === "begin") txSessionState = "in-transaction";
+        if (req.action === "rollback") {
+          // Rollback cleanup crosses the 500ms execution deadline.
+          now = 1_700;
+          txSessionState = "not-in-transaction";
+        }
+        return { sessionState: txSessionState };
+      });
+      const { applyRes } = await confirmAndApply({
+        connection,
+        mode: "dry-run",
+        sourceConnectionId: connection.id,
+        sql,
+      });
+      const body = await parseResponseJSON<MigrationResponse>(applyRes);
+      expect(body).toMatchObject({
+        status: "rolled_back",
+        failedStatement: { index: 1, error: expect.stringContaining("duplicate column") },
+        rollback: { attempted: true, outcome: "confirmed" },
+        notExecutedStatements: [2],
+        schemaRefreshRecommended: false,
+      });
+      expect(body.timedOut).toBeUndefined();
+      const [, outcome] = getServerAuditBuffer()
+        .getAll()
+        .filter((event) => event.type === "schema_migration");
+      expect(outcome).toMatchObject({ result: "failure", reason: "schema_migration_rolled_back" });
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
+
+  test("caller cancellation before the deadline is not reported as a timeout when rollback finishes past the deadline", async () => {
+    let now = 2_000;
+    let abortOnReturn = false;
+    const ac = new AbortController();
+    const perfSpy = spyOn(performance, "now").mockImplementation(() => {
+      if (abortOnReturn) {
+        abortOnReturn = false;
+        now = 2_050;
+        ac.abort();
+      }
+      return now;
+    });
+    const connection = inlineConnection({ id: "cancel-slow-rollback", queryTimeout: 500 });
+    try {
+      executes.mockImplementationOnce(async () => {
+        abortOnReturn = true;
+        return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+      });
+      transactions.mockImplementation(async (req) => {
+        if (req.action === "begin") txSessionState = "in-transaction";
+        if (req.action === "rollback") {
+          now = 2_700;
+          txSessionState = "not-in-transaction";
+        }
+        return { sessionState: txSessionState };
+      });
+      const offerRes = await POST(
+        post({ connection, mode: "dry-run", sourceConnectionId: connection.id, sql, confirmation: ASK_AS_RESULT }) as never,
+      );
+      const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offerRes)).confirmation;
+      const req = new Request("http://localhost/api/db/schema-migration", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          connection,
+          mode: "dry-run",
+          sourceConnectionId: connection.id,
+          sql,
+          confirmation: { token },
+        }),
+        signal: ac.signal,
+      });
+      const body = await parseResponseJSON<MigrationResponse>(await POST(req as never));
+      expect(body).toMatchObject({
+        status: "rolled_back",
+        rollback: { attempted: true, outcome: "confirmed" },
+        notExecutedStatements: [1, 2],
+      });
+      expect(body.timedOut).toBeUndefined();
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
+
+  test("successful execution whose rollback crosses the deadline and fails reports rollback_failed without timedOut", async () => {
+    let now = 3_000;
+    const perfSpy = spyOn(performance, "now").mockImplementation(() => now);
+    const connection = inlineConnection({ id: "passed-rollback-failed", queryTimeout: 500 });
+    const key = transactionKey(connection.id as string);
+    try {
+      transactions.mockImplementation(async (req) => {
+        if (req.action === "begin") txSessionState = "in-transaction";
+        if (req.action === "rollback") {
+          now = 3_700;
+          return { sessionState: "in-transaction" };
+        }
+        return { sessionState: txSessionState };
+      });
+      const { applyRes } = await confirmAndApply({
+        connection,
+        mode: "dry-run",
+        sourceConnectionId: connection.id,
+        sql,
+      });
+      const body = await parseResponseJSON<MigrationResponse>(applyRes);
+      expect(body).toMatchObject({
+        status: "rollback_failed",
+        rollback: { attempted: true, outcome: "failed" },
+        schemaRefreshRecommended: true,
+      });
+      expect(body.timedOut).toBeUndefined();
+    } finally {
+      perfSpy.mockRestore();
+      releaseTransaction(key);
+    }
+  });
+
+  test("a genuine execution deadline expiry during a unit reports timedOut and keeps ownership until settlement", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const connection = inlineConnection({ id: "real-timeout-unanswered", queryTimeout: 50 });
+    const key = transactionKey(connection.id as string);
+    let releaseHungCall: () => void = () => {};
+    try {
+      executes.mockImplementationOnce(
+        () =>
+          new Promise<ExecuteAnswer>((resolve) => {
+            releaseHungCall = () =>
+              resolve({
+                results: [],
+                warnings: [],
+                executionTimeMs: 100,
+                pageApplied: false,
+                sessionState: txSessionState,
+              });
+          }),
+      );
+      const { applyRes } = await confirmAndApply({
+        connection,
+        mode: "dry-run",
+        sourceConnectionId: connection.id,
+        sql,
+      });
+      const body = await parseResponseJSON<MigrationResponse>(applyRes);
+      expect(body).toMatchObject({
+        status: "interrupted",
+        timedOut: true,
+        rollback: { attempted: false, outcome: "unknown" },
+        unansweredStatements: [{ index: 0 }],
+        notExecutedStatements: [1, 2],
+      });
+      // Session remains owned until the unanswered provider call settles and deferred rollback runs.
+      expect(transactionOwner(key)).not.toBeNull();
+      releaseHungCall();
+      await untilFree(key);
+      expect(callLog.at(-1)).toBe("tx:rollback");
+      expect(txSessionState).toBe("not-in-transaction");
+    } finally {
+      releaseHungCall();
+      warn.mockRestore();
+    }
+  });
+});

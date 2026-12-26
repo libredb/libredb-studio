@@ -349,6 +349,8 @@ interface MigrationStop {
   readonly error?: string;
   /** A statement answered without confirming that the transaction survived. */
   readonly lostState?: SessionState;
+  /** Whether Studio's dry-run execution deadline expired before cleanup began. */
+  readonly timedOut?: boolean;
 }
 
 /** Rolls back the transaction of a migration that `stop` ended, and answers how that went. */
@@ -359,12 +361,14 @@ async function rollBack(run: StartedRun, stop: MigrationStop): Promise<Migration
     (run.dryRun && (stop.failed || stop.unanswered)
       ? await readTransactionStateOrUnknown(run.target, studioCaller(run))
       : "in-transaction");
+  const timedOut = stop.timedOut ? { timedOut: true } : {};
   // An editor BEGIN already in flight can replace the record while the migration awaits a provider.
   const replaced = run.dryRun && run.claimedByAnother();
   if (replaced || state === "not-in-transaction") {
     return {
       left: state,
       result: resultOf(run, {
+        ...timedOut,
         status: "interrupted",
         unconfirmedStatements: stop.ran,
         notExecutedStatements: stop.notExecuted,
@@ -386,6 +390,7 @@ async function rollBack(run: StartedRun, stop: MigrationStop): Promise<Migration
     ? "Dry run finished"
     : `Migration failed${statement === undefined ? "" : ` at ${unitName(run, statement.index)}`}`;
   const stopped = {
+    ...timedOut,
     ...(stop.failed === undefined ? {} : { failedStatement: stop.failed }),
     notExecutedStatements: stop.notExecuted,
     ...(stop.error === undefined ? {} : { error: stop.error }),
@@ -503,12 +508,14 @@ async function commit(run: StartedRun): Promise<MigrationEnd> {
 }
 
 /** The end of a migration whose BEGIN opened no transaction Studio can rely on: no statement of it was sent. */
-async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome): Promise<MigrationEnd> {
+async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome, timedOut = false): Promise<MigrationEnd> {
   const notExecutedStatements = statementsFrom(run, 0);
   const message = "The migration could not start a transaction, so no statement was run.";
+  const deadlineHit = run.dryRun && timedOut ? { timedOut: true } : {};
   if (begin.kind === "unanswered") {
     return {
       result: resultOf(run, {
+        ...deadlineHit,
         status: "interrupted",
         notExecutedStatements,
         rollback: { attempted: false, outcome: "unknown" },
@@ -529,7 +536,7 @@ async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome): P
   }
   const error = begin.kind === "answered" ? NO_TRANSACTION_OPENED : failureOf(run, "transaction", begin.error).message;
   return {
-    result: resultOf(run, { status: "failed", notExecutedStatements, message, error }),
+    result: resultOf(run, { ...deadlineHit, status: "failed", notExecutedStatements, message, error }),
     left: "not-in-transaction",
   };
 }
@@ -568,19 +575,21 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
     route: caller.route,
   });
   const begin = await beginInTransaction(target, true, caller);
+  const beginExpired = run.expired?.() === true;
   // `stateReported` false is a server that did not say. A provider that does not say leaves it out, which is no claim
   // either way: the state it answers is the one to go by.
   if (begin.kind !== "answered" || begin.sessionState !== "in-transaction" || begin.stateReported === false) {
-    return refuseWithoutTransaction(run, begin);
+    return refuseWithoutTransaction(run, begin, beginExpired);
   }
 
   const ran: number[] = [];
   let index = 0;
   try {
     for (; index < units.length; index += 1) {
-      if (run.expired?.() || caller.signal.aborted || (run.dryRun && run.claimedByAnother())) {
+      const expired = run.expired?.() === true;
+      if (expired || caller.signal.aborted || (run.dryRun && run.claimedByAnother())) {
         const error = `The migration was cancelled before ${unitName(run, index)}.`;
-        return await rollBack(run, { ran, notExecuted: statementsFrom(run, index), error });
+        return await rollBack(run, { ran, notExecuted: statementsFrom(run, index), error, timedOut: expired });
       }
       const started = queryEventStart();
       let status: "passed" | "failed" | "unknown" = "unknown";
@@ -606,6 +615,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
         if (outcome.sessionState === "not-in-transaction") return endedEarly(run, index);
         continue;
       }
+      const unitTimedOut = outcome.kind === "unanswered" && run.dryRun && run.expired?.() === true;
       const { answered, message } = failureOf(run, "execute", outcome.error);
       recordStatement(run, index, started, { error: answered });
       const statement = statementReport(run, index, message);
@@ -615,6 +625,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
       }
       return {
         result: resultOf(run, {
+          ...(unitTimedOut ? { timedOut: true } : {}),
           status: "interrupted",
           unconfirmedStatements: ran,
           unansweredStatements: [statement],
@@ -636,12 +647,14 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
       error: message,
     });
   }
-  if (run.dryRun)
+  if (run.dryRun) {
+    const expired = run.expired?.() === true;
     return rollBack(run, {
       ran,
       notExecuted: [],
-      ...(run.expired?.() || caller.signal.aborted ? { error: "The dry run was cancelled." } : {}),
+      ...(expired || caller.signal.aborted ? { error: "The dry run was cancelled.", timedOut: expired } : {}),
     });
+  }
   return commit(run);
 }
 
@@ -772,7 +785,6 @@ export async function executeSchemaMigration(run: SchemaMigrationRun): Promise<M
       result: {
         ...result,
         dryRun: report,
-        ...(expired() && result.status !== "dry_run_passed" ? { timedOut: true } : {}),
       },
     };
   }
